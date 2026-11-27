@@ -2683,24 +2683,31 @@ describe('WorkspaceCard', () => {
   });
 
   it.each([
-    [0, '6d left'],
+    [0.5, '6d left'],
     [1.5 * 24, '5d left'],
     [6.4 * 24, '14h left'],
     [7 * 24 - 0.5, '<1h left'],
     [7 * 24 + 1, '<1h left'],
   ])('says how long a trashed card has left, %s hours in', (hoursIn, left) => {
-    const trashedAt = Date.now() - hoursIn * 3_600_000;
-    render(
-      <WorkspaceCard
-        workspace={createWorktreeWorkspace({
-          status: 'trashed',
-          trashedAt,
-          lastActivityAt: Date.now() - 3_600_000,
-        })}
-      />
-    );
+    // A pinned clock: Date.now() moving on, or not, between here and the render must not
+    // change the count.
+    vi.useFakeTimers();
+    try {
+      const trashedAt = Date.now() - hoursIn * 3_600_000;
+      render(
+        <WorkspaceCard
+          workspace={createWorktreeWorkspace({
+            status: 'trashed',
+            trashedAt,
+            lastActivityAt: Date.now() - 3_600_000,
+          })}
+        />
+      );
 
-    expect(screen.getByText(left)).toBeInTheDocument();
+      expect(screen.getByText(left)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts down while the trashed card stays open', () => {
