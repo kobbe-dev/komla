@@ -11,13 +11,16 @@ test('dropdowns do not dismiss the fullscreen diff viewer', async ({ appWindow }
   ).toBeVisible({ timeout: 15_000 });
 
   // The full-window diff viewer, by its shortcut (Cmd+Shift+G on macOS, where Cmd+Shift+D splits
-  // the pane, and Ctrl+Shift+D elsewhere).
-  await appWindow.keyboard.press(
-    process.platform === 'darwin' ? 'Meta+Shift+G' : 'Control+Shift+D'
-  );
-
+  // the pane, and Ctrl+Shift+D elsewhere). Under the full suite's load a press can still be lost
+  // after the workspace has opened, so press again until the viewer shows. A press that opened it
+  // late and was toggled shut by the next one is pressed open again.
   const dialog = appWindow.getByRole('dialog', { name: 'demo-workspace' });
-  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await expect(async () => {
+    await appWindow.keyboard.press(
+      process.platform === 'darwin' ? 'Meta+Shift+G' : 'Control+Shift+D'
+    );
+    await expect(dialog).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(dialog.locator('.monaco-editor').first()).toBeVisible({ timeout: 10_000 });
 
   const dismissMenuInsideViewer = async () => {
