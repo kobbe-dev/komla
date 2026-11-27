@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0]
+
+### New
+
+- **Scratch workspaces on SSH hosts.** A scratch workspace can now start on an SSH host, in an empty folder Komla makes at `~/.komla/scratch/<name>` there. Deleting it for good deletes that folder. Keep Folder isn't offered for these yet, and the file tree doesn't update live.
+- **Agent access for outside agents.** An agent running outside Komla's terminals, such as a chat bot on another machine on your tailnet, can list projects, start workspaces with a prompt and check on them over MCP through remote control. Approve an Agent Token for it under Agent access on the remote control page, signed in with your passkey, choosing its projects and how long it works. Tokens reach only SSH hosts unless you allow this computer too, can never open a terminal, and are listed and revoked in Settings › Remote.
+
+### Fixes
+
+- Pushing a target branch's unpushed commits from its dropdown no longer flips the count to commits behind once an SSH host fetches the push.
+- An agent that launches a workspace on an SSH host with a branch the host already has now gets a numbered branch, instead of a launch that fails with a toast about a setting that doesn't exist. A branch name typed in New Workspace that the host already has now says to pick another or open the existing branch.
+- A new SSH workspace in a project with no target branch starts from the host's own main when it has commits origin doesn't, instead of reading back as commits behind it.
+
 ## [1.3.0]
 
 ### New
