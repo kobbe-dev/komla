@@ -360,9 +360,11 @@ function QuickLookContent({
           >
             <EntryIcon item={item} className="size-4" />
             <span className="flex min-w-0 flex-1">
-              {/* rtl truncates from the left; bdi keeps the path itself in LTR order */}
+              {/* rtl truncates from the left; the isolate marks (LRI…PDI) keep the path itself in
+                  LTR order. Not a <bdi>: its box would run past the span's left edge, hidden but
+                  still dragging the window, over Back and the sidebar button. */}
               <span className="min-w-0 truncate text-muted-foreground" dir="rtl">
-                <bdi>{folderOf(item.path)}</bdi>
+                {isolatedLtr(folderOf(item.path))}
               </span>
               <DialogTitle className="max-w-full shrink-0 truncate text-[13px] leading-5 font-medium tracking-normal">
                 {name}
@@ -1251,6 +1253,21 @@ function decodeText(data: string): DecodedText {
 function folderOf(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '');
   return trimmed.slice(0, trimmed.length - fileName(path).length);
+}
+
+// Written as code points: as literals the marks are invisible, and the formatter turns escapes
+// back into them.
+const LEFT_TO_RIGHT_ISOLATE = String.fromCodePoint(0x2066);
+const POP_DIRECTIONAL_ISOLATE = String.fromCodePoint(0x2069);
+/** Bidi embeddings, overrides and isolates (U+202A–U+202E, U+2066–U+2069). */
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/gu;
+
+/**
+ * Text kept in left-to-right order inside right-to-left text, as a <bdi> would keep it but with
+ * no element of its own. Its own bidi controls go, so none can end the isolate early.
+ */
+function isolatedLtr(text: string): string {
+  return LEFT_TO_RIGHT_ISOLATE + text.replace(BIDI_CONTROLS, '') + POP_DIRECTIONAL_ISOLATE;
 }
 
 /** The last name in a path, a folder's without its trailing separator. */

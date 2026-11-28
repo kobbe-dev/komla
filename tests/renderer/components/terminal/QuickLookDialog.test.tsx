@@ -145,6 +145,10 @@ const sidebarRows = (name: string) =>
     .flatMap((list) => within(list).getAllByRole('button'))
     .map((button) => [...button.children].map((child) => child.textContent).filter(Boolean));
 
+// Left-to-right isolate and pop directional isolate, as code points since literals are invisible.
+const LRI = String.fromCodePoint(0x2066);
+const PDI = String.fromCodePoint(0x2069);
+
 describe('QuickLookDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -196,6 +200,19 @@ describe('QuickLookDialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
     expect(useQuickLookStore.getState().session).toBeNull();
+  });
+
+  it("keeps a cut-off folder from covering Back, so the window doesn't drag from it", () => {
+    renderViewer();
+    openViewer(images);
+
+    // Cut from the left, a long folder runs out past its box. An element inside it would carry
+    // the top row's drag region along, out over Back and the sidebar button, where the pointer
+    // would move the window rather than reach them. Bare text stays within the box.
+    const folder = screen.getByRole('dialog').querySelector('.quick-look-chrome [dir="rtl"]');
+    expect(folder?.children).toHaveLength(0);
+    // Isolated, so its leading "/" stays at the start rather than moving to the end.
+    expect(folder?.textContent).toBe(`${LRI}/tmp/shots/${PDI}`);
   });
 
   it('shows the image from where the terminal runs, without copying it', async () => {
