@@ -1,6 +1,7 @@
 import { CalendarDots, Gear, Play, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
+import { AutomationPlace } from '@/components/layout/settings/AutomationPlace';
 import { IconButton } from '@/components/ui/icon-button';
 import { menuItemClass } from '@/components/ui/menu-styles';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,6 +13,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { openWorkspace } from '@/lib/open-workspace';
 import { cn } from '@/lib/utils';
 import { useAutomationsStore } from '@/stores/automations.store';
+import { useProjectsStore } from '@/stores/projects.store';
 import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -93,6 +95,7 @@ function AutomationRow({
   const { automation, lastRun, next } = entry;
   const setAutomationEnabled = useAutomationsStore((s) => s.setAutomationEnabled);
   const runAutomationNow = useAutomationsStore((s) => s.runAutomationNow);
+  const projects = useProjectsStore((s) => s.projects);
   const addToast = useToastStore((s) => s.addToast);
   const currentWindowId = useWindowStore((s) => s.windowId);
   const runWorkspace = useWorkspacesStore((s) =>
@@ -133,9 +136,12 @@ function AutomationRow({
         aria-label={`${automation.enabled ? 'Turn off' : 'Turn on'} ${automation.name}`}
       />
       <div className="min-w-0 flex-1">
-        <p className={cn('truncate font-medium', !automation.enabled && 'text-muted-foreground')}>
-          {automation.name}
-        </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p className={cn('truncate font-medium', !automation.enabled && 'text-muted-foreground')}>
+            {automation.name}
+          </p>
+          <AutomationPlace automation={automation} projects={projects} />
+        </div>
         <p className="truncate text-ui text-muted-foreground">
           {[entry.schedule, hostName, next !== undefined ? `Next ${shortRunTime(next)}` : 'Off']
             .filter(Boolean)

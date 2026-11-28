@@ -30,6 +30,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
 
 import { AutomationEditorDialog } from './AutomationEditorDialog';
+import { AutomationPlace } from './AutomationPlace';
 import { SettingsCard } from './SettingsCard';
 
 import type {
@@ -39,6 +40,7 @@ import type {
   AutomationTargetSnapshot,
   SaveAutomationParams,
 } from '../../../../shared/types/automation';
+import type { Project } from '@/types';
 
 /** Electron wraps main-process errors as "Error invoking remote method '<channel>': Error: <message>". */
 function ipcErrorMessage(error: unknown): string {
@@ -321,7 +323,7 @@ function TemplateList({ onSelect }: { onSelect: (template: AutomationTemplate) =
 interface TargetCardProps {
   snapshot: AutomationTargetSnapshot;
   title: string;
-  projects: { id: string; name: string }[];
+  projects: Project[];
   workspaceIds: ReadonlySet<string>;
   busyIds: ReadonlySet<string>;
   onToggle: (automation: Automation, enabled: boolean) => void;
@@ -374,12 +376,7 @@ function TargetCard({
           key={automation.id}
           automation={automation}
           runs={snapshot.runs[automation.id] ?? []}
-          projectName={
-            automation.scratch
-              ? 'Scratch workspace'
-              : (projects.find((project) => project.id === automation.projectId)?.name ??
-                automation.projectName)
-          }
+          projects={projects}
           workspaceIds={workspaceIds}
           busy={busyIds.has(automation.id)}
           onToggle={onToggle}
@@ -396,7 +393,7 @@ function TargetCard({
 interface AutomationRowProps {
   automation: Automation;
   runs: AutomationRun[];
-  projectName?: string;
+  projects: Project[];
   workspaceIds: ReadonlySet<string>;
   busy: boolean;
   onToggle: (automation: Automation, enabled: boolean) => void;
@@ -409,7 +406,7 @@ interface AutomationRowProps {
 function AutomationRow({
   automation,
   runs,
-  projectName,
+  projects,
   workspaceIds,
   busy,
   onToggle,
@@ -422,7 +419,6 @@ function AutomationRow({
   const next = automation.enabled ? nextRunTime(automation) : undefined;
   const details = [
     describeSchedule(automation.schedule.cron),
-    projectName,
     automation.startBranch && `from ${automation.startBranch}`,
     automation.agentName,
   ]
@@ -438,14 +434,17 @@ function AutomationRow({
         aria-label={`${automation.enabled ? 'Turn off' : 'Turn on'} ${automation.name}`}
       />
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p
-          className={cn(
-            'truncate text-sm font-medium',
-            !automation.enabled && 'text-muted-foreground'
-          )}
-        >
-          {automation.name}
-        </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p
+            className={cn(
+              'truncate text-sm font-medium',
+              !automation.enabled && 'text-muted-foreground'
+            )}
+          >
+            {automation.name}
+          </p>
+          <AutomationPlace automation={automation} projects={projects} />
+        </div>
         <p className="truncate text-xs text-muted-foreground">{details}</p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           {next !== undefined && <span>Next {next}</span>}

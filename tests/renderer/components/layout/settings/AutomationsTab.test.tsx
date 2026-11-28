@@ -118,6 +118,26 @@ describe('AutomationsTab', () => {
     expect(screen.getByText('Automation editor for Morning issue triage')).toBeInTheDocument();
   });
 
+  it('marks where each automation runs: its project, one gone from here, or Scratch', () => {
+    store.snapshots = [
+      {
+        target: { kind: 'local' },
+        automations: [
+          automation,
+          { ...automation, id: 'gone', projectId: 'p-gone', projectName: 'old-site' },
+          { ...automation, id: 'scratch', projectId: undefined, scratch: true },
+        ],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    expect(screen.getByTitle('Runs in web-app')).toHaveTextContent('web-app');
+    expect(screen.getByTitle('Runs in old-site')).toHaveTextContent('old-site');
+    expect(screen.getByTitle('Runs in a new Scratch workspace')).toHaveTextContent('Scratch');
+  });
+
   it('says why this computer’s automations couldn’t be read', () => {
     store.snapshots = [
       {
@@ -161,7 +181,8 @@ describe('AutomationsTab', () => {
     renderTab(onClose);
 
     expect(screen.getByText('devbox')).toBeInTheDocument();
-    expect(screen.getByText('Weekdays at 08:30 · web-app · Codex')).toBeInTheDocument();
+    expect(screen.getByText('Weekdays at 08:30 · Codex')).toBeInTheDocument();
+    expect(screen.getByTitle('Runs in web-app')).toHaveTextContent('web-app');
     expect(screen.getByText(/cron isn’t installed on this host/)).toBeInTheDocument();
     expect(screen.getByText(/Last run started/)).toBeInTheDocument();
 
