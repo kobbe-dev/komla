@@ -747,6 +747,8 @@ impl KomlaApi for HttpKomlaApi {
             target_branch: non_empty_env("KOMLA_TARGET_BRANCH"),
             shared_environment: OfflineCaller::shared_environment_from_process(),
             login_shell: None,
+            // It never makes a Scratch folder.
+            agent_config: None,
         };
         let mut launcher = TmuxSessionLauncher::new(&caller.base);
         offline_workspace::create_workspace(&caller, request, &mut launcher, crate::clock::now_ms())

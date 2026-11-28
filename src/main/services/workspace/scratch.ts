@@ -38,6 +38,8 @@ export interface ScratchFolder {
   suffix: string;
   /** Where it is on an SSH host, for one there. */
   backend?: SshScratchBackend;
+  /** Whether the SSH host's agents trust it already. */
+  trusted?: boolean;
 }
 
 /** Names to try for a new scratch folder, in turn: readable ones first, then ones made unique. */
@@ -71,11 +73,15 @@ function uniqueSuffix(): string {
 
 /** Makes an empty folder for a new Scratch workspace on an SSH host, named like "swift-fox". */
 export async function createSshScratchFolder(hostId: string): Promise<ScratchFolder> {
-  const backend = await sshWorkspaceService.createScratchFolder(hostId, scratchFolderNames());
+  const { trusted, ...backend } = await sshWorkspaceService.createScratchFolder(
+    hostId,
+    scratchFolderNames()
+  );
   return {
     path: `ssh://${hostId}${backend.remoteDirectory}`,
     suffix: posix.basename(backend.remoteDirectory),
     backend,
+    trusted,
   };
 }
 

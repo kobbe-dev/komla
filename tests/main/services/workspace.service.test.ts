@@ -519,6 +519,7 @@ const mockSshWorkspaceService = {
     })
   ),
   deleteScratchFolder: vi.fn(() => Promise.resolve()),
+  trustScratchFolder: vi.fn(() => Promise.resolve()),
   deleteHostData: vi.fn(() => Promise.resolve()),
   forgetHost: vi.fn(),
   killTerminalSessions: vi.fn(() => Promise.resolve()),
@@ -16375,6 +16376,78 @@ describe('WorkspaceService', () => {
           '/home/dev/.komla'
         )
       );
+      // And trusts the folder for the host's agents, so they start without asking.
+      await vi.waitFor(() =>
+        expect(mockSshWorkspaceService.trustScratchFolder).toHaveBeenCalledWith(
+          workspace.backend,
+          '/home/dev/.komla/helpers/bin/komla'
+        )
+      );
+    });
+
+    it('does not wait for the companion to install before it is created', async () => {
+      vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+      mockRemoteCompanionService.ensureInstalled.mockReturnValue(new Promise(() => {}));
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+      const workspace = await workspaceService.create({
+        mode: 'directory',
+        scratch: true,
+        environment: { kind: 'ssh', hostId: 'ssh-dev' },
+      });
+
+      expect(workspace.backend).toMatchObject({ kind: 'ssh', scratch: true });
+      expect(mockSshWorkspaceService.trustScratchFolder).not.toHaveBeenCalled();
+    });
+
+    it('still makes its folder when the host cannot trust it', async () => {
+      vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+      mockSshWorkspaceService.trustScratchFolder.mockRejectedValueOnce(new Error('old companion'));
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+      const workspace = await workspaceService.create({
+        mode: 'directory',
+        scratch: true,
+        environment: { kind: 'ssh', hostId: 'ssh-dev' },
+      });
+      await vi.waitFor(() =>
+        expect(mockSshWorkspaceService.trustScratchFolder).toHaveBeenCalledTimes(1)
+      );
+
+      expect(workspace).toMatchObject({ scratch: true, backend: { kind: 'ssh', scratch: true } });
+      expect(workspaceService.get(workspace.id)).toBeDefined();
+    });
+
+    it('trusts its folder only once when the companion there trusted it as it made it', async () => {
+      vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+      mockSshWorkspaceService.createScratchFolder.mockImplementationOnce(
+        (hostId: string, names: string[]) =>
+          Promise.resolve({
+            kind: 'ssh' as const,
+            hostId,
+            remoteDirectory: `/home/dev/.komla/scratch/${names[0]}`,
+            scratch: true as const,
+            trusted: true,
+          })
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+      const workspace = await workspaceService.create({
+        mode: 'directory',
+        scratch: true,
+        environment: { kind: 'ssh', hostId: 'ssh-dev' },
+      });
+
+      await vi.waitFor(() =>
+        expect(mockRemoteCompanionService.ensureInstalled).toHaveBeenCalled()
+      );
+      // A trust waiting on the install would call the host as soon as the install finishes.
+      await Promise.all(
+        mockRemoteCompanionService.ensureInstalled.mock.results.map((result) => result.value)
+      );
+      expect(mockSshWorkspaceService.trustScratchFolder).not.toHaveBeenCalled();
+      // Nor does the host's folder carry it.
+      expect(workspace.backend).not.toHaveProperty('trusted');
     });
 
     it('starts on the SSH host new workspaces start on, as a worktree would', async () => {

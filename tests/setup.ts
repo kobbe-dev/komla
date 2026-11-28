@@ -36,6 +36,12 @@ const realHome = homedir();
 process.env.RUSTUP_HOME ??= join(realHome, '.rustup');
 process.env.CARGO_HOME ??= join(realHome, '.cargo');
 process.env.HOME = mkdtempSync(join(tmpdir(), 'komla-test-home-'));
+// Windows' os.homedir() reads USERPROFILE: code that writes an agent's config there, such as
+// trusting a new Scratch folder, reaches the test home too.
+process.env.USERPROFILE = process.env.HOME;
+// Agents' own config locations win over the home folder, so they're cleared too.
+delete process.env.CLAUDE_CONFIG_DIR;
+delete process.env.COPILOT_HOME;
 
 // Reset all mocks before each test
 beforeEach(() => {

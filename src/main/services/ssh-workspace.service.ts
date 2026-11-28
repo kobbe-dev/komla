@@ -245,6 +245,9 @@ function normalizeTargetBranch(value: string | undefined): string | undefined {
     : undefined;
 }
 
+/** What the script making a Scratch folder prints when the host's companion trusted it. */
+const SCRATCH_TRUSTED_MARKER = '[komla] scratch folder trusted';
+
 export function joinRemote(...parts: string[]): string {
   return parts
     .map((part, index) => (index === 0 ? stripTrailingSlash(part) : part.replace(/^\/+|\/+$/g, '')))
@@ -2919,12 +2922,17 @@ class SshWorkspaceService {
   }
 
   /**
-   * Makes an empty folder for a Scratch workspace in the host's scratch folder, named the first
-   * of `names` that isn't taken there.
+   * Makes an empty folder for a Scratch workspace on the host, with the first of `names` free
+   * there. `trusted` says whether the host's companion trusted it for the agents meanwhile.
    */
-  async createScratchFolder(hostId: string, names: string[]): Promise<SshScratchBackend> {
+  async createScratchFolder(
+    hostId: string,
+    names: string[]
+  ): Promise<SshScratchBackend & { trusted: boolean }> {
     const host = this.getHost(hostId);
-    const root = joinRemote(await this.resolveWorkspaceBasePath(hostId), SSH_SCRATCH_DIRECTORY);
+    const basePath = await this.resolveWorkspaceBasePath(hostId);
+    const root = joinRemote(basePath, SSH_SCRATCH_DIRECTORY);
+    const companion = shellQuotePosix(joinRemote(basePath, 'helpers', 'komla'));
     const output = await this.run(
       host,
       [
@@ -2932,18 +2940,38 @@ class SshWorkspaceService {
         'mkdir -p "$root" || exit 1',
         `for name in ${names.map(shellQuotePosix).join(' ')}; do`,
         // Not -p, so a folder made meanwhile fails instead of being shared.
-        '  if mkdir "$root/$name" 2>/dev/null; then printf "%s\\n" "$name"; exit 0; fi',
+        '  if mkdir "$root/$name" 2>/dev/null; then',
+        // A companion installed already trusts it for the host's agents before any starts.
+        `    if [ -x ${companion} ] && ${companion} __trust-scratch-folder "$root/$name" >/dev/null 2>&1; then printf "${SCRATCH_TRUSTED_MARKER}\\n"; fi`,
+        '    printf "%s\\n" "$name"; exit 0',
+        '  fi',
         'done',
         'printf "[komla] could not make a folder for the scratch workspace\\n" >&2',
         'exit 1',
       ].join('\n'),
       { purpose: { kind: 'interactive' } }
     );
-    const name = output.trim().split(/\r?\n/).pop() ?? '';
+    const lines = output.trim().split(/\r?\n/);
+    const name = lines.at(-1) ?? '';
     if (!names.includes(name)) {
       throw new Error('Could not make a folder for the scratch workspace on the SSH host.');
     }
-    return { kind: 'ssh', hostId, remoteDirectory: joinRemote(root, name), scratch: true };
+    return {
+      kind: 'ssh',
+      hostId,
+      remoteDirectory: joinRemote(root, name),
+      scratch: true,
+      trusted: lines.includes(SCRATCH_TRUSTED_MARKER),
+    };
+  }
+
+  /** Trusts a new Scratch folder for the host's Claude Code and Copilot, with its companion. */
+  async trustScratchFolder(backend: SshScratchBackend, companionPath: string): Promise<void> {
+    await this.run(
+      this.getHost(backend.hostId),
+      `${shellQuotePosix(companionPath)} __trust-scratch-folder ${shellQuotePosix(backend.remoteDirectory)}`,
+      { purpose: { kind: 'interactive' } }
+    );
   }
 
   /** Deletes a Scratch workspace's folder, which must be directly in the host's scratch folder. */
