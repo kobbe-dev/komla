@@ -964,11 +964,13 @@ describe('workspaceFileService', () => {
       [5 * 1024 * 1024 + 3, 4 * 1024 * 1024],
       [video.length - 10, 10],
     ]) {
-      expect(Buffer.from(await file.read(start, length))).toEqual(
-        video.subarray(start, start + length)
-      );
+      // Buffer.equals, as toEqual walks megabytes byte by byte: slow enough under the full
+      // suite's load to time the test out.
+      const read = Buffer.from(await file.read(start, length));
+      expect(read.equals(video.subarray(start, start + length))).toBe(true);
     }
-    expect(Buffer.from(await file.read(video.length - 4, 100))).toEqual(video.subarray(-4));
+    const tail = Buffer.from(await file.read(video.length - 4, 100));
+    expect(tail.equals(video.subarray(-4))).toBe(true);
     // Only the first read finds the size, which some hosts' wc reads the whole file for.
     const commands = sshWorkspaceServiceMock.run.mock.calls.map(([, command]) => command as string);
     expect(commands[0]).toContain('wc -c');
