@@ -249,6 +249,103 @@ describe('NewWorkspaceContextBar', () => {
     expect(callbacks[handler]).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['scratch', 'onNewScratchWorkspace'],
+    ['Folder', 'onOpenFolderWorkspace'],
+    ['add proj', 'onAddProject'],
+  ] as const)('picks the row after the projects that "%s" matches', async (query, handler) => {
+    const user = userEvent.setup();
+    const callbacks = {
+      onAddProject: vi.fn(),
+      onOpenFolderWorkspace: vi.fn(),
+      onNewScratchWorkspace: vi.fn(),
+      onSelectProject: vi.fn(),
+    };
+    render(<ContextBar initialPickerOpen {...callbacks} />);
+    const search = await screen.findByRole('combobox', { name: /search projects/i });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await user.type(search, query);
+    await user.keyboard('{Enter}');
+
+    expect(callbacks[handler]).toHaveBeenCalledOnce();
+    expect(callbacks.onSelectProject).not.toHaveBeenCalled();
+  });
+
+  it('shows the row a search matches rather than saying nothing matched', async () => {
+    const user = userEvent.setup();
+    render(<ContextBar initialPickerOpen />);
+    const search = await screen.findByRole('combobox', { name: /search projects/i });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await user.type(search, 'scratch');
+
+    expect(screen.getByRole('option', { name: 'New scratch workspace' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.queryByText('No matching projects')).not.toBeInTheDocument();
+  });
+
+  it.each(['a', 'ad', 'o f', 'olde', 'rkspace'])(
+    'runs nothing on Enter after "%s", which only part of a row matches',
+    async (query) => {
+      const user = userEvent.setup();
+      const callbacks = {
+        onAddProject: vi.fn(),
+        onOpenFolderWorkspace: vi.fn(),
+        onNewScratchWorkspace: vi.fn(),
+        onSelectProject: vi.fn(),
+      };
+      render(<ContextBar initialPickerOpen {...callbacks} />);
+      const search = await screen.findByRole('combobox', { name: /search projects/i });
+      await waitFor(() => expect(search).toHaveFocus());
+
+      await user.type(search, query);
+      // Nothing selected, not a project either, which would be a fixture name matching instead.
+      expect(search).not.toHaveAttribute('aria-activedescendant');
+      await user.keyboard('{Enter}');
+
+      for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
+      expect(screen.getByText('No matching projects')).toBeInTheDocument();
+    }
+  );
+
+  it('keeps saying nothing matched when the arrow keys reach a row after the projects', async () => {
+    const user = userEvent.setup();
+    render(<ContextBar initialPickerOpen />);
+    const search = await screen.findByRole('combobox', { name: /search projects/i });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await user.type(search, 'zzz');
+    await user.keyboard('{ArrowDown}');
+
+    expect(screen.getByRole('option', { name: 'Add project…' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    // Hiding it would move the rows under the pointer.
+    expect(screen.getByText('No matching projects')).toBeInTheDocument();
+  });
+
+  it('prefers a matching project over a matching row after the projects', async () => {
+    const user = userEvent.setup();
+    const onSelectProject = vi.fn();
+    const onAddProject = vi.fn();
+    render(
+      <ContextBar initialPickerOpen onSelectProject={onSelectProject} onAddProject={onAddProject} />
+    );
+    const search = await screen.findByRole('combobox', { name: /search projects/i });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    // "proj" matches every project and Add project.
+    await user.type(search, 'proj');
+    await user.keyboard('{Enter}');
+
+    expect(onSelectProject).toHaveBeenCalledWith('project-1');
+    expect(onAddProject).not.toHaveBeenCalled();
+  });
+
   it('focuses the project search, listing every project', async () => {
     render(<ContextBar initialPickerOpen />);
 

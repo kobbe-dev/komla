@@ -80,7 +80,19 @@ function matchingProjects(projects: Project[], query: string): Project[] {
   return projects.filter((project) => project.name.toLowerCase().includes(lowerQuery));
 }
 
+// Stricter than a project match, as these rows run on Enter where a typo should do nothing:
+// each word typed starts a word of the row, and a letter or two is not enough.
+function matchesActionRow(label: string, query: string): boolean {
+  const queryWords = query.trim().toLowerCase().split(/\s+/);
+  if (queryWords.join('').length < 3) return false;
+  const labelWords = label.toLowerCase().split(' ');
+  return queryWords.every((word) => labelWords.some((labelWord) => labelWord.startsWith(word)));
+}
+
 const SCRATCH_KEY = 'new-scratch';
+const ADD_PROJECT_LABEL = 'Add project';
+const OPEN_FOLDER_LABEL = 'Open folder';
+const NEW_SCRATCH_LABEL = 'New scratch workspace';
 
 interface ProjectSearchProps {
   projects: Project[];
@@ -121,8 +133,8 @@ function ProjectSearch({
     scratchSelected ? SCRATCH_KEY : projectId
   );
   const listId = useId();
-  const matches = matchingProjects(projects, query);
-  const projectOptions: ProjectSearchOption[] = matches.map((project) => ({
+  const projectMatches = matchingProjects(projects, query);
+  const projectOptions: ProjectSearchOption[] = projectMatches.map((project) => ({
     key: project.id,
     run: () => onSelect(project.id),
     className: 'justify-between',
@@ -136,38 +148,42 @@ function ProjectSearch({
       </>
     ),
   }));
-  const actionOptions: ProjectSearchOption[] = [
+  // Each with the label the search matches, which is also the text the row shows.
+  const actionOptions: (ProjectSearchOption & { label: string })[] = [
     {
       key: 'add-project',
+      label: ADD_PROJECT_LABEL,
       run: onAddProject,
       className: 'text-muted-foreground',
       content: (
         <>
           <Plus />
-          Add project…
+          {ADD_PROJECT_LABEL}…
         </>
       ),
     },
     {
       key: 'open-folder',
+      label: OPEN_FOLDER_LABEL,
       run: onOpenFolderWorkspace,
       className: 'text-muted-foreground',
       content: (
         <>
           <FolderOpen />
-          Open folder…
+          {OPEN_FOLDER_LABEL}…
         </>
       ),
     },
     {
       key: SCRATCH_KEY,
+      label: NEW_SCRATCH_LABEL,
       run: onNewScratchWorkspace,
       className: cn('justify-between', !scratchSelected && 'text-muted-foreground'),
       content: (
         <>
           <span className="flex min-w-0 items-center gap-1.5">
             <Flask />
-            New scratch workspace
+            {NEW_SCRATCH_LABEL}
           </span>
           {scratchSelected && <Check className="ml-3 size-4 shrink-0" />}
         </>
@@ -175,9 +191,17 @@ function ProjectSearch({
     },
   ];
   const options = [...projectOptions, ...actionOptions];
+  // The best match for a search: a project, else a row after them, such as "scratch" for New
+  // scratch workspace. Matching nothing selects nothing, so Enter after a typo doesn't add a
+  // project.
+  const matchingActionKey = (search: string) =>
+    actionOptions.find((option) => matchesActionRow(option.label, search))?.key;
+  const bestMatchKey = (search: string): string | null =>
+    matchingProjects(projects, search)[0]?.id ?? matchingActionKey(search) ?? null;
   const listedIndex = options.findIndex((option) => option.key === selectedKey);
-  // With no project matching, nothing is selected, so Enter after a typo doesn't add a project.
-  const activeIndex = listedIndex >= 0 ? listedIndex : matches.length > 0 ? 0 : -1;
+  const fallbackKey = listedIndex >= 0 ? null : bestMatchKey(query);
+  const activeIndex =
+    listedIndex >= 0 ? listedIndex : options.findIndex((option) => option.key === fallbackKey);
   const activeOption = activeIndex >= 0 ? options[activeIndex] : undefined;
   const optionId = (key: string) => `${listId}-${key}`;
   const activeId = activeOption && optionId(activeOption.key);
@@ -239,7 +263,7 @@ function ProjectSearch({
             // search goes back to the current pick.
             setSelectedKey(
               event.target.value.trim()
-                ? (matchingProjects(projects, event.target.value)[0]?.id ?? null)
+                ? bestMatchKey(event.target.value)
                 : scratchSelected
                   ? SCRATCH_KEY
                   : projectId
@@ -250,7 +274,8 @@ function ProjectSearch({
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
-        {matches.length === 0 && (
+        {/* Not while a row after the projects matched the search, which Enter would run. */}
+        {projectMatches.length === 0 && !matchingActionKey(query) && (
           <p className="px-2 py-1 text-[12px] leading-[17px] text-muted-foreground">
             No matching projects
           </p>
