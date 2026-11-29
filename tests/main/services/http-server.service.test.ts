@@ -644,6 +644,57 @@ describe('HttpServerService', () => {
       expect(parseJsonResponse(pending.res)).toMatchObject({ status: 'applied', applied: true });
     });
 
+    it('reads and applies Scratch automations without a project', async () => {
+      const window = createMockBrowserWindow();
+      vi.mocked(electronMock.BrowserWindow.getAllWindows).mockReturnValue([window]);
+      httpServerService.start();
+
+      const read = await sendRequest('GET', '/settings/automations/scratch?cwd=%2Fnowhere');
+      expect(parseJsonResponse(read.res)).toEqual({
+        scratch: true,
+        targets: [{ target: { kind: 'local' }, name: 'This computer' }],
+        automations: [],
+        agents: [],
+      });
+
+      const pending = await sendRequest(
+        'PUT',
+        '/settings/automations/scratch?cwd=%2Fnowhere',
+        JSON.stringify({
+          automations: [
+            {
+              name: 'Daily digest',
+              prompt: 'Summarize yesterday',
+              target: { kind: 'local' },
+              schedule: { cron: '0 7 * * *', timeZone: 'UTC' },
+            },
+          ],
+        }),
+        { 'content-type': 'application/json' }
+      );
+      const prompt = window.webContents.send.mock.calls.find(
+        ([channel]) => channel === IPC.SETTINGS_APPROVAL_REQUESTED
+      )?.[1] as { id: string };
+      expect(prompt).toMatchObject({
+        resource: 'automations',
+        target: 'Scratch Automations',
+        changes: [{ operation: 'add', kind: 'automation', title: 'Daily digest' }],
+      });
+
+      settingsApprovalService.resolve(prompt.id, 'apply', window.webContents.id);
+      await vi.waitFor(() => expect(pending.res.end).toHaveBeenCalled());
+      expect(mockAutomationService.save).toHaveBeenCalledWith({
+        name: 'Daily digest',
+        prompt: 'Summarize yesterday',
+        scratch: true,
+        target: { kind: 'local' },
+        schedule: { cron: '0 7 * * *', timeZone: 'UTC' },
+        enabled: true,
+        missedRunGraceMinutes: 720,
+      });
+      expect(parseJsonResponse(pending.res)).toMatchObject({ status: 'applied', applied: true });
+    });
+
     it('rejects conflicting terminal URL and header identities', async () => {
       httpServerService.start();
 

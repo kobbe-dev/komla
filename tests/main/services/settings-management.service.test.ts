@@ -2275,6 +2275,140 @@ describe('SettingsManagementService', () => {
       ).rejects.toMatchObject({ code: 'INVALID_AUTOMATION' });
     });
 
+    describe('in Scratch workspaces', () => {
+      const digest: Automation = {
+        id: 'digest',
+        name: 'Daily digest',
+        prompt: 'Summarize yesterday',
+        scratch: true,
+        target: { kind: 'local' },
+        presetId: 'preset-1',
+        schedule: { cron: '0 7 * * *', timeZone: 'UTC' },
+        enabled: true,
+        missedRunGraceMinutes: 720,
+        createdAt: 4,
+        updatedAt: 4,
+      };
+      const withScratch = () => {
+        const result = withHost();
+        result.setAutomations([...result.getAutomations(), digest]);
+        return result;
+      };
+
+      it('reads them apart from every project’s, without a project', async () => {
+        const { service } = withScratch();
+
+        expect(await service.readAutomations({ cwd: '/nowhere' }, 'scratch')).toMatchObject({
+          scratch: true,
+          targets: [
+            { target: { kind: 'local' }, name: 'This computer' },
+            { target: { kind: 'ssh', hostId: 'ssh-1' }, name: 'devbox' },
+          ],
+          automations: [
+            {
+              id: 'digest',
+              name: 'Daily digest',
+              target: { kind: 'local' },
+              schedule: { cron: '0 7 * * *', timeZone: 'UTC' },
+            },
+          ],
+        });
+        const projectRead = await service.readAutomations({ terminalId: 'terminal-1' });
+        expect(projectRead.automations.map(({ id }) => id)).toEqual(['nightly', 'triage']);
+      });
+
+      it('adds and deletes them without touching a project’s', async () => {
+        const { service, approve, automationDeps, getAutomations, workspace } = withScratch();
+
+        const result = await service.proposeAutomations(
+          { terminalId: 'terminal-1' },
+          {
+            automations: [
+              {
+                name: 'Research',
+                prompt: 'Read the news',
+                target: { kind: 'ssh', hostId: 'ssh-1' },
+                presetId: 'preset-1',
+                schedule: { cron: '0 6 * * *' },
+              },
+            ],
+          },
+          undefined,
+          'scratch'
+        );
+
+        expect(approve).toHaveBeenCalledWith(
+          expect.objectContaining({
+            resource: 'automations',
+            scratch: true,
+            workspace,
+            changes: [
+              expect.objectContaining({ operation: 'add', title: 'Research' }),
+              expect.objectContaining({ operation: 'delete', title: 'Daily digest' }),
+            ],
+          }),
+          undefined
+        );
+        expect(approve.mock.calls[0]![0]).not.toHaveProperty('project');
+        expect(automationDeps.save).toHaveBeenCalledWith({
+          name: 'Research',
+          prompt: 'Read the news',
+          scratch: true,
+          target: { kind: 'ssh', hostId: 'ssh-1' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 6 * * *', timeZone: 'America/New_York' },
+          enabled: true,
+          missedRunGraceMinutes: 720,
+        });
+        expect(automationDeps.delete).toHaveBeenCalledWith({ kind: 'local' }, 'digest');
+        expect(getAutomations().map(({ id }) => id)).toEqual([
+          'nightly',
+          'triage',
+          'elsewhere',
+          'automation-new',
+        ]);
+        expect(result.value).toMatchObject({
+          scratch: true,
+          automations: [{ name: 'Research' }],
+        });
+      });
+
+      it('points a caller in a Scratch workspace to the scratch scope', async () => {
+        const { service, workspace } = withScratch();
+        workspace.projectId = undefined;
+
+        await expect(service.readAutomations({ terminalId: 'terminal-1' })).rejects.toMatchObject({
+          code: 'PROJECT_CONTEXT_REQUIRED',
+          message: expect.stringContaining('--scope scratch'),
+        });
+      });
+
+      it('refuses a branch to start from, since a Scratch folder has none', async () => {
+        const { service, automationDeps } = withScratch();
+
+        await expect(
+          service.proposeAutomations(
+            { cwd: '/nowhere' },
+            {
+              automations: [
+                {
+                  name: 'Branchy',
+                  prompt: 'Do it',
+                  target: { kind: 'local' },
+                  presetId: 'preset-1',
+                  startBranch: 'main',
+                  schedule: { cron: '0 9 * * *' },
+                },
+              ],
+            },
+            undefined,
+            'scratch'
+          )
+        ).rejects.toMatchObject({ code: 'INVALID_AUTOMATION' });
+        expect(automationDeps.save).not.toHaveBeenCalled();
+      });
+    });
+
     it('changes nothing when the automations changed while the user decided', async () => {
       const { service, approve, automationDeps, getAutomations, setAutomations } = withHost();
       approve.mockImplementation(async () => {
