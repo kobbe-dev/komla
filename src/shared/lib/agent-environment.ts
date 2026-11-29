@@ -19,37 +19,56 @@ interface AgentLaunchDefaultsConfig {
 
 export type AgentLaunchPlacement =
   | { environment?: DesiredWorkspaceEnvironment }
-  /** The pinned host isn't set up yet; the launch must not start anywhere else. */
-  | { unreadyHostId: string };
+  /**
+   * The chosen host isn't set up yet; the launch must not start anywhere else. `project` says
+   * the project's settings chose it, not the pin.
+   */
+  | { unreadyHostId: string; project?: true };
 
 /**
- * Placement for a workspace an agent launches. The SSH host pin applies only to
- * worktree launches from a non-SSH source; otherwise the source workspace's SSH
- * location decides. A pinned mode may start anywhere, so a pinned host that isn't
- * ready is reported rather than skipped, which could start that mode on this computer.
- * Any other launch starts on this computer, where the calling agent runs, never
- * wherever New Workspace last started one, which may be an SSH host the project isn't on.
+ * Placement for a workspace an agent launches. An agent on this computer starts a worktree
+ * where its project says, else on the pinned SSH host, else here; folders always start here.
+ * An SSH source's own location decides for it, whatever the project or pin says. A pinned mode
+ * may start anywhere, so a chosen host that isn't ready is reported rather than skipped, which
+ * could start that mode on this computer. A launch never goes wherever New Workspace last
+ * started one, which may be an SSH host the project isn't on.
  */
 export function agentLaunchWorkspacePlacement(
   config: AgentLaunchDefaultsConfig,
-  target: { mode: 'worktree' | 'directory'; sourceIsSsh: boolean },
+  target: {
+    mode: 'worktree' | 'directory';
+    sourceIsSsh: boolean;
+    /** Where the project's settings start its workspaces, over the pin. */
+    projectEnvironment?: DesiredWorkspaceEnvironment;
+  },
   isSshHostReady: (hostId: string) => boolean
 ): AgentLaunchPlacement {
-  const hostId = config.agentLaunchDefaultSshHostId;
-  if (hostId && target.mode === 'worktree' && !target.sourceIsSsh) {
-    return isSshHostReady(hostId)
-      ? { environment: { kind: 'ssh', hostId } }
-      : { unreadyHostId: hostId };
+  if (target.sourceIsSsh) return {};
+  const pinnedHostId = config.agentLaunchDefaultSshHostId;
+  const chosen =
+    target.projectEnvironment ??
+    (pinnedHostId ? { kind: 'ssh' as const, hostId: pinnedHostId } : undefined);
+  if (chosen?.kind === 'ssh' && target.mode === 'worktree') {
+    if (isSshHostReady(chosen.hostId)) return { environment: chosen };
+    return target.projectEnvironment
+      ? { unreadyHostId: chosen.hostId, project: true }
+      : { unreadyHostId: chosen.hostId };
   }
-  return target.sourceIsSsh ? {} : { environment: { kind: 'local' } };
+  return { environment: { kind: 'local' } };
 }
 
 /**
- * Why a launch the pinned SSH host refused didn't start, naming the host as Settings does,
- * or saying it's gone when the pin names a host this computer doesn't have.
+ * Why a launch the chosen SSH host refused didn't start, naming the host as Settings does,
+ * or saying it's gone when the choice names a host this computer doesn't have. `project` is
+ * the project whose settings chose it, else the pin did.
  */
-export function unreadyPinnedHostMessage(host: { name: string } | undefined): string {
-  const where = 'Where agents here start workspaces in Settings → Integrations & MCP';
+export function unreadyPinnedHostMessage(
+  host: { name: string } | undefined,
+  project?: { name: string }
+): string {
+  const where = project
+    ? `Where agents here start workspaces in ${project.name}'s settings`
+    : 'Where agents here start workspaces in Settings → Integrations & MCP';
   return host
     ? `Agents start new workspaces on ${host.name}, which isn't set up yet. Finish setting it up, or change ${where}.`
     : `Agents start new workspaces on an SSH host that isn't in Komla any more. Change ${where}.`;

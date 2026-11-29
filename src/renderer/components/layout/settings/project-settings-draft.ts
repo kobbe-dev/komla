@@ -4,6 +4,7 @@ import type { SimpleAheadAction } from '../../../../shared/types';
 import type {
   AgentPlacement,
   BehindTargetAction,
+  DesiredWorkspaceEnvironment,
   Project,
   SetupStep,
   SshWorkspaceMode,
@@ -29,6 +30,8 @@ export interface ProjectDraft {
   autoOtherActionId: string;
   behindAction: BehindTargetAction | 'default';
   sshWorkspaceMode: SshWorkspaceMode | 'inherit';
+  /** Where agents on this computer start the project's workspaces; undefined follows Settings. */
+  agentLaunchEnvironment: DesiredWorkspaceEnvironment | undefined;
   keepSshSettingsInSync: boolean;
   setupSteps: SetupStep[];
   agentPlacement: AgentPlacement;
@@ -58,6 +61,9 @@ const GIT_FIELDS = [
   'sshWorkspaceMode',
   'keepSshSettingsInSync',
 ] as const;
+// Saved only when it changed, so a draft kept across an outside change, such as its host's
+// deletion clearing it, doesn't write the old choice back.
+const PLACEMENT_FIELDS = ['agentLaunchEnvironment'] as const;
 const SETUP_FIELDS = [
   'setupSteps',
   'agentPlacement',
@@ -145,6 +151,7 @@ export function projectToDraft(project: Project): ProjectDraft {
     ...aheadToDraft(project),
     behindAction: project.behindTargetAction ?? 'default',
     sshWorkspaceMode: project.sshWorkspaceMode ?? 'inherit',
+    agentLaunchEnvironment: project.agentLaunchEnvironment,
     keepSshSettingsInSync: !!project.keepSshSettingsInSync,
     setupSteps: project.setupSteps ? project.setupSteps.map((step) => ({ ...step })) : [],
     agentPlacement: normalizeAgentPlacement(project.agentPlacement),
@@ -164,7 +171,14 @@ function changed(
 
 export function isDraftChanged(draft: ProjectDraft, saved: ProjectDraft): boolean {
   return changed(
-    [...IDENTITY_FIELDS, ...AHEAD_FIELDS, ...GIT_FIELDS, ...SETUP_FIELDS, 'secretFiles'],
+    [
+      ...IDENTITY_FIELDS,
+      ...AHEAD_FIELDS,
+      ...GIT_FIELDS,
+      ...PLACEMENT_FIELDS,
+      ...SETUP_FIELDS,
+      'secretFiles',
+    ],
     draft,
     saved
   );
@@ -204,6 +218,9 @@ export function draftToUpdates(
   if (kind === 'directory') return updates;
   if (changed(AHEAD_FIELDS, draft, saved)) Object.assign(updates, aheadUpdates(draft));
   if (changed(GIT_FIELDS, draft, saved)) Object.assign(updates, gitUpdates(draft));
+  if (changed(PLACEMENT_FIELDS, draft, saved)) {
+    updates.agentLaunchEnvironment = draft.agentLaunchEnvironment;
+  }
   if (changed(SETUP_FIELDS, draft, saved)) {
     Object.assign(updates, {
       setupSteps: draft.setupSteps,

@@ -33,6 +33,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import { projectRepoPath } from '../../../../shared/lib/project-repo-path';
 
+import { FOLLOW_SETTINGS_PLACEMENT, PlacementPicker } from './AgentLaunchDefaultsCard';
 import { CommitButtonsCard } from './CommitButtonsCard';
 import {
   draftToUpdates,
@@ -50,7 +51,12 @@ import { TrashCleanupCard } from './TrashCleanupCard';
 import { WorkspaceSetupSection } from './WorkspaceSetupSection';
 
 import type { ProjectSection } from './project-settings-sections';
-import type { Project, SecretFilesStatus, SshWorkspaceMode } from '@/types';
+import type {
+  DesiredWorkspaceEnvironment,
+  Project,
+  SecretFilesStatus,
+  SshWorkspaceMode,
+} from '@/types';
 
 function DeleteProjectWarning({ project }: { project: Project }) {
   const count = useWorkspacesStore(
@@ -84,22 +90,78 @@ const SSH_MODE_DESCRIPTIONS: Record<SshWorkspaceMode | 'inherit', string> = {
     'Source syncs one way from each SSH workspace when Komla detects changes, and Terminal Commands run in a disposable local copy.',
 };
 
+/** Where agents on this computer start the project's workspaces, or Settings' choice. */
+function AgentLaunchPlacementRow({
+  environment,
+  onChange,
+}: {
+  environment: DesiredWorkspaceEnvironment | undefined;
+  onChange: (environment: DesiredWorkspaceEnvironment | undefined) => void;
+}) {
+  const hosts = useSshHostsStore((state) => state.hosts);
+  const readyHosts = useMemo(() => hosts.filter((host) => !host.setupPending), [hosts]);
+  const pinnedHostId = useConfigStore((s) => s.config?.agentLaunchDefaultSshHostId);
+  // Launches refuse a pinned host that isn't set up, so it isn't named as where they go.
+  const followed = pinnedHostId
+    ? (readyHosts.find((host) => host.id === pinnedHostId)?.name ?? 'Unavailable')
+    : 'This computer';
+  const value = !environment
+    ? FOLLOW_SETTINGS_PLACEMENT
+    : environment.kind === 'ssh'
+      ? `ssh:${environment.hostId}`
+      : '';
+  return (
+    <SettingsRow
+      label="Where agents here start workspaces"
+      description="Agents on an SSH host stay on it"
+    >
+      {({ controlId }) => (
+        <div className="w-56">
+          <PlacementPicker
+            id={controlId}
+            hosts={readyHosts}
+            value={value}
+            followSettings={`Settings (${followed})`}
+            onChange={(picked) =>
+              onChange(
+                picked === FOLLOW_SETTINGS_PLACEMENT
+                  ? undefined
+                  : picked.startsWith('ssh:')
+                    ? { kind: 'ssh', hostId: picked.slice('ssh:'.length) }
+                    : { kind: 'local' }
+              )
+            }
+          />
+        </div>
+      )}
+    </SettingsRow>
+  );
+}
+
 function SshCommandsCard({
   mode,
   onChange,
   keepInSync,
   onKeepInSyncChange,
+  agentLaunchEnvironment,
+  onAgentLaunchEnvironmentChange,
 }: {
   mode: SshWorkspaceMode | 'inherit';
   onChange: (mode: SshWorkspaceMode) => void;
   keepInSync: boolean;
   onKeepInSyncChange: (keepInSync: boolean) => void;
+  agentLaunchEnvironment: DesiredWorkspaceEnvironment | undefined;
+  onAgentLaunchEnvironmentChange: (environment: DesiredWorkspaceEnvironment | undefined) => void;
 }) {
   return (
     <SettingsCard
       title="SSH workspaces"
       description="Remote suits web, backend, CLI and library work, with port forwarding from the Browser pane. This computer suits desktop, mobile and other apps you test by hand."
     >
+      <AgentLaunchPlacementRow
+        environment={agentLaunchEnvironment}
+        onChange={onAgentLaunchEnvironmentChange}
+      />
       <SettingsRow
         label="Run Terminal Commands on"
         description={`${SSH_MODE_DESCRIPTIONS[mode]} Agents and Git always run on the remote machine.`}
@@ -360,12 +422,17 @@ export function ProjectSettingsPage({
             <ProjectFoldersCard project={project} />
             {(hasSshHosts ||
               saved.sshWorkspaceMode !== 'inherit' ||
+              saved.agentLaunchEnvironment ||
               saved.keepSshSettingsInSync) && (
               <SshCommandsCard
                 mode={draft.sshWorkspaceMode}
                 onChange={(sshWorkspaceMode) => update({ sshWorkspaceMode })}
                 keepInSync={draft.keepSshSettingsInSync}
                 onKeepInSyncChange={(keepSshSettingsInSync) => update({ keepSshSettingsInSync })}
+                agentLaunchEnvironment={draft.agentLaunchEnvironment}
+                onAgentLaunchEnvironmentChange={(agentLaunchEnvironment) =>
+                  update({ agentLaunchEnvironment })
+                }
               />
             )}
             {dangerZone}

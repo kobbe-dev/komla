@@ -191,6 +191,8 @@ export function registerConfigHandlers(): void {
       const result = await workspaceService.deleteSshHost(hostId, options);
       await sshPortForwardService.stopHostPortForwards(hostId);
       broadcastSshHostsChanged();
+      // Projects that chose the host follow Settings again, so the pinned host takes them.
+      remoteControlHostAccessService.agentTokensChanged();
       return result;
     }
   );

@@ -245,6 +245,81 @@ describe('ProjectSettingsPage', () => {
     );
   });
 
+  it("picks where agents on this computer start the project's workspaces, over Settings", async () => {
+    const user = userEvent.setup();
+    useSshHostsStore.setState({
+      hasLoaded: true,
+      hosts: [
+        { id: 'pinned', name: 'Pinned box' },
+        { id: 'web', name: 'Web box' },
+        { id: 'new', name: 'New box', setupPending: true },
+      ] as never,
+    });
+    useConfigStore.setState({ config: { agentLaunchDefaultSshHostId: 'pinned' } as never });
+    renderPage();
+
+    const picker = screen.getByRole('button', { name: 'Where agents here start workspaces' });
+    expect(picker).toHaveTextContent('Settings (Pinned box)');
+    picker.focus();
+    await user.keyboard('{Enter}');
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      'Settings (Pinned box)',
+      'This computer',
+      'Pinned box',
+      'Web box',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: 'Web box' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.updateProject).toHaveBeenCalledWith(
+      project.id,
+      expect.objectContaining({ agentLaunchEnvironment: { kind: 'ssh', hostId: 'web' } })
+    );
+  });
+
+  // A host deleted while the page has edits clears the project's choice; saving keeps it cleared.
+  it("saves other changes without writing back where agents start the project's workspaces", async () => {
+    const user = userEvent.setup();
+    useSshHostsStore.setState({ hasLoaded: true, hosts: [{ id: 'web', name: 'Web box' }] as never });
+    renderPage({ ...project, agentLaunchEnvironment: { kind: 'ssh', hostId: 'web' } });
+
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    const updates = mocks.updateProject.mock.calls[0][1];
+    expect(updates).toHaveProperty('keepSshSettingsInSync', true);
+    expect(updates).not.toHaveProperty('agentLaunchEnvironment');
+  });
+
+  it('says a pinned host still being set up is unavailable, not where agents start', () => {
+    useSshHostsStore.setState({
+      hasLoaded: true,
+      hosts: [{ id: 'new', name: 'New box', setupPending: true }, { id: 'web', name: 'Web box' }] as never,
+    });
+    useConfigStore.setState({ config: { agentLaunchDefaultSshHostId: 'new' } as never });
+    renderPage();
+
+    expect(
+      screen.getByRole('button', { name: 'Where agents here start workspaces' })
+    ).toHaveTextContent('Settings (Unavailable)');
+  });
+
+  it('goes back to following Settings, clearing the project\'s own choice', async () => {
+    const user = userEvent.setup();
+    useSshHostsStore.setState({ hasLoaded: true, hosts: [{ id: 'web', name: 'Web box' }] as never });
+    renderPage({ ...project, agentLaunchEnvironment: { kind: 'local' } });
+
+    const picker = screen.getByRole('button', { name: 'Where agents here start workspaces' });
+    expect(picker).toHaveTextContent('This computer');
+    picker.focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Settings (This computer)' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    const updates = mocks.updateProject.mock.calls[0][1];
+    expect(updates).toHaveProperty('agentLaunchEnvironment', undefined);
+  });
+
   it('leaves out the SSH settings when there are no SSH hosts', () => {
     useSshHostsStore.setState({ hasLoaded: true, hosts: [] });
     renderPage();

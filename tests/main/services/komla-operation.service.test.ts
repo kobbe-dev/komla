@@ -1504,17 +1504,85 @@ describe('KomlaOperationService', () => {
     }
   });
 
+  it("starts a launch from this computer where the project's settings say, over the pin", async () => {
+    const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-new' });
+    let projectEnvironment: { kind: 'local' } | { kind: 'ssh'; hostId: string } | undefined;
+    let ready = true;
+    const project = () => ({
+      id: 'project-a',
+      name: 'Project A',
+      kind: 'git' as const,
+      ...(projectEnvironment ? { agentLaunchEnvironment: projectEnvironment } : {}),
+    });
+    const service = new KomlaOperationService(
+      createDependencies({
+        getConfig: () => ({ agentLaunchDefaultSshHostId: 'pinned' }),
+        findWorkspaceByTerminalId: () => ({
+          id: 'workspace-a',
+          projectId: 'project-a',
+          backend: { kind: 'local' },
+        }),
+        getProject: () => project(),
+        listSshHosts: () => [{ id: 'web-box', name: 'Web box' }],
+        isSshHostReady: () => ready,
+        createWorkspace,
+      })
+    );
+    const launch = () =>
+      service.execute(
+        { terminalId: 'terminal-1' },
+        { type: 'agent.launch', destination: 'workspace' }
+      );
+    const presetsEnvironment = async () =>
+      (await service.execute({ terminalId: 'terminal-1' }, { type: 'agent.presets' }))
+        .presets[0]?.environment;
+
+    projectEnvironment = { kind: 'ssh', hostId: 'web-box' };
+    await launch();
+    expect(createWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ environment: { kind: 'ssh', hostId: 'web-box' } })
+    );
+
+    projectEnvironment = { kind: 'local' };
+    await launch();
+    expect(createWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ environment: { kind: 'local' } })
+    );
+
+    projectEnvironment = undefined;
+    await launch();
+    expect(createWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ environment: { kind: 'ssh', hostId: 'pinned' } })
+    );
+
+    // A host the project chose that isn't set up refuses, pointing at the project's settings.
+    projectEnvironment = { kind: 'ssh', hostId: 'web-box' };
+    ready = false;
+    await expect(launch()).rejects.toMatchObject({
+      code: 'SSH_HOST_NOT_READY',
+      message:
+        "Agents start new workspaces on Web box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Project A's settings.",
+    });
+    expect(createWorkspace).toHaveBeenCalledTimes(3);
+  });
+
   it('lists presets with where a launch from the caller would start', async () => {
     let backend:
       | { kind: 'local' }
       | { kind: 'ssh'; hostId: string; gitUrl?: string; scratch?: boolean } = { kind: 'local' };
     let projectId: string | null = 'project-a';
     let kind: 'git' | 'directory' = 'git';
+    let projectEnvironment: { kind: 'local' } | undefined;
     let config: { agentLaunchDefaultSshHostId?: string } = {};
     const service = new KomlaOperationService(
       createDependencies({
         getConfig: () => config,
-        getProject: (id) => ({ id, name: 'Project A', kind }),
+        getProject: (id) => ({
+          id,
+          name: 'Project A',
+          kind,
+          ...(projectEnvironment ? { agentLaunchEnvironment: projectEnvironment } : {}),
+        }),
         findWorkspaceByTerminalId: () => ({ id: 'workspace-a', projectId, backend }),
         listPresets: () => [
           {
@@ -1544,10 +1612,50 @@ describe('KomlaOperationService', () => {
     kind = 'git';
     backend = { kind: 'ssh', hostId: 'box' };
     expect(await environment()).toEqual({ kind: 'ssh', hostId: 'box' });
+    // The project's own choice wins over the pin for agents on this computer.
+    backend = { kind: 'local' };
+    projectEnvironment = { kind: 'local' };
+    expect(await environment()).toEqual({ kind: 'local' });
+    projectEnvironment = undefined;
     // A Scratch folder on a host is no launch source, so the pin decides.
     projectId = null;
+    backend = { kind: 'ssh', hostId: 'box' };
     backend = { kind: 'ssh', hostId: 'box', gitUrl: 'git@example/a.git', scratch: true };
     expect(await environment()).toEqual({ kind: 'ssh', hostId: 'pinned' });
+  });
+
+  // As the launch does, from a project's folder outside every workspace.
+  it("reports where a project's folder starts a launch", async () => {
+    const project = {
+      id: 'project-a',
+      name: 'Project A',
+      kind: 'git' as const,
+      agentLaunchEnvironment: { kind: 'local' as const },
+    };
+    const service = new KomlaOperationService(
+      createDependencies({
+        getConfig: () => ({ agentLaunchDefaultSshHostId: 'pinned' }),
+        listProjects: () => [project],
+        getProject: () => project,
+        resolveProjectByCwd: () => ({ project }),
+        listPresets: () => [
+          {
+            id: 'codex',
+            name: 'Codex',
+            openCommand: 'codex',
+            continueCommand: 'codex resume',
+            promptCommand: 'codex {{prompt}}',
+            launchModes: [],
+            isBuiltin: true,
+          },
+        ],
+        getActivePresets: () => [{ presetId: 'codex', lastUsedAt: 100 }],
+      })
+    );
+
+    const result = await service.execute({ cwd: '/repos/a' }, { type: 'agent.presets' });
+
+    expect(result.presets[0].environment).toEqual({ kind: 'local' });
   });
 
   it('starts a launch from a cwd several synced copies share on this computer', async () => {

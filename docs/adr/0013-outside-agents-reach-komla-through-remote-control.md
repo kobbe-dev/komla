@@ -70,7 +70,8 @@ route is only another adapter.
   server (ADR 0005) answers `/remote/mcp` on its own Tailscale Serve port with the same four tools;
   the desktop's tests hold the host's tool list to its own. The desktop writes each live token's
   hash, projects and expiry, never its label or the token, into that host's `trust.json`, and
-  into no other host's, and writes what Outside Agents may start there into `launch.json`: each
+  into no other host's. A project whose own settings start agents on this computer or another
+  host is left out, so the host never starts it where the desktop wouldn't. It also writes what Outside Agents may start there into `launch.json`: each
   agent's modes that agents may start where the host is, isolated or not, and the agent and mode
   pinned for agent launches, worked out by the rules the desktop's operations use, so the host
   doesn't keep its own copy of them. The host sees a token's projects by their folders on it,

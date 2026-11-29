@@ -177,10 +177,11 @@ leaving it out lists the projects (`PROJECT_REQUIRED`). So does a directory that
 different projects share, unless only one of those projects has a terminal running there, or that
 several SSH workspaces without a project share, unless only one of them does (`PROJECT_AMBIGUOUS`).
 A launch in an SSH workspace's own project starts beside it on its host, also from its Local copy.
-Any other workspace launch starts on the device it ran on: an SSH host, or this computer, where an
-SSH host Where agents here start workspaces pins takes Git projects instead. It never goes wherever New Workspace
-last started one. Each preset `komla agent presets` lists names, as its `environment`, where a
-launch in the calling workspace's project starts. A
+Any other workspace launch starts on the device it ran on: an SSH host, or this computer. From this
+computer, a Git project starts where its own settings' Where agents here start workspaces says,
+else on the SSH host Settings' one pins, else here. It never goes wherever New Workspace last
+started one. Each preset `komla agent presets` lists names, as its `environment`, where a launch
+in the calling workspace's project starts. A chosen or
 pinned host that isn't set up yet, or no longer exists, refuses worktree launches from this
 computer (`SSH_HOST_NOT_READY`) rather than starting them here, since agents may start the pinned
 mode anywhere. On an SSH host, a launch from outside its workspaces, such as `ssh host

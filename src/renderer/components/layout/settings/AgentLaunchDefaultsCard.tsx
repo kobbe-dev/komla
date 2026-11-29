@@ -1,4 +1,4 @@
-import { Check, Cloud, Desktop, Warning, type Icon } from '@phosphor-icons/react';
+import { Check, Cloud, Desktop, GearSix, Warning, type Icon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
@@ -240,19 +240,31 @@ function LaunchModePicker({
   );
 }
 
-/** Where agents on this computer start workspaces: `''` for here, or `ssh:<host id>`. */
-function PlacementPicker({
+/** The value of `PlacementPicker`'s option that follows Settings. */
+export const FOLLOW_SETTINGS_PLACEMENT = 'settings';
+
+/**
+ * Where agents on this computer start workspaces: `''` for here, or `ssh:<host id>`. With
+ * `followSettings`, the label of a first option, `FOLLOW_SETTINGS_PLACEMENT`, that follows
+ * Settings, as a project's own choice can.
+ */
+export function PlacementPicker({
   id,
   hosts,
   value,
   onChange,
+  followSettings,
 }: {
   id: string;
   hosts: SshHost[];
   value: string;
   onChange: (value: string) => void;
+  followSettings?: string;
 }) {
   const options: Array<{ value: string; label: string; Icon: Icon; note?: string }> = [
+    ...(followSettings !== undefined
+      ? [{ value: FOLLOW_SETTINGS_PLACEMENT, label: followSettings, Icon: GearSix }]
+      : []),
     { value: '', label: 'This computer', Icon: Desktop },
     ...hosts.map((host) => ({
       value: `ssh:${host.id}`,

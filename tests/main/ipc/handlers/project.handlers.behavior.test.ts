@@ -28,6 +28,8 @@ const mockProjectService = {
   markIconPromptAsked: vi.fn(),
 };
 
+const mockRemoteControlHostAccessService = { agentTokensChanged: vi.fn() };
+
 const mockWorkspaceService = {
   get: vi.fn(),
   propagateProjectBaseBranch: vi.fn(),
@@ -103,6 +105,9 @@ const { mockClearProjectData } = vi.hoisted(() => ({
 vi.mock('../../../../src/main/services/recent-folders.service', () => ({
   recordOpenedFolder: vi.fn(),
   refreshRecentFolders: vi.fn(async () => ['/notes']),
+}));
+vi.mock('../../../../src/main/services/remote-control-host-access.service', () => ({
+  remoteControlHostAccessService: mockRemoteControlHostAccessService,
 }));
 vi.mock('../../../../src/main/services/dev-preview.service', () => ({
   devPreviewService: { clearProjectData: mockClearProjectData },
@@ -522,6 +527,17 @@ describe('project IPC behavior', () => {
 
       expect(mockProjectService.update).toHaveBeenCalledWith('p1', { baseBranch: 'main' });
       expect(mockWorkspaceService.propagateProjectBaseBranch).toHaveBeenCalledWith('p1');
+    });
+
+    // The pinned host takes a token's projects only while agents start them there.
+    it("refreshes hosts' Agent Tokens when where agents start the project changes", async () => {
+      const ipcMain = await setup();
+
+      await ipcMain._invoke('project:update', 'p1', { name: 'Renamed' });
+      expect(mockRemoteControlHostAccessService.agentTokensChanged).not.toHaveBeenCalled();
+
+      await ipcMain._invoke('project:update', 'p1', { agentLaunchEnvironment: { kind: 'local' } });
+      expect(mockRemoteControlHostAccessService.agentTokensChanged).toHaveBeenCalledOnce();
     });
 
     it('does not propagate when baseBranch is not in updates', async () => {

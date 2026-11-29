@@ -508,6 +508,7 @@ export class WorkspaceLifecycle {
     if (configService.get().agentLaunchDefaultSshHostId === hostId) {
       configService.update({ agentLaunchDefaultSshHostId: undefined });
     }
+    projectService.clearSshHostReferences(hostId);
     const syncDisabledHostIds = configService.get().workspaceSyncDisabledHostIds;
     if (syncDisabledHostIds?.includes(hostId)) {
       configService.update({

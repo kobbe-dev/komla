@@ -65,4 +65,59 @@ describe('agent launch placement', () => {
       agentLaunchWorkspacePlacement(pinned, { ...worktree, mode: 'directory' }, () => true)
     ).toEqual({ environment: { kind: 'local' } });
   });
+
+  describe('with a project of its own choice', () => {
+    const projectHost = { kind: 'ssh' as const, hostId: 'project-box' };
+
+    it("starts the project's worktrees on its SSH host, over the pin", () => {
+      expect(
+        agentLaunchWorkspacePlacement(
+          pinned,
+          { ...worktree, projectEnvironment: projectHost },
+          () => true
+        )
+      ).toEqual({ environment: projectHost });
+    });
+
+    it('starts them on this computer when the project says so, over the pin', () => {
+      expect(
+        agentLaunchWorkspacePlacement(
+          pinned,
+          { ...worktree, projectEnvironment: { kind: 'local' } },
+          () => true
+        )
+      ).toEqual({ environment: { kind: 'local' } });
+    });
+
+    it("names the project's SSH host when it isn't ready rather than starting elsewhere", () => {
+      expect(
+        agentLaunchWorkspacePlacement(
+          {},
+          { ...worktree, projectEnvironment: projectHost },
+          (hostId) => hostId !== 'project-box'
+        )
+      ).toEqual({ unreadyHostId: 'project-box', project: true });
+    });
+
+    // Agents on an SSH host start beside themselves, whatever the project says.
+    it('leaves an SSH source to its own host', () => {
+      expect(
+        agentLaunchWorkspacePlacement(
+          {},
+          { ...worktree, sourceIsSsh: true, projectEnvironment: { kind: 'local' } },
+          () => true
+        )
+      ).toEqual({});
+    });
+
+    it('keeps folders on this computer', () => {
+      expect(
+        agentLaunchWorkspacePlacement(
+          {},
+          { ...worktree, mode: 'directory', projectEnvironment: projectHost },
+          () => true
+        )
+      ).toEqual({ environment: { kind: 'local' } });
+    });
+  });
 });

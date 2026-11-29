@@ -98,6 +98,26 @@ describe('RemoteAgentTokensCard', () => {
     expect(await screen.findByText(STUCK)).toBeTruthy();
   });
 
+  it("doesn't warn when a token's project starts its workspaces on an SSH host of its own", async () => {
+    const STUCK = /can't start workspaces until you pick an SSH host/;
+    mockConfig.agentLaunchDefaultSshHostId = undefined;
+    mockProjects.list = [
+      { id: 'web', name: 'Web', agentLaunchEnvironment: { kind: 'ssh', hostId: 'web-box' } },
+      { id: 'api', name: 'API' },
+    ];
+    installApi([token]);
+    const first = card();
+    expect(await screen.findByText('Grok bot')).toBeTruthy();
+    expect(screen.queryByText(STUCK)).toBeNull();
+    first.unmount();
+
+    // A project that keeps its workspaces on this computer doesn't count, even with a pin.
+    mockConfig.agentLaunchDefaultSshHostId = 'box';
+    mockProjects.list = [{ id: 'web', name: 'Web', agentLaunchEnvironment: { kind: 'local' } }];
+    card();
+    expect(await screen.findByText(STUCK)).toBeTruthy();
+  });
+
   it('offers to add an agent while remote control is on, even before any token exists', async () => {
     const { api } = installApi([]);
 
