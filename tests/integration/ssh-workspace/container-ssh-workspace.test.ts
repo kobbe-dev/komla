@@ -461,6 +461,8 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
       hostId: target.host.id,
       remoteDirectory: `${target.resolvedBasePath}/scratch/real-ssh-scratch`,
       scratch: true,
+      // The host's companion trusted the new folder for Claude Code and Copilot.
+      trusted: true,
     });
     await container.exec([
       'sh',
