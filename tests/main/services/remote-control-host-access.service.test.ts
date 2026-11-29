@@ -19,6 +19,9 @@ vi.mock('../../../src/main/services/config.service', () => ({
 vi.mock('../../../src/main/services/paired-device-registry.service', () => ({
   pairedDeviceRegistryService: { list: vi.fn(() => []), onChange: vi.fn(() => () => {}) },
 }));
+vi.mock('../../../src/main/services/project.service', () => ({
+  projectService: { list: vi.fn(() => []) },
+}));
 vi.mock('../../../src/main/services/remote-companion.service', () => ({
   remoteCompanionService: { ensureInstalled: vi.fn() },
 }));
@@ -42,6 +45,7 @@ import {
   credentialSpkiFromCose,
   phoneServerKey,
   phoneServerPort,
+  pinnedHostShares,
   RemoteControlHostAccessService,
 } from '../../../src/main/services/remote-control-host-access.service';
 
@@ -106,6 +110,31 @@ function syncOutput(serve: unknown = {}, extra = ''): string {
     JSON.stringify(serve),
   ].join('\n');
 }
+
+describe('pinnedHostShares', () => {
+  const token = (id: string, projectIds: string[]) => ({
+    id,
+    tokenHash: `hash-${id}`,
+    projectIds,
+    expiresAt: 1,
+  });
+
+  // Outside agents reaching the pinned host would otherwise start these projects there.
+  it('leaves out projects whose own settings start agents elsewhere', () => {
+    const shares = pinnedHostShares(
+      [token('a', ['follows', 'here', 'other', 'pinned']), token('b', ['here'])],
+      [
+        { id: 'follows' },
+        { id: 'here', agentLaunchEnvironment: { kind: 'local' } },
+        { id: 'other', agentLaunchEnvironment: { kind: 'ssh', hostId: 'host-2' } },
+        { id: 'pinned', agentLaunchEnvironment: { kind: 'ssh', hostId: 'host-1' } },
+      ],
+      'host-1'
+    );
+
+    expect(shares).toEqual([token('a', ['follows', 'pinned'])]);
+  });
+});
 
 describe('phone access trust', () => {
   it('converts an ES256 passkey to the SPKI the host verifies with', async () => {

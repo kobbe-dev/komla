@@ -292,6 +292,13 @@ const PROJECT_SEARCH_INDEX: readonly ProjectSearchEntry[] = [
     ),
   ]),
   { ...card('SSH workspaces', 'remote local copy rsync'), only: 'ssh' },
+  {
+    kind: 'row',
+    label: 'Where agents here start workspaces',
+    card: 'SSH workspaces',
+    only: 'ssh',
+    keywords: 'agent launch ssh host this computer',
+  },
   { kind: 'row', label: 'Run Terminal Commands on', card: 'SSH workspaces', only: 'ssh' },
   card('Danger zone'),
   ...rows('Danger zone', 'Delete project'),

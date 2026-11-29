@@ -22,6 +22,8 @@ import {
 
 import { SettingsCard } from './SettingsCard';
 
+import type { Project } from '@/types';
+
 const DAY_MS = 24 * 60 * 60_000;
 const DEFAULT_LIFETIME = '30';
 const NEVER = 'never';
@@ -104,9 +106,12 @@ export function RemoteAgentTokensCard({
 
   // Turning remote control off ends every token, so there is nothing to show then.
   if (!remoteOn && tokens.length === 0) return null;
-  // Agents start on this computer until Where agents here start workspaces names an SSH host, so an SSH-only
-  // token could start nothing.
-  const sshOnlyStuck = !agentSshHostId && tokens.some((token) => token.sshOnly);
+  // Outside agents start on this computer unless a project or the pin names an SSH host, so an
+  // SSH-only token could start nothing in projects that don't.
+  const sshOnlyStuck = tokens.some(
+    (token) =>
+      token.sshOnly && !token.projectIds.some((id) => startsOnSshHost(projects, id, agentSshHostId))
+  );
 
   const projectNames = (ids: string[]) =>
     ids.map((id) => projects.find((project) => project.id === id)?.name ?? 'Removed project');
@@ -273,11 +278,23 @@ function AddressRow({
   );
 }
 
+/** Whether outside agents start the project's workspaces on an SSH host: its own choice, else the pin. */
+function startsOnSshHost(
+  projects: Project[],
+  projectId: string,
+  pinnedHostId: string | undefined
+): boolean {
+  const project = projects.find((candidate) => candidate.id === projectId);
+  if (!project) return false;
+  const environment = project.agentLaunchEnvironment;
+  return environment ? environment.kind === 'ssh' : Boolean(pinnedHostId);
+}
+
 function SshHostNeededWarning() {
   return (
     <p className="text-ui text-warning">
       Agents limited to SSH hosts can't start workspaces until you pick an SSH host under Where
-      agents here start workspaces in Settings › Integrations & MCP.
+      agents here start workspaces in Settings › Integrations & MCP, or in their projects' settings.
     </p>
   );
 }
@@ -429,7 +446,10 @@ function AgentTokenForm({
           </Select>
         </div>
       </div>
-      {sshOnly && !agentSshHostId && <SshHostNeededWarning />}
+      {sshOnly &&
+        !(chosenProjectIds.length > 0
+          ? chosenProjectIds.some((id) => startsOnSshHost(projects, id, agentSshHostId))
+          : agentSshHostId) && <SshHostNeededWarning />}
       {lifetime === NEVER && (
         <p className="text-ui text-warning">
           Anyone who copies this token can start agents in these projects until you revoke it.

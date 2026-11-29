@@ -24,6 +24,8 @@ const mockProjectService = {
   clearLaunchModeReferences: vi.fn(),
 };
 
+const mockRemoteControlHostAccessService = { agentTokensChanged: vi.fn() };
+
 const mockWorkspaceService = {
   propagateProjectBaseBranch: vi.fn(),
   assignSshWorkspaceProjects: vi.fn().mockResolvedValue(undefined),
@@ -56,6 +58,9 @@ const mockRecordOpenedFolder = vi.fn();
 vi.mock('../../../../src/main/services/recent-folders.service', () => ({
   recordOpenedFolder: mockRecordOpenedFolder,
   refreshRecentFolders: vi.fn(),
+}));
+vi.mock('../../../../src/main/services/remote-control-host-access.service', () => ({
+  remoteControlHostAccessService: mockRemoteControlHostAccessService,
 }));
 vi.mock('../../../../src/main/services/dev-preview.service', () => ({
   devPreviewService: { clearProjectData: vi.fn(async () => undefined) },

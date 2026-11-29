@@ -317,7 +317,10 @@ function searchableProjects(projects: Project[], hasSshHosts: boolean): Settings
     name: project.name,
     isGit: project.kind !== 'directory',
     showsSsh:
-      project.kind !== 'directory' && (hasSshHosts || project.sshWorkspaceMode !== undefined),
+      project.kind !== 'directory' &&
+      (hasSshHosts ||
+        project.sshWorkspaceMode !== undefined ||
+        project.agentLaunchEnvironment !== undefined),
   }));
 }
 

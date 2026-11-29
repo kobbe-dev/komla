@@ -262,6 +262,29 @@ describe('a caller kept off this computer', () => {
     expect(createWorkspace).not.toHaveBeenCalled();
   });
 
+  // Settings already pins a host, so pointing there would change nothing.
+  it('names the project settings that keep a launch on this computer', async () => {
+    const withLocal = projects.map((project) =>
+      project.id === 'web' ? { ...project, agentLaunchEnvironment: { kind: 'local' as const } } : project
+    );
+    const { instance } = service({
+      listProjects: () => withLocal,
+      getProject: (id) => withLocal.find((project) => project.id === id),
+      getConfig: () => ({ agentLaunchDefaultSshHostId: 'box' }),
+      listSshHosts: () => [{ id: 'box', name: 'Box' }],
+    });
+
+    await expect(
+      instance.execute(
+        { sshOnly: true },
+        { type: 'agent.launch', destination: 'workspace', project: 'Web' }
+      )
+    ).rejects.toMatchObject({
+      code: 'SSH_HOSTS_ONLY',
+      message: expect.stringContaining("Where agents here start workspaces in Web's settings"),
+    });
+  });
+
   it('starts one that goes to an SSH host', async () => {
     const { instance, createWorkspace } = service({
       getConfig: () => ({ agentLaunchDefaultSshHostId: 'box' }),

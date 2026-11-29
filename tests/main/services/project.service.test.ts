@@ -483,6 +483,98 @@ describe('ProjectService', () => {
     expect(saved.projects[0].setupSteps[0].agent).toEqual({});
   });
 
+  it('starts projects on a deleted SSH host where Settings says again', async () => {
+    vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
+    const base = {
+      repositoryPath: '/repo/p',
+      defaultBranchPrefix: '',
+      createdAt: 1234567890,
+      managed: false,
+    };
+    vfs.mock.writeFileSync(
+      '/mock/home/.komla/settings/projects.json',
+      JSON.stringify({
+        _version: 1,
+        projects: [
+          {
+            ...base,
+            id: 'on-gone',
+            name: 'On gone',
+            order: 0,
+            agentLaunchEnvironment: { kind: 'ssh', hostId: 'gone' },
+          },
+          {
+            ...base,
+            id: 'on-other',
+            name: 'On other',
+            order: 1,
+            agentLaunchEnvironment: { kind: 'ssh', hostId: 'other' },
+          },
+          {
+            ...base,
+            id: 'here',
+            name: 'Here',
+            order: 2,
+            agentLaunchEnvironment: { kind: 'local' },
+          },
+        ],
+      })
+    );
+
+    const { projectService } = await import('../../../src/main/services/project.service');
+    projectService.clearSshHostReferences('gone');
+
+    expect(projectService.get('on-gone')).not.toHaveProperty('agentLaunchEnvironment');
+    expect(projectService.get('on-other')?.agentLaunchEnvironment).toEqual({
+      kind: 'ssh',
+      hostId: 'other',
+    });
+    expect(projectService.get('here')?.agentLaunchEnvironment).toEqual({ kind: 'local' });
+    const saved = JSON.parse(
+      vfs.mock.readFileSync('/mock/home/.komla/settings/projects.json', 'utf-8')
+    );
+    expect(saved.projects[0]).not.toHaveProperty('agentLaunchEnvironment');
+  });
+
+  it('keeps a project whose agent placement is malformed, without the placement', async () => {
+    vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
+    vfs.mock.writeFileSync(
+      '/mock/home/.komla/settings/projects.json',
+      JSON.stringify({
+        _version: 1,
+        projects: [
+          {
+            id: 'project-1',
+            name: 'Project',
+            repositoryPath: '/repo/p',
+            defaultBranchPrefix: '',
+            createdAt: 1234567890,
+            order: 0,
+            managed: false,
+            agentLaunchEnvironment: { kind: 'ssh' },
+          },
+          {
+            id: 'project-2',
+            name: 'Project 2',
+            repositoryPath: '/repo/q',
+            defaultBranchPrefix: '',
+            createdAt: 1234567890,
+            order: 1,
+            managed: false,
+            agentLaunchEnvironment: { kind: 'ssh', hostId: ' ' },
+          },
+        ],
+      })
+    );
+
+    const { projectService } = await import('../../../src/main/services/project.service');
+
+    expect(projectService.get('project-1')).toBeDefined();
+    expect(projectService.get('project-1')).not.toHaveProperty('agentLaunchEnvironment');
+    expect(projectService.get('project-2')).toBeDefined();
+    expect(projectService.get('project-2')).not.toHaveProperty('agentLaunchEnvironment');
+  });
+
   it('loads a project whose setup steps open a browser and a note', async () => {
     vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
     const steps = [

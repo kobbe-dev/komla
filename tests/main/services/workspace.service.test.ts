@@ -296,6 +296,7 @@ const mockProjectService = {
   isFolderTrustWatchDone: vi.fn(() => false),
   markFolderTrustWatchDone: vi.fn(),
   findOrCreateDirectoryProject: vi.fn(findOrCreateFolderProject),
+  clearSshHostReferences: vi.fn(),
 };
 vi.mock('../../../src/main/services/project.service', () => ({
   projectService: mockProjectService,
@@ -15452,6 +15453,7 @@ describe('WorkspaceService', () => {
       expect(mockConfigService.update).toHaveBeenCalledWith({
         agentLaunchDefaultSshHostId: undefined,
       });
+      expect(mockProjectService.clearSshHostReferences).toHaveBeenCalledWith('ssh-dev');
     });
 
     it('keeps SSH host and workspace records when requested remote cleanup fails', async () => {

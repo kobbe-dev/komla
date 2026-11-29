@@ -408,6 +408,7 @@ const projectUpdateSchema = z
     aheadTargetActionId: z.string().optional(),
     behindTargetAction: behindTargetActionSchema.optional(),
     sshWorkspaceMode: z.enum(['remote', 'local-copy-actions']).optional(),
+    agentLaunchEnvironment: workspaceEnvironmentSchema.optional(),
     keepSshSettingsInSync: z.boolean().optional(),
     ...autoModeFields,
   })

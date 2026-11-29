@@ -27,6 +27,7 @@ import {
 } from '../../services/project-icon.service';
 import { projectService, Project } from '../../services/project.service';
 import { recordOpenedFolder, refreshRecentFolders } from '../../services/recent-folders.service';
+import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
 import { secretFileStore } from '../../services/secret-files.service';
 import { sshProjectSync } from '../../services/ssh-project-sync.service';
 import { workspaceService } from '../../services/workspace.service';
@@ -134,6 +135,10 @@ export function registerProjectHandlers(): void {
     // When baseBranch changes, propagate to all workspaces in the project
     if ('baseBranch' in updates) {
       workspaceService.propagateProjectBaseBranch(id);
+    }
+    if ('agentLaunchEnvironment' in updates) {
+      // The pinned host takes a token's projects only while agents start them there.
+      remoteControlHostAccessService.agentTokensChanged();
     }
     return project;
   });

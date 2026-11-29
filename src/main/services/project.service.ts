@@ -129,6 +129,17 @@ function stripUtf8Bom(data: string): string {
   return data.charCodeAt(0) === 0xfeff ? data.slice(1) : data;
 }
 
+function isWorkspaceEnvironment(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const environment = value as Record<string, unknown>;
+  return (
+    environment['kind'] === 'local' ||
+    (environment['kind'] === 'ssh' &&
+      typeof environment['hostId'] === 'string' &&
+      environment['hostId'].trim() !== '')
+  );
+}
+
 function isValidProject(obj: unknown): obj is Project {
   if (typeof obj !== 'object' || obj === null) return false;
   const p = obj as Record<string, unknown>;
@@ -226,6 +237,13 @@ class ProjectService {
         this.projects.clear();
         for (const item of projectsList) {
           if (isValidProject(item)) {
+            // A hand-edited placement that isn't one starts agents as if the project had none.
+            if (
+              'agentLaunchEnvironment' in item &&
+              !isWorkspaceEnvironment(item.agentLaunchEnvironment)
+            ) {
+              delete item.agentLaunchEnvironment;
+            }
             this.projects.set(item.id, normalizeSetupSteps(item));
           } else {
             logger.warn('Skipping invalid project entry in projects.json', { entry: item });
@@ -806,6 +824,21 @@ class ProjectService {
     }
     this.notifyRenderer();
     return project;
+  }
+
+  /** A deleted SSH host no longer starts any project's workspaces; they follow Settings again. */
+  clearSshHostReferences(hostId: string): void {
+    let changed = false;
+    for (const project of this.projects.values()) {
+      const environment = project.agentLaunchEnvironment;
+      if (environment?.kind !== 'ssh' || environment.hostId !== hostId) continue;
+      delete project.agentLaunchEnvironment;
+      changed = true;
+    }
+    if (changed) {
+      this.saveProjects();
+      this.notifyRenderer();
+    }
   }
 
   clearPresetReferences(presetId: string): void {

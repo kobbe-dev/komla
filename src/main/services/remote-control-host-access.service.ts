@@ -24,6 +24,7 @@ import { agentTokenService, type HostAgentToken } from './agent-token.service';
 import { configService } from './config.service';
 import { pairedDeviceRegistryService } from './paired-device-registry.service';
 import { ensureKomlaBasePath } from './paths';
+import { projectService } from './project.service';
 import { remoteCompanionService } from './remote-companion.service';
 import { buildHostLaunchFile } from './remote-control-host-launch';
 import { hasFunnel, hasHttpsRoute } from './remote-control-tailscale.service';
@@ -31,7 +32,7 @@ import { sshConnectionService } from './ssh-connection.service';
 import { sshHostService } from './ssh-host.service';
 import { sshCompanionInstallationId, sshWorkspaceService } from './ssh-workspace.service';
 
-import type { SshHost } from '../../shared/types';
+import type { Project, SshHost } from '../../shared/types';
 import type { PairedDeviceRecord } from '../../shared/types/paired-device';
 import type {
   RemoteControlHostAccessStatus,
@@ -301,6 +302,28 @@ function sections(output: string): Map<string, string> {
   return result;
 }
 
+/**
+ * The tokens the pinned host takes, with only the projects agents start there: a project whose
+ * own settings choose this computer or another host stays off it, and a token left with none
+ * isn't shared.
+ */
+export function pinnedHostShares(
+  tokens: HostAgentToken[],
+  projects: ReadonlyArray<Pick<Project, 'id' | 'agentLaunchEnvironment'>>,
+  hostId: string
+): HostAgentToken[] {
+  const elsewhere = new Set(
+    projects
+      .filter(({ agentLaunchEnvironment: environment }) =>
+        environment ? environment.kind !== 'ssh' || environment.hostId !== hostId : false
+      )
+      .map(({ id }) => id)
+  );
+  return tokens
+    .map((token) => ({ ...token, projectIds: token.projectIds.filter((id) => !elsewhere.has(id)) }))
+    .filter((token) => token.projectIds.length > 0);
+}
+
 function parseJson(text: string | undefined): unknown {
   if (!text) return null;
   try {
@@ -334,7 +357,7 @@ export class RemoteControlHostAccessService {
       agentTokens: deps.agentTokens ?? {
         forHost: (hostId) =>
           configService.get().agentLaunchDefaultSshHostId === hostId
-            ? agentTokenService.hostShares()
+            ? pinnedHostShares(agentTokenService.hostShares(), projectService.list(), hostId)
             : [],
         onChange: (listener) => agentTokenService.onChange(listener),
       },
@@ -462,7 +485,8 @@ export class RemoteControlHostAccessService {
   }
 
   /**
-   * An Agent Token was approved, revoked or used, or Where agents here start workspaces moved to another host:
+   * An Agent Token was approved, revoked or used, or Where agents here start workspaces moved to
+   * another host, in Settings or a project's settings:
    * hosts Komla can reach get their tokens now, others on connect.
    */
   agentTokensChanged(): void {
