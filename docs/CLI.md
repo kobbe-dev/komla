@@ -467,6 +467,7 @@ independent of the MCP enablement setting:
 komla settings get|apply actions --scope global
 komla settings get|apply actions --scope current-project
 komla settings get|apply workspace-setup
+komla settings get|apply automations [--scope scratch]
 komla settings get|apply appearance
 ```
 

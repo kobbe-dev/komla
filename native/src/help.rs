@@ -419,11 +419,14 @@ const COMMANDS: &[Command] = &[
         usages: &["get <resource> [--scope <scope>]", "apply <resource> [--scope <scope>] [--file <path>]"],
         summary: "Read settings, or change them once confirmed",
         description: &[
-            "Reads or replaces Quick Commands (actions), Workspace Setup (workspace-setup), the project's automations, the theme (appearance), status bar items (status-items), sidebar panels (sidebar-panels), hooks, which plugins run (plugins), keyboard shortcuts (shortcuts), terminal settings (terminal), or agent presets' arguments and level pickers (agents).",
+            "Reads or replaces Quick Commands (actions), Workspace Setup (workspace-setup), the project's or Scratch automations, the theme (appearance), status bar items (status-items), sidebar panels (sidebar-panels), hooks, which plugins run (plugins), keyboard shortcuts (shortcuts), terminal settings (terminal), or agent presets' arguments and level pickers (agents).",
             "apply takes JSON on stdin or from --file and waits while Komla shows the change and the user applies or cancels it.",
         ],
         options: &[
-            ("--scope <scope>", "For actions: global, or current-project for this project's."),
+            (
+                "--scope <scope>",
+                "For actions: global, or current-project for this project's. For automations: scratch for those whose runs start in Scratch workspaces.",
+            ),
             ("--file <path>", "For apply: the JSON to apply, in place of stdin."),
         ],
         examples: &[

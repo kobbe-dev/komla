@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -128,9 +129,43 @@ describe.skipIf(process.platform === 'win32')('scratch folders on an SSH host', 
       hostId: 'ssh-dev',
       remoteDirectory: join(base, 'scratch', 'swift-fox'),
       scratch: true,
+      // No companion there yet to trust it.
+      trusted: false,
     });
     expect(readdirSync(first.remoteDirectory)).toEqual([]);
     expect(second.remoteDirectory).toBe(join(base, 'scratch', 'calm-river'));
+  });
+
+  it('has the companion installed there trust the folder for the host’s agents', async () => {
+    mkdirSync(join(base, 'helpers'), { recursive: true });
+    const companion = join(base, 'helpers', 'komla');
+    writeFileSync(
+      companion,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(scratch, 'args'))}\n`,
+      {
+        mode: 0o755,
+      }
+    );
+
+    const made = await sshWorkspaceService.createScratchFolder('ssh-dev', ['swift-fox']);
+
+    expect(readFileSync(join(scratch, 'args'), 'utf-8')).toBe(
+      `__trust-scratch-folder\n${made.remoteDirectory}\n`
+    );
+    expect(made.trusted).toBe(true);
+  });
+
+  it('still makes the folder when the companion there cannot trust it', async () => {
+    mkdirSync(join(base, 'helpers'), { recursive: true });
+    writeFileSync(join(base, 'helpers', 'komla'), '#!/bin/sh\necho unknown command; exit 1\n', {
+      mode: 0o755,
+    });
+
+    const made = await sshWorkspaceService.createScratchFolder('ssh-dev', ['swift-fox']);
+
+    expect(made.remoteDirectory).toBe(join(base, 'scratch', 'swift-fox'));
+    expect(existsSync(made.remoteDirectory)).toBe(true);
+    expect(made.trusted).toBe(false);
   });
 
   it('never hands out a folder that is already there', async () => {

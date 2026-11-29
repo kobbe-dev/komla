@@ -573,9 +573,14 @@ describe('StatusBar', () => {
   it('shows which automation runs next, and lists them all with their last run', async () => {
     const user = userEvent.setup();
     const snapshots = localAutomations(
-      [automation(), automation({ id: 'triage', name: 'Issue triage', enabled: false })],
+      [
+        automation(),
+        automation({ id: 'triage', name: 'Issue triage', enabled: false, scratch: true }),
+      ],
       { nightly: [automationRun()] }
     );
+    useProjectsStore.setState({ projects: [{ id: 'project-1', name: 'komla' } as never] });
+    onTestFinished(() => useProjectsStore.setState({ projects: [] }));
     const runWorkspace = createWorkspace({ id: 'ws-run', windowId: WINDOW_ID });
     setWorkspaces([runWorkspace]);
     const selectWorkspace = vi.fn(() => Promise.resolve());
@@ -596,9 +601,12 @@ describe('StatusBar', () => {
         .getAllByRole('listitem')
         .map((row) => row.textContent)
     ).toEqual([
-      expect.stringMatching(/^Nightly depsEvery day at 09:00 · Next .*Ran 2h agoOpen$/),
-      'Issue triageEvery day at 09:00 · Off',
+      expect.stringMatching(/^Nightly depskomlaEvery day at 09:00 · Next .*Ran 2h agoOpen$/),
+      'Issue triageScratchEvery day at 09:00 · Off',
     ]);
+    // Where each one runs sits beside its name, so alike automations in different projects differ.
+    expect(within(list).getByTitle('Runs in komla')).toHaveTextContent('komla');
+    expect(within(list).getByTitle('Runs in a new Scratch workspace')).toHaveTextContent('Scratch');
     expect(screen.getByText('1 of 2 on')).toBeInTheDocument();
     expect(window.api.listAutomations).toHaveBeenCalled();
 

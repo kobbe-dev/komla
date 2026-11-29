@@ -43,7 +43,7 @@ function settingsApprovalTarget(request: SettingsApprovalRequest): string {
     case 'workspace-setup':
       return `${project} Workspace Setup`;
     case 'automations':
-      return `${project} Automations`;
+      return `${request.scratch ? 'Scratch' : project} Automations`;
     case 'project-settings':
       return `${project} settings`;
     case 'terminal-send':

@@ -66,6 +66,8 @@ pub(crate) struct OfflineCaller {
     pub(crate) shared_environment: Vec<(String, String)>,
     /// The shell agents start in, when the caller's `SHELL` can't be trusted (cron sets `/bin/sh`).
     pub(crate) login_shell: Option<PathBuf>,
+    /// The agents' config that trusts a new Scratch folder; None trusts nothing.
+    pub(crate) agent_config: Option<crate::scratch_trust::AgentConfig>,
 }
 
 impl OfflineCaller {
@@ -443,6 +445,12 @@ pub(crate) fn create_scratch_workspace(
     }
     let directory = directory
         .with_context(|| format!("could not find a free scratch folder name like {folder_name}"))?;
+    if let Some(config) = &caller.agent_config {
+        // An agent that still asks whether to trust the folder shows as waiting on the user.
+        if let Err(error) = crate::scratch_trust::trust_scratch_folder(config, &directory) {
+            eprintln!("{error:#}");
+        }
+    }
     let name = request
         .name
         .clone()
@@ -1321,6 +1329,7 @@ pub(crate) mod tests {
             target_branch: None,
             shared_environment: vec![("KOMLA_CLI".to_owned(), "/b/helpers/komla".to_owned())],
             login_shell: None,
+            agent_config: None,
         };
         (temp, caller)
     }

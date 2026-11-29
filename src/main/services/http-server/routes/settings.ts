@@ -146,7 +146,8 @@ const settingsWorkspaceSetupPayloadSchema = z
 /** A settings resource: what its GET reads, and what its PUT takes and proposes. */
 interface SettingsRoute {
   resource: SettingsApprovalRequest['resource'];
-  scope?: SettingsActionScope;
+  /** Quick Commands' scope, or `scratch` for automations that belong to no project. */
+  scope?: SettingsActionScope | 'scratch';
   payload: z.ZodType;
   read(service: SettingsManagementService, context: SettingsRequestContext): unknown;
   propose(
@@ -210,6 +211,19 @@ const SETTINGS_ROUTES = new Map<string, SettingsRoute>([
         service.proposeAutomations(context, desired, signal),
     }),
   ],
+  // Its own path rather than a scope, so a Komla without it answers NOT_FOUND to a newer CLI
+  // instead of replacing the project's automations with the Scratch ones.
+  [
+    '/settings/automations/scratch',
+    settingsRoute({
+      resource: 'automations',
+      scope: 'scratch',
+      payload: settingsAutomationsPayloadSchema,
+      read: (service, context) => service.readAutomations(context, 'scratch'),
+      propose: (service, context, desired, signal) =>
+        service.proposeAutomations(context, desired, signal, 'scratch'),
+    }),
+  ],
   [
     '/settings/appearance',
     settingsRoute({
@@ -239,7 +253,8 @@ function logSettingsOutcome(
   outcome: string,
   errorCode?: string
 ): void {
-  const project = service.targetProject(context);
+  // Scratch automations belong to no project, whichever one the caller is in.
+  const project = route.scope === 'scratch' ? undefined : service.targetProject(context);
   logger.info('Settings management request', {
     resource: route.resource,
     ...(route.scope ? { scope: route.scope } : {}),

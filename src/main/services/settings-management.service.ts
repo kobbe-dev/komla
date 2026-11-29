@@ -118,7 +118,13 @@ export type WorkspaceSetupInput = Omit<WorkspaceSetupState, 'setupSteps'> & {
   setupSteps: Array<Omit<SetupStep, 'id'> & { id?: string }>;
 };
 
-/** A current-project automation as `komla settings` shows and takes it. */
+/** Which automations `komla settings` reads and replaces: the current project's, or Scratch ones. */
+export type SettingsAutomationScope = 'current-project' | 'scratch';
+
+/** Whose automations a request reads or replaces. */
+type AutomationOwner = { kind: 'project'; project: Project } | { kind: 'scratch' };
+
+/** An automation as `komla settings` shows and takes it. */
 export interface SettingsAutomation {
   id?: string;
   name: string;
@@ -130,7 +136,7 @@ export interface SettingsAutomation {
   reasoningLevelId?: string;
   /** Arguments after the mode's and the level's; empty removes them, absent keeps them. */
   extraArguments?: string;
-  /** The branch runs start from; empty or absent, the project's target branch. */
+  /** The branch runs start from; empty or absent, the project's target branch. Never in Scratch. */
   startBranch?: string;
   /** Shown, never taken: the agent of an SSH automation whose preset isn't on this computer. */
   agentName?: string;
@@ -141,8 +147,11 @@ export interface SettingsAutomation {
 }
 
 export interface AutomationsRepresentation {
-  project: { id: string; name: string };
-  /** Where this project's automations can run. */
+  /** The project whose automations these are; absent for Scratch ones. */
+  project?: { id: string; name: string };
+  /** Each run of these starts in a new Scratch workspace, outside any project. */
+  scratch?: true;
+  /** Where these automations can run. */
   targets: Array<{ target: AutomationTarget; name: string; problem?: string }>;
   automations: SettingsAutomation[];
   /**
@@ -194,6 +203,8 @@ export interface SettingsApprovalRequest {
   resource: SettingsApprovalPrompt['resource'];
   scope?: SettingsActionScope;
   project?: { id: string; name: string };
+  /** Automations whose runs start in Scratch workspaces. */
+  scratch?: true;
   workspace?: Workspace;
   /** The terminal in `workspace` that sent the request. */
   terminalId?: string;
@@ -411,6 +422,20 @@ function publicAction(action: Action): SettingsAction {
 
 // `komla settings get` gives up after 10 s, so a slow host shows as still being read.
 const AUTOMATIONS_READ_WAIT_MS = 6_000;
+
+// Folder projects have no repository to put on a host.
+function isFolderProject(owner: AutomationOwner): boolean {
+  return owner.kind === 'project' && owner.project.kind === 'directory';
+}
+
+/** How a representation or an approval names whose automations they are. */
+function automationOwnerFields(
+  owner: AutomationOwner
+): { project: { id: string; name: string } } | { scratch: true } {
+  return owner.kind === 'project'
+    ? { project: { id: owner.project.id, name: owner.project.name } }
+    : { scratch: true };
+}
 
 // What an automation does, compared to find edits; ids and display-only fields aside.
 function automationConfig(automation: SettingsAutomation) {
@@ -656,22 +681,26 @@ export class SettingsManagementService {
     }
   }
 
-  async readAutomations(context: SettingsRequestContext): Promise<AutomationsRepresentation> {
-    const { project } = this.resolveProject(context);
+  async readAutomations(
+    context: SettingsRequestContext,
+    scope: SettingsAutomationScope = 'current-project'
+  ): Promise<AutomationsRepresentation> {
+    const { owner } = this.resolveAutomationOwner(context, scope);
     const [snapshots, hostProblem] = await Promise.all([
-      this.currentAutomations(project, AUTOMATIONS_READ_WAIT_MS),
-      this.automationHostProblem(project),
+      this.currentAutomations(owner, AUTOMATIONS_READ_WAIT_MS),
+      this.automationHostProblem(owner),
     ]);
-    return this.representAutomations(project, snapshots, hostProblem);
+    return this.representAutomations(owner, snapshots, hostProblem);
   }
 
   async proposeAutomations(
     context: SettingsRequestContext,
     desired: { automations: SettingsAutomation[] },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    scope: SettingsAutomationScope = 'current-project'
   ): Promise<SettingsProposalResult<AutomationsRepresentation>> {
     try {
-      return await this.proposeAutomationsInternal(context, desired, signal);
+      return await this.proposeAutomationsInternal(context, desired, signal, scope);
     } catch (error) {
       this.feedbackRejected(error, context);
       throw error;
@@ -681,26 +710,26 @@ export class SettingsManagementService {
   private async proposeAutomationsInternal(
     context: SettingsRequestContext,
     desired: { automations: SettingsAutomation[] },
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    scope: SettingsAutomationScope
   ): Promise<SettingsProposalResult<AutomationsRepresentation>> {
-    const resolved = this.resolveProject(context);
-    const { project } = resolved;
-    const before = this.projectAutomations(project, await this.currentAutomations(project));
+    const { owner, workspace } = this.resolveAutomationOwner(context, scope);
+    const before = this.ownedAutomations(owner, await this.currentAutomations(owner));
     const proposalTag = hashTag(before);
     const hostProblem = desired.automations.some((automation) => automation.target.kind === 'ssh')
-      ? await this.automationHostProblem(project)
+      ? await this.automationHostProblem(owner)
       : undefined;
-    const plan = this.planAutomations(project, before, desired.automations, hostProblem);
+    const plan = this.planAutomations(owner, before, desired.automations, hostProblem);
     if (plan.changes.length === 0) return { status: 'unchanged', applied: false };
 
-    const key = `automations:${project.id}`;
+    const key = `automations:${owner.kind === 'project' ? owner.project.id : 'scratch'}`;
     this.acquire(key);
     try {
       const approved = await this.deps.approve(
         {
           resource: 'automations',
-          project: { id: project.id, name: project.name },
-          ...this.askedFrom(context, resolved.workspace),
+          ...automationOwnerFields(owner),
+          ...this.askedFrom(context, workspace),
           changes: plan.changes,
           ...(plan.startsAgents && {
             warning: automationsWarning(plan.skipPrompts),
@@ -712,8 +741,7 @@ export class SettingsManagementService {
         return { status: 'cancelled', applied: false };
       }
       if (
-        hashTag(this.projectAutomations(project, await this.currentAutomations(project))) !==
-        proposalTag
+        hashTag(this.ownedAutomations(owner, await this.currentAutomations(owner))) !== proposalTag
       ) {
         throw new SettingsManagementError('STALE_VERSION', 'Automations have changed.', 412);
       }
@@ -733,9 +761,9 @@ export class SettingsManagementService {
         status: 'applied',
         applied: true,
         value: this.representAutomations(
-          project,
+          owner,
           await this.deps.automations.list(),
-          await this.automationHostProblem(project)
+          await this.automationHostProblem(owner)
         ),
       };
     } finally {
@@ -743,29 +771,64 @@ export class SettingsManagementService {
     }
   }
 
-  /** Every target's automations, with the hosts the project can use read again first. */
+  /** The current project's automations, or with `scratch`, those that start in Scratch workspaces. */
+  private resolveAutomationOwner(
+    context: SettingsRequestContext,
+    scope: SettingsAutomationScope
+  ): { owner: AutomationOwner; workspace?: Workspace } {
+    if (scope === 'scratch') {
+      return { owner: { kind: 'scratch' }, workspace: this.findWorkspace(context) };
+    }
+    try {
+      const { project, workspace } = this.resolveProject(context);
+      return { owner: { kind: 'project', project }, workspace };
+    } catch (error) {
+      const workspace = this.findWorkspace(context);
+      if (
+        error instanceof SettingsManagementError &&
+        error.code === 'PROJECT_CONTEXT_REQUIRED' &&
+        workspace &&
+        !workspace.projectId
+      ) {
+        throw new SettingsManagementError(
+          'PROJECT_CONTEXT_REQUIRED',
+          'This workspace is in no project. Use --scope scratch for automations that run in Scratch workspaces.',
+          422
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** Every target's automations, with the hosts the owner can use read again first. */
   private currentAutomations(
-    project: Project,
+    owner: AutomationOwner,
     waitMs?: number
   ): Promise<AutomationTargetSnapshot[]> {
     return this.deps.automations.listCurrent({
-      // Folder projects have no repository to put on a host.
-      ...(project.kind === 'directory' ? { hostIds: [] } : {}),
+      ...(isFolderProject(owner) ? { hostIds: [] } : {}),
       ...(waitMs === undefined ? {} : { waitMs }),
     });
   }
 
-  private async automationHostProblem(project: Project): Promise<string | undefined> {
-    return project.kind === 'directory' ? undefined : this.deps.automations.hostProblem(project);
+  private async automationHostProblem(owner: AutomationOwner): Promise<string | undefined> {
+    // A Scratch run needs no repository on the host.
+    return owner.kind === 'scratch' || isFolderProject(owner)
+      ? undefined
+      : this.deps.automations.hostProblem(owner.project);
   }
 
-  private projectAutomations(
-    project: Project,
+  private ownedAutomations(
+    owner: AutomationOwner,
     snapshots: AutomationTargetSnapshot[]
   ): SettingsAutomation[] {
     return snapshots
       .flatMap((snapshot) => snapshot.automations)
-      .filter((automation) => automation.projectId === project.id)
+      .filter((automation) =>
+        owner.kind === 'scratch'
+          ? automation.scratch === true
+          : automation.projectId === owner.project.id
+      )
       .map((automation) => ({
         id: automation.id,
         name: automation.name,
@@ -786,7 +849,7 @@ export class SettingsManagementService {
   }
 
   private representAutomations(
-    project: Project,
+    owner: AutomationOwner,
     snapshots: AutomationTargetSnapshot[],
     hostProblem: string | undefined
   ): AutomationsRepresentation {
@@ -796,8 +859,7 @@ export class SettingsManagementService {
         targets.push({ target: snapshot.target, name: 'This computer' });
         continue;
       }
-      // Folder projects have no repository to put on a host.
-      if (project.kind === 'directory') continue;
+      if (isFolderProject(owner)) continue;
       const problem = snapshot.loading
         ? 'Still reading this host’s automations, so they may be missing or out of date. Read them again shortly.'
         : snapshot.error
@@ -812,9 +874,9 @@ export class SettingsManagementService {
         ...(problem ? { problem } : {}),
       });
     }
-    const automations = this.projectAutomations(project, snapshots);
+    const automations = this.ownedAutomations(owner, snapshots);
     return {
-      project: { id: project.id, name: project.name },
+      ...automationOwnerFields(owner),
       targets,
       automations,
       agents: this.automationAgents(automations),
@@ -865,7 +927,7 @@ export class SettingsManagementService {
 
   /** What saving the desired automations changes, in the order Komla applies it. */
   private planAutomations(
-    project: Project,
+    owner: AutomationOwner,
     before: SettingsAutomation[],
     desired: SettingsAutomation[],
     hostProblem: string | undefined
@@ -897,7 +959,7 @@ export class SettingsManagementService {
           );
         }
       }
-      return this.normalizeAutomation(project, input, existing.get(input.id ?? ''));
+      return this.normalizeAutomation(owner, input, existing.get(input.id ?? ''));
     });
 
     const changes: SettingsApprovalChange[] = [];
@@ -944,7 +1006,7 @@ export class SettingsManagementService {
               ...(previous ? { previousTarget: previous.target } : {}),
               name: automation.name,
               prompt: automation.prompt,
-              projectId: project.id,
+              ...(owner.kind === 'project' ? { projectId: owner.project.id } : { scratch: true }),
               target: automation.target,
               ...(automation.presetId ? { presetId: automation.presetId } : {}),
               ...(automation.launchModeId ? { launchModeId: automation.launchModeId } : {}),
@@ -1003,7 +1065,7 @@ export class SettingsManagementService {
   }
 
   private normalizeAutomation(
-    project: Project,
+    owner: AutomationOwner,
     input: SettingsAutomation,
     previous: SettingsAutomation | undefined
   ): SettingsAutomation {
@@ -1013,7 +1075,7 @@ export class SettingsManagementService {
       new SettingsManagementError('INVALID_AUTOMATION', message, 422);
     if (!name) throw invalid('Automation names must not be empty.');
     if (!prompt) throw invalid(`Write the prompt “${name}” starts its agent with.`);
-    const targetProblem = this.automationTargetProblem(project, input.target);
+    const targetProblem = this.automationTargetProblem(owner, input.target);
     if (targetProblem) throw invalid(`${targetProblem}: “${name}”.`);
     const schedule = {
       cron: input.schedule.cron.trim(),
@@ -1035,7 +1097,10 @@ export class SettingsManagementService {
     }
     // Empty goes back to the project's target branch.
     const startBranch = (input.startBranch ?? previous?.startBranch)?.trim();
-    if (startBranch && project.kind === 'directory') {
+    if (startBranch && owner.kind === 'scratch') {
+      throw invalid(`A Scratch workspace has no branches to start “${name}” from.`);
+    }
+    if (startBranch && isFolderProject(owner)) {
       throw invalid(`Folder projects have no branches to start “${name}” from.`);
     }
     return {
@@ -1081,9 +1146,12 @@ export class SettingsManagementService {
     };
   }
 
-  private automationTargetProblem(project: Project, target: AutomationTarget): string | undefined {
+  private automationTargetProblem(
+    owner: AutomationOwner,
+    target: AutomationTarget
+  ): string | undefined {
     if (target.kind === 'local') return undefined;
-    if (project.kind === 'directory') return 'Folder projects can’t run automations on an SSH host';
+    if (isFolderProject(owner)) return 'Folder projects can’t run automations on an SSH host';
     const known = this.deps
       .environmentConfiguration()
       .sshHosts.some((host) => host.id === target.hostId);

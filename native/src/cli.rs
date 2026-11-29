@@ -747,6 +747,8 @@ impl KomlaApi for HttpKomlaApi {
             target_branch: non_empty_env("KOMLA_TARGET_BRANCH"),
             shared_environment: OfflineCaller::shared_environment_from_process(),
             login_shell: None,
+            // It never makes a Scratch folder.
+            agent_config: None,
         };
         let mut launcher = TmuxSessionLauncher::new(&caller.base);
         offline_workspace::create_workspace(&caller, request, &mut launcher, crate::clock::now_ms())
@@ -1338,8 +1340,13 @@ fn settings_command(
             }
             format!("/settings/actions?scope={scope}")
         }
-        "workspace-setup" | "automations" | "appearance" | "status-items" | "sidebar-panels"
-        | "hooks" | "plugins" | "shortcuts" | "terminal" | "agents" => {
+        "automations" => match scope.as_deref() {
+            None | Some("current-project") => "/settings/automations".to_owned(),
+            Some("scratch") => "/settings/automations/scratch".to_owned(),
+            Some(_) => bail!("automations scope must be current-project or scratch"),
+        },
+        "workspace-setup" | "appearance" | "status-items" | "sidebar-panels" | "hooks"
+        | "plugins" | "shortcuts" | "terminal" | "agents" => {
             if scope.is_some() {
                 bail!("{resource} does not accept --scope");
             }
@@ -1367,6 +1374,10 @@ fn settings_command(
         _ => bail!("settings operation must be get, apply or schema"),
     };
     let response = api.request(method, &path, &body, allow_long_running)?;
+    // Komla answers NOT_FOUND to a path it doesn't have, as one from before Scratch automations.
+    if response.status == 404 && path.starts_with("/settings/automations/scratch") {
+        bail!("this Komla can't manage Scratch automations yet; update it, or use Settings → Automations");
+    }
     write_success(response, output)
 }
 
@@ -5120,9 +5131,70 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
+    fn reads_and_applies_scratch_automations_by_their_scope() {
+        for (scope, path) in [
+            (None, "/settings/automations"),
+            (Some("current-project"), "/settings/automations"),
+            (Some("scratch"), "/settings/automations/scratch"),
+        ] {
+            let mut args = vec!["settings", "get", "automations"];
+            args.extend(scope.iter().flat_map(|scope| ["--scope", scope]));
+            let mut api = FakeApi::responding(json!({}));
+            run_with(&mut api, &args, "").unwrap();
+            assert_eq!(api.requests[0].method, "GET");
+            assert_eq!(api.requests[0].path, path);
+
+            args[1] = "apply";
+            let mut api = FakeApi::responding(json!({"status": "applied", "applied": true}));
+            run_with(&mut api, &args, r#"{"automations":[]}"#).unwrap();
+            assert_eq!(api.requests[0].method, "PUT");
+            assert_eq!(api.requests[0].path, path);
+        }
+
+        let mut api = FakeApi::responding(json!({}));
+        let error = run_with(
+            &mut api,
+            &["settings", "apply", "automations", "--scope", "global"],
+            r#"{"automations":[]}"#,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "automations scope must be current-project or scratch"
+        );
+        assert!(api.requests.is_empty());
+    }
+
+    #[test]
+    fn says_an_older_komla_cant_manage_scratch_automations() {
+        let mut api = FakeApi {
+            requests: Vec::new(),
+            target: None,
+            routed: None,
+            responses: VecDeque::from([HttpResponse {
+                status: 404,
+                body: json!({"error": {"code": "NOT_FOUND", "message": "Not found."}}).to_string(),
+            }]),
+        };
+
+        let error = run_with(
+            &mut api,
+            &["settings", "get", "automations", "--scope", "scratch"],
+            "",
+        )
+        .unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("can't manage Scratch automations yet"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn reads_and_applies_settings_files_without_a_scope() {
         for resource in [
-            "automations",
             "status-items",
             "sidebar-panels",
             "hooks",

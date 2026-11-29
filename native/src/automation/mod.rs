@@ -640,6 +640,11 @@ pub(crate) fn host_caller(base: &Path) -> OfflineCaller {
         login_shell: login_shell(),
         #[cfg(not(unix))]
         login_shell: None,
+        // Agents' trust on Windows is keyed by paths this doesn't write yet.
+        #[cfg(unix)]
+        agent_config: crate::scratch_trust::AgentConfig::from_environment(),
+        #[cfg(not(unix))]
+        agent_config: None,
     }
 }
 
@@ -1024,6 +1029,52 @@ pub(crate) mod tests {
         // Listed for the phone like any other workspace until a device adds it.
         let listed = offline_workspace::list_workspaces(&base, false).unwrap();
         assert_eq!(listed["workspaces"].as_array().unwrap().len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_scratch_automation_s_folder_is_trusted_so_its_agent_starts_unattended() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let base = home.join(".komla");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(home.join(".claude.json"), "{}").unwrap();
+        let input = serde_json::to_vec(&scratch_automation(&base)).unwrap();
+        save(
+            &base,
+            &input,
+            &mut FakeCrontab::default(),
+            Path::new("/k"),
+            0,
+        )
+        .unwrap();
+        let caller = OfflineCaller {
+            base: base.clone(),
+            cwd: base.clone(),
+            agent_config: Some(crate::scratch_trust::AgentConfig::in_home(&home)),
+            ..OfflineCaller::default()
+        };
+        let mut launcher = RecordingLauncher {
+            started: Vec::new(),
+        };
+
+        let run = run_now(
+            &base,
+            "auto-1",
+            &caller,
+            &mut launcher,
+            at("2026-10-15T07:00:20Z"),
+        )
+        .unwrap();
+
+        assert_eq!(run.status, RunStatus::Started, "{:?}", run.message);
+        let root = fs::canonicalize(base.join("scratch")).unwrap();
+        let claude: Value =
+            serde_json::from_slice(&fs::read(home.join(".claude.json")).unwrap()).unwrap();
+        assert_eq!(
+            claude["projects"][root.to_str().unwrap()]["hasTrustDialogAccepted"],
+            true
+        );
     }
 
     #[cfg(unix)]

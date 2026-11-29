@@ -21,6 +21,7 @@ mod pty_proxy;
 mod remote_control;
 mod runtime;
 mod scanner;
+mod scratch_trust;
 mod search;
 #[cfg(test)]
 mod test_watchdog;
@@ -98,6 +99,8 @@ fn run() -> anyhow::Result<()> {
         }
         // Run by the desktop over SSH to search an SSH workspace's file contents.
         Some("__search") => search::run(&args[2..]),
+        // Run by the desktop over SSH after it makes a Scratch folder on this host.
+        Some("__trust-scratch-folder") => scratch_trust::command(&args[2..]),
         // Started by the desktop over its SSH session to run its shell commands (ADR 0003).
         #[cfg(unix)]
         Some("__exec-channel") => exec_channel::run(),

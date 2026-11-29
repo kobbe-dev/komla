@@ -36,6 +36,7 @@ import { metricsCollectorService } from '../metrics-collector.service';
 import { projectService } from '../project.service';
 import { remoteCompanionService } from '../remote-companion.service';
 import { sshHostService } from '../ssh-host.service';
+import { sshWorkspaceBasePath } from '../ssh-workspace-base-path';
 import { sshWorkspaceProvisioningService } from '../ssh-workspace-provisioning.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
 import { workspaceSetupService } from '../workspace-setup.service';
@@ -60,6 +61,7 @@ import {
   removeUnpublishedScratchFolder,
   type ScratchFolder,
 } from './scratch';
+import { trustScratchFolder } from './scratch-trust';
 import { workspaceStore } from './store';
 import {
   AUTO_BRANCH_MAX_ATTEMPTS,
@@ -80,7 +82,12 @@ import type { AppConfig } from '../config.service';
 import type { WorkspaceNaming } from './naming';
 import type { WorkspaceProvisioning } from './provisioning';
 import type { WorkspaceTerminals } from './terminals';
-import type { CreateWorkspaceParams, Project, Workspace } from '../../../shared/types';
+import type {
+  CreateWorkspaceParams,
+  Project,
+  SshScratchBackend,
+  Workspace,
+} from '../../../shared/types';
 import type { SshHost } from '../../../shared/types/ssh';
 import type { TerminalAttention } from '../terminal-attention/terminal-attention';
 
@@ -144,6 +151,13 @@ export interface WorkspaceCreationDeps {
   naming: WorkspaceNaming;
   terminals: WorkspaceTerminals;
   provisioning: WorkspaceProvisioning;
+}
+
+/** Makes a scratch folder on this computer, trusted for its agents so they start unattended. */
+function createLocalScratchFolder(): ScratchFolder {
+  const folder = createScratchFolder();
+  trustScratchFolder(folder.path);
+  return folder;
 }
 
 /** Creates workspaces from what the caller asked for: resolves where they run and publishes them. */
@@ -251,7 +265,7 @@ export class WorkspaceCreation {
     const folder =
       params.location?.kind === 'ssh'
         ? await this.createSshScratchFolder(params.location.hostId)
-        : createScratchFolder();
+        : createLocalScratchFolder();
     try {
       return await this.createResolvedIn(params, folder);
     } catch (error) {
@@ -673,12 +687,33 @@ export class WorkspaceCreation {
     return workspace;
   }
 
-  /** Makes a scratch folder on the host, where the companion its terminals use then installs. */
+  /**
+   * Makes a scratch folder on the host, where the companion its terminals use then installs and
+   * trusts the folder for the host's agents, as on this computer.
+   */
   private async createSshScratchFolder(hostId: string): Promise<ScratchFolder> {
     const folder = await createSshScratchFolder(hostId);
     // Making the folder resolved the base path, so the install reuses its connection.
     this.startSshHostPreparation(hostId, true);
+    // A companion installed already trusted it as it made it. On a host it's new to, or with
+    // one too old to, the new one does so once installed, without holding up the workspace; an
+    // agent started sooner asks.
+    if (folder.backend && !folder.trusted) void this.trustSshScratchFolder(hostId, folder.backend);
     return folder;
+  }
+
+  private async trustSshScratchFolder(hostId: string, backend: SshScratchBackend): Promise<void> {
+    try {
+      const host = sshWorkspaceService.getHost(hostId);
+      const companionPath = await remoteCompanionService.ensureInstalled(
+        host,
+        sshWorkspaceBasePath(backend)
+      );
+      await sshWorkspaceService.trustScratchFolder(backend, companionPath);
+    } catch (error) {
+      // Its agent asks whether to trust the folder instead, which shows as waiting on the user.
+      logger.warn('Could not trust the scratch folder on the SSH host', error);
+    }
   }
 
   /**
