@@ -462,7 +462,7 @@ export class RemoteControlHostAccessService {
   }
 
   /**
-   * An Agent Token was approved, revoked or used, or Where agents start moved to another host:
+   * An Agent Token was approved, revoked or used, or Where agents here start workspaces moved to another host:
    * hosts Komla can reach get their tokens now, others on connect.
    */
   agentTokensChanged(): void {

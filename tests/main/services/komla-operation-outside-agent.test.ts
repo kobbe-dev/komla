@@ -27,7 +27,6 @@ function createDependencies(
     getProjectRemoteUrl: async () => 'git@example/repository.git',
     resolveWorkspaceByCwd: () => ({}),
     resolveProjectByCwd: () => ({}),
-    resolveEnvironment: () => ({ kind: 'local' }),
     isSshHostReady: () => true,
     listSshHosts: () => [],
     getCheckedOutBranch: async (workspace) => workspace.branchName,

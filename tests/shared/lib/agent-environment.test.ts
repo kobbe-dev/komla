@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   agentLaunchWorkspacePlacement,
-  plannedWorkspaceEnvironment,
   resolveWorkspaceCreationEnvironment,
 } from '../../../src/shared/lib/agent-environment';
 
@@ -36,7 +35,7 @@ describe('workspace creation environment', () => {
 
 describe('agent launch placement', () => {
   const pinned = { agentLaunchDefaultSshHostId: 'box' };
-  const worktree = { mode: 'worktree' as const, sourceIsSsh: false, fromWorkspace: true };
+  const worktree = { mode: 'worktree' as const, sourceIsSsh: false };
 
   it('starts a worktree from this computer on the pinned SSH host once it is ready', () => {
     expect(agentLaunchWorkspacePlacement(pinned, worktree, () => true)).toEqual({
@@ -51,56 +50,19 @@ describe('agent launch placement', () => {
     });
   });
 
-  it('leaves placement to the calling workspace everywhere else', () => {
-    expect(agentLaunchWorkspacePlacement({}, worktree, () => true)).toEqual({});
+  it('leaves an SSH source to its own host', () => {
     expect(
       agentLaunchWorkspacePlacement(pinned, { ...worktree, sourceIsSsh: true }, () => true)
     ).toEqual({});
-    expect(
-      agentLaunchWorkspacePlacement(pinned, { ...worktree, mode: 'directory' }, () => true)
-    ).toEqual({});
   });
 
-  it('starts a launch from outside every workspace on this computer unless an SSH host is pinned', () => {
-    const outside = { ...worktree, fromWorkspace: false };
-    expect(agentLaunchWorkspacePlacement({}, outside, () => true)).toEqual({
+  // New Workspace's last pick may be an SSH host the calling workspace's project isn't on.
+  it('starts every other launch on this computer, where the calling agent runs', () => {
+    expect(agentLaunchWorkspacePlacement({}, worktree, () => true)).toEqual({
       environment: { kind: 'local' },
     });
-    expect(agentLaunchWorkspacePlacement(pinned, outside, () => true)).toEqual({
-      environment: { kind: 'ssh', hostId: 'box' },
-    });
-  });
-});
-
-describe('planned workspace environment', () => {
-  const lastPicked = { kind: 'ssh' as const, hostId: 'box' };
-
-  it('reads the placement fields in the order workspace creation does', () => {
     expect(
-      plannedWorkspaceEnvironment(
-        {
-          mode: 'worktree',
-          environment: { kind: 'local' },
-          location: { kind: 'ssh', hostId: 'other' },
-        },
-        lastPicked
-      )
-    ).toEqual({ kind: 'local' });
-    expect(
-      plannedWorkspaceEnvironment(
-        { mode: 'worktree', location: { kind: 'ssh', hostId: 'other' } },
-        lastPicked
-      )
-    ).toEqual({ kind: 'ssh', hostId: 'other' });
-    expect(
-      plannedWorkspaceEnvironment({ mode: 'worktree', location: { kind: 'local' } }, lastPicked)
-    ).toEqual({ kind: 'local' });
-  });
-
-  it('falls back to where new workspaces start, keeping folders off SSH hosts', () => {
-    expect(plannedWorkspaceEnvironment({ mode: 'worktree' }, lastPicked)).toEqual(lastPicked);
-    expect(plannedWorkspaceEnvironment({ mode: 'directory' }, lastPicked)).toEqual({
-      kind: 'local',
-    });
+      agentLaunchWorkspacePlacement(pinned, { ...worktree, mode: 'directory' }, () => true)
+    ).toEqual({ environment: { kind: 'local' } });
   });
 });

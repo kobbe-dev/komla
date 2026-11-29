@@ -1,7 +1,6 @@
 import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
-import { resolveWorkspaceCreationEnvironment } from '../../shared/lib/agent-environment';
 import { normalizeWorkspaceTags } from '../../shared/lib/workspace-tags';
 import { createLogger } from '../lib/logger';
 
@@ -118,11 +117,6 @@ const productionDependencies: KomlaOperationDependencies = {
     // A cwd outside every workspace isn't ambiguous: the launch names its project instead.
     return resolution.error === NO_MATCHING_WORKSPACE ? {} : resolution;
   },
-  resolveEnvironment: () =>
-    resolveWorkspaceCreationEnvironment({
-      ...configService.get(),
-      sshHosts: sshHostService.list(),
-    }).environment,
   isSshHostReady: (hostId) => sshHostService.isReady(hostId),
   listSshHosts: () => sshHostService.list(),
   getCheckedOutBranch: async (workspace) => {

@@ -139,9 +139,9 @@ describe('AgentLaunchDefaultsCard', () => {
     setConfig({ agentLaunchDefaultSshHostId: 'deleted' });
     render(<AgentLaunchDefaultsCard />);
 
-    expect(screen.getByRole('button', { name: 'Where agents start' })).toHaveTextContent(
-      'Unavailable'
-    );
+    expect(
+      screen.getByRole('button', { name: 'Where agents here start workspaces' })
+    ).toHaveTextContent('Unavailable');
   });
 
   it('names the isolated SSH hosts agents can be pinned to', async () => {
@@ -155,10 +155,10 @@ describe('AgentLaunchDefaultsCard', () => {
     setConfig({});
     render(<AgentLaunchDefaultsCard />);
 
-    screen.getByRole('button', { name: 'Where agents start' }).focus();
+    screen.getByRole('button', { name: 'Where agents here start workspaces' }).focus();
     await user.keyboard('{Enter}');
     expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
-      'Same as calling agent',
+      'This computer',
       'Boxisolated',
       'Laptop',
     ]);

@@ -3872,7 +3872,7 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(409, { 'Content-Type': 'application/json' });
       expect(parseJsonResponse(res)).toMatchObject({
         error:
-          "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents start in Settings → Integrations & MCP.",
+          "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Settings → Integrations & MCP.",
       });
       expect(mockWorkspaceService.create).not.toHaveBeenCalled();
     });
@@ -3890,11 +3890,11 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(409, { 'Content-Type': 'application/json' });
       expect(parseJsonResponse(res)).toMatchObject({
         error:
-          "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents start in Settings → Integrations & MCP.",
+          "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents here start workspaces in Settings → Integrations & MCP.",
       });
     });
 
-    it('starts a launch from a cwd several workspaces share where New Workspace would', async () => {
+    it('starts a launch from a cwd several workspaces share on this computer', async () => {
       mockProjectService.get.mockReturnValue(project);
       mockWorkspaceService.list.mockReturnValue([
         createWorktreeWorkspace({ id: 'ws-a', projectId: 'proj-1', workingDirectory: '/repos/a' }),
@@ -3906,7 +3906,9 @@ describe('HttpServerService', () => {
       expect(mockWorkspaceService.create).toHaveBeenCalledWith(
         expect.objectContaining({ projectId: 'proj-1' })
       );
-      expect(mockWorkspaceService.create.mock.calls[0][0]).not.toHaveProperty('environment');
+      expect(mockWorkspaceService.create.mock.calls[0][0]).toMatchObject({
+        environment: { kind: 'local' },
+      });
     });
 
     // Not wherever New Workspace last started one, which may be an SSH host.
