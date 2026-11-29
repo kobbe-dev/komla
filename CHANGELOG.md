@@ -6,15 +6,19 @@
 
 - **Agent access for outside agents.** An agent running outside Komla's terminals, such as a chat bot on another machine on your tailnet, can list projects, start workspaces with a prompt and check on them over MCP. Add an agent under Agent access in Settings › Remote, or on the remote control page signed in with your passkey, choosing its projects, where it may work and how long its Agent Token works. Tokens reach only SSH hosts unless you allow this computer too, and can never open a terminal. A token limited to SSH hosts keeps working while your laptop is off, as the SSH host under Where agents start answers it too.
 - **Scratch workspaces on SSH hosts.** A scratch workspace can now start on an SSH host, in an empty folder Komla makes at `~/.komla/scratch/<name>` there. Deleting it for good deletes that folder. Keep Folder isn't offered for these yet, and the file tree doesn't update live.
-- **Automations in a Scratch workspace.** An automation's project menu offers Scratch workspace, so a daily summary or research prompt runs in a fresh empty folder each time instead of borrowing a project and cutting a branch. On an SSH host it runs with no device connected.
+- **Automations in a Scratch workspace.** An automation's project menu offers Scratch workspace, so a daily summary or research prompt runs in a fresh empty folder each time instead of borrowing a project and cutting a branch. On an SSH host it runs with no device connected. Agents can set them up too, with `komla settings apply automations --scope scratch`.
 - **Video and audio of any size.** Videos and audio play at once in the file viewer and Quick Look, from SSH hosts too, reading only what the player needs. No more "Remote file is too large to view" or Load Preview step.
 
 ### Improvements
 
+- New Scratch folders are trusted as Komla makes them, so Claude Code and GitHub Copilot start in them without asking whether to trust the folder.
+- Type "scratch" in New Workspace's project search and press Enter to start a scratch workspace. "Add project" and "Open folder" work the same way.
+- Settings and the status bar's Automations list show each automation's project, or Scratch, beside its name.
 - The words that changed within a line now stand out clearly in the diff.
 
 ### Fixes
 
+- In a narrow window, Quick Look's Back and sidebar buttons take clicks over their whole area, instead of moving the window.
 - A Claude turn that started a server in the background, such as a dev server, no longer keeps its tab spinning until the server stops.
 - With changes since the target branch on, the file tree no longer lists files from commits already on origin's main when the local main is behind.
 - Pushing a target branch's unpushed commits from its dropdown no longer flips the count to commits behind once an SSH host fetches the push.
