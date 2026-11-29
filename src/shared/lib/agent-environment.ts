@@ -27,12 +27,12 @@ export type AgentLaunchPlacement =
  * worktree launches from a non-SSH source; otherwise the source workspace's SSH
  * location decides. A pinned mode may start anywhere, so a pinned host that isn't
  * ready is reported rather than skipped, which could start that mode on this computer.
- * A launch from outside every workspace, as from a script, starts on this computer,
- * not wherever New Workspace last started one.
+ * Any other launch starts on this computer, where the calling agent runs, never
+ * wherever New Workspace last started one, which may be an SSH host the project isn't on.
  */
 export function agentLaunchWorkspacePlacement(
   config: AgentLaunchDefaultsConfig,
-  target: { mode: 'worktree' | 'directory'; sourceIsSsh: boolean; fromWorkspace: boolean },
+  target: { mode: 'worktree' | 'directory'; sourceIsSsh: boolean },
   isSshHostReady: (hostId: string) => boolean
 ): AgentLaunchPlacement {
   const hostId = config.agentLaunchDefaultSshHostId;
@@ -41,7 +41,7 @@ export function agentLaunchWorkspacePlacement(
       ? { environment: { kind: 'ssh', hostId } }
       : { unreadyHostId: hostId };
   }
-  return target.fromWorkspace ? {} : { environment: { kind: 'local' } };
+  return target.sourceIsSsh ? {} : { environment: { kind: 'local' } };
 }
 
 /**
@@ -49,7 +49,7 @@ export function agentLaunchWorkspacePlacement(
  * or saying it's gone when the pin names a host this computer doesn't have.
  */
 export function unreadyPinnedHostMessage(host: { name: string } | undefined): string {
-  const where = 'Where agents start in Settings → Integrations & MCP';
+  const where = 'Where agents here start workspaces in Settings → Integrations & MCP';
   return host
     ? `Agents start new workspaces on ${host.name}, which isn't set up yet. Finish setting it up, or change ${where}.`
     : `Agents start new workspaces on an SSH host that isn't in Komla any more. Change ${where}.`;
@@ -72,21 +72,6 @@ export function requestedWorkspaceEnvironment(
   if (params.location?.kind === 'ssh') return { kind: 'ssh', hostId: params.location.hostId };
   if (params.location?.kind === 'local') return { kind: 'local' };
   return undefined;
-}
-
-/**
- * Where workspace creation puts a workspace with these placement fields. `fallback` is
- * where new workspaces start when they name none; SSH hosts only run worktrees, so a
- * folder then starts locally.
- */
-export function plannedWorkspaceEnvironment(
-  params: WorkspacePlacementParams,
-  fallback: DesiredWorkspaceEnvironment
-): DesiredWorkspaceEnvironment {
-  return (
-    requestedWorkspaceEnvironment(params) ??
-    (params.mode === 'directory' && fallback.kind === 'ssh' ? { kind: 'local' } : fallback)
-  );
 }
 
 /**

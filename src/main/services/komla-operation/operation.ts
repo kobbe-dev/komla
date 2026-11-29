@@ -8,7 +8,7 @@ import {
 import { IPC } from '../../../shared/constants/ipc-channels';
 import {
   agentLaunchWorkspacePlacement,
-  plannedWorkspaceEnvironment,
+  requestedWorkspaceEnvironment,
   unreadyPinnedHostMessage,
   type DesiredWorkspaceEnvironment,
 } from '../../../shared/lib/agent-environment';
@@ -402,8 +402,6 @@ export interface KomlaOperationDependencies {
     sourceWorkspace?: KomlaOperationWorkspace;
     error?: string;
   };
-  /** Where a new workspace starts when the launch names no environment. */
-  resolveEnvironment(): DesiredWorkspaceEnvironment;
   isSshHostReady(hostId: string): boolean;
   listSshHosts(): ReadonlyArray<Pick<SshHost, 'id' | 'name' | 'isolated'>>;
   /** The branch checked out in a workspace; undefined or "HEAD" when its HEAD is detached. */
@@ -781,7 +779,7 @@ export class KomlaOperationService {
       case 'context.get':
         return this.getContext(context);
       case 'agent.presets':
-        return this.getAgentPresets(operation.includeInactive === true);
+        return this.getAgentPresets(context, operation.includeInactive === true);
       case 'agent.launch':
         return this.launchAgent(context, operation);
       case 'workspace.list':
@@ -1888,18 +1886,15 @@ export class KomlaOperationService {
     const placement = this.workspaceLaunchParams(
       target.project,
       target.workspace,
-      target.fromWorkspace,
       operation,
       context.sshHostId
     );
-    const plannedEnvironment = plannedWorkspaceEnvironment(
-      placement,
-      this.dependencies.resolveEnvironment()
-    );
+    // An agent launch always names where it starts, never New Workspace's last pick.
+    const plannedEnvironment = requestedWorkspaceEnvironment(placement) ?? { kind: 'local' };
     if (context.sshOnly && plannedEnvironment.kind !== 'ssh') {
       throw new KomlaOperationError(
         'SSH_HOSTS_ONLY',
-        `Agents start new workspaces on this computer, and this caller may start workspaces only on SSH hosts. Pick an SSH host under Where agents start in Settings → Integrations & MCP.`,
+        `Agents start new workspaces on this computer, and this caller may start workspaces only on SSH hosts. Pick an SSH host under Where agents here start workspaces in Settings → Integrations & MCP.`,
         403
       );
     }
@@ -2053,8 +2048,6 @@ export class KomlaOperationService {
   ): {
     project?: KomlaOperationProject;
     workspace?: KomlaOperationWorkspace;
-    /** The launch came from a workspace, even one whose cwd matches several synced copies. */
-    fromWorkspace: boolean;
   } {
     const contextResolution =
       !workspace && context.cwd
@@ -2082,7 +2075,7 @@ export class KomlaOperationService {
         404
       );
     }
-    return { project, workspace, fromWorkspace: !!workspace || !!contextResolution?.project };
+    return { project, workspace };
   }
 
   /**
@@ -2117,12 +2110,11 @@ export class KomlaOperationService {
   private localLaunchPlacement(
     config: ReturnType<KomlaOperationDependencies['getConfig']>,
     mode: 'worktree' | 'directory',
-    fromWorkspace: boolean,
     sourceWorkspace: KomlaOperationWorkspace | undefined
   ): Pick<CreateWorkspaceParams, 'environment'> {
     const placement = agentLaunchWorkspacePlacement(
       config,
-      { mode, sourceIsSsh: sourceWorkspace?.backend?.kind === 'ssh', fromWorkspace },
+      { mode, sourceIsSsh: sourceWorkspace?.backend?.kind === 'ssh' },
       (hostId) => this.dependencies.isSshHostReady(hostId)
     );
     if (!('unreadyHostId' in placement)) return placement;
@@ -2139,7 +2131,6 @@ export class KomlaOperationService {
   private workspaceLaunchParams(
     project: KomlaOperationProject | undefined,
     workspace: KomlaOperationWorkspace | undefined,
-    fromWorkspace: boolean,
     operation: AgentLaunchOperation,
     sshHostId?: string
   ): CreateWorkspaceParams {
@@ -2167,7 +2158,7 @@ export class KomlaOperationService {
       windowId: workspace?.windowId ?? this.dependencies.getMainWindowId() ?? undefined,
       ...(tunnelHostId
         ? { environment: { kind: 'ssh' as const, hostId: tunnelHostId } }
-        : this.localLaunchPlacement(config, mode, fromWorkspace, sourceWorkspace)),
+        : this.localLaunchPlacement(config, mode, sourceWorkspace)),
       deferBranchNaming: true,
       skipRecordUsage: true,
       ...(sourceWorkspace?.backend?.kind === 'ssh' && !sourceWorkspace.backend.scratch
@@ -2208,15 +2199,10 @@ export class KomlaOperationService {
   ): Promise<string> {
     if (!source || params.mode !== 'worktree') throw currentBranchUnavailable();
     const branch = await this.checkedOutBranch(source);
-    // A source on an SSH host shares its clone, but any other SSH host only sees
-    // commits on origin.
-    const environment =
-      params.environment ??
-      (params.location?.kind === 'ssh'
-        ? undefined
-        : plannedWorkspaceEnvironment(params, this.dependencies.resolveEnvironment()));
+    // A source on an SSH host shares its clone (`location`), but any other SSH host only
+    // sees commits on origin.
     if (
-      environment?.kind === 'ssh' &&
+      params.environment?.kind === 'ssh' &&
       project &&
       !(await this.dependencies.isBranchOnOrigin(project.id, branch))
     ) {
@@ -2457,7 +2443,10 @@ export class KomlaOperationService {
     );
   }
 
-  private getAgentPresets(includeInactive: boolean): KomlaOperationResults['agent.presets'] {
+  private getAgentPresets(
+    context: KomlaOperationContext,
+    includeInactive: boolean
+  ): KomlaOperationResults['agent.presets'] {
     const presets = this.dependencies.listPresets();
     const activeEntries = this.dependencies.getActivePresets();
     const activeIds = new Set(activeEntries.map((entry) => entry.presetId));
@@ -2469,7 +2458,7 @@ export class KomlaOperationService {
           .find((preset) => preset.id === pin.presetId)
           ?.launchModes.find((mode) => mode.id === pin.modeId)?.id
       : undefined;
-    const environment = this.dependencies.resolveEnvironment();
+    const environment = this.workspaceLaunchEnvironment(context);
     return {
       ...(defaultPresetId
         ? {
@@ -3125,6 +3114,28 @@ export class KomlaOperationService {
 
   private isLaunchablePreset(preset: AgentPreset): boolean {
     return Boolean(preset.openCommand.trim() || preset.promptCommand.trim());
+  }
+
+  /**
+   * Where `komla launch` from this caller starts a workspace in the caller's project, by the
+   * rules `workspaceLaunchParams` places it with. A pinned host that isn't ready is still named:
+   * the launch is refused rather than started elsewhere.
+   */
+  private workspaceLaunchEnvironment(context: KomlaOperationContext): DesiredWorkspaceEnvironment {
+    const workspace = this.resolveWorkspace(context);
+    const project = workspace?.projectId
+      ? this.dependencies.getProject(workspace.projectId)
+      : undefined;
+    const source = this.launchSourceWorkspace(project, workspace);
+    if (source?.backend?.kind === 'ssh') return this.workspaceEnvironment(source);
+    if (context.sshHostId) return { kind: 'ssh', hostId: context.sshHostId };
+    const placement = agentLaunchWorkspacePlacement(
+      this.dependencies.getConfig(),
+      { mode: project?.kind === 'directory' ? 'directory' : 'worktree', sourceIsSsh: false },
+      (hostId) => this.dependencies.isSshHostReady(hostId)
+    );
+    if ('unreadyHostId' in placement) return { kind: 'ssh', hostId: placement.unreadyHostId };
+    return placement.environment ?? { kind: 'local' };
   }
 
   private workspaceEnvironment(workspace: KomlaOperationWorkspace): DesiredWorkspaceEnvironment {

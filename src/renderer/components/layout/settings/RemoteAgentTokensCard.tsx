@@ -104,7 +104,7 @@ export function RemoteAgentTokensCard({
 
   // Turning remote control off ends every token, so there is nothing to show then.
   if (!remoteOn && tokens.length === 0) return null;
-  // Agents start on this computer until Where agents start names an SSH host, so an SSH-only
+  // Agents start on this computer until Where agents here start workspaces names an SSH host, so an SSH-only
   // token could start nothing.
   const sshOnlyStuck = !agentSshHostId && tokens.some((token) => token.sshOnly);
 
@@ -277,7 +277,7 @@ function SshHostNeededWarning() {
   return (
     <p className="text-ui text-warning">
       Agents limited to SSH hosts can't start workspaces until you pick an SSH host under Where
-      agents start in Settings › Integrations & MCP.
+      agents here start workspaces in Settings › Integrations & MCP.
     </p>
   );
 }

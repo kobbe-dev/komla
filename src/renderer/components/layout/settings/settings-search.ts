@@ -124,7 +124,7 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
       'Komla CLI launch defaults',
       'Default agent',
       'Default launch mode',
-      'Where agents start'
+      'Where agents here start workspaces'
     ),
   ],
   appearance: [

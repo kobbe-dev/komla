@@ -1,4 +1,4 @@
-import { Check, Cloud, Robot, Warning, type Icon } from '@phosphor-icons/react';
+import { Check, Cloud, Desktop, Warning, type Icon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
@@ -99,15 +99,15 @@ export function AgentLaunchDefaultsFields() {
       {/* A pin to a host that isn't set up refuses launches, so it stays here to change. */}
       {(readySshHosts.length > 0 || config?.agentLaunchDefaultSshHostId) && (
         <SettingsRow
-          label="Where agents start"
+          label="Where agents here start workspaces"
           description={
             <>
-              New tabs and workspaces{' '}
-              <InfoTip ariaLabel="About where agents start" className="align-[-1px]">
-                By default, a tab runs where its workspace does, and a new workspace starts where
-                the calling agent runs, or, from this computer, where New Workspace last started
-                one. A command run outside every workspace starts it on the computer or SSH host it
-                ran on. An SSH host applies to new workspaces only.
+              Agents on an SSH host stay on it{' '}
+              <InfoTip
+                ariaLabel="About where agents here start workspaces"
+                className="align-[-1px]"
+              >
+                Tabs open in their own workspace, and folder projects always start on this computer.
               </InfoTip>
             </>
           }
@@ -240,7 +240,7 @@ function LaunchModePicker({
   );
 }
 
-/** Where agent launches start: `''` for where the calling agent runs, or `ssh:<host id>`. */
+/** Where agents on this computer start workspaces: `''` for here, or `ssh:<host id>`. */
 function PlacementPicker({
   id,
   hosts,
@@ -253,7 +253,7 @@ function PlacementPicker({
   onChange: (value: string) => void;
 }) {
   const options: Array<{ value: string; label: string; Icon: Icon; note?: string }> = [
-    { value: '', label: 'Same as calling agent', Icon: Robot },
+    { value: '', label: 'This computer', Icon: Desktop },
     ...hosts.map((host) => ({
       value: `ssh:${host.id}`,
       label: host.name,
@@ -261,7 +261,7 @@ function PlacementPicker({
       note: host.isolated ? 'isolated' : undefined,
     })),
   ];
-  // A deleted host, or one still being set up, isn't where agents start.
+  // A deleted host, or one still being set up, isn't where agents here start workspaces.
   const selected = options.find((option) => option.value === value) ?? {
     value,
     label: 'Unavailable',

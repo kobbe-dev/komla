@@ -86,7 +86,7 @@ describe('RemoteAgentTokensCard', () => {
   });
 
   it("warns that an SSH-only token can't start anything while agents start on this computer", async () => {
-    const STUCK = /can't start workspaces until you pick an SSH host under Where agents start/;
+    const STUCK = /can't start workspaces until you pick an SSH host under Where agents here start workspaces/;
     installApi([token]);
     const first = card();
     expect(await screen.findByText('Grok bot')).toBeTruthy();
@@ -268,7 +268,7 @@ describe('RemoteAgentTokensCard', () => {
   });
 
   it('warns in the form when an SSH-only token could start nothing yet', async () => {
-    const STUCK = /can't start workspaces until you pick an SSH host under Where agents start/;
+    const STUCK = /can't start workspaces until you pick an SSH host under Where agents here start workspaces/;
     mockConfig.agentLaunchDefaultSshHostId = undefined;
     installApi([]);
     card();

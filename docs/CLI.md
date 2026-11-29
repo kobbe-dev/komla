@@ -175,8 +175,12 @@ mode or the one it last started in. A workspace launch goes in the calling works
 or the one `--project <id-or-name>` names; outside every workspace `--project` is required, and
 leaving it out lists the projects (`PROJECT_REQUIRED`). So does a directory that workspaces of
 different projects share, unless only one of those projects has a terminal running there, or that
-several SSH workspaces without a project share, unless only one of them does (`PROJECT_AMBIGUOUS`). Such a launch starts the workspace on the
-device it ran on: this computer, unless Where agents start pins an SSH host, or the SSH host. A
+several SSH workspaces without a project share, unless only one of them does (`PROJECT_AMBIGUOUS`).
+A launch in an SSH workspace's own project starts beside it on its host, also from its Local copy.
+Any other workspace launch starts on the device it ran on: an SSH host, or this computer, where an
+SSH host Where agents here start workspaces pins takes Git projects instead. It never goes wherever New Workspace
+last started one. Each preset `komla agent presets` lists names, as its `environment`, where a
+launch in the calling workspace's project starts. A
 pinned host that isn't set up yet, or no longer exists, refuses worktree launches from this
 computer (`SSH_HOST_NOT_READY`) rather than starting them here, since agents may start the pinned
 mode anywhere. On an SSH host, a launch from outside its workspaces, such as `ssh host
@@ -723,7 +727,7 @@ tailnet, calls MCP on remote control's server instead, at `https://<computer>.<t
 `Authorization: Bearer komla_agent_…`. Approve one under Agent access, in the desktop's
 Settings › Remote or in the remote control page's Settings: name the agent, pick its projects,
 where it may work (SSH hosts only, unless you let it reach this computer too) and how long it
-works, up to never expiring. When the SSH host under Where agents start has direct access on,
+works, up to never expiring. When the SSH host under Where agents here start workspaces has direct access on,
 it serves the same tools itself at `https://<host>.<tailnet>.ts.net:<port>/remote/mcp`, which keeps
 working while your computer is off; Settings › Remote gives a token limited to SSH hosts that
 address. A revoke reaches that host the next time Komla connects to it. See
