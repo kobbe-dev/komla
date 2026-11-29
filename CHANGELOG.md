@@ -15,6 +15,7 @@
 - Type "scratch" in New Workspace's project search and press Enter to start a scratch workspace. "Add project" and "Open folder" work the same way.
 - Settings and the status bar's Automations list show each automation's project, or Scratch, beside its name.
 - The words that changed within a line now stand out clearly in the diff.
+- Each Git project can choose where agents on this computer start its workspaces, under its SSH workspaces settings: follow Settings, this computer, or an SSH host. So one project's agent launches can go to an SSH host while another's stay here.
 
 ### Fixes
 
@@ -24,6 +25,7 @@
 - Pushing a target branch's unpushed commits from its dropdown no longer flips the count to commits behind once an SSH host fetches the push.
 - An agent that launches a workspace on an SSH host with a branch the host already has now gets a numbered branch, instead of a launch that fails with a toast about a setting that doesn't exist. A branch name typed in New Workspace that the host already has now says to pick another or open the existing branch.
 - A new SSH workspace in a project with no target branch starts from the host's own main when it has commits origin doesn't, instead of reading back as commits behind it.
+- With Where agents start set to Same as calling agent, an agent in a workspace on this computer now starts its workspaces here too, instead of wherever New Workspace last started one, which could be an SSH host without the project.
 
 ## [1.3.0]
 
