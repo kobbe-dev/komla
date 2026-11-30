@@ -9,6 +9,9 @@
 //! Copilot. Other agents need nothing: Codex asks only in a repository, and the ones that ask
 //! anyway are started with a flag that skips it. An agent's config that's missing is left
 //! missing.
+//!
+//! SSH hosts are Linux or macOS, and the desktop runs this there through a POSIX shell, so it
+//! takes only POSIX paths: a Windows path, with its drive prefix, is never a Scratch folder.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -28,7 +31,7 @@ pub(crate) struct AgentConfig {
 
 impl AgentConfig {
     /// Under `home`, where the agents keep it unless told otherwise.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn in_home(home: &Path) -> Self {
         Self {
             claude_json: home.join(".claude.json"),
@@ -184,7 +187,8 @@ fn trust_for_copilot(path: &Path, root: &str) -> anyhow::Result<()> {
     )
 }
 
-#[cfg(test)]
+// Only POSIX paths are Scratch folders here, so the tests run where SSH hosts do.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
