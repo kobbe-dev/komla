@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.5.0]
+
+### New
+
+- **Signed Windows builds.** The Windows installer and app are now code signed, and the installer downloads as a plain `.exe` instead of a ZIP.
+- **Secret requests.** An agent can ask you for an API key with `komla secret ask`. You type it into Komla, and it goes straight into the workspace's file, never through the chat.
+- **Scratch workspaces from the phone.**
+
+### Improvements
+
+- Agents find out right away when a status bar item or sidebar panel they add fails on an SSH host.
+
+### Fixes
+
+- Terminals no longer act as if they're inside the tmux session Komla was started from.
+
 ## [1.4.0]
 
 ### New
