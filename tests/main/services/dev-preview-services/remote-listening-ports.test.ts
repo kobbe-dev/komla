@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'child_process';
-import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { createServer as createHttpServer } from 'http';
 import { createServer as createNetServer, type Server } from 'net';
 import { tmpdir } from 'os';
@@ -233,15 +233,19 @@ describe.runIf(process.platform === 'linux' && hasCommand('ss') && hasCommand('c
     });
 
     it('reads process names that contain spaces and parentheses', async () => {
-      fakeBin = mkdtempSync(join(tmpdir(), 'komla-odd-name-'));
-      const oddName = join(fakeBin, 'a (b) c');
-      // Linux names a process after the file it executed, symlink included. Node runs under
-      // any name, unlike a multicall coreutils binary (Ubuntu 26.04's sleep), which exits
-      // when its file name isn't a utility it knows.
-      symlinkSync(process.execPath, oddName);
-      shell = spawn(oddName, ['-e', 'setInterval(() => {}, 1000)'], {
+      // The process names itself, as the name it executed under doesn't last: newer Node
+      // releases rename their main thread, and so the process, to "MainThread".
+      const script =
+        "require('fs').writeFileSync('/proc/self/comm','a (b) c');console.log('named');setInterval(()=>{},1000)";
+      shell = spawn(process.execPath, ['-e', script], {
         detached: true,
-        stdio: 'ignore',
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      // A process that can't name itself exits without saying so.
+      await new Promise<void>((resolve, reject) => {
+        shell!.stdout!.once('data', () => resolve());
+        shell!.once('error', reject);
+        shell!.once('exit', (code) => reject(new Error(`exited with ${code} before naming itself`)));
       });
 
       const snapshot = await collectRemoteListeningPorts(runInShell);
