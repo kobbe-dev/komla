@@ -282,9 +282,10 @@ test.describe('Sidebar panels', () => {
     const narrowest = await sidebarWidth(appWindow);
     await appWindow.getByRole('button', { name: 'Sidebar tabs' }).click({ timeout: 20_000 });
     await appWindow.getByRole('menuitem', { name: 'Checks' }).click();
-    // In the sidebar's tab row: the workspace, and so its terminal tab, is named Checks too.
+    // In the sidebar's tab row: the workspace, and so its terminal tab, is named Checks too. The
+    // row is in the top row's file panel header only on macOS, so find the tab by its own mark.
     await expect(
-      appWindow.getByTestId('file-panel-header').getByRole('button', { name: 'Checks', exact: true })
+      appWindow.locator('[data-sidebar-tab]').filter({ hasText: /^Checks$/ })
     ).toBeVisible();
     // A panel's tab, wider than Files, doesn't widen the sidebar.
     expect(await sidebarWidth(appWindow)).toBe(narrowest);
