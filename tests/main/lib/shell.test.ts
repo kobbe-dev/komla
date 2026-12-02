@@ -275,6 +275,28 @@ describe('shell', () => {
       }
     });
 
+    it('should drop the tmux session that started Komla, which its terminals are not in', async () => {
+      pinPlatform('linux');
+      const inherited = { TMUX: process.env.TMUX, TMUX_PANE: process.env.TMUX_PANE };
+      // A Komla started from a terminal of another Komla's SSH host, whose komla CLI would
+      // otherwise answer to that Komla's terminal.
+      process.env.TMUX = '/tmp/tmux-1000/komla-v1,1234,0';
+      process.env.TMUX_PANE = '%3';
+
+      try {
+        const { buildTerminalEnv } = await import('../../../src/main/lib/shell');
+        const env = buildTerminalEnv();
+
+        expect(env.TMUX).toBeUndefined();
+        expect(env.TMUX_PANE).toBeUndefined();
+      } finally {
+        for (const [name, value] of Object.entries(inherited)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+    });
+
     it('should drop how a Claude Code session that started Komla runs', async () => {
       const inherited = {
         CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT,

@@ -107,6 +107,10 @@ export function buildTerminalEnv(): NodeJS.ProcessEnv {
   delete env.TERM_PROGRAM_VERSION;
   delete env.KOMLA_WORKSPACE_ID;
   delete env.KOMLA_TERMINAL_ID;
+  // Nor are they in the tmux session Komla was started from. In one of another Komla's SSH host
+  // terminals, the komla CLI would take that terminal's workspace from it and answer to it.
+  delete env.TMUX;
+  delete env.TMUX_PANE;
   // App runtime env should not leak into user shells.
   delete env.NODE_ENV;
   delete env.NODE_OPTIONS;
