@@ -40,7 +40,10 @@ describe('TerminalAttention folder trust', () => {
     expect(h.terminal('t1').attention).toMatchObject(attention);
     expect(h.workspace('ws-1')).toMatchObject({ needsAttention: true, attention });
     expect(h.windows.attentionRaised).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ workspaceId: 'ws-1', attention: expect.objectContaining(attention) })
+      expect.objectContaining({
+        workspaceId: 'ws-1',
+        attention: expect.objectContaining(attention),
+      })
     );
     expect(h.windows.badge).toHaveBeenLastCalledWith(1);
     // The agent hasn't started, so nothing works yet.

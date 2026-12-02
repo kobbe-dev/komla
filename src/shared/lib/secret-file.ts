@@ -56,3 +56,11 @@ export function secretFileNames(contents: string): string[] {
   }
   return names;
 }
+
+/** `file` without `.` or empty segments, so `./.env` and `.env` name the same Secret file. */
+export function normalizeSecretFilePath(file: string): string {
+  return file
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/');
+}

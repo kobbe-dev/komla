@@ -138,6 +138,7 @@ import {
   type PreviewLayoutAttention,
 } from './preview-layout-options';
 import { RecentWorkspacesList } from './RecentWorkspacesList';
+import { SecretRequestButton } from './SecretRequestCallout';
 import { SplitContainer } from './SplitContainer';
 import { TabStripScroller, type TabRoom } from './TabStripScroller';
 import {
@@ -2536,6 +2537,7 @@ export const TerminalTabs = memo(function TerminalTabs({
               className="no-drag absolute top-1/2 z-[2] flex h-7 -translate-y-1/2 items-center pr-1"
               style={{ right: topRowCaptionWidthPx }}
             >
+              {selectedWorkspaceId && <SecretRequestButton workspaceId={selectedWorkspaceId} />}
               {selectedWorkspaceId && (
                 <BrowserLinksPopover workspaceId={selectedWorkspaceId}>
                   <IconButton

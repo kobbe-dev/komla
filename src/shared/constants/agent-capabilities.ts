@@ -73,6 +73,13 @@ export const AGENT_CAPABILITIES = [
     description:
       "Offer the user a page, such as a dev server, or open it in the workspace's browser.",
   },
+  {
+    id: 'secret.ask',
+    command: 'komla secret ask',
+    mcpTool: 'request_secret',
+    description:
+      'Ask you for a value, such as an API key, in the workspace, and write it to a file there, so it never passes through the agent or its chat.',
+  },
 ] as const;
 
 export type AgentCapabilityId = (typeof AGENT_CAPABILITIES)[number]['id'];

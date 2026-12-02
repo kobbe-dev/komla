@@ -160,9 +160,7 @@ const mockGitService = {
   fastForwardBranchToRemoteIfSafe: vi.fn(() => Promise.resolve(false)),
   fetchOriginStartPoint: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)),
   fetchedOriginRecently: vi.fn(() => false),
-  originStartPoint: vi.fn(
-    (): Promise<OriginStartPoint> => Promise.resolve({ status: 'missing' })
-  ),
+  originStartPoint: vi.fn((): Promise<OriginStartPoint> => Promise.resolve({ status: 'missing' })),
   stopBackgroundWork: vi.fn(),
   readWorktreeForCleanup: vi.fn(),
   findLandedCommits: vi.fn(),
@@ -457,8 +455,7 @@ vi.mock('../../../src/main/services/notes.service', () => ({ notesService: mockN
 
 const mockWorkspaceFileService = {
   importExternalFileInto: vi.fn(
-    async (_workspace: unknown, sourcePath: string) =>
-      `.komla-files/${sourcePath.split('/').pop()}`
+    async (_workspace: unknown, sourcePath: string) => `.komla-files/${sourcePath.split('/').pop()}`
   ),
 };
 vi.mock('../../../src/main/services/workspace-file.service', () => ({
@@ -1054,7 +1051,10 @@ describe('WorkspaceService', () => {
       >;
       expect(written.map((w) => w.projectId)).toEqual(['folder-notes', 'folder-notes', null, null]);
 
-      folderProjects.set('/old', createProject({ id: 'folder-old', kind: 'directory', name: 'old' }));
+      folderProjects.set(
+        '/old',
+        createProject({ id: 'folder-old', kind: 'directory', name: 'old' })
+      );
       await workspaceService.restart('old');
       expect(workspaceService.get('old')).toMatchObject({
         status: 'active',
@@ -2325,7 +2325,10 @@ describe('WorkspaceService', () => {
                       ],
                       activeBrowserTabId: 'b',
                     }),
-                    leaf({ kind: 'browser', browserTabs: [{ id: 'c', url: 'javascript:alert(1)' }] }),
+                    leaf({
+                      kind: 'browser',
+                      browserTabs: [{ id: 'c', url: 'javascript:alert(1)' }],
+                    }),
                   ],
                 },
                 leaf({ kind: 'note', name: '../escape.md' }),
@@ -2727,7 +2730,12 @@ describe('WorkspaceService', () => {
       });
       stop();
       expect(events).toEqual([
-        { event: 'agent.prompt', workspaceId: 'ws-1', terminalId: terminal.id, message: 'Add search' },
+        {
+          event: 'agent.prompt',
+          workspaceId: 'ws-1',
+          terminalId: terminal.id,
+          message: 'Add search',
+        },
       ]);
     });
 
@@ -4102,7 +4110,10 @@ describe('WorkspaceService', () => {
         const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
         mockGitService.fetchedOriginRecently.mockReturnValueOnce(true);
-        mockGitService.originStartPoint.mockResolvedValueOnce({ status: 'available', ref: 'origin/main' });
+        mockGitService.originStartPoint.mockResolvedValueOnce({
+          status: 'available',
+          ref: 'origin/main',
+        });
         mockGitService.fetchOriginStartPoint.mockClear();
         await workspaceService.create({
           mode: 'worktree',
@@ -5226,201 +5237,213 @@ describe('WorkspaceService', () => {
         expect(workspace.setupActivities).toEqual([]);
       });
 
-      itWithLocalCopySteps('prepares an SSH Local copy setup terminal independently of the action preference', async () => {
-        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
-        mockConfigService.get.mockReturnValue({ defaultSshWorkspaceMode: 'remote' });
-        mockProjectService.get.mockReturnValue(
-          createProject({
-            id: 'project-1',
-            name: 'Test Project',
-            repositoryPath: '/mock/repo',
-            sshWorkspaceMode: 'remote',
-            setupSteps: [
-              createTabStep({
-                name: 'Local app',
-                command: 'npm install',
-                destination: 'ssh-local-copy',
-              }),
-            ],
-          })
-        );
-
-        const { workspaceService } = await import('../../../src/main/services/workspace.service');
-        const workspace = await workspaceService.create({
-          mode: 'worktree',
-          projectId: 'project-1',
-          branchName: 'agent/local-copy',
-          useExactBranchName: true,
-          location: { kind: 'ssh', hostId: 'ssh-dev' },
-        });
-
-        await vi.waitFor(() =>
-          expect(mockLocalCopyService.prepare).toHaveBeenCalledWith(
-            workspace.id,
-            workspace.backend
-          )
-        );
-        await vi.waitFor(() =>
-          expect(mockPtyService.spawn).toHaveBeenCalledWith(
-            expect.any(String),
-            `/mock/home/.komla/local-copies/${workspace.id}`,
-            'npm install'
-          )
-        );
-      });
-
-      itWithLocalCopySteps('does not launch a pending SSH Local copy background step after the workspace stops', async () => {
-        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
-        let finishPreparing: (() => void) | undefined;
-        mockLocalCopyService.prepare.mockImplementationOnce(
-          () =>
-            new Promise<string>((resolve) => {
-              finishPreparing = () => resolve('/mock/home/.komla/local-copies/pending-copy');
+      itWithLocalCopySteps(
+        'prepares an SSH Local copy setup terminal independently of the action preference',
+        async () => {
+          vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+          mockConfigService.get.mockReturnValue({ defaultSshWorkspaceMode: 'remote' });
+          mockProjectService.get.mockReturnValue(
+            createProject({
+              id: 'project-1',
+              name: 'Test Project',
+              repositoryPath: '/mock/repo',
+              sshWorkspaceMode: 'remote',
+              setupSteps: [
+                createTabStep({
+                  name: 'Local app',
+                  command: 'npm install',
+                  destination: 'ssh-local-copy',
+                }),
+              ],
             })
-        );
-        mockProjectService.get.mockReturnValue(
-          createProject({
-            id: 'project-1',
-            name: 'Test Project',
-            repositoryPath: '/mock/repo',
-            setupSteps: [
-              createBackgroundStep({
-                id: 'local-copy',
-                name: 'Local app',
-                command: 'npm run dev',
-                destination: 'ssh-local-copy',
-              }),
-            ],
-          })
-        );
+          );
 
-        const { workspaceService } = await import('../../../src/main/services/workspace.service');
-        const workspace = await workspaceService.create({
-          mode: 'worktree',
-          projectId: 'project-1',
-          branchName: 'agent/pending-copy',
-          useExactBranchName: true,
-          location: { kind: 'ssh', hostId: 'ssh-dev' },
-        });
-        await vi.waitFor(() => expect(finishPreparing).toBeDefined());
+          const { workspaceService } = await import('../../../src/main/services/workspace.service');
+          const workspace = await workspaceService.create({
+            mode: 'worktree',
+            projectId: 'project-1',
+            branchName: 'agent/local-copy',
+            useExactBranchName: true,
+            location: { kind: 'ssh', hostId: 'ssh-dev' },
+          });
 
-        await workspaceService.stop(workspace.id);
-        finishPreparing?.();
-        await Promise.resolve();
-        await Promise.resolve();
-        await vi.runAllTimersAsync();
+          await vi.waitFor(() =>
+            expect(mockLocalCopyService.prepare).toHaveBeenCalledWith(
+              workspace.id,
+              workspace.backend
+            )
+          );
+          await vi.waitFor(() =>
+            expect(mockPtyService.spawn).toHaveBeenCalledWith(
+              expect.any(String),
+              `/mock/home/.komla/local-copies/${workspace.id}`,
+              'npm install'
+            )
+          );
+        }
+      );
 
-        expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
-        expect(workspace.setupActivities).toEqual([]);
-      });
-
-      itWithLocalCopySteps('does not launch a pending SSH Local copy background step during deletion', async () => {
-        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
-        let finishPreparing: (() => void) | undefined;
-        let finishRemoving: (() => void) | undefined;
-        mockLocalCopyService.prepare.mockImplementationOnce(
-          () =>
-            new Promise<string>((resolve) => {
-              finishPreparing = () => resolve('/mock/home/.komla/local-copies/pending-delete');
+      itWithLocalCopySteps(
+        'does not launch a pending SSH Local copy background step after the workspace stops',
+        async () => {
+          vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+          let finishPreparing: (() => void) | undefined;
+          mockLocalCopyService.prepare.mockImplementationOnce(
+            () =>
+              new Promise<string>((resolve) => {
+                finishPreparing = () => resolve('/mock/home/.komla/local-copies/pending-copy');
+              })
+          );
+          mockProjectService.get.mockReturnValue(
+            createProject({
+              id: 'project-1',
+              name: 'Test Project',
+              repositoryPath: '/mock/repo',
+              setupSteps: [
+                createBackgroundStep({
+                  id: 'local-copy',
+                  name: 'Local app',
+                  command: 'npm run dev',
+                  destination: 'ssh-local-copy',
+                }),
+              ],
             })
-        );
-        mockLocalCopyService.remove.mockImplementationOnce(
-          () =>
-            new Promise<void>((resolve) => {
-              finishRemoving = resolve;
+          );
+
+          const { workspaceService } = await import('../../../src/main/services/workspace.service');
+          const workspace = await workspaceService.create({
+            mode: 'worktree',
+            projectId: 'project-1',
+            branchName: 'agent/pending-copy',
+            useExactBranchName: true,
+            location: { kind: 'ssh', hostId: 'ssh-dev' },
+          });
+          await vi.waitFor(() => expect(finishPreparing).toBeDefined());
+
+          await workspaceService.stop(workspace.id);
+          finishPreparing?.();
+          await Promise.resolve();
+          await Promise.resolve();
+          await vi.runAllTimersAsync();
+
+          expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
+          expect(workspace.setupActivities).toEqual([]);
+        }
+      );
+
+      itWithLocalCopySteps(
+        'does not launch a pending SSH Local copy background step during deletion',
+        async () => {
+          vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+          let finishPreparing: (() => void) | undefined;
+          let finishRemoving: (() => void) | undefined;
+          mockLocalCopyService.prepare.mockImplementationOnce(
+            () =>
+              new Promise<string>((resolve) => {
+                finishPreparing = () => resolve('/mock/home/.komla/local-copies/pending-delete');
+              })
+          );
+          mockLocalCopyService.remove.mockImplementationOnce(
+            () =>
+              new Promise<void>((resolve) => {
+                finishRemoving = resolve;
+              })
+          );
+          mockProjectService.get.mockReturnValue(
+            createProject({
+              id: 'project-1',
+              name: 'Test Project',
+              repositoryPath: '/mock/repo',
+              setupSteps: [
+                createBackgroundStep({
+                  id: 'local-copy',
+                  name: 'Local app',
+                  command: 'npm run dev',
+                  destination: 'ssh-local-copy',
+                }),
+              ],
             })
-        );
-        mockProjectService.get.mockReturnValue(
-          createProject({
-            id: 'project-1',
-            name: 'Test Project',
-            repositoryPath: '/mock/repo',
-            setupSteps: [
-              createBackgroundStep({
-                id: 'local-copy',
-                name: 'Local app',
-                command: 'npm run dev',
-                destination: 'ssh-local-copy',
-              }),
+          );
+
+          const { workspaceService } = await import('../../../src/main/services/workspace.service');
+          const workspace = await workspaceService.create({
+            mode: 'worktree',
+            projectId: 'project-1',
+            branchName: 'agent/pending-delete',
+            useExactBranchName: true,
+            location: { kind: 'ssh', hostId: 'ssh-dev' },
+          });
+          await vi.waitFor(() => expect(finishPreparing).toBeDefined());
+
+          const deletion = workspaceService.delete(workspace.id, true, false, {
+            skipBackendCleanup: true,
+          });
+          await vi.waitFor(() => expect(finishRemoving).toBeDefined());
+          finishPreparing?.();
+          await vi.runAllTimersAsync();
+
+          expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
+          finishRemoving?.();
+          await deletion;
+        }
+      );
+
+      itWithLocalCopySteps(
+        'substitutes sshTarget and sshPort in an SSH Local copy command',
+        async () => {
+          vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+          mockConfigService.get.mockReturnValue({
+            defaultSshWorkspaceMode: 'remote',
+            sshHosts: [
+              {
+                id: 'ssh-dev',
+                name: 'SSH Devbox',
+                hostname: 'ssh.example',
+                user: 'dev',
+                port: 2222,
+              },
             ],
-          })
-        );
+          });
+          mockProjectService.get.mockReturnValue(
+            createProject({
+              id: 'project-1',
+              name: 'Test Project',
+              repositoryPath: '/mock/repo',
+              sshWorkspaceMode: 'remote',
+              setupSteps: [
+                createTabStep({
+                  name: 'Upload config',
+                  command: 'scp -P {{sshPort}} /path/to/.env {{sshTarget}}:{{workspacePath}}/',
+                  destination: 'ssh-local-copy',
+                }),
+              ],
+            })
+          );
 
-        const { workspaceService } = await import('../../../src/main/services/workspace.service');
-        const workspace = await workspaceService.create({
-          mode: 'worktree',
-          projectId: 'project-1',
-          branchName: 'agent/pending-delete',
-          useExactBranchName: true,
-          location: { kind: 'ssh', hostId: 'ssh-dev' },
-        });
-        await vi.waitFor(() => expect(finishPreparing).toBeDefined());
+          const { workspaceService } = await import('../../../src/main/services/workspace.service');
+          const workspace = await workspaceService.create({
+            mode: 'worktree',
+            projectId: 'project-1',
+            branchName: 'agent/sidecar',
+            useExactBranchName: true,
+            location: { kind: 'ssh', hostId: 'ssh-dev' },
+          });
 
-        const deletion = workspaceService.delete(workspace.id, true, false, {
-          skipBackendCleanup: true,
-        });
-        await vi.waitFor(() => expect(finishRemoving).toBeDefined());
-        finishPreparing?.();
-        await vi.runAllTimersAsync();
-
-        expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
-        finishRemoving?.();
-        await deletion;
-      });
-
-      itWithLocalCopySteps('substitutes sshTarget and sshPort in an SSH Local copy command', async () => {
-        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
-        mockConfigService.get.mockReturnValue({
-          defaultSshWorkspaceMode: 'remote',
-          sshHosts: [
-            {
-              id: 'ssh-dev',
-              name: 'SSH Devbox',
-              hostname: 'ssh.example',
-              user: 'dev',
-              port: 2222,
-            },
-          ],
-        });
-        mockProjectService.get.mockReturnValue(
-          createProject({
-            id: 'project-1',
-            name: 'Test Project',
-            repositoryPath: '/mock/repo',
-            sshWorkspaceMode: 'remote',
-            setupSteps: [
-              createTabStep({
-                name: 'Upload config',
-                command: 'scp -P {{sshPort}} /path/to/.env {{sshTarget}}:{{workspacePath}}/',
-                destination: 'ssh-local-copy',
-              }),
-            ],
-          })
-        );
-
-        const { workspaceService } = await import('../../../src/main/services/workspace.service');
-        const workspace = await workspaceService.create({
-          mode: 'worktree',
-          projectId: 'project-1',
-          branchName: 'agent/sidecar',
-          useExactBranchName: true,
-          location: { kind: 'ssh', hostId: 'ssh-dev' },
-        });
-
-        await vi.waitFor(() =>
-          expect(mockLocalCopyService.prepare).toHaveBeenCalledWith(
-            workspace.id,
-            workspace.backend
-          )
-        );
-        await vi.waitFor(() =>
-          expect(mockPtyService.spawn).toHaveBeenCalledWith(
-            expect.any(String),
-            `/mock/home/.komla/local-copies/${workspace.id}`,
-            "scp -P '2222' /path/to/.env 'dev@ssh.example':'/home/dev/.komla/worktrees/test-project/agent-sidecar'/"
-          )
-        );
-      });
+          await vi.waitFor(() =>
+            expect(mockLocalCopyService.prepare).toHaveBeenCalledWith(
+              workspace.id,
+              workspace.backend
+            )
+          );
+          await vi.waitFor(() =>
+            expect(mockPtyService.spawn).toHaveBeenCalledWith(
+              expect.any(String),
+              `/mock/home/.komla/local-copies/${workspace.id}`,
+              "scp -P '2222' /path/to/.env 'dev@ssh.example':'/home/dev/.komla/worktrees/test-project/agent-sidecar'/"
+            )
+          );
+        }
+      );
 
       it('runs an explicit SSH workspace-repository background step in the remote worktree', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
@@ -5462,7 +5485,10 @@ describe('WorkspaceService', () => {
         await vi.waitFor(() => expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalled());
         expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalledWith(
           expect.objectContaining({ id: 'ssh-dev' }),
-          sshBackgroundRun('/home/dev/.komla/worktrees/test-project/agent-remote-bg', 'npm install'),
+          sshBackgroundRun(
+            '/home/dev/.komla/worktrees/test-project/agent-remote-bg',
+            'npm install'
+          ),
           expect.objectContaining({
             signal: expect.any(AbortSignal),
             workspaceId: workspace.id,
@@ -5514,7 +5540,10 @@ describe('WorkspaceService', () => {
         await vi.waitFor(() => expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalled());
         expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalledWith(
           expect.objectContaining({ id: 'ssh-dev' }),
-          sshBackgroundRun('/home/dev/.komla/worktrees/test-project/agent-remote-reviewer', 'claude --plan'),
+          sshBackgroundRun(
+            '/home/dev/.komla/worktrees/test-project/agent-remote-reviewer',
+            'claude --plan'
+          ),
           expect.objectContaining({ signal: expect.any(AbortSignal) })
         );
       });
@@ -5565,7 +5594,10 @@ describe('WorkspaceService', () => {
         expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalledTimes(1);
         expect(mockSshWorkspaceService.runStreaming).toHaveBeenCalledWith(
           expect.objectContaining({ id: 'ssh-dev' }),
-          sshBackgroundRun('/home/dev/.komla/worktrees/test-project/agent-skip-local', 'npm install'),
+          sshBackgroundRun(
+            '/home/dev/.komla/worktrees/test-project/agent-skip-local',
+            'npm install'
+          ),
           expect.any(Object)
         );
         expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
@@ -5676,49 +5708,52 @@ describe('WorkspaceService', () => {
         expect(workspace.terminals.map((terminal) => terminal.name)).toContain('Remote shell');
       });
 
-      itWithLocalCopySteps('classifies missing rsync discovered during Local copy preparation as unsupported', async () => {
-        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
-        mockLocalCopyService.prepare.mockRejectedValueOnce(
-          new Error('Local copies require rsync to be installed on this computer')
-        );
-        mockProjectService.get.mockReturnValue(
-          createProject({
-            id: 'project-1',
-            name: 'Test Project',
-            repositoryPath: '/mock/repo',
-            setupSteps: [
-              createBackgroundStep({
-                id: 'copy-step',
-                name: 'Install local app',
-                command: 'npm install',
-                destination: 'ssh-local-copy',
+      itWithLocalCopySteps(
+        'classifies missing rsync discovered during Local copy preparation as unsupported',
+        async () => {
+          vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+          mockLocalCopyService.prepare.mockRejectedValueOnce(
+            new Error('Local copies require rsync to be installed on this computer')
+          );
+          mockProjectService.get.mockReturnValue(
+            createProject({
+              id: 'project-1',
+              name: 'Test Project',
+              repositoryPath: '/mock/repo',
+              setupSteps: [
+                createBackgroundStep({
+                  id: 'copy-step',
+                  name: 'Install local app',
+                  command: 'npm install',
+                  destination: 'ssh-local-copy',
+                }),
+                createTabStep({ name: 'Remote shell', command: 'echo ready' }),
+              ],
+            })
+          );
+
+          const { workspaceService } = await import('../../../src/main/services/workspace.service');
+          const workspace = await workspaceService.create({
+            mode: 'worktree',
+            projectId: 'project-1',
+            branchName: 'agent/unprobed-copy',
+            useExactBranchName: true,
+            location: { kind: 'ssh', hostId: 'ssh-dev' },
+          });
+
+          await vi.waitFor(() =>
+            expect(workspace.setupActivities).toEqual([
+              expect.objectContaining({
+                stepId: 'copy-step',
+                state: 'unsupported',
+                error: expect.stringContaining('require rsync'),
               }),
-              createTabStep({ name: 'Remote shell', command: 'echo ready' }),
-            ],
-          })
-        );
-
-        const { workspaceService } = await import('../../../src/main/services/workspace.service');
-        const workspace = await workspaceService.create({
-          mode: 'worktree',
-          projectId: 'project-1',
-          branchName: 'agent/unprobed-copy',
-          useExactBranchName: true,
-          location: { kind: 'ssh', hostId: 'ssh-dev' },
-        });
-
-        await vi.waitFor(() =>
-          expect(workspace.setupActivities).toEqual([
-            expect.objectContaining({
-              stepId: 'copy-step',
-              state: 'unsupported',
-              error: expect.stringContaining('require rsync'),
-            }),
-          ])
-        );
-        expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
-        expect(workspace.terminals.map((terminal) => terminal.name)).toContain('Remote shell');
-      });
+            ])
+          );
+          expect(mockBackgroundProcessService.spawn).not.toHaveBeenCalled();
+          expect(workspace.terminals.map((terminal) => terminal.name)).toContain('Remote shell');
+        }
+      );
 
       it.runIf(process.platform === 'win32')(
         'reports SSH Local copy steps as unsupported on Windows without preparing them',
@@ -5857,7 +5892,6 @@ describe('WorkspaceService', () => {
     });
 
     describe('environments', () => {
-
       it('opens a folder locally when the last-used environment is an SSH host', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
         mockConfigService.get.mockReturnValue({
@@ -12379,7 +12413,6 @@ describe('WorkspaceService', () => {
       expect(mockAgentPresetService.recordPresetUsage).not.toHaveBeenCalled();
     });
 
-
     it('keeps a restarted setup step out of the shell history', async () => {
       const existingWorkspaces = [
         {
@@ -13016,9 +13049,7 @@ describe('WorkspaceService', () => {
         });
 
         expect(mockSshWorkspaceService.killTerminalSessions).not.toHaveBeenCalled();
-        expect(workspaceService.get('ssh-ws')?.terminals[0]?.executionLocation).toBe(
-          'local-copy'
-        );
+        expect(workspaceService.get('ssh-ws')?.terminals[0]?.executionLocation).toBe('local-copy');
         expect(mockPtyService.restart).toHaveBeenCalledWith(
           'term-1',
           '/mock/home/.komla/local-copies/ssh-ws',
@@ -15930,7 +15961,12 @@ describe('WorkspaceService', () => {
         { ...landed('local-2', 'develop'), landed: false },
         landed('managed-1', 'develop'),
         landed('own-target', 'release'),
-        { workspaceId: 'broken', targetBranch: 'develop', ok: false, error: 'not a git repository' },
+        {
+          workspaceId: 'broken',
+          targetBranch: 'develop',
+          ok: false,
+          error: 'not a git repository',
+        },
         {
           workspaceId: 'stray',
           targetBranch: 'develop',
@@ -15947,7 +15983,10 @@ describe('WorkspaceService', () => {
         ([repo]) => (repo as { label: string }).label
       );
       expect(hostChecks).toEqual(['ssh-dev:/home/dev/.komla/repos/test-project/repo.git']);
-      expect(mockSshWorkspaceGit.gitBatchRunner).toHaveBeenCalledWith('ssh-dev', '/home/dev/remote');
+      expect(mockSshWorkspaceGit.gitBatchRunner).toHaveBeenCalledWith(
+        'ssh-dev',
+        '/home/dev/remote'
+      );
       expect(mockSshWorkspaceGit.gitBatchRunner).not.toHaveBeenCalledWith(
         'ssh-other',
         expect.anything()
@@ -15968,7 +16007,10 @@ describe('WorkspaceService', () => {
         uncommittedChanges: true,
       });
       mockGitService.findLandedCommits.mockResolvedValue([false]);
-      folderProjects.set('/folder', createProject({ id: 'folder-1', kind: 'directory', name: 'f' }));
+      folderProjects.set(
+        '/folder',
+        createProject({ id: 'folder-1', kind: 'directory', name: 'f' })
+      );
 
       const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
@@ -16166,10 +16208,7 @@ describe('WorkspaceService', () => {
     });
 
     it('stays scratch, out of any project, across a restart', async () => {
-      vfs.setFile(
-        '/mock/home/.komla/workspaces.json',
-        JSON.stringify([savedScratch('swift-fox')])
-      );
+      vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([savedScratch('swift-fox')]));
       const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
       expect(workspaceService.get('swift-fox')).toMatchObject({ scratch: true, projectId: null });
@@ -16293,17 +16332,16 @@ describe('WorkspaceService', () => {
     });
 
     it('keeps its folder once kept, which then joins a folder project', async () => {
-      vfs.setFile(
-        '/mock/home/.komla/workspaces.json',
-        JSON.stringify([savedScratch('swift-fox')])
-      );
+      vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([savedScratch('swift-fox')]));
       const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
       const kept = await workspaceService.keepScratch('swift-fox');
 
       expect(kept.scratch).toBeUndefined();
       // Saved at once, not after the save delay, so a crash can't forget it.
-      const written = JSON.parse(workspaceFileWrites().at(-1)![1]) as Array<Record<string, unknown>>;
+      const written = JSON.parse(workspaceFileWrites().at(-1)![1]) as Array<
+        Record<string, unknown>
+      >;
       expect(written[0]).not.toHaveProperty('scratch');
       expect(kept.projectId).toBe('folder-1');
       expect(mockProjectService.findOrCreateDirectoryProject).toHaveBeenCalledWith(
@@ -16440,9 +16478,7 @@ describe('WorkspaceService', () => {
         environment: { kind: 'ssh', hostId: 'ssh-dev' },
       });
 
-      await vi.waitFor(() =>
-        expect(mockRemoteCompanionService.ensureInstalled).toHaveBeenCalled()
-      );
+      await vi.waitFor(() => expect(mockRemoteCompanionService.ensureInstalled).toHaveBeenCalled());
       // A trust waiting on the install would call the host as soon as the install finishes.
       await Promise.all(
         mockRemoteCompanionService.ensureInstalled.mock.results.map((result) => result.value)
@@ -17038,10 +17074,7 @@ describe('WorkspaceService', () => {
       });
 
       if (exists) {
-        expect(mockLocalCopyService.requestSync).toHaveBeenCalledExactlyOnceWith(
-          'ssh-ws',
-          backend
-        );
+        expect(mockLocalCopyService.requestSync).toHaveBeenCalledExactlyOnceWith('ssh-ws', backend);
       } else {
         expect(mockLocalCopyService.requestSync).not.toHaveBeenCalled();
       }
@@ -17626,42 +17659,45 @@ describe('WorkspaceService', () => {
       ['in the future', Date.now() + 60 * 60_000],
       ['not a time', 'yesterday'],
       ['negative', -1],
-    ])('counts a restored agent as working from now when its saved start is %s', async (_, since) => {
-      vfs.setFile(
-        '/mock/home/.komla/workspaces.json',
-        JSON.stringify([
-          {
-            ...baseWorkspace,
-            id: 'ws-ssh',
-            workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
-            backend: {
-              kind: 'ssh',
-              hostId: 'ssh-dev',
-              remoteDirectory: '/home/dev/worktree',
-              remoteRepoPath: '/home/dev/repo.git',
-              remoteProjectRoot: '/home/dev',
-              gitUrl: 'git@example.com:repo.git',
-            },
-            terminals: [
-              {
-                id: 'terminal-1',
-                name: 'Agent',
-                createdAt: 1_001,
-                remoteSessionActive: true,
-                activeAgentSources: { codex: 1 },
-                agentActiveSince: since,
+    ])(
+      'counts a restored agent as working from now when its saved start is %s',
+      async (_, since) => {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...baseWorkspace,
+              id: 'ws-ssh',
+              workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
+              backend: {
+                kind: 'ssh',
+                hostId: 'ssh-dev',
+                remoteDirectory: '/home/dev/worktree',
+                remoteRepoPath: '/home/dev/repo.git',
+                remoteProjectRoot: '/home/dev',
+                gitUrl: 'git@example.com:repo.git',
               },
-            ],
-          },
-        ])
-      );
-      const before = Date.now();
-      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+              terminals: [
+                {
+                  id: 'terminal-1',
+                  name: 'Agent',
+                  createdAt: 1_001,
+                  remoteSessionActive: true,
+                  activeAgentSources: { codex: 1 },
+                  agentActiveSince: since,
+                },
+              ],
+            },
+          ])
+        );
+        const before = Date.now();
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
-      const restoredSince = workspaceService.getTerminal('terminal-1')?.agentActiveSince;
-      expect(restoredSince).toBeGreaterThanOrEqual(before);
-      expect(restoredSince).toBeLessThanOrEqual(Date.now());
-    });
+        const restoredSince = workspaceService.getTerminal('terminal-1')?.agentActiveSince;
+        expect(restoredSince).toBeGreaterThanOrEqual(before);
+        expect(restoredSince).toBeLessThanOrEqual(Date.now());
+      }
+    );
 
     it('persists terminal-scoped activity before acknowledging an SSH hook', async () => {
       vfs.setFile(
@@ -17696,7 +17732,10 @@ describe('WorkspaceService', () => {
       await workspaceService.persistSshAttention('ws-ssh');
 
       const written = JSON.parse(mockWriteFileAtomic.mock.calls.at(-1)?.[1] as string) as Array<{
-        terminals?: Array<{ activeAgentSources?: Record<string, number>; agentActiveSince?: number }>;
+        terminals?: Array<{
+          activeAgentSources?: Record<string, number>;
+          agentActiveSince?: number;
+        }>;
       }>;
       expect(written[0]?.terminals?.[0]?.activeAgentSources).toEqual({ codex: 1 });
       expect(written[0]?.terminals?.[0]?.agentActiveSince).toBe(
@@ -19375,9 +19414,10 @@ describe('WorkspaceService', () => {
       expect(blocks).toHaveLength(13);
       for (const block of blocks) {
         expect(block.length).toBeLessThanOrEqual(8_000 + '<prompt>\n\n</prompt>'.length);
-        expect(block).toMatch(/^<prompt>\nstart-\d+ [\s\S]*\[\.\.\.PROMPT_TRUNCATED\.\.\.\][\s\S]* end-\d+\n<\/prompt>$/);
+        expect(block).toMatch(
+          /^<prompt>\nstart-\d+ [\s\S]*\[\.\.\.PROMPT_TRUNCATED\.\.\.\][\s\S]* end-\d+\n<\/prompt>$/
+        );
       }
-
     });
 
     it('should stop at the first prompt that runs out of room, keeping turns contiguous', async () => {

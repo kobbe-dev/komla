@@ -13,6 +13,7 @@ import { pluginsContract } from './plugins.contract';
 import { projectContract } from './project.contract';
 import { promptDraftContract } from './prompt-draft.contract';
 import { remoteControlContract } from './remote-control.contract';
+import { secretRequestsContract } from './secret-requests.contract';
 import { settingsContract } from './settings.contract';
 import { shellContract } from './shell.contract';
 import { sidebarPanelsContract } from './sidebar-panels.contract';
@@ -52,6 +53,7 @@ export const ipcContract = {
   ...projectContract,
   ...promptDraftContract,
   ...remoteControlContract,
+  ...secretRequestsContract,
   ...settingsContract,
   ...shellContract,
   ...sidebarPanelsContract,

@@ -13,6 +13,7 @@ import { registerPluginsHandlers } from './plugins.handlers';
 import { registerProjectHandlers } from './project.handlers';
 import { registerPromptDraftHandlers } from './prompt-draft.handlers';
 import { registerRemoteControlHandlers } from './remote-control.handlers';
+import { registerSecretRequestsHandlers } from './secret-requests.handlers';
 import { registerSettingsHandlers } from './settings.handlers';
 import { registerShellHandlers } from './shell.handlers';
 import { registerSidebarPanelsHandlers } from './sidebar-panels.handlers';
@@ -52,6 +53,7 @@ export function registerIpcHandlers(): void {
   registerSidebarPanelsHandlers();
   registerHooksHandlers();
   registerPluginsHandlers();
+  registerSecretRequestsHandlers();
 }
 
 // Re-export individual handler registration functions for testing or selective use
@@ -81,4 +83,5 @@ export {
   registerSidebarPanelsHandlers,
   registerHooksHandlers,
   registerPluginsHandlers,
+  registerSecretRequestsHandlers,
 };

@@ -145,6 +145,29 @@ describe('SecretFileStore', () => {
     expect(readFileSync(path, 'utf-8')).not.toContain('removed');
   });
 
+  it('keeps contents for a step being added while the project’s steps change', async () => {
+    const store = new SecretFileStore(path, fakeCipher());
+    await store.setForNewStep('project-1', 'new', 'A=1', async () => {
+      // Another change to the project's setup, before it has the new step.
+      store.retain('project-1', new Set());
+    });
+    await expect(store.read('project-1', 'new')).resolves.toBe('A=1');
+
+    // Once added, the step is the project's like any other.
+    store.retain('project-1', new Set());
+    expect(store.status('project-1')).toEqual({});
+  });
+
+  it('forgets contents for a step it couldn’t add', async () => {
+    const store = new SecretFileStore(path, fakeCipher());
+    await expect(
+      store.setForNewStep('project-1', 'new', 'A=1', async () => {
+        throw new Error('Could not save projects');
+      })
+    ).rejects.toThrow('Could not save projects');
+    expect(store.status('project-1')).toEqual({});
+  });
+
   it('rejects contents over its limit without saving them', async () => {
     const store = new SecretFileStore(path, fakeCipher());
 

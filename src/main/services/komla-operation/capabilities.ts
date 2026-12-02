@@ -48,6 +48,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'status.refresh': null,
   'preview.open': 'preview.open',
   'desktop.open': 'preview.open',
+  'secret.ask': 'secret.ask',
 } as const satisfies Record<KomlaOperation['type'], KomlaOperationCapability>;
 
 /** The capability an operation needs, if any. */

@@ -658,9 +658,7 @@ describe('QuickLookDialog', () => {
     // Recent lists it as the folder too, so the arrows don't step back onto it as a file.
     expect(
       useTerminalFilesStore.getState().byWorkspace['ws-1'].map(({ path, target }) => [path, target])
-    ).toEqual([
-      [`${printedAs}/`, { type: 'external', fullPath: `${printedAs}/` }],
-    ]);
+    ).toEqual([[`${printedAs}/`, { type: 'external', fullPath: `${printedAs}/` }]]);
   });
 
   it('says when a folder has nothing the viewer can show', async () => {

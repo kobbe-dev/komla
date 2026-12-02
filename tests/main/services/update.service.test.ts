@@ -301,7 +301,10 @@ describe('UpdateService', () => {
 
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-available', expect.any(Function));
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-not-available', expect.any(Function));
-      expect(mockAutoUpdater.on).not.toHaveBeenCalledWith('download-progress', expect.any(Function));
+      expect(mockAutoUpdater.on).not.toHaveBeenCalledWith(
+        'download-progress',
+        expect.any(Function)
+      );
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('update-downloaded', expect.any(Function));
       expect(mockAutoUpdater.on).toHaveBeenCalledWith('error', expect.any(Function));
 
@@ -545,10 +548,7 @@ describe('UpdateService', () => {
       updateService.installUpdate();
       await vi.dynamicImportSettled();
 
-      expect(mockBroadcastWhenReady).toHaveBeenCalledWith(
-        'app:update-error',
-        expect.any(String)
-      );
+      expect(mockBroadcastWhenReady).toHaveBeenCalledWith('app:update-error', expect.any(String));
       expect(mockFs[markerPath]).toBeUndefined();
     });
 

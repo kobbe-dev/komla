@@ -381,7 +381,9 @@ describe("the globe's Files section", () => {
   });
 
   it("doesn't check a file again straight after finding it gone", async () => {
-    terminalFilesExist.mockImplementation(async (_w, _t, paths: string[]) => paths.map(() => false));
+    terminalFilesExist.mockImplementation(async (_w, _t, paths: string[]) =>
+      paths.map(() => false)
+    );
     print(['Saved /tmp/out.log'], [NOW]);
     act(() => rememberTerminalFiles('ws-1'));
     await waitFor(() =>

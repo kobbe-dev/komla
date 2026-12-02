@@ -467,7 +467,12 @@ describe('RemoteControlHostAccessService', () => {
           .at(-1)!
           .split('\n')[0]
       );
-    const token = { id: 'tok-1', tokenHash: 'a'.repeat(64), projectIds: ['p-app'], expiresAt: null };
+    const token = {
+      id: 'tok-1',
+      tokenHash: 'a'.repeat(64),
+      projectIds: ['p-app'],
+      expiresAt: null,
+    };
     agentTokens = [token];
     outputs = [syncOutput(), '__KOMLA_PHONE__served'];
     const service = makeService();
@@ -592,9 +597,9 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server sync scr
       const funnelOutput = run();
       expect(funnelOutput).toContain('__KOMLA_PHONE__funnel');
       expect(funnelOutput).toContain('"devbox.tail1.ts.net:48899": true');
-      expect(
-        spawnSync('tmux', ['-L', 'komla-phone-script-test', 'has-session']).status
-      ).not.toBe(0);
+      expect(spawnSync('tmux', ['-L', 'komla-phone-script-test', 'has-session']).status).not.toBe(
+        0
+      );
     }
   });
 });

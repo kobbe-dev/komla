@@ -67,29 +67,39 @@ describe('ClaudeSettingsService', () => {
     { type: 'http', url: 'https://example.com/hook' },
     { type: 'prompt', prompt: 'Check whether the task is complete' },
     { type: 'agent', prompt: 'Verify the changes' },
-  ])('preserves $type hooks while detecting and applying notification updates', async (userHook) => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
-    mockExistsSync.mockReturnValue(true);
-    mockReadFileSync.mockReturnValue(JSON.stringify({
-      hooks: {
-        Notification: [{ hooks: [{ type: 'command', command: 'curl localhost:52863/notify' }] }],
-        UserPromptSubmit: [{ hooks: [userHook] }],
-        Stop: [{ hooks: [userHook, { type: 'command', command: 'curl localhost:52863/notify' }] }],
-      },
-    }));
+  ])(
+    'preserves $type hooks while detecting and applying notification updates',
+    async (userHook) => {
+      const { claudeSettingsService } =
+        await import('../../../src/main/services/claude-settings.service');
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          hooks: {
+            Notification: [
+              { hooks: [{ type: 'command', command: 'curl localhost:52863/notify' }] },
+            ],
+            UserPromptSubmit: [{ hooks: [userHook] }],
+            Stop: [
+              { hooks: [userHook, { type: 'command', command: 'curl localhost:52863/notify' }] },
+            ],
+          },
+        })
+      );
 
-    expect(claudeSettingsService.getNotificationUpdate()).toBeDefined();
-    expect(mockWriteFileSync).not.toHaveBeenCalled();
-    claudeSettingsService.enableNotificationHook();
+      expect(claudeSettingsService.getNotificationUpdate()).toBeDefined();
+      expect(mockWriteFileSync).not.toHaveBeenCalled();
+      claudeSettingsService.enableNotificationHook();
 
-    const written = mockWriteFileSync.mock.calls.at(-1)![1] as string;
-    const settings = JSON.parse(written);
-    expect(settings.hooks.UserPromptSubmit[0].hooks).toEqual([userHook]);
-    expect(settings.hooks.Stop[0].hooks[0]).toEqual(userHook);
-    mockReadFileSync.mockReturnValue(written);
-    expect(claudeSettingsService.isNotificationHookEnabled()).toBe(true);
-    expect(claudeSettingsService.getNotificationUpdate()).toBeUndefined();
-  });
+      const written = mockWriteFileSync.mock.calls.at(-1)![1] as string;
+      const settings = JSON.parse(written);
+      expect(settings.hooks.UserPromptSubmit[0].hooks).toEqual([userHook]);
+      expect(settings.hooks.Stop[0].hooks[0]).toEqual(userHook);
+      mockReadFileSync.mockReturnValue(written);
+      expect(claudeSettingsService.isNotificationHookEnabled()).toBe(true);
+      expect(claudeSettingsService.getNotificationUpdate()).toBeUndefined();
+    }
+  );
 
   it("tells whether any of Komla's notification hooks are installed", async () => {
     const { claudeSettingsService } =
@@ -108,12 +118,27 @@ describe('ClaudeSettingsService', () => {
   });
 
   it('detects old or partial Komla hooks without writing, and recognizes current hooks', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     mockExistsSync.mockReturnValue(true);
-    mockReadFileSync.mockReturnValue(JSON.stringify({ hooks: { Notification: [{ hooks: [
-      { type: 'command', name: 'komla-notification-hook', command: 'curl localhost:52863/notify' },
-      { type: 'command', command: 'unrelated-hook' },
-    ] }] } }));
+    mockReadFileSync.mockReturnValue(
+      JSON.stringify({
+        hooks: {
+          Notification: [
+            {
+              hooks: [
+                {
+                  type: 'command',
+                  name: 'komla-notification-hook',
+                  command: 'curl localhost:52863/notify',
+                },
+                { type: 'command', command: 'unrelated-hook' },
+              ],
+            },
+          ],
+        },
+      })
+    );
     expect(claudeSettingsService.getNotificationUpdate()).toBeDefined();
     expect(mockWriteFileSync).not.toHaveBeenCalled();
     claudeSettingsService.enableNotificationHook();
@@ -130,7 +155,8 @@ describe('ClaudeSettingsService', () => {
   });
 
   it('offers an update for an install without the PreToolUse hook', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     claudeSettingsService.enableNotificationHook();
     const installed = JSON.parse(mockWriteFileSync.mock.calls.at(-1)![1] as string);
     delete installed.hooks.PreToolUse;
@@ -141,12 +167,20 @@ describe('ClaudeSettingsService', () => {
   });
 
   it('adds the turn-end hooks only for a Claude known to accept them', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     const written = () => JSON.parse(mockWriteFileSync.mock.calls.at(-1)![1] as string);
     for (const version of [undefined, '2.1.77']) {
       claudeSettingsService.enableNotificationHook(version);
-      expect(Object.keys(written().hooks).sort()).toEqual(['Notification', 'PreToolUse', 'Stop', 'UserPromptSubmit']);
-      expect(JSON.parse(claudeSettingsService.getNotificationConfigJson(version)).hooks.StopFailure).toBeUndefined();
+      expect(Object.keys(written().hooks).sort()).toEqual([
+        'Notification',
+        'PreToolUse',
+        'Stop',
+        'UserPromptSubmit',
+      ]);
+      expect(
+        JSON.parse(claudeSettingsService.getNotificationConfigJson(version)).hooks.StopFailure
+      ).toBeUndefined();
     }
 
     claudeSettingsService.enableNotificationHook('2.1.78');
@@ -154,16 +188,21 @@ describe('ClaudeSettingsService', () => {
     expect(installed.hooks.StopFailure[0].hooks[0].command).toContain('--event StopFailure');
     expect(installed.hooks.PostCompact[0].hooks[0].command).toContain('--event PostCompact');
     expect(installed.hooks.SessionEnd[0].hooks[0]).toMatchObject({ async: true });
-    expect(JSON.parse(claudeSettingsService.getNotificationConfigJson('2.1.296')).hooks.SessionEnd).toHaveLength(1);
+    expect(
+      JSON.parse(claudeSettingsService.getNotificationConfigJson('2.1.296')).hooks.SessionEnd
+    ).toHaveLength(1);
   });
 
   it('offers the turn-end hooks as an update once Claude accepts them, and removes them on disable', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     claudeSettingsService.enableNotificationHook(undefined);
     mockExistsSync.mockReturnValue(true);
     mockReadFileSync.mockReturnValue(mockWriteFileSync.mock.calls.at(-1)![1] as string);
     expect(claudeSettingsService.getNotificationUpdate(undefined)).toBeUndefined();
-    expect(claudeSettingsService.getNotificationUpdate('2.1.296')?.files[0].description).toContain('StopFailure, PostCompact, SessionEnd');
+    expect(claudeSettingsService.getNotificationUpdate('2.1.296')?.files[0].description).toContain(
+      'StopFailure, PostCompact, SessionEnd'
+    );
 
     claudeSettingsService.enableNotificationHook('2.1.296');
     mockReadFileSync.mockReturnValue(mockWriteFileSync.mock.calls.at(-1)![1] as string);
@@ -173,12 +212,14 @@ describe('ClaudeSettingsService', () => {
   });
 
   it('removes the turn-end hooks for a Claude known to be older, and keeps them when the version is unknown', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     const written = () => mockWriteFileSync.mock.calls.at(-1)![1] as string;
     claudeSettingsService.enableNotificationHook('2.1.296');
     const installed = JSON.parse(written());
     // Written by an older Komla whose CLI lived elsewhere.
-    installed.hooks.SessionEnd[0].hooks[0].command = '"/old/komla" notify --source claude-code --event SessionEnd # komla-notification-hook';
+    installed.hooks.SessionEnd[0].hooks[0].command =
+      '"/old/komla" notify --source claude-code --event SessionEnd # komla-notification-hook';
     mockExistsSync.mockReturnValue(true);
     mockReadFileSync.mockReturnValue(JSON.stringify(installed));
 
@@ -192,17 +233,29 @@ describe('ClaudeSettingsService', () => {
     expect(claudeSettingsService.getNotificationUpdate(undefined)).toBeUndefined();
 
     // A downgraded Claude discards the whole file over these events, even with no hooks left in them.
-    expect(claudeSettingsService.getNotificationUpdate('2.1.50')?.files[0].description).toContain('removing StopFailure, PostCompact, SessionEnd');
+    expect(claudeSettingsService.getNotificationUpdate('2.1.50')?.files[0].description).toContain(
+      'removing StopFailure, PostCompact, SessionEnd'
+    );
     claudeSettingsService.enableNotificationHook('2.1.50');
-    expect(Object.keys(JSON.parse(written()).hooks).sort()).toEqual(['Notification', 'PreToolUse', 'Stop', 'UserPromptSubmit']);
+    expect(Object.keys(JSON.parse(written()).hooks).sort()).toEqual([
+      'Notification',
+      'PreToolUse',
+      'Stop',
+      'UserPromptSubmit',
+    ]);
   });
 
   it('reads the Claude version through the interactive login shell the terminals start, ignoring shell noise', async () => {
-    mockExec.mockImplementation(((_cmd: string, _opts: unknown, callback: (error: Error | null, stdout: string) => void) => {
+    mockExec.mockImplementation(((
+      _cmd: string,
+      _opts: unknown,
+      callback: (error: Error | null, stdout: string) => void
+    ) => {
       callback(null, 'Welcome back!\n2.1.296 (Claude Code)\n');
       return {} as never;
     }) as typeof exec);
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
 
     await expect(claudeSettingsService.getClaudeVersion()).resolves.toBe('2.1.296');
     expect(mockExec.mock.calls[0][0]).toContain('claude --version');
@@ -211,7 +264,11 @@ describe('ClaudeSettingsService', () => {
     await expect(claudeSettingsService.getClaudeVersion()).resolves.toBe('2.1.296');
     expect(mockExec).toHaveBeenCalledTimes(1);
 
-    mockExec.mockImplementation(((_cmd: string, _opts: unknown, callback: (error: Error | null, stdout: string) => void) => {
+    mockExec.mockImplementation(((
+      _cmd: string,
+      _opts: unknown,
+      callback: (error: Error | null, stdout: string) => void
+    ) => {
       callback(new Error('command not found: claude'), '');
       return {} as never;
     }) as typeof exec);
@@ -219,10 +276,15 @@ describe('ClaudeSettingsService', () => {
   });
 
   it('does not offer updates for absent, unrelated or malformed settings', async () => {
-    const { claudeSettingsService } = await import('../../../src/main/services/claude-settings.service');
+    const { claudeSettingsService } =
+      await import('../../../src/main/services/claude-settings.service');
     expect(claudeSettingsService.getNotificationUpdate()).toBeUndefined();
     mockExistsSync.mockReturnValue(true);
-    mockReadFileSync.mockReturnValue(JSON.stringify({ hooks: { Notification: [{ hooks: [{ type: 'command', command: 'my-hook' }] }] } }));
+    mockReadFileSync.mockReturnValue(
+      JSON.stringify({
+        hooks: { Notification: [{ hooks: [{ type: 'command', command: 'my-hook' }] }] },
+      })
+    );
     expect(claudeSettingsService.getNotificationUpdate()).toBeUndefined();
     mockReadFileSync.mockReturnValue('{invalid');
     expect(claudeSettingsService.getNotificationUpdate()).toBeUndefined();

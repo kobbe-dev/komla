@@ -29,10 +29,7 @@ function createContext(
   };
 }
 
-function resolve(
-  payload: NotificationTargetPayload,
-  context: NotificationTargetResolutionContext
-) {
+function resolve(payload: NotificationTargetPayload, context: NotificationTargetResolutionContext) {
   return notificationTargetResolutionService.resolve(payload, context);
 }
 

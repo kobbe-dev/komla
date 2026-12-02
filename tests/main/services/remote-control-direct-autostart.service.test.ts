@@ -101,9 +101,8 @@ describe('startPersistedDirectRemoteServer', () => {
       localOrigin: 'http://localhost:57948',
       httpOrigin: 'https://mac.tailnet.ts.net:54809',
     });
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await startPersistedDirectRemoteServer('boot');
 
@@ -119,9 +118,8 @@ describe('startPersistedDirectRemoteServer', () => {
     mockRemoteControlTailscaleService.assertFunnelOff.mockRejectedValue(
       new MockTailscaleFunnelEnabledError('Funnel is on')
     );
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('boot')).resolves.toBeNull();
 
@@ -136,9 +134,8 @@ describe('startPersistedDirectRemoteServer', () => {
     mockRemoteControlTailscaleService.reconcile.mockRejectedValue(
       new MockTailscaleFunnelEnabledError('Funnel is on')
     );
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('boot')).resolves.toBeNull();
 
@@ -151,9 +148,8 @@ describe('startPersistedDirectRemoteServer', () => {
     mockRemoteControlTailscaleService.reconcile.mockRejectedValueOnce(
       new Error('failed to connect to local tailscaled')
     );
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('boot')).resolves.toEqual(server);
     mockRemoteControlDirectService.getInfo.mockReturnValue(server);
@@ -174,9 +170,8 @@ describe('startPersistedDirectRemoteServer', () => {
       directRemotePublicOrigin: 'https://mac.tailnet.ts.net',
       directRemoteKeepAwake: true,
     });
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('boot')).resolves.toEqual(server);
 
@@ -208,9 +203,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlDirectService.start.mockRejectedValueOnce(
         new Error('Failed to decrypt install identity')
       );
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await expect(startPersistedDirectRemoteServer('boot')).resolves.toBeNull();
       expect(mockRemoteControlDirectService.setStartProblem).toHaveBeenLastCalledWith(
@@ -230,9 +224,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('keeps retrying a failed start for as long as it keeps failing', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlDirectService.start.mockRejectedValue(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await vi.advanceTimersByTimeAsync(60 * 60_000);
@@ -248,9 +241,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('retries a failed start right away when the computer wakes or unlocks', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlDirectService.start.mockRejectedValueOnce(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await expect(startPersistedDirectRemoteServer('resume')).resolves.toEqual(server);
@@ -261,9 +253,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('stops retrying once remote control is turned off', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlDirectService.start.mockRejectedValue(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       mockConfigService.get.mockReturnValue({ ...managedConfig, directRemoteEnabled: false });
@@ -278,9 +269,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlTailscaleService.reconcile.mockImplementation(async () => {
         if (!tailscaleUp) throw new Error('failed to connect to local tailscaled');
       });
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -296,9 +286,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('puts the Tailscale route back when something removes it later', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       expect(mockRemoteControlTailscaleService.reconcile).toHaveBeenCalledOnce();
@@ -309,9 +298,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('leaves a working route alone when Settings reads the state', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await expect(startPersistedDirectRemoteServer('state-read')).resolves.toEqual(server);
@@ -323,9 +311,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('checks the route at once when the computer wakes', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await startPersistedDirectRemoteServer('resume');
@@ -349,9 +336,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('does not put the route back after the app starts shutting down', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await stopPersistedDirectRemoteServer();
@@ -364,9 +350,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it("stops taking the HTTPS port back once another program's route holds it", async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       mockRemoteControlTailscaleService.reconcile.mockRejectedValue(
         new MockTailscaleHttpsPortTakenError('Another Tailscale Serve route uses HTTPS port 443.')
@@ -390,9 +375,8 @@ describe('startPersistedDirectRemoteServer', () => {
         directRemoteManagedTailscaleOrigin: undefined,
       });
       mockRemoteControlDirectService.start.mockRejectedValueOnce(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       // Pairing from Settings started it.
       await mockRemoteControlDirectService.start();
@@ -406,9 +390,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('clears the start problem when remote control is turned off in the config', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlDirectService.start.mockRejectedValueOnce(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       mockConfigService.get.mockReturnValue({ ...managedConfig, directRemoteEnabled: false });
 
@@ -452,9 +435,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('tells a route check under way not to publish once Komla is quitting', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       const [, , options] = mockRemoteControlTailscaleService.reconcile.mock.calls[0]!;
       expect(options.shouldApply()).toBe(true);
@@ -478,9 +460,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlTailscaleService.reconcile.mockRejectedValueOnce(
         new Error('failed to connect to local tailscaled')
       );
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
       await vi.advanceTimersByTimeAsync(5_000);
@@ -498,9 +479,8 @@ describe('startPersistedDirectRemoteServer', () => {
         directRemoteManagedTailscaleOrigin: undefined as unknown as string,
       };
       mockConfigService.get.mockImplementation(() => config);
-      const { startPersistedDirectRemoteServer, watchPersistedTailscaleRoute } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer, watchPersistedTailscaleRoute } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       config.directRemoteManagedTailscaleOrigin = 'https://mac.tailnet.ts.net';
 
@@ -513,9 +493,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('checks the route when Settings opens without undoing the backoff', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlTailscaleService.reconcile.mockRejectedValue(new Error('tailscaled down'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       // Tries at 5s, 15s, 30s, 1m and 2m back off to 5 minutes.
       await vi.advanceTimersByTimeAsync((5 + 15 + 30 + 60 + 120) * 1_000);
@@ -535,9 +514,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlDirectService.start.mockImplementationOnce(
         () => new Promise((_, reject) => (failStart = () => reject(new Error('keychain locked'))))
       );
-      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       const starting = startPersistedDirectRemoteServer('boot');
       await vi.advanceTimersByTimeAsync(0);
 
@@ -554,9 +532,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlTailscaleService.assertFunnelOff.mockRejectedValueOnce(
         new MockTailscaleFunnelEnabledError('Funnel is on')
       );
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await expect(startPersistedDirectRemoteServer('boot')).resolves.toBeNull();
       expect(mockRemoteControlDirectService.start).not.toHaveBeenCalled();
@@ -568,9 +545,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('starts again once Tailscale Funnel is turned off after a route check stopped it', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       mockRemoteControlTailscaleService.reconcile.mockRejectedValueOnce(
         new MockTailscaleFunnelEnabledError('Funnel is on')
@@ -587,9 +563,8 @@ describe('startPersistedDirectRemoteServer', () => {
     it('leaves a pending start retry and its backoff alone when Settings reads the state', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
       mockRemoteControlDirectService.start.mockRejectedValue(new Error('keychain locked'));
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       await vi.advanceTimersByTimeAsync(5_000);
       expect(mockRemoteControlDirectService.start).toHaveBeenCalledTimes(2);
@@ -640,9 +615,8 @@ describe('startPersistedDirectRemoteServer', () => {
       mockRemoteControlTailscaleService.reconcile.mockRejectedValueOnce(
         new Error('Command failed: tailscale serve status --json')
       );
-      const { startPersistedDirectRemoteServer } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
 
       await startPersistedDirectRemoteServer('boot');
 
@@ -653,9 +627,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
     it('runs a route check after a route change that was already under way', async () => {
       mockConfigService.get.mockReturnValue(managedConfig);
-      const { startPersistedDirectRemoteServer, withTailscaleRouteLock } = await import(
-        '../../../src/main/services/remote-control-direct-autostart.service'
-      );
+      const { startPersistedDirectRemoteServer, withTailscaleRouteLock } =
+        await import('../../../src/main/services/remote-control-direct-autostart.service');
       await startPersistedDirectRemoteServer('boot');
       let finishChange!: () => void;
       const change = withTailscaleRouteLock(
@@ -674,9 +647,8 @@ describe('startPersistedDirectRemoteServer', () => {
   });
 
   it('does not start the server when remote control is disabled', async () => {
-    const { startPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('boot')).resolves.toBeNull();
 
@@ -685,9 +657,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
   it('releases the local server during app shutdown when remote control is enabled', async () => {
     mockConfigService.get.mockReturnValue({ directRemoteEnabled: true });
-    const { stopPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { stopPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await stopPersistedDirectRemoteServer();
 
@@ -696,9 +667,8 @@ describe('startPersistedDirectRemoteServer', () => {
 
   it('removes the managed Tailscale listener before releasing the local server at shutdown', async () => {
     mockConfigService.get.mockReturnValue(managedConfig);
-    const { stopPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { stopPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await stopPersistedDirectRemoteServer();
 
@@ -716,9 +686,8 @@ describe('startPersistedDirectRemoteServer', () => {
   it('still releases the local server when removing the Tailscale listener fails', async () => {
     mockConfigService.get.mockReturnValue(managedConfig);
     mockRemoteControlTailscaleService.stop.mockRejectedValue(new Error('tailscaled is down'));
-    const { stopPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { stopPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await stopPersistedDirectRemoteServer();
 
@@ -729,9 +698,8 @@ describe('startPersistedDirectRemoteServer', () => {
     const leftover = { ...managedConfig, directRemoteEnabled: false };
     mockConfigService.get.mockReturnValue(leftover);
     mockRemoteControlTailscaleService.stop.mockRejectedValueOnce(new Error('tailscaled is down'));
-    const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } = await import(
-      '../../../src/main/services/remote-control-direct-autostart.service'
-    );
+    const { startPersistedDirectRemoteServer, stopPersistedDirectRemoteServer } =
+      await import('../../../src/main/services/remote-control-direct-autostart.service');
 
     await expect(startPersistedDirectRemoteServer('state-read')).resolves.toBeNull();
     expect(mockRemoteControlTailscaleService.stop).not.toHaveBeenCalled();

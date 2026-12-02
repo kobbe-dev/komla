@@ -189,12 +189,15 @@ async function loadOpenCode2Plugin(
 
 describe('OpenCodeSettingsService', () => {
   it('offers an update only for a differing installed plugin, without writing', async () => {
-    const { opencodeSettingsService } = await import('../../../src/main/services/opencode-settings.service');
+    const { opencodeSettingsService } =
+      await import('../../../src/main/services/opencode-settings.service');
     mockExistsSync.mockReturnValue(false);
     expect(opencodeSettingsService.getNotificationUpdate()).toBeUndefined();
     mockExistsSync.mockReturnValue(true);
     mockReadFileSync.mockReturnValue('// old or customized Komla plugin');
-    expect(opencodeSettingsService.getNotificationUpdate()?.files[0].description).toContain('manual edits');
+    expect(opencodeSettingsService.getNotificationUpdate()?.files[0].description).toContain(
+      'manual edits'
+    );
     mockReadFileSync.mockReturnValue(opencodeSettingsService.getPluginContent());
     expect(opencodeSettingsService.getNotificationUpdate()).toBeUndefined();
     expect(mockWriteFileSync).not.toHaveBeenCalled();
@@ -376,10 +379,12 @@ describe('OpenCodeSettingsService', () => {
       { tool: 'bash', sessionID: 'session-1', callID: 'call-1' },
       { args: { command: 'npm test' } }
     );
-    expect(plugin.notifications).toEqual([{
-      eventName: 'PreToolUse',
-      payload: { sessionID: 'session-1', tool_name: 'bash' },
-    }]);
+    expect(plugin.notifications).toEqual([
+      {
+        eventName: 'PreToolUse',
+        payload: { sessionID: 'session-1', tool_name: 'bash' },
+      },
+    ]);
     plugin.notifications.length = 0;
 
     await plugin.toolExecuteBefore(
@@ -520,7 +525,10 @@ describe('OpenCodeSettingsService', () => {
       });
     const userMessage = (id: string) =>
       plugin.event({
-        event: { type: 'message.updated', properties: { info: { id, role: 'user', sessionID: 's' } } },
+        event: {
+          type: 'message.updated',
+          properties: { info: { id, role: 'user', sessionID: 's' } },
+        },
       });
     for (let index = 0; index < 300; index++) await text(`msg-${index}`);
     await userMessage('msg-0');
@@ -537,7 +545,9 @@ describe('OpenCodeSettingsService', () => {
     await plugin.toolExecuteBefore({ tool: 'read', sessionID: 'session-1' }, {});
     await plugin.event({ event });
     expect(plugin.notifications.map((entry) => entry.eventName)).toEqual([
-      'Stop', 'PreToolUse', 'Stop',
+      'Stop',
+      'PreToolUse',
+      'Stop',
     ]);
   });
 

@@ -766,7 +766,8 @@ describe('RemoteControlCeremony', () => {
       const auth = fakeAuthenticate({
         rpId: RP_ID,
         origin: ORIGIN,
-        challenge: options.relayedChallenge ?? (await signedChallenge(challenge.challenge!, browser)),
+        challenge:
+          options.relayedChallenge ?? (await signedChallenge(challenge.challenge!, browser)),
         signCount: 0,
         credentialId: options.passkey.credentialIdBytes,
         privateKey: options.passkey.privateKey,
@@ -814,8 +815,9 @@ describe('RemoteControlCeremony', () => {
     it("accepts any trusted passkey and ties the browser's grants to its own key", async () => {
       const { paired, seed } = await pairedPasskey();
 
-      const { challenge, reply, browserId, browserPublicKey, resumption, completed } =
-        await signIn({ paired, passkey: seed });
+      const { challenge, reply, browserId, browserPublicKey, resumption, completed } = await signIn(
+        { paired, passkey: seed }
+      );
 
       expect(challenge).not.toHaveProperty('credentialId');
       expect(reply).toMatchObject({

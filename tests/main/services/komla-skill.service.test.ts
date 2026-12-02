@@ -21,7 +21,10 @@ vi.mock('../../../src/main/lib/logger', () => ({
 
 import { komlaSkillService } from '../../../src/main/services/komla-skill.service';
 
-const BUNDLED = readFileSync(join(process.cwd(), 'resources', 'skills', 'komla', 'SKILL.md'), 'utf-8');
+const BUNDLED = readFileSync(
+  join(process.cwd(), 'resources', 'skills', 'komla', 'SKILL.md'),
+  'utf-8'
+);
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });

@@ -44,7 +44,6 @@ const CODEX_TRUST_SCREEN = `
 
   enter continue · esc back`;
 
-
 describe('findFolderTrustPrompt', () => {
   it("finds Claude Code's prompt", () => {
     expect(findFolderTrustPrompt(CLAUDE_TRUST_SCREEN)).toBe('claude-code');
@@ -71,9 +70,11 @@ describe('findFolderTrustPrompt', () => {
   });
 
   it('finds nothing in a listing that quotes a prompt, which ends with what follows it', () => {
-    expect(findFolderTrustPrompt(`me@host ~/app $ cat prompts.txt\n${CODEX_TRUST_SCREEN}\nme@host ~/app $`)).toBe(
-      undefined
-    );
+    expect(
+      findFolderTrustPrompt(
+        `me@host ~/app $ cat prompts.txt\n${CODEX_TRUST_SCREEN}\nme@host ~/app $`
+      )
+    ).toBe(undefined);
     expect(findFolderTrustPrompt(`${CLAUDE_TRUST_SCREEN}\n:`)).toBeUndefined();
   });
 
@@ -221,7 +222,6 @@ describe('FolderTrustWatch', () => {
     watch.agentReported('p1', 'claude-code', 't1');
     expect(deps.markDone).toHaveBeenCalledExactlyOnceWith('p1', 'claude-code');
     expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'claude-code');
-
   });
 
   it("still asks in a Terminal whose prompt shows after another Terminal's agent started", async () => {

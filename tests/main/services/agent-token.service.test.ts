@@ -277,9 +277,9 @@ describe('AgentTokenService', () => {
     expect(() => tokens.create({ ...request, label: 'x'.repeat(65) })).toThrow(/Name the agent/);
     expect(() => tokens.create({ ...request, projectIds: [] })).toThrow(/at least one project/);
     expect(() => tokens.create({ ...request, lifetimeDays: 365 as never })).toThrow(/how long/);
-    expect(() =>
-      tokens.create({ ...request, projectIds: ['web', 'gone'] })
-    ).toThrow(/One of those projects no longer exists/);
+    expect(() => tokens.create({ ...request, projectIds: ['web', 'gone'] })).toThrow(
+      /One of those projects no longer exists/
+    );
     expect(() =>
       tokens.create({ ...request, approvedBy: { kind: 'passkey', credentialId: 'gone' } })
     ).toThrow(/no longer trusted/);

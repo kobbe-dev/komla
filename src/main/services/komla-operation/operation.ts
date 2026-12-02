@@ -22,6 +22,7 @@ import {
   skipsPermissionPrompts,
 } from '../../../shared/lib/launch-mode-permissions';
 import { levelPickerOf, shownReasoningLevels } from '../../../shared/lib/level-picker';
+import { secretNameProblem } from '../../../shared/lib/secret-request';
 import {
   findWorkspaceMarker,
   markerShows,
@@ -55,6 +56,11 @@ import {
   statusItemText,
   withLeadingIcon,
 } from '../../lib/status-item-text';
+import {
+  SecretAskError,
+  type SecretAsk,
+  type SecretAskOutcome,
+} from '../secret-requests/secret-request-service';
 import { parseSnoozeUntil, wokenMarks } from '../workspace-snooze';
 
 import { komlaOperationCapability } from './capabilities';
@@ -177,6 +183,36 @@ function callerTerminal(context: KomlaOperationContext): string | undefined {
 /** How a message names a terminal: by its tab's name, else its id. */
 function terminalLabel(terminal: { id: string; name?: string }): string {
   return terminal.name ? `Terminal ${terminal.name} (${terminal.id})` : `Terminal ${terminal.id}`;
+}
+
+/** Why `komla secret ask` wrote nothing, as the agent hears it. */
+function unsavedSecretError(
+  outcome: Exclude<SecretAskOutcome['outcome'], 'saved'>,
+  file: string,
+  timedOut: boolean
+): KomlaOperationError {
+  switch (outcome) {
+    case 'dismissed':
+      return new KomlaOperationError(
+        'SECRET_DISMISSED',
+        `The user dismissed the request, so nothing was written to ${file}. Go on without it, or ask why in the chat, but never ask them to paste the value there.`,
+        409
+      );
+    case 'declined-not-ignored':
+      return new KomlaOperationError(
+        'SECRET_TARGET_NOT_IGNORED',
+        `Git would commit ${file}, so the user didn't have the value written there. Add the file to .gitignore, or name one Git ignores, and ask again.`,
+        409
+      );
+    case 'ended':
+      return new KomlaOperationError(
+        'SECRET_TIMEOUT',
+        timedOut
+          ? `The user didn't answer in time, so nothing was written to ${file}.`
+          : `The request ended before the user answered, so nothing was written to ${file}.`,
+        408
+      );
+  }
 }
 
 /** What a status item's click opens: a web page, and one popover at most. */
@@ -476,6 +512,11 @@ export interface KomlaOperationDependencies {
     request: TerminalSendApprovalRequest,
     signal: AbortSignal
   ): Promise<'apply' | 'cancel' | 'unanswered'>;
+  /**
+   * Shows a Secret request in the workspace and resolves with what the user did, or `ended` once
+   * `signal` aborts. Rejects with a `SecretAskError` for a file outside the workspace.
+   */
+  askForSecret(ask: SecretAsk, signal: AbortSignal): Promise<SecretAskOutcome>;
   /** Whether the terminal's program still runs. */
   isTerminalRunning(terminalId: string): boolean;
   /** Returns a function that unsubscribes. */
@@ -650,6 +691,17 @@ export type KomlaOperation =
       type: 'terminal.wait';
       terminal: string;
       output?: string;
+      timeoutMs?: number;
+    }
+  /**
+   * Asks the user for a value in the workspace, and writes it to `file` there: as `name`'s value in
+   * that dotenv file, or as the whole file without `name`.
+   */
+  | {
+      type: 'secret.ask';
+      name?: string;
+      file: string;
+      reason?: string;
       timeoutMs?: number;
     }
   | {
@@ -841,6 +893,8 @@ export class KomlaOperationService {
         return this.sendToTerminal(context, operation);
       case 'terminal.wait':
         return this.waitForTerminal(context, operation);
+      case 'secret.ask':
+        return this.askForSecret(context, operation);
     }
   }
 
@@ -2926,6 +2980,66 @@ export class KomlaOperationService {
           `The user didn't answer Komla's request to allow this message into ${label}, or no Komla window could show it. Nothing was typed.`,
           403
         );
+  }
+
+  /**
+   * Asks the user for a value in the workspace's callout and has Komla write it, then says only
+   * whether it was written: the value never reaches the caller.
+   */
+  private async askForSecret(
+    context: KomlaOperationContext,
+    operation: Extract<KomlaOperation, { type: 'secret.ask' }>
+  ): Promise<KomlaOperationResults['secret.ask']> {
+    const workspace = this.requireWorkspace(context);
+    const nameProblem =
+      operation.name === undefined ? undefined : secretNameProblem(operation.name);
+    if (nameProblem) throw new KomlaOperationError('INVALID_SECRET_NAME', nameProblem, 400);
+    const callerId = callerTerminal(context);
+    const asker = workspace.terminals?.find((terminal) => terminal.id === callerId)?.name;
+    const ask = new AbortController();
+    const giveUp = (): void => ask.abort();
+    if (context.signal?.aborted) giveUp();
+    context.signal?.addEventListener('abort', giveUp, { once: true });
+    let timedOut = false;
+    const timer =
+      operation.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            giveUp();
+          }, operation.timeoutMs);
+    let ended: SecretAskOutcome;
+    try {
+      ended = await this.dependencies.askForSecret(
+        {
+          workspaceId: workspace.id,
+          file: operation.file,
+          ...(operation.name !== undefined ? { name: operation.name } : {}),
+          ...(operation.reason !== undefined ? { reason: operation.reason } : {}),
+          ...(asker ? { asker } : {}),
+        },
+        ask.signal
+      );
+    } catch (error) {
+      if (error instanceof SecretAskError) {
+        throw new KomlaOperationError(error.code, error.message, 400);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      context.signal?.removeEventListener('abort', giveUp);
+      ask.abort();
+    }
+    if (ended.outcome !== 'saved')
+      throw unsavedSecretError(ended.outcome, operation.file, timedOut);
+    return {
+      secret: {
+        workspaceId: workspace.id,
+        file: operation.file,
+        ...(operation.name !== undefined ? { name: operation.name } : {}),
+        kept: ended.kept,
+      },
+    };
   }
 
   private async waitForTerminal(

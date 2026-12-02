@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, statSync, type Stats } from 'fs';
+import { lstatSync, mkdirSync, readFileSync, statSync, type Stats } from 'fs';
 import { join, relative } from 'path';
 
 import { secretFileProblem } from '../../../shared/lib/secret-file';
@@ -54,9 +54,8 @@ export async function writeSecretFile(
       remoteSecretFileCommand(destination.cwd, file),
       contents
     );
-    const marker = output.lastIndexOf(IGNORED_MARKER);
-    if (marker < 0) return {};
-    return { gitIgnored: output.startsWith('yes', marker + IGNORED_MARKER.length) };
+    const gitIgnored = gitIgnoredFromOutput(output);
+    return gitIgnored === undefined ? {} : { gitIgnored };
   }
   dependencies.writeLocal(destination.cwd, file, contents);
   if (!inRepository) return {};
@@ -143,4 +142,59 @@ export function remoteSecretFileCommand(directory: string, file: string): string
     // `git check-ignore` exits 1 for a file it doesn't ignore, and more when it can't tell.
     `{ git check-ignore -q -- "$target" 2>/dev/null && printf '${IGNORED_MARKER}yes'; } || { [ $? -eq 1 ] && printf '${IGNORED_MARKER}no'; } || true`,
   ].join('\n');
+}
+
+/** Whether Git ignores the file, from what `remoteGitIgnoresCommand` printed after any login banner. */
+export function gitIgnoredFromOutput(output: string): boolean | undefined {
+  const marker = output.lastIndexOf(IGNORED_MARKER);
+  if (marker < 0) return undefined;
+  return output.startsWith('yes', marker + IGNORED_MARKER.length);
+}
+
+/** A POSIX command that says whether Git ignores `file` in `directory`, whether it's there or not. */
+export function remoteGitIgnoresCommand(directory: string, file: string): string {
+  return [
+    `cd -- ${shellQuotePosix(directory)} || exit 1`,
+    `{ git check-ignore -q -- ${shellQuotePosix(`./${file}`)} 2>/dev/null && printf '${IGNORED_MARKER}yes'; } || { [ $? -eq 1 ] && printf '${IGNORED_MARKER}no'; } || true`,
+  ].join('\n');
+}
+
+const CONTENTS_MARKER = 'komla-secret-file-contents:';
+const LINK_MARKER = 'komla-secret-file-link';
+
+/**
+ * A POSIX command that prints `file` in `directory` after a marker, only the marker when it's
+ * missing, or another marker when it's a link.
+ */
+export function remoteReadSecretFileCommand(directory: string, file: string): string {
+  const target = shellQuotePosix(`./${file}`);
+  return [
+    `cd -- ${shellQuotePosix(directory)} || exit 1`,
+    `if [ -L ${target} ]; then printf '${LINK_MARKER}'; exit 0; fi`,
+    `printf '${CONTENTS_MARKER}'`,
+    `if [ -f ${target} ]; then cat -- ${target}; fi`,
+  ].join('\n');
+}
+
+/**
+ * The file's contents from what `remoteReadSecretFileCommand` printed after any login banner, or
+ * undefined when the file is a link.
+ */
+export function secretFileContentsFromOutput(output: string): string | undefined {
+  const marker = output.indexOf(CONTENTS_MARKER);
+  if (marker < 0) {
+    if (output.includes(LINK_MARKER)) return undefined;
+    throw new Error('The SSH host didn’t answer as expected');
+  }
+  return output.slice(marker + CONTENTS_MARKER.length);
+}
+
+/** `file` inside `root` on this computer, '' when it's missing, or undefined when it's a link. */
+export function readLocalSecretFile(root: string, file: string): string | undefined {
+  const { folders, name } = secretFilePath(file);
+  const target = join(root, ...folders, name);
+  const stats = lstatSync(target, { throwIfNoEntry: false });
+  if (stats?.isSymbolicLink()) return undefined;
+  if (!stats?.isFile()) return '';
+  return readFileSync(target, 'utf-8');
 }

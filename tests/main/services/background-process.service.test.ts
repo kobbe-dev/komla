@@ -68,13 +68,11 @@ function createMockIPty(): MockIPty {
 const mockPtySpawn = vi.fn(() => createMockIPty());
 const mockGetShell = vi.hoisted(() => vi.fn(() => '/bin/zsh'));
 const mockBuildTerminalEnv = vi.hoisted(() =>
-  vi.fn(
-    (): NodeJS.ProcessEnv => ({
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      TERM_PROGRAM: 'Komla',
-    })
-  )
+  vi.fn((): NodeJS.ProcessEnv => ({
+    TERM: 'xterm-256color',
+    COLORTERM: 'truecolor',
+    TERM_PROGRAM: 'Komla',
+  }))
 );
 
 vi.mock('node-pty', () => ({
@@ -171,11 +169,10 @@ describe('BackgroundProcessService', () => {
 
       expect(mockPtySpawn).toHaveBeenCalledWith(
         '/bin/zsh',
-        [
-          '-ilc',
-          `PATH='/home/a/.komla/bin':"$PATH"; export PATH; komla preview --open x; exit $?`,
-        ],
-        expect.objectContaining({ env: expect.objectContaining({ KOMLA_WORKSPACE_ID: 'workspace-1' }) })
+        ['-ilc', `PATH='/home/a/.komla/bin':"$PATH"; export PATH; komla preview --open x; exit $?`],
+        expect.objectContaining({
+          env: expect.objectContaining({ KOMLA_WORKSPACE_ID: 'workspace-1' }),
+        })
       );
     });
 
@@ -223,11 +220,7 @@ describe('BackgroundProcessService', () => {
 
       expect(mockPtySpawn).toHaveBeenCalledWith(
         'powershell.exe',
-        [
-          '-l',
-          '-Command',
-          powerShellCommandWithExitCode('npm install'),
-        ],
+        ['-l', '-Command', powerShellCommandWithExitCode('npm install')],
         expect.objectContaining({ cwd: 'C:\\repo' })
       );
       spawnedPtys[0]._simulateData('PS C:\\repo> ');

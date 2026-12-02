@@ -88,17 +88,29 @@ describe('CodexSettingsService', () => {
   });
 
   it('preserves unrelated hooks sharing a matcher when explicitly updating', async () => {
-    mockFiles({ hooks: JSON.stringify({ hooks: { Stop: [{ hooks: [
-      { type: 'command', command: 'old # komla-notification-hook' },
-      { type: 'command', command: 'my-own-hook' },
-    ] }] } }) });
-    const { codexSettingsService } = await import('../../../src/main/services/codex-settings.service');
+    mockFiles({
+      hooks: JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              hooks: [
+                { type: 'command', command: 'old # komla-notification-hook' },
+                { type: 'command', command: 'my-own-hook' },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    const { codexSettingsService } =
+      await import('../../../src/main/services/codex-settings.service');
     codexSettingsService.enableNotificationHook();
     expect(lastHooksWrite()).toContain('my-own-hook');
   });
 
   it('recognizes current hooks and detects missing events or feature flags without writing', async () => {
-    const { codexSettingsService } = await import('../../../src/main/services/codex-settings.service');
+    const { codexSettingsService } =
+      await import('../../../src/main/services/codex-settings.service');
     mockFiles({});
     codexSettingsService.enableNotificationHook();
     const hooks = lastHooksWrite()!;

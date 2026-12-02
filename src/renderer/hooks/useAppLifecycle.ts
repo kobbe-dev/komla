@@ -64,6 +64,7 @@ import { useLayoutStore } from '@/stores/layout.store';
 import { setLocalCopySyncStatus } from '@/stores/local-copy-sync.store';
 import { useProjectSyncStatusStore } from '@/stores/project-sync-status.store';
 import { useProjectsStore } from '@/stores/projects.store';
+import { followSecretRequests } from '@/stores/secret-requests.store';
 import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { formatShortcutForDisplay, useShortcutsStore } from '@/stores/shortcuts.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
@@ -552,6 +553,8 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
       }),
 
       followBrowserOffers(),
+
+      followSecretRequests(),
 
       // A tab keeps the page it shows, with its title.
       window.api.onDevPreviewNavigationStateChanged((state) => {

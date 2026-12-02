@@ -56,7 +56,10 @@ describe('agent credentials', () => {
       JSON.stringify({ tokens: { access_token: 'tok', account_id: 'acct' } })
     );
 
-    await expect(readCodexCredentials()).resolves.toEqual({ accessToken: 'tok', accountId: 'acct' });
+    await expect(readCodexCredentials()).resolves.toEqual({
+      accessToken: 'tok',
+      accountId: 'acct',
+    });
   });
 
   it('finds nothing without a sign-in, or with an API key', async () => {

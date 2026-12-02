@@ -12,22 +12,26 @@ import {
 
 import type { SetupStep, TerminalExecutionLocation, Workspace } from '../../../shared/types';
 
+/** Whether Git ignores `file` in the repository at `cwd`, or undefined when Git can't say. */
+export function gitIgnoresLocally(cwd: string, file: string): Promise<boolean | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['check-ignore', '-q', '--', file],
+      // A Git that hangs only loses the warning.
+      { cwd, env: buildGitEnv(), windowsHide: true, timeout: 10_000 },
+      (error) => {
+        if (!error) resolve(true);
+        else resolve(error.code === 1 ? false : undefined);
+      }
+    );
+  });
+}
+
 const writing: SecretFileWriteDependencies = {
   read: (projectId, stepId) => secretFileStore.read(projectId, stepId),
   writeLocal: writeLocalSecretFile,
-  gitIgnoresLocally: (cwd, file) =>
-    new Promise((resolve) => {
-      execFile(
-        'git',
-        ['check-ignore', '-q', '--', file],
-        // The file is written by then, so a Git that hangs only loses the warning.
-        { cwd, env: buildGitEnv(), windowsHide: true, timeout: 10_000 },
-        (error) => {
-          if (!error) resolve(true);
-          else resolve(error.code === 1 ? false : undefined);
-        }
-      );
-    }),
+  gitIgnoresLocally,
   runOnHost: (hostId, command, input) =>
     sshWorkspaceService.runWithInput(sshWorkspaceService.getHost(hostId), command, input),
 };

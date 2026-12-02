@@ -61,11 +61,7 @@ describe('agent hooks', () => {
       hookInput: { hook_event_name: 'PreInvocation', lastUserInput: 'Fix the\nfailing test' },
     });
 
-    expect(harness.promptSubmitted).toHaveBeenCalledWith(
-      'ws-1',
-      'Fix the\nfailing test',
-      'term-1'
-    );
+    expect(harness.promptSubmitted).toHaveBeenCalledWith('ws-1', 'Fix the\nfailing test', 'term-1');
   });
 
   it.each(['codex', 'claude-code'])(

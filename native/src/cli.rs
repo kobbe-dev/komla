@@ -943,6 +943,7 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
                 | "open"
                 | "status"
                 | "preview"
+                | "secret"
                 | "notify"
                 | "mcp"
                 | "terminals"
@@ -1161,6 +1162,8 @@ fn option_arguments(args: &[String]) -> impl Iterator<Item = (usize, &str)> {
                     | "--lines"
                     | "--output"
                     | "--timeout"
+                    | "--to"
+                    | "--reason"
             );
             Some((index, argument.as_str()))
         })
@@ -1299,6 +1302,7 @@ cannot be used with --here"
             }
             preview_command(&options, &environment, api, output)
         }
+        Some("secret") => secret_command(&args[1..], &environment, api, output),
         Some("terminals") => terminals_command(&args[1..], &environment, api, output),
         Some("read") => read_command(&args[1..], &environment, api, output),
         Some("send") => send_command(&args[1..], &environment, api, input, output),
@@ -2624,6 +2628,40 @@ fn preview_command(
         }
         _ => bail!("preview operation must be open"),
     }
+}
+
+const SECRET_USAGE: &str = "usage: komla secret ask <name> --to <file> [--reason <text>] [--timeout <seconds>] [--json]\n       komla secret ask --file <file> [--reason <text>] [--timeout <seconds>] [--json]";
+
+/// `komla secret ask`: waits while the user gives a value in Komla, which writes it to a file in
+/// the workspace, so the value never reaches this terminal.
+fn secret_command(
+    args: &[String],
+    environment: &CliEnvironment,
+    api: &mut dyn KomlaApi,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
+    if args.first().map(String::as_str) != Some("ask") {
+        bail!("{SECRET_USAGE}");
+    }
+    let mut options = args[1..].to_vec();
+    let json_output = take_flag(&mut options, "--json")?;
+    let to = take_option(&mut options, "--to")?;
+    let whole = take_option(&mut options, "--file")?;
+    let reason = take_option(&mut options, "--reason")?;
+    let timeout = timeout_ms(&mut options)?;
+    let mut operation = match (to, whole, options.as_slice()) {
+        (Some(file), None, [name]) if !name.starts_with('-') => {
+            json!({"type": "secret.ask", "name": name, "file": file})
+        }
+        (None, Some(file), []) => json!({"type": "secret.ask", "file": file}),
+        _ => bail!("{SECRET_USAGE}"),
+    };
+    insert_json_optional(&mut operation, "reason", reason);
+    if let Some(timeout) = timeout {
+        operation["timeoutMs"] = timeout.into();
+    }
+    let result = execute_operation(api, environment, operation)?;
+    write_operation_result(&result, json_output, output)
 }
 
 fn notify_command(
@@ -3996,6 +4034,25 @@ fn write_operation_result(
     }
     if result.get("workspace").is_some() {
         writeln!(output, "Workspace updated.")?;
+        return Ok(());
+    }
+    if let Some(secret) = result.get("secret") {
+        let file = secret
+            .get("file")
+            .and_then(Value::as_str)
+            .unwrap_or("the file");
+        let saved = match secret.get("name").and_then(Value::as_str) {
+            Some(name) => format!("Saved {name} to {file}"),
+            None => format!("Saved {file}"),
+        };
+        if secret.get("kept").and_then(Value::as_bool) == Some(true) {
+            writeln!(
+                output,
+                "{saved}, and the project keeps it for new workspaces."
+            )?;
+        } else {
+            writeln!(output, "{saved}.")?;
+        }
         return Ok(());
     }
     if let Some(preview) = result.get("preview") {
@@ -5499,6 +5556,83 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         )
         .unwrap();
         assert_eq!(printed, "Preview opened.\n");
+    }
+
+    #[test]
+    fn secret_ask_sends_what_to_write_and_waits_without_a_read_timeout() {
+        for (args, expected) in [
+            (
+                vec!["secret", "ask", "API_KEY", "--to", ".env"],
+                json!({"type": "secret.ask", "name": "API_KEY", "file": ".env"}),
+            ),
+            (
+                vec![
+                    "secret",
+                    "ask",
+                    "--file",
+                    "secrets/gcp.json",
+                    "--reason",
+                    "Deploy to staging",
+                    "--timeout",
+                    "60",
+                ],
+                json!({
+                    "type": "secret.ask",
+                    "file": "secrets/gcp.json",
+                    "reason": "Deploy to staging",
+                    "timeoutMs": 60000
+                }),
+            ),
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            run_with(&mut api, &args, "").unwrap();
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, expected, "{args:?}");
+            assert!(api.requests[0].allow_long_running, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn secret_ask_refuses_a_name_without_a_file_or_both_kinds_of_file() {
+        for args in [
+            vec!["secret", "ask", "API_KEY"],
+            vec!["secret", "ask", "--to", ".env"],
+            vec!["secret", "ask", "API_KEY", "--file", "a.json"],
+            vec![
+                "secret", "ask", "API_KEY", "--to", ".env", "--file", "a.json",
+            ],
+            vec!["secret", "get", "API_KEY", "--to", ".env"],
+            vec!["secret"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            let error = run_with(&mut api, &args, "").unwrap_err();
+            assert!(
+                error.to_string().starts_with("usage: komla secret ask"),
+                "{args:?}"
+            );
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn secret_ask_says_what_was_saved_but_never_the_value() {
+        let mut api = FakeApi::responding(json!({
+            "ok": true,
+            "result": {"secret": {"workspaceId": "w1", "file": ".env", "name": "API_KEY", "kept": false}},
+        }));
+        let printed =
+            run_with(&mut api, &["secret", "ask", "API_KEY", "--to", ".env"], "").unwrap();
+        assert_eq!(printed, "Saved API_KEY to .env.\n");
+
+        let mut api = FakeApi::responding(json!({
+            "ok": true,
+            "result": {"secret": {"workspaceId": "w1", "file": "gcp.json", "kept": true}},
+        }));
+        let printed = run_with(&mut api, &["secret", "ask", "--file", "gcp.json"], "").unwrap();
+        assert_eq!(
+            printed,
+            "Saved gcp.json, and the project keeps it for new workspaces.\n"
+        );
     }
 
     /// What a command printed, and the code it exits with.

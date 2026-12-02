@@ -138,6 +138,11 @@ import type { NotificationIntegrationUpdate } from '../shared/types/notification
 import type { PluginInfo } from '../shared/types/plugins';
 import type { PullRequestStatus } from '../shared/types/pull-request';
 import type { MachineResourceUsage } from '../shared/types/resource-usage';
+import type {
+  SecretRequest,
+  SecretRequestAnswer,
+  SecretRequestAnswerResult,
+} from '../shared/types/secret-request';
 import type { SettingsHistoryEntry } from '../shared/types/settings-history';
 import type {
   SidebarPanelData,
@@ -499,6 +504,25 @@ const api = {
     contents: string
   ): Promise<SecretFileStatus | null> =>
     ipcRenderer.invoke(IPC.PROJECT_SET_SECRET_FILE, projectId, stepId, contents),
+
+  /** The Secret requests waiting for the user, from `komla secret ask`. */
+  getSecretRequests: (): Promise<SecretRequest[]> => ipcRenderer.invoke(IPC.SECRET_REQUESTS_LIST),
+
+  /** Answers a Secret request; a saved value goes to the main process, which writes it. */
+  answerSecretRequest: (
+    id: string,
+    answer: SecretRequestAnswer
+  ): Promise<SecretRequestAnswerResult> =>
+    ipcRenderer.invoke(IPC.SECRET_REQUEST_ANSWER, id, answer),
+
+  /** The Secret requests waiting for the user, whenever they change. */
+  onSecretRequestsChanged: (callback: (requests: SecretRequest[]) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, requests: SecretRequest[]): void => {
+      callback(requests);
+    };
+    ipcRenderer.on(IPC.SECRET_REQUESTS_CHANGED, handler);
+    return () => ipcRenderer.removeListener(IPC.SECRET_REQUESTS_CHANGED, handler);
+  },
 
   validateProjectRepo: (path: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC.PROJECT_VALIDATE_REPO, path),

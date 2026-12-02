@@ -19,7 +19,12 @@ import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  gitIgnoredFromOutput,
+  readLocalSecretFile,
+  remoteGitIgnoresCommand,
+  remoteReadSecretFileCommand,
   remoteSecretFileCommand,
+  secretFileContentsFromOutput,
   writeLocalSecretFile,
   SECRET_FILE_NO_CONTENTS,
   writeSecretFile,
@@ -279,5 +284,58 @@ describe.skipIf(process.platform === 'win32')('writeLocalSecretFile', () => {
 
     expect(() => writeLocalSecretFile(removed, '.env', CONTENTS)).toThrow();
     expect(existsSync(removed)).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('reading a file before setting a name in it', () => {
+  let dir: string;
+  let outside: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'komla-secret-file-'));
+    outside = mkdtempSync(join(tmpdir(), 'komla-secret-outside-'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    writeFileSync(join(dir, '.gitignore'), '.env\n');
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  const sh = (command: string) =>
+    // A login banner the host prints first is skipped by the marker.
+    execFileSync('sh', ['-c', `echo 'Welcome to the host'\n${command}`], { encoding: 'utf-8' });
+
+  it('reads the file on the host and here, nothing for a missing file, and says when it’s a link', () => {
+    writeFileSync(join(dir, '.env'), 'A=1\nB=2\n');
+    writeFileSync(join(outside, 'target'), 'NOT=mine\n');
+    symlinkSync(join(outside, 'target'), join(dir, 'linked.env'));
+
+    const remote = (file: string) =>
+      secretFileContentsFromOutput(sh(remoteReadSecretFileCommand(dir, file)));
+    expect(remote('.env')).toBe('A=1\nB=2\n');
+    expect(remote('./.env')).toBe('A=1\nB=2\n');
+    expect(remote('missing.env')).toBe('');
+    expect(remote('linked.env')).toBeUndefined();
+
+    expect(readLocalSecretFile(dir, '.env')).toBe('A=1\nB=2\n');
+    expect(readLocalSecretFile(dir, 'missing/.env')).toBe('');
+    expect(readLocalSecretFile(dir, 'linked.env')).toBeUndefined();
+  });
+
+  it('says whether Git ignores the file on the host, before it exists', () => {
+    const ignores = (file: string) => gitIgnoredFromOutput(sh(remoteGitIgnoresCommand(dir, file)));
+    expect(ignores('.env')).toBe(true);
+    expect(ignores('config/dev.env')).toBe(false);
+    expect(ignores('-n')).toBe(false);
+  });
+
+  it('can’t say outside a repository', () => {
+    expect(gitIgnoredFromOutput(sh(remoteGitIgnoresCommand(outside, '.env')))).toBeUndefined();
+  });
+
+  it('refuses an answer without its marker', () => {
+    expect(() => secretFileContentsFromOutput('sh: cd: no such folder')).toThrow();
   });
 });

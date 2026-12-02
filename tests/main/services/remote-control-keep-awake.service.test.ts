@@ -12,9 +12,8 @@ describe('RemoteControlKeepAwakeService', () => {
 
   it('starts a prevent-app-suspension blocker when direct remote is enabled', async () => {
     const { powerSaveBlocker } = await import('electron');
-    const { remoteControlKeepAwakeService } = await import(
-      '../../../src/main/services/remote-control-keep-awake.service'
-    );
+    const { remoteControlKeepAwakeService } =
+      await import('../../../src/main/services/remote-control-keep-awake.service');
 
     remoteControlKeepAwakeService.sync(true, true);
 
@@ -26,9 +25,8 @@ describe('RemoteControlKeepAwakeService', () => {
     'does not start when keep-awake is %s, which is the default',
     async (keepAwake) => {
       const { powerSaveBlocker } = await import('electron');
-      const { remoteControlKeepAwakeService } = await import(
-        '../../../src/main/services/remote-control-keep-awake.service'
-      );
+      const { remoteControlKeepAwakeService } =
+        await import('../../../src/main/services/remote-control-keep-awake.service');
 
       remoteControlKeepAwakeService.sync(true, keepAwake);
 
@@ -39,9 +37,8 @@ describe('RemoteControlKeepAwakeService', () => {
 
   it('stops the blocker when direct remote is disabled', async () => {
     const { powerSaveBlocker } = await import('electron');
-    const { remoteControlKeepAwakeService } = await import(
-      '../../../src/main/services/remote-control-keep-awake.service'
-    );
+    const { remoteControlKeepAwakeService } =
+      await import('../../../src/main/services/remote-control-keep-awake.service');
 
     remoteControlKeepAwakeService.sync(true, true);
     remoteControlKeepAwakeService.sync(false, true);

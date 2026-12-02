@@ -129,8 +129,7 @@ describe('Terminal Attention State: an agent launched with a prompt', () => {
   });
 
   describe('while its workspace is still being created', () => {
-    const provisioning = () =>
-      createWorkspace({ id: 'ws-1', terminals: [], provisioning: true });
+    const provisioning = () => createWorkspace({ id: 'ws-1', terminals: [], provisioning: true });
 
     it('works before the workspace has a Terminal, however long the setup takes', async () => {
       const { attention, workspace } = createAttentionHarness([provisioning()]);

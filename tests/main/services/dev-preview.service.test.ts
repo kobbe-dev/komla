@@ -878,7 +878,9 @@ describe('DevPreviewService', () => {
     }
     await Promise.resolve();
 
-    const partitions = mocks.createdViews.map((view) => view.options.webPreferences.session.partition);
+    const partitions = mocks.createdViews.map(
+      (view) => view.options.webPreferences.session.partition
+    );
     expect(partitions[0]).toBe(partitions[1]);
     expect(new Set(partitions).size).toBe(3);
     // A workspace without a project keeps nothing once Komla quits.

@@ -67,7 +67,10 @@ describe('createRsyncProgressParser', () => {
 
     it('finishes a sync that had nothing to transfer', () => {
       expect(
-        percentsFrom('overall', '\r              0   0%    0.00kB/s    0:00:00 (xfr#0, to-chk=0/40)\r')
+        percentsFrom(
+          'overall',
+          '\r              0   0%    0.00kB/s    0:00:00 (xfr#0, to-chk=0/40)\r'
+        )
       ).toEqual([100]);
     });
 
@@ -78,15 +81,17 @@ describe('createRsyncProgressParser', () => {
     });
 
     it('reads a line split across chunks', () => {
-      expect(percentsFrom('overall', ['\r      3,000', ',000  12%    9.17MB/s    0:00:00  \r'])).toEqual(
-        [12]
-      );
+      expect(
+        percentsFrom('overall', ['\r      3,000', ',000  12%    9.17MB/s    0:00:00  \r'])
+      ).toEqual([12]);
     });
 
     // rsync starts each update with a carriage return and ends it with nothing, so waiting for the
     // next one would hide the latest for as long as the next takes.
     it('reports an update before the next one arrives', () => {
-      expect(percentsFrom('overall', '\r      3,000,000  12%    9.17MB/s    0:00:00  ')).toEqual([12]);
+      expect(percentsFrom('overall', '\r      3,000,000  12%    9.17MB/s    0:00:00  ')).toEqual([
+        12,
+      ]);
     });
 
     it('reads the files of an update whose line has yet to end', () => {
@@ -142,9 +147,9 @@ describe('createRsyncProgressParser', () => {
     });
 
     it('does not take a file name for progress', () => {
-      expect(percentsFrom('per-file', 'notes (xfer#1, to-check=0/40)\nmore (xfer#2, to-check=1/40)\n')).toEqual(
-        []
-      );
+      expect(
+        percentsFrom('per-file', 'notes (xfer#1, to-check=0/40)\nmore (xfer#2, to-check=1/40)\n')
+      ).toEqual([]);
     });
   });
 
@@ -156,7 +161,10 @@ describe('createRsyncProgressParser', () => {
 describe('isRsyncOptionRejected', () => {
   it.each([
     // rsync 2.6.9, captured from a real build.
-    ['info', 'rsync: --info=progress2: unknown option\nrsync error: syntax or usage error (code 1)'],
+    [
+      'info',
+      'rsync: --info=progress2: unknown option\nrsync error: syntax or usage error (code 1)',
+    ],
     // getopt_long wordings, the ones openrsync gets from the C library.
     ['info', "rsync: unrecognized option `--info=progress2'"],
     ['info', "rsync: unrecognized option '--info=progress2'"],

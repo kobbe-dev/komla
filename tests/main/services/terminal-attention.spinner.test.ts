@@ -748,7 +748,10 @@ describe('Terminal Attention State: spinner and attention', () => {
         hookInput: { session_id: 's', ...hookInput },
       }) as AgentHook;
     const stop = (backgroundTasks: unknown[] = []) => ({
-      ...claudeHook('turn-complete', { hook_event_name: 'Stop', background_tasks: backgroundTasks }),
+      ...claudeHook('turn-complete', {
+        hook_event_name: 'Stop',
+        background_tasks: backgroundTasks,
+      }),
       message: 'Fixed the tests',
     });
     const idleReminder = {
@@ -974,7 +977,10 @@ describe('Terminal Attention State: spinner and attention', () => {
       const { attention, workspace, terminal, toTerminal } = createAttentionHarness([
         createSshWorkspace({
           id: 'ws-42',
-          terminals: [createTerminal({ id: 't1', status: 'stopped' }), createTerminal({ id: 't2' })],
+          terminals: [
+            createTerminal({ id: 't1', status: 'stopped' }),
+            createTerminal({ id: 't2' }),
+          ],
         }),
       ]);
       await attention.hook(toTerminal('t2'), working('codex'));
@@ -1235,7 +1241,11 @@ describe('Terminal Attention State: spinner and attention', () => {
     it("leaves the status of the program whose hooks it holds to them: Codex's server", () => {
       const { attention, workspace } = createAttentionHarness([sshWorkspace()]);
       void attention.journalRead('t1', [
-        journaled({ ...claude('turn-complete', 'd1'), source: 'codex' }, 1_000, 'this-installation'),
+        journaled(
+          { ...claude('turn-complete', 'd1'), source: 'codex' },
+          1_000,
+          'this-installation'
+        ),
       ]);
 
       attention.sessionStatusRead('t1', { state: 'working', app: 'codex' });

@@ -643,26 +643,32 @@ describe('workspaceFileService', () => {
     await expect(read('linked-hedge')).rejects.toThrow(VIEWER_PATH_IS_FOLDER_ERROR);
   });
 
-  itWithTerminalFiles('says an SSH workspace path printed without its slash is a folder', async () => {
-    const { execFileSync } = await vi.importActual<typeof import('child_process')>('child_process');
-    const remoteDirectory = await realpath(dirname(await createSourceFile('notes.md')));
-    await mkdir(join(remoteDirectory, 'out'));
-    workspaceServiceMock.get.mockReturnValue({
-      ...sshWorkspace,
-      backend: { ...sshWorkspace.backend, remoteDirectory },
-    });
-    sshWorkspaceServiceMock.run.mockImplementation(async (_host, command: string) =>
-      execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' })
-    );
-    const { workspaceFileService } =
-      await import('../../../src/main/services/workspace-file.service');
-    const read = (filePath: string) =>
-      workspaceFileService.readViewerFile('ws-ssh', 'term-ssh', workspaceFile(filePath));
+  itWithTerminalFiles(
+    'says an SSH workspace path printed without its slash is a folder',
+    async () => {
+      const { execFileSync } =
+        await vi.importActual<typeof import('child_process')>('child_process');
+      const remoteDirectory = await realpath(dirname(await createSourceFile('notes.md')));
+      await mkdir(join(remoteDirectory, 'out'));
+      workspaceServiceMock.get.mockReturnValue({
+        ...sshWorkspace,
+        backend: { ...sshWorkspace.backend, remoteDirectory },
+      });
+      sshWorkspaceServiceMock.run.mockImplementation(async (_host, command: string) =>
+        execFileSync('/bin/sh', ['-c', command], { encoding: 'utf8' })
+      );
+      const { workspaceFileService } =
+        await import('../../../src/main/services/workspace-file.service');
+      const read = (filePath: string) =>
+        workspaceFileService.readViewerFile('ws-ssh', 'term-ssh', workspaceFile(filePath));
 
-    await expect(read('notes.md')).resolves.toMatchObject({ data: Buffer.from('contents').toString('base64') });
-    await expect(read('out')).rejects.toThrow(VIEWER_PATH_IS_FOLDER_ERROR);
-    await expect(read('missing.md')).rejects.toThrow('ENOENT');
-  });
+      await expect(read('notes.md')).resolves.toMatchObject({
+        data: Buffer.from('contents').toString('base64'),
+      });
+      await expect(read('out')).rejects.toThrow(VIEWER_PATH_IS_FOLDER_ERROR);
+      await expect(read('missing.md')).rejects.toThrow('ENOENT');
+    }
+  );
 
   it.each([
     ['STATUS=NOT_FOUND\n', 'ENOENT'],

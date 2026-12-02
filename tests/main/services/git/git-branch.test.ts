@@ -2167,7 +2167,8 @@ describe('GitBranchService', () => {
       const result = await gitBranchService.pullTargetBranch('/repo');
       expect(result).toEqual({
         success: false,
-        message: 'Updating main encountered conflicts outside the active workspace and was aborted.',
+        message:
+          'Updating main encountered conflicts outside the active workspace and was aborted.',
       });
       expect(execSpy).toHaveBeenCalledWith('/main-wt', ['merge', '--abort']);
     });

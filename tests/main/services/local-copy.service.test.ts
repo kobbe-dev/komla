@@ -352,8 +352,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
     vi.useFakeTimers();
     try {
       mocks.rsync.mockImplementation(() => undefined);
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       localCopyService.requestSync('workspace-1', backend);
       await vi.advanceTimersByTimeAsync(0);
@@ -519,8 +518,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
         }
         callback(null, '', '');
       });
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await localCopyService.prepare('workspace-1', backend);
 
@@ -586,9 +584,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
   it('starts over from no percent when a queued sync follows', async () => {
     const finishes: Array<() => void> = [];
     mocks.rsync.mockImplementation((_file, _args, _options, callback) => {
-      finishes.push(() =>
-        callback(null, '\r      3,000,000  12%    9.17MB/s    0:00:00  \r', '')
-      );
+      finishes.push(() => callback(null, '\r      3,000,000  12%    9.17MB/s    0:00:00  \r', ''));
     });
     const { localCopyService } = await import('../../../src/main/services/local-copy.service');
     const statuses: unknown[] = [];
@@ -816,8 +812,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
         'Project-App/unowned': undefined,
         'Other/gone': 'workspace-other-gone',
       });
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await localCopyService.removeLeftovers((workspaceId) => workspaceId === 'workspace-kept');
 
@@ -836,8 +831,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
 
     it('finishes deleting copies discarded before, and takes the discard folder for no project', async () => {
       layOut({ '.discarded/gone-1a2b': 'workspace-gone' });
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await localCopyService.removeLeftovers(() => false);
 
@@ -851,8 +845,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
 
     it('leaves a copy whose marker does not name a workspace', async () => {
       layOut({ 'Project-App/odd': '../outside' });
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await localCopyService.removeLeftovers(() => false);
 
@@ -861,8 +854,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
 
     it('does nothing before any local copy exists', async () => {
       mocks.readdir.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await expect(localCopyService.removeLeftovers(() => false)).resolves.toBeUndefined();
       expect(mocks.rm).not.toHaveBeenCalled();
@@ -871,8 +863,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
     it('goes on with the rest when one copy cannot be removed', async () => {
       layOut({ 'Project-App/locked': 'workspace-1', 'Project-App/free': 'workspace-2' });
       mocks.rm.mockRejectedValueOnce(new Error('EBUSY'));
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       await localCopyService.removeLeftovers(() => false);
 
@@ -889,8 +880,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
       mocks.rsync.mockImplementation((_file, _args, _options, callback) => {
         finish = () => callback(null, '', '');
       });
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       const preparing = localCopyService.prepare('workspace-1', backend);
       await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
@@ -914,7 +904,9 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
         () => stopped
       );
 
-      expect(mocks.rm.mock.calls.map(([path]) => path)).toEqual([`${LOCAL_COPIES}/Project-App/first`]);
+      expect(mocks.rm.mock.calls.map(([path]) => path)).toEqual([
+        `${LOCAL_COPIES}/Project-App/first`,
+      ]);
     });
 
     it("forgets a removed copy's last sync failure", async () => {
@@ -1083,8 +1075,7 @@ describe.skipIf(process.platform === 'win32')('LocalCopyService', () => {
             finishRemoval = resolve;
           })
       );
-      const { localCopyService } =
-        await import('../../../src/main/services/local-copy.service');
+      const { localCopyService } = await import('../../../src/main/services/local-copy.service');
 
       const removing = localCopyService.removeLeftovers(() => false);
       await vi.waitFor(() => expect(finishRemoval).toBeTypeOf('function'));

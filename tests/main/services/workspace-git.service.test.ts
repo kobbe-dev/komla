@@ -34,7 +34,10 @@ const mockWorkspaceService = {
   list: vi.fn(() => [] as Array<Record<string, unknown>>),
 };
 
-const mockProjectService = { get: vi.fn(), list: vi.fn(() => [] as Array<Record<string, unknown>>) };
+const mockProjectService = {
+  get: vi.fn(),
+  list: vi.fn(() => [] as Array<Record<string, unknown>>),
+};
 const mockManagedRepoService = { getRemoteStatus: vi.fn(), fetch: vi.fn() };
 const mockWorkspaceStatusService = { read: vi.fn(), change: vi.fn() };
 
@@ -506,7 +509,14 @@ describe('workspaceGitService', () => {
 
     it.each([
       ['a project folder', '/p/own', [['/p/own', 'main']]],
-      ['a bare clone', '/p/m.git', [['/p/m.git', 'main'], ['/p/m.git', 'release']]],
+      [
+        'a bare clone',
+        '/p/m.git',
+        [
+          ['/p/m.git', 'main'],
+          ['/p/m.git', 'release'],
+        ],
+      ],
       ['a workspace', '/wt/w5', [['/p/own', 'main']]],
       ['a folder of no project', '/elsewhere', []],
       // A managed project's folder is not the bare clone its workspaces compare against.

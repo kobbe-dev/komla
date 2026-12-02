@@ -350,9 +350,9 @@ describe('GitBranchService integration', () => {
         ref: `origin/${baseBranch}`,
       });
       expect(await runGit(clonePath, ['rev-parse', `origin/${baseBranch}`])).toBe(fetchedHead);
-      await expect(
-        gitBranchService.originStartPoint(clonePath, 'missing-branch')
-      ).resolves.toEqual({ status: 'missing' });
+      await expect(gitBranchService.originStartPoint(clonePath, 'missing-branch')).resolves.toEqual(
+        { status: 'missing' }
+      );
       await expect(gitBranchService.originStartPoint(repoPath, baseBranch)).resolves.toEqual({
         status: 'missing',
       });

@@ -7,6 +7,7 @@ import { BrowserWindow } from 'electron';
 import { IPC } from '../../shared/constants/ipc-channels';
 import { getNextAvailableColor } from '../../shared/lib/project-colors';
 import { projectFolderPath } from '../../shared/lib/project-repo-path';
+import { normalizeSecretFilePath } from '../../shared/lib/secret-file';
 import {
   SETUP_DESTINATIONS,
   SETUP_STEP_KINDS,
@@ -31,6 +32,7 @@ import type {
   SetupStepPlacement,
   AgentPlacement,
   SetupStep,
+  SetupDestination,
   Project,
   FolderTrustAgent,
   FolderProjectMatch,
@@ -726,6 +728,60 @@ class ProjectService {
       for (const listener of this.gitSettingsListeners) listener(id);
     }
     return project;
+  }
+
+  /**
+   * The project's Secret file step that writes `file` last in the folder of its workspaces on SSH
+   * hosts (`ssh`) or on this computer, if it has one.
+   */
+  secretFileStepFor(id: string, file: string, ssh: boolean): SetupStep | undefined {
+    const normalized = normalizeSecretFilePath(file);
+    const destinations: SetupDestination[] = [
+      'workspace-repository',
+      ssh ? 'ssh-workspace-repository' : 'local-workspace-repository',
+    ];
+    const steps = (this.projects.get(id)?.setupSteps ?? []).filter(
+      (step) =>
+        step.kind === 'secret-file' &&
+        normalizeSecretFilePath(step.file ?? '') === normalized &&
+        destinations.includes(step.destination ?? 'workspace-repository')
+    );
+    // Workspace Setup starts steps in list order, so the last one writes the file last.
+    return steps.at(-1);
+  }
+
+  /**
+   * Adds a Secret file step, `stepId`, that writes `file` as each workspace on SSH hosts (`ssh`)
+   * or on this computer is created, as Workspace Setup would. It writes it in every workspace
+   * unless another step writes the same file in the others', which it would then overwrite.
+   */
+  async addSecretFileStep(id: string, file: string, ssh: boolean, stepId: string): Promise<void> {
+    const project = this.projects.get(id);
+    if (!project) throw new Error(`Project ${id} not found`);
+    const steps = project.setupSteps ?? [];
+    const normalized = normalizeSecretFilePath(file);
+    const writesElsewhere = steps.some(
+      (step) =>
+        step.kind === 'secret-file' &&
+        normalizeSecretFilePath(step.file ?? '') === normalized &&
+        step.destination === (ssh ? 'local-workspace-repository' : 'ssh-workspace-repository')
+    );
+    const step: SetupStep = {
+      id: stepId,
+      name: 'Secret file',
+      command: '',
+      placement: 'background',
+      destination: writesElsewhere
+        ? ssh
+          ? 'ssh-workspace-repository'
+          : 'local-workspace-repository'
+        : 'workspace-repository',
+      kind: 'secret-file',
+      file: normalized,
+      trigger: 'workspace-creation',
+    };
+    await this.update(id, { setupSteps: [...steps, step] });
+    this.notifyRenderer();
   }
 
   /**

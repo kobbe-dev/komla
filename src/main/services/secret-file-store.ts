@@ -40,6 +40,8 @@ export class SecretFileError extends Error {
  */
 export class SecretFileStore {
   private stored: StoredFile | undefined;
+  /** Steps `setForNewStep` is adding, by project, whose contents `retain` keeps meanwhile. */
+  private readonly adding = new Map<string, Set<string>>();
 
   constructor(
     private readonly path: string,
@@ -79,12 +81,41 @@ export class SecretFileStore {
     });
   }
 
+  /**
+   * Keeps `contents` for a step the project doesn't have yet, then has `add` add it, so the step
+   * never runs without them. Forgets them again when `add` fails.
+   */
+  async setForNewStep(
+    projectId: string,
+    stepId: string,
+    contents: string,
+    add: () => Promise<void>
+  ): Promise<void> {
+    const adding = this.adding.get(projectId) ?? new Set<string>();
+    this.adding.set(projectId, adding);
+    adding.add(stepId);
+    try {
+      await this.set(projectId, stepId, contents);
+      try {
+        await add();
+      } catch (error) {
+        this.clear(projectId, stepId);
+        throw error;
+      }
+    } finally {
+      adding.delete(stepId);
+      if (adding.size === 0 && this.adding.get(projectId) === adding) this.adding.delete(projectId);
+    }
+  }
+
   /** Forgets the contents of the project's steps that aren't among `stepIds`. */
   retain(projectId: string, stepIds: ReadonlySet<string>): void {
     const steps = this.file().projects[projectId];
-    if (!steps || Object.keys(steps).every((stepId) => stepIds.has(stepId))) return;
+    const adding = this.adding.get(projectId);
+    const keeps = (stepId: string): boolean => stepIds.has(stepId) || !!adding?.has(stepId);
+    if (!steps || Object.keys(steps).every(keeps)) return;
     this.update((projects) => {
-      const kept = Object.entries(steps).filter(([stepId]) => stepIds.has(stepId));
+      const kept = Object.entries(steps).filter(([stepId]) => keeps(stepId));
       if (kept.length > 0) projects[projectId] = Object.fromEntries(kept);
       else delete projects[projectId];
     });

@@ -159,7 +159,13 @@ function setup(
     projectGitSettings: options.projectGitSettings ?? (() => ({})),
     changed,
   };
-  return { service: new AutomationService(dependencies), store, launchLocal, compileForHost, changed };
+  return {
+    service: new AutomationService(dependencies),
+    store,
+    launchLocal,
+    compileForHost,
+    changed,
+  };
 }
 
 const saveParams = (overrides: Partial<SaveAutomationParams> = {}): SaveAutomationParams => ({
@@ -362,9 +368,9 @@ describe('AutomationService', () => {
   it('refuses extra arguments on more than one line, or too long', async () => {
     const { service } = setup();
 
-    await expect(service.save(saveParams({ extraArguments: '--model opus\nrm -rf ~' }))).rejects.toThrow(
-      'one line'
-    );
+    await expect(
+      service.save(saveParams({ extraArguments: '--model opus\nrm -rf ~' }))
+    ).rejects.toThrow('one line');
     await expect(service.save(saveParams({ extraArguments: 'x'.repeat(1025) }))).rejects.toThrow(
       'too long'
     );
@@ -548,7 +554,12 @@ describe('AutomationService', () => {
     const { service } = setup({
       hosts,
       resolveHostAutomations: async () => [
-        { projectId: 'project-1', presetId: 'codex', reasoningLevelId: 'high', extraArguments: '-v' },
+        {
+          projectId: 'project-1',
+          presetId: 'codex',
+          reasoningLevelId: 'high',
+          extraArguments: '-v',
+        },
       ],
     });
     await service.refreshHost('host-1');
@@ -618,7 +629,11 @@ describe('AutomationService', () => {
       project: { ...hostAutomation().project, baseBranch: 'develop' },
     });
     const hosts = hostClient({
-      list: vi.fn(async () => ({ automations: [automation], runs: {}, scheduler: { available: true } })),
+      list: vi.fn(async () => ({
+        automations: [automation],
+        runs: {},
+        scheduler: { available: true },
+      })),
     });
     const { service } = setup({ hosts });
 

@@ -826,7 +826,10 @@ describe('Terminal Attention State: the status any program reports in its Termin
       await attention.hook(toTerminal('t1'), prompt());
       attention.programStatusChanged('t1', claude('working'));
       await attention.hook(toTerminal('t1'), stop('Serving', [server]));
-      attention.programStatusChanged('t1', claude('working', { msg: 'Checking the server is still running' }));
+      attention.programStatusChanged(
+        't1',
+        claude('working', { msg: 'Checking the server is still running' })
+      );
 
       expect(terminal('t1').agentActive).toBe(true);
     });

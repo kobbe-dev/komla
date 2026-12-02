@@ -129,7 +129,7 @@ describe('project.list', () => {
 });
 
 describe('a caller limited to some projects', () => {
-  it('sees only those projects\' workspaces', async () => {
+  it("sees only those projects' workspaces", async () => {
     const result = (await service().instance.execute(
       { allowedProjectIds: ['api'] },
       { type: 'workspace.list' }
@@ -246,7 +246,10 @@ describe('a caller kept off this computer', () => {
       workspaces: Array<{ id: string; attention?: string }>;
     };
 
-    expect(result.workspaces).toMatchObject([{ id: 'w-copy' }, { id: 'w-host', attention: 'input-required' }]);
+    expect(result.workspaces).toMatchObject([
+      { id: 'w-copy' },
+      { id: 'w-host', attention: 'input-required' },
+    ]);
     expect(result.workspaces[0]).not.toHaveProperty('attention');
   });
 
@@ -265,7 +268,9 @@ describe('a caller kept off this computer', () => {
   // Settings already pins a host, so pointing there would change nothing.
   it('names the project settings that keep a launch on this computer', async () => {
     const withLocal = projects.map((project) =>
-      project.id === 'web' ? { ...project, agentLaunchEnvironment: { kind: 'local' as const } } : project
+      project.id === 'web'
+        ? { ...project, agentLaunchEnvironment: { kind: 'local' as const } }
+        : project
     );
     const { instance } = service({
       listProjects: () => withLocal,

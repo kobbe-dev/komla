@@ -144,7 +144,10 @@ describe('runSidebarPanelOperation', () => {
       request: { type: 'workspace.list' },
       activated: true,
     });
-    expect(reading.execute).toHaveBeenCalledWith({ workspaceId: 'ws-1' }, { type: 'workspace.list' });
+    expect(reading.execute).toHaveBeenCalledWith(
+      { workspaceId: 'ws-1' },
+      { type: 'workspace.list' }
+    );
   });
 
   it('drafts a launch from a click without asking, as the user starts it', async () => {

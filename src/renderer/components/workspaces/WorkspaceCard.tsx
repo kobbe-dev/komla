@@ -12,6 +12,7 @@ import {
   Alarm,
   CalendarDots,
   Globe,
+  Key,
   EnvelopeSimple,
   PushPin,
   PushPinSlash,
@@ -82,6 +83,7 @@ import {
   useLaunchUndoStore,
 } from '@/stores/launch-undo.store';
 import { useProjectsStore } from '@/stores/projects.store';
+import { selectWaitingSecretRequest, useSecretRequestsStore } from '@/stores/secret-requests.store';
 import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -556,6 +558,7 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
             />
           )}
           <OfferMark workspaceId={workspace.id} />
+          <SecretRequestMark workspaceId={workspace.id} />
           {automationName !== undefined && (
             <CalendarDots
               role="img"
@@ -1496,6 +1499,29 @@ function OfferMark({ workspaceId }: { workspaceId: string }) {
       role="img"
       aria-label={kind === 'page' ? 'A preview is ready' : 'A desktop is ready'}
       data-offer-mark
+      weight="bold"
+      className="size-3 shrink-0 text-primary"
+    />
+  );
+}
+
+/**
+ * A key while an agent in the workspace waits for a value from `komla secret ask`, which the
+ * workspace asks for once it's on screen, which is why the one on screen has no key.
+ */
+function SecretRequestMark({ workspaceId }: { workspaceId: string }) {
+  const waiting = useSecretRequestsStore(
+    (s) => selectWaitingSecretRequest(s, workspaceId) !== undefined
+  );
+  const onScreen = useWorkspacesStore(
+    (s) => s.selectedWorkspaceId === workspaceId && !s.showDashboard
+  );
+  if (!waiting || onScreen) return null;
+  return (
+    <Key
+      role="img"
+      aria-label="An agent waits for a value"
+      data-secret-request-mark
       weight="bold"
       className="size-3 shrink-0 text-primary"
     />

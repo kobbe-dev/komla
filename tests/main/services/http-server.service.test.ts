@@ -273,9 +273,12 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
   },
 }));
 
+const mockTransportClose = vi.fn(async () => undefined);
+
 const mockStreamableHttp = () => ({
   StreamableHTTPServerTransport: class MockTransport {
     handleRequest = mockTransportHandleRequest;
+    close = mockTransportClose;
   },
 });
 vi.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => mockStreamableHttp());
@@ -4542,6 +4545,35 @@ describe('HttpServerService', () => {
       expect(mockMcpConnect).toHaveBeenCalled();
     });
 
+    it('closes the transport, ending a tool still waiting, once the agent hangs up', async () => {
+      const req = createMockRequest('POST', '/api/v1/mcp');
+      const res = createMockResponse();
+      capturedHandler!(req, res);
+      await vi.waitFor(() => expect(mockTransportHandleRequest).toHaveBeenCalled(), {
+        timeout: 10_000,
+      });
+      expect(mockTransportClose).not.toHaveBeenCalled();
+      res._close();
+      expect(mockTransportClose).toHaveBeenCalled();
+    });
+
+    it('answers nothing to an agent that hung up while the MCP SDK loaded', async () => {
+      const req = createMockRequest('POST', '/api/v1/mcp');
+      const res = createMockResponse();
+      capturedHandler!(req, res);
+      res._close();
+      await vi.dynamicImportSettled();
+      // A later request's load settles after this one's, so once it's handled, this one is too.
+      const later = createMockRequest('POST', '/api/v1/mcp');
+      capturedHandler!(later, createMockResponse());
+      await vi.waitFor(() => expect(mockTransportHandleRequest).toHaveBeenCalled(), {
+        timeout: 10_000,
+      });
+      expect(mockMcpConnect).toHaveBeenCalledTimes(1);
+      expect(mockTransportHandleRequest).toHaveBeenCalledTimes(1);
+      expect(mockTransportHandleRequest).toHaveBeenCalledWith(later, expect.anything());
+    });
+
     it('should return 500 when MCP connect fails', async () => {
       mockMcpConnect.mockRejectedValue(new Error('connect failed'));
 
@@ -5806,6 +5838,7 @@ describe('HttpServerService', () => {
           'set_status_item',
           'spawn_agent_new_tab',
           'open_browser_preview',
+          'request_secret',
         ].sort()
       );
     });
@@ -5832,6 +5865,7 @@ describe('HttpServerService', () => {
           'status.set',
           'agent.launch.tab',
           'preview.open',
+          'secret.ask',
         ],
       });
       httpServerService.start();

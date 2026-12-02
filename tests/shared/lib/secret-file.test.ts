@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { secretFileNames, secretFileProblem } from '../../../src/shared/lib/secret-file';
+import {
+  normalizeSecretFilePath,
+  secretFileNames,
+  secretFileProblem,
+} from '../../../src/shared/lib/secret-file';
 
 describe('secretFileProblem', () => {
   it.each(['.env', '.env.local', 'apps/web/.env', './.env', 'config/secrets.yml'])(
@@ -47,4 +51,14 @@ describe('secretFileNames', () => {
       )
     ).toEqual(['API_KEY', 'DATABASE_URL', 'MULTI', 'dotted.name']);
   });
+});
+
+describe('normalizeSecretFilePath', () => {
+  it.each([
+    ['.env', '.env'],
+    ['./.env', '.env'],
+    ['apps//web/./.env', 'apps/web/.env'],
+  ])('names %s as %s', (file, normalized) =>
+    expect(normalizeSecretFilePath(file)).toBe(normalized)
+  );
 });

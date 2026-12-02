@@ -18,6 +18,7 @@ import { requestOpenFolder } from './open-folder-request';
 import { getKomlaBasePath } from './paths';
 import { projectService } from './project.service';
 import { ptyService } from './pty.service';
+import { secretRequestService } from './secret-requests.service';
 import { sshHostService } from './ssh-host.service';
 import { statusCommandsService } from './status-commands.service';
 import { statusItemsService } from './status-items.service';
@@ -219,6 +220,7 @@ const productionDependencies: KomlaOperationDependencies = {
   readTerminalText: (terminalId, history) => ptyService.readText(terminalId, history),
   submitToTerminal: (terminalId, text, bracketed) => ptyService.submit(terminalId, text, bracketed),
   approveTerminalSend,
+  askForSecret: (ask, signal) => secretRequestService.ask(ask, signal),
   // A PTY still starting runs, as far as a wait is concerned.
   isTerminalRunning: (terminalId) => {
     const status = ptyService.getStatus(terminalId);

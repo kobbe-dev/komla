@@ -12,15 +12,12 @@ const editor = vi.hoisted(() => ({
   props: null as null | { focusRequested?: boolean; onFocused?: () => void },
 }));
 
-vi.mock(
-  '../../../../../src/renderer/components/workspaces/file-viewer/notes/NoteEditor',
-  () => ({
-    NoteEditor: (props: { focusRequested?: boolean; onFocused?: () => void }) => {
-      editor.props = props;
-      return null;
-    },
-  })
-);
+vi.mock('../../../../../src/renderer/components/workspaces/file-viewer/notes/NoteEditor', () => ({
+  NoteEditor: (props: { focusRequested?: boolean; onFocused?: () => void }) => {
+    editor.props = props;
+    return null;
+  },
+}));
 
 const SURFACE_ID = 'surface:note:n1';
 

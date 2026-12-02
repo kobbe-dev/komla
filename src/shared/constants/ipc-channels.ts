@@ -272,6 +272,10 @@ export const IPC = {
   PROJECT_FETCH_IN_BACKGROUND: 'project:fetch-in-background',
   PROJECT_SECRET_FILES_STATUS: 'project:secret-files-status',
   PROJECT_SET_SECRET_FILE: 'project:set-secret-file',
+  /** The Secret requests waiting for the user; main sends them again whenever they change. */
+  SECRET_REQUESTS_LIST: 'secret-requests:list',
+  SECRET_REQUESTS_CHANGED: 'secret-requests:changed',
+  SECRET_REQUEST_ANSWER: 'secret-requests:answer',
 
   // Project events (main → renderer)
   PROJECTS_CHANGED: 'projects:changed',

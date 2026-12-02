@@ -1,6 +1,6 @@
 ---
 name: komla
-description: Komla's `komla` CLI for day-to-day work, for when the user asks Komla to start an agent in a new workspace or tab, preview a page or open a folder, or to title, tag, snooze, link or trash this workspace, and for work that shows better in Komla, such as a preview of a dev server the agent started. Also points to the guide for setting up this project in Komla or changing its settings, such as Quick Commands, hooks, status bar items, the theme or agents it runs on a schedule. Not for the project's own setup, scripts or schedules outside Komla.
+description: Komla's `komla` CLI, for when the user asks Komla to start an agent in a new workspace or tab, and to preview a page or dev server, open a folder, get a secret such as an API key from the user, or title, tag, snooze, link or trash this workspace. Also for setting up this project in Komla or changing its settings, such as Quick Commands, hooks, status bar items, the theme or agents it runs on a schedule. Not for the project's own setup or scripts outside Komla.
 ---
 
 # Use Komla
@@ -14,6 +14,7 @@ to approve running it again with network access.
 komla launch "Fix the flaky login test"   # an agent in a new isolated workspace; --here opens a tab
 komla launch --draft "Fix the login test" # fills in New Workspace for the user to start, starting nothing
 komla preview http://localhost:3000       # offers the user the page; --open only if they asked for Komla's browser
+komla secret ask API_KEY --to .env --reason "Run the webhook tests"  # the user gives a key in Komla, which writes it
 komla tags                                # the user's tags, to reuse one before making another
 komla tag "Blocked"                       # says on its card what it waits on; komla untag takes it off
 komla snooze 2h                           # hides this workspace until then; komla wake ends it
@@ -48,6 +49,10 @@ Rules:
   launch's prompt, `komla wait` on it instead of sleeping, and `komla read` its result before you
   report it. When `wait` says it's blocked, it waits for the user: read its question and ask them,
   don't answer it for them. A timeout means it's still working, so wait again.
+- When you need a secret the user has, such as an API key or token, ask for it with `komla secret
+  ask`, never in the chat, and never print, echo or read back the value or the file it went to;
+  use the variable or the file. Ask for a value with line breaks, such as a private key, as a whole
+  file with `--file`. When the user dismisses it, go on without the value.
 - Run `komla desktop run` only when the user asks to see a GUI app, such as an Electron app, that
   runs on a Komla SSH host. Elsewhere the app opens as usual and needs no `komla`.
 

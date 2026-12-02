@@ -227,9 +227,7 @@ function makeFixture({
     ),
     getStatus: vi.fn(() => 'running' as TerminalStatus),
     getHostInfo: vi.fn((terminalId: string) =>
-      terminalId === 't1'
-        ? { hostname: 'build.internal', isLocal: false }
-        : undefined
+      terminalId === 't1' ? { hostname: 'build.internal', isLocal: false } : undefined
     ),
     write: vi.fn(),
     resize,
@@ -2619,7 +2617,12 @@ describe('RemoteControlSessionService', () => {
   it('refuses a Scratch workspace in a project or on a branch', async () => {
     const { peer, workspaces } = makeFixture();
 
-    peer.emitJson({ type: 'app:workspace:create', requestId: 'r1', scratch: true, projectId: 'p1' });
+    peer.emitJson({
+      type: 'app:workspace:create',
+      requestId: 'r1',
+      scratch: true,
+      projectId: 'p1',
+    });
     peer.emitJson({
       type: 'app:workspace:create',
       requestId: 'r2',

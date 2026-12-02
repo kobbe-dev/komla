@@ -27,15 +27,27 @@ export function handleMcpRequest(
   res: http.ServerResponse,
   context: KomlaOperationContext = {}
 ): void {
+  // An agent can hang up while the SDK loads, before the transport below listens for it.
+  let hungUp = false;
+  res.on('close', () => (hungUp = true));
   // The request's body waits, paused, until the transport reads it.
   loadMcp()
     .then(([{ StreamableHTTPServerTransport }, { createMcpServer }]) => {
+      // Nothing to answer for an agent that hung up while the SDK loaded.
+      if (hungUp) return undefined;
       const mcpServer = createMcpServer(context);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
       });
+      // Closing the transport aborts a tool still running, such as one waiting for the user,
+      // once the agent hangs up.
+      res.on('close', () => {
+        transport.close().catch((error) => logger.warn('Could not close an MCP request:', error));
+      });
       // Connect server to transport, then delegate request handling
-      return mcpServer.connect(transport).then(() => transport.handleRequest(req, res));
+      return mcpServer
+        .connect(transport)
+        .then(() => (hungUp ? undefined : transport.handleRequest(req, res)));
     })
     .catch((error) => {
       logger.error('MCP request failed:', error);

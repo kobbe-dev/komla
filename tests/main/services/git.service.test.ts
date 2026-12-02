@@ -1435,13 +1435,18 @@ branch refs/heads/feature/branch`,
       execFileMock.mockCommand(/git worktree list --porcelain/, {
         stdout: 'worktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
+      });
 
       // rev-list fails (e.g. corrupt ref)
-      execFileMock.mockCommand(/git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/, {
-        error: 'fatal: bad object main',
-        exitCode: 128,
-      });
+      execFileMock.mockCommand(
+        /git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/,
+        {
+          error: 'fatal: bad object main',
+          exitCode: 128,
+        }
+      );
 
       const { gitService } = await import('../../../src/main/services/git.service');
       const result = await gitService.mergeToTargetBranch('/path/to/repo');
@@ -1461,11 +1466,16 @@ branch refs/heads/feature/branch`,
       execFileMock.mockCommand(/git worktree list --porcelain/, {
         stdout: 'worktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
-
-      execFileMock.mockCommand(/git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/, {
-        stdout: '0\t0',
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
       });
+
+      execFileMock.mockCommand(
+        /git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/,
+        {
+          stdout: '0\t0',
+        }
+      );
       execFileMock.mockCommand(/git rev-list --count feature-branch\.\.main/, { stdout: '0' });
       execFileMock.mockCommand(/git rev-list --count main\.\.feature-branch/, { stdout: '3' });
       execFileMock.mockCommand(/git checkout main/, { stdout: '' });
@@ -1495,11 +1505,16 @@ branch refs/heads/feature/branch`,
         stdout:
           'worktree /other/worktree\nHEAD abc123\nbranch refs/heads/main\n\nworktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
-
-      execFileMock.mockCommand(/git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/, {
-        stdout: '1\t0',
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
       });
+
+      execFileMock.mockCommand(
+        /git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/,
+        {
+          stdout: '1\t0',
+        }
+      );
       execFileMock.mockCommand(/git status --porcelain/, { stdout: '' });
       execFileMock.mockCommand(/git merge --ff-only origin\/main/, { stdout: '' });
       execFileMock.mockCommand(/git rev-list --count feature-branch\.\.main/, { stdout: '0' });
@@ -1530,7 +1545,9 @@ branch refs/heads/feature/branch`,
       execFileMock.mockCommand(/git worktree list --porcelain/, {
         stdout: 'worktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
+      });
       // Override spawn to simulate fetch failure (SSH, network, etc.)
       spawnMock.spawn.mockImplementation(
         (command: string, args: string[] = [], options?: unknown) => {
@@ -1569,11 +1586,16 @@ branch refs/heads/feature/branch`,
         stdout:
           'worktree /other/worktree\nHEAD abc123\nbranch refs/heads/main\n\nworktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
-
-      execFileMock.mockCommand(/git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/, {
-        stdout: '1\t1',
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
       });
+
+      execFileMock.mockCommand(
+        /git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/,
+        {
+          stdout: '1\t1',
+        }
+      );
 
       const { gitService } = await import('../../../src/main/services/git.service');
       const result = await gitService.mergeToTargetBranch('/path/to/repo');
@@ -1629,11 +1651,16 @@ branch refs/heads/feature/branch`,
       execFileMock.mockCommand(/git worktree list --porcelain/, {
         stdout: 'worktree /path/to/repo\nHEAD def456\nbranch refs/heads/feature-branch',
       });
-      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, { stdout: 'origin123' });
-
-      execFileMock.mockCommand(/git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/, {
-        stdout: '1\t0',
+      execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main/, {
+        stdout: 'origin123',
       });
+
+      execFileMock.mockCommand(
+        /git rev-list --left-right --count refs\/remotes\/origin\/main\.\.\.refs\/heads\/main/,
+        {
+          stdout: '1\t0',
+        }
+      );
       execFileMock.mockCommand(/git rev-parse --verify refs\/remotes\/origin\/main\^\{commit\}/, {
         stdout: 'origin123',
       });
@@ -1787,7 +1814,11 @@ also-malformed`;
             }
           }
           const cmd = `${file} ${actualArgs.join(' ')}`;
-          if (cmd.includes('git for-each-ref --format=%(refname) %(objectname) %(symref) refs/remotes/')) {
+          if (
+            cmd.includes(
+              'git for-each-ref --format=%(refname) %(objectname) %(symref) refs/remotes/'
+            )
+          ) {
             refCalls++;
             const stdout = refCalls === 1 ? beforeRefs : afterRefs;
             setImmediate(() => callback?.(null, stdout, ''));

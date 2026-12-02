@@ -13,6 +13,10 @@ import {
   type KomlaOperationWorkspace,
 } from '../../../src/main/services/komla-operation/operation';
 import { komlaOperationResultSchemas } from '../../../src/main/services/komla-operation/result-schema';
+import {
+  SecretAskError,
+  type SecretAskOutcome,
+} from '../../../src/main/services/secret-requests/secret-request-service';
 import { parseKomlaOperation } from '../../../src/main/services/komla-operation/schema';
 import { IPC } from '../../../src/shared/constants/ipc-channels';
 import {
@@ -76,6 +80,7 @@ function createDependencies(
     readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
     submitToTerminal: vi.fn(async () => {}),
     approveTerminalSend: vi.fn(async () => 'apply' as const),
+    askForSecret: vi.fn(async () => ({ outcome: 'saved' as const, kept: false })),
     isTerminalRunning: () => true,
     onWorkspaceUpdated: () => () => {},
     onAttentionRaised: () => () => {},
@@ -1237,7 +1242,11 @@ describe('KomlaOperationService', () => {
     // whether the host is pinned, the launch came through its tunnel or from a workspace on it.
     for (const run of [
       () => service('ssh-1').execute({}, { ...launch, project: 'Komla' }),
-      () => service().execute({ cwd: '/home/dev', sshHostId: 'ssh-1' }, { ...launch, project: 'Komla' }),
+      () =>
+        service().execute(
+          { cwd: '/home/dev', sshHostId: 'ssh-1' },
+          { ...launch, project: 'Komla' }
+        ),
       () => service().execute({ terminalId: 'terminal-ssh' }, launch),
     ]) {
       createWorkspace.mockClear();
@@ -1534,8 +1543,8 @@ describe('KomlaOperationService', () => {
         { type: 'agent.launch', destination: 'workspace' }
       );
     const presetsEnvironment = async () =>
-      (await service.execute({ terminalId: 'terminal-1' }, { type: 'agent.presets' }))
-        .presets[0]?.environment;
+      (await service.execute({ terminalId: 'terminal-1' }, { type: 'agent.presets' })).presets[0]
+        ?.environment;
 
     projectEnvironment = { kind: 'ssh', hostId: 'web-box' };
     await launch();
@@ -2656,7 +2665,7 @@ describe('KomlaOperationService', () => {
     });
   });
 
-  it("forgets that `tag --spinner` showed progress once `komla mark` changes it", async () => {
+  it('forgets that `tag --spinner` showed progress once `komla mark` changes it', async () => {
     let workspace: KomlaOperationWorkspace = { id: 'workspace-1' };
     const service = new KomlaOperationService(
       createDependencies({
@@ -4007,7 +4016,12 @@ describe('KomlaOperationService', () => {
       parseKomlaOperation({
         type: 'status.set',
         id: 'ci',
-        segments: [{ text: `${'x'.repeat(30)} ` }, { gap: true }, { gap: true }, { text: 'x'.repeat(29) }],
+        segments: [
+          { text: `${'x'.repeat(30)} ` },
+          { gap: true },
+          { gap: true },
+          { text: 'x'.repeat(29) },
+        ],
       })
     ).not.toThrow();
     for (const invalid of [
@@ -5083,7 +5097,10 @@ describe('KomlaOperationService terminals', () => {
     ] as const)(
       'types nothing, and remembers no approval, when %s while the user decides',
       async (_name, event, changed) => {
-        const listeners = { exit: new Set<(id: string) => void>(), reset: new Set<(id: string) => void>() };
+        const listeners = {
+          exit: new Set<(id: string) => void>(),
+          reset: new Set<(id: string) => void>(),
+        };
         const submitToTerminal = vi.fn(async () => {});
         let decide: () => void = () => {};
         const approveTerminalSend = vi.fn(async () => {
@@ -5181,10 +5198,7 @@ describe('KomlaOperationService terminals', () => {
         });
 
         const caller = new AbortController();
-        const disconnected = service.execute(
-          { terminalId: 'lead', signal: caller.signal },
-          send
-        );
+        const disconnected = service.execute({ terminalId: 'lead', signal: caller.signal }, send);
         const disconnectedResult = expect(disconnected).rejects.toMatchObject({
           code: 'TERMINAL_SEND_UNAPPROVED',
         });
@@ -5194,9 +5208,9 @@ describe('KomlaOperationService terminals', () => {
         await disconnectedResult;
         expect(signals[0].aborted).toBe(true);
 
-        const slow = expect(
-          service.execute({ terminalId: 'lead' }, send)
-        ).rejects.toMatchObject({ code: 'TERMINAL_SEND_UNAPPROVED' });
+        const slow = expect(service.execute({ terminalId: 'lead' }, send)).rejects.toMatchObject({
+          code: 'TERMINAL_SEND_UNAPPROVED',
+        });
         await vi.advanceTimersByTimeAsync(TERMINAL_SEND_APPROVAL_MS);
         await slow;
         expect(signals[1].aborted).toBe(true);
@@ -5392,5 +5406,139 @@ describe('KomlaOperationService terminals', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('asking the user for a value', () => {
+  const workspace = {
+    id: 'workspace-1',
+    terminals: [{ id: 'lead', name: 'Claude' }],
+  } satisfies KomlaOperationWorkspace;
+  const ask = { type: 'secret.ask' as const, name: 'API_KEY', file: '.env' };
+
+  function askingService(
+    answer: (signal: AbortSignal) => Promise<SecretAskOutcome>,
+    overrides: Partial<KomlaOperationDependencies> = {}
+  ) {
+    const askForSecret = vi.fn((_: unknown, signal: AbortSignal) => answer(signal));
+    const service = new KomlaOperationService(
+      createDependencies({
+        findWorkspaceByTerminalId: () => workspace,
+        getWorkspace: () => workspace,
+        askForSecret,
+        ...overrides,
+      })
+    );
+    return { service, askForSecret };
+  }
+
+  it('asks in the caller’s workspace, naming its tab, and answers without the value', async () => {
+    const { service, askForSecret } = askingService(async () => ({
+      outcome: 'saved',
+      kept: true,
+    }));
+
+    const result = await service.execute(
+      { terminalId: 'lead' },
+      { ...ask, reason: 'Run the webhook tests' }
+    );
+
+    expect(askForSecret).toHaveBeenCalledWith(
+      {
+        workspaceId: 'workspace-1',
+        name: 'API_KEY',
+        file: '.env',
+        reason: 'Run the webhook tests',
+        asker: 'Claude',
+      },
+      expect.any(AbortSignal)
+    );
+    expect(result).toEqual({
+      secret: { workspaceId: 'workspace-1', file: '.env', name: 'API_KEY', kept: true },
+    });
+  });
+
+  it.each([
+    ['dismissed', 'SECRET_DISMISSED'],
+    ['declined-not-ignored', 'SECRET_TARGET_NOT_IGNORED'],
+    ['ended', 'SECRET_TIMEOUT'],
+  ] as const)('fails with %s as %s', async (outcome, code) => {
+    const { service } = askingService(async () => ({ outcome }));
+    await expect(service.execute({ terminalId: 'lead' }, ask)).rejects.toMatchObject({ code });
+  });
+
+  it('refuses a name a dotenv file can’t set, without asking', async () => {
+    const { service, askForSecret } = askingService(async () => ({ outcome: 'dismissed' }));
+    await expect(
+      service.execute({ terminalId: 'lead' }, { ...ask, name: 'API-KEY' })
+    ).rejects.toMatchObject({ code: 'INVALID_SECRET_NAME', statusCode: 400 });
+    expect(askForSecret).not.toHaveBeenCalled();
+  });
+
+  it('passes on why a file can’t be written', async () => {
+    const { service } = askingService(async () => {
+      throw new SecretAskError('INVALID_SECRET_FILE', 'The file must be inside the workspace');
+    });
+    await expect(
+      service.execute({ terminalId: 'lead' }, { ...ask, file: '../.env' })
+    ).rejects.toMatchObject({ code: 'INVALID_SECRET_FILE', statusCode: 400 });
+  });
+
+  it('gives up after the timeout, ending the request', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service } = askingService(
+        (signal) =>
+          new Promise((resolve) =>
+            signal.addEventListener('abort', () => resolve({ outcome: 'ended' }))
+          )
+      );
+      const asked = service.execute({ terminalId: 'lead' }, { ...ask, timeoutMs: 1000 });
+      const failed = expect(asked).rejects.toMatchObject({
+        code: 'SECRET_TIMEOUT',
+        message: expect.stringMatching(/in time/),
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the request once the caller stops waiting', async () => {
+    let seen: AbortSignal | undefined;
+    const { service } = askingService(
+      (signal) =>
+        new Promise((resolve) => {
+          seen = signal;
+          signal.addEventListener('abort', () => resolve({ outcome: 'ended' }));
+        })
+    );
+    const caller = new AbortController();
+    const asked = service.execute({ terminalId: 'lead', signal: caller.signal }, ask);
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    caller.abort();
+    await expect(asked).rejects.toMatchObject({ code: 'SECRET_TIMEOUT' });
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it('is refused while the user has it turned off', async () => {
+    const { service, askForSecret } = askingService(async () => ({ outcome: 'dismissed' }), {
+      getConfig: () => ({ agentDisabledCapabilities: ['secret.ask'] }),
+    });
+    await expect(service.execute({ terminalId: 'lead' }, ask)).rejects.toMatchObject({
+      code: 'CAPABILITY_DISABLED',
+    });
+    expect(askForSecret).not.toHaveBeenCalled();
+  });
+
+  it('parses the CLI’s request, and refuses one without a file', () => {
+    expect(
+      parseKomlaOperation({ type: 'secret.ask', file: 'gcp.json', reason: 'Deploy', timeoutMs: 5 })
+    ).toEqual({ type: 'secret.ask', file: 'gcp.json', reason: 'Deploy', timeoutMs: 5 });
+    expect(() => parseKomlaOperation({ type: 'secret.ask', name: 'API_KEY' })).toThrow();
+    expect(() =>
+      parseKomlaOperation({ type: 'secret.ask', file: '.env', reason: 'x'.repeat(301) })
+    ).toThrow();
   });
 });

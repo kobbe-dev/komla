@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { isBrowserUrl, MAX_BROWSER_URL_LENGTH } from '../../../shared/lib/browser-tabs';
+import { MAX_SECRET_NAME, MAX_SECRET_REASON } from '../../../shared/lib/secret-request';
 import {
   MAX_VIRTUAL_DESKTOP_NAME_LENGTH,
   MAX_VNC_PASSWORD_LENGTH,
@@ -511,6 +512,36 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     })
     .strict()
     .describe("Opens a page, or the workspace's server without `url`, in the workspace's browser."),
+  z
+    .object({
+      type: z.literal('secret.ask'),
+      name: z
+        .string()
+        .min(1)
+        .max(MAX_SECRET_NAME)
+        .optional()
+        .describe(
+          'The variable to set in the dotenv `file`; without it the value is the whole file.'
+        ),
+      file: z
+        .string()
+        .min(1)
+        .max(MAX_PATH_LEN)
+        .describe("The file Komla writes, relative to the workspace's folder, such as .env."),
+      reason: z
+        .string()
+        .min(1)
+        .max(MAX_SECRET_REASON)
+        .optional()
+        .describe('Why the agent needs the value, which the user reads.'),
+      timeoutMs: terminalWaitTimeoutSchema
+        .optional()
+        .describe('How long to wait for the user, in milliseconds; unset waits until they answer.'),
+    })
+    .strict()
+    .describe(
+      'Asks the user for a value in the workspace and writes it to a file there, without it passing through the caller.'
+    ),
   z
     .object({
       type: z.literal('desktop.open'),

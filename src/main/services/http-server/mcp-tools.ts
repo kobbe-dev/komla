@@ -2,6 +2,7 @@ import { McpServer, type ToolCallback } from '@modelcontextprotocol/sdk/server/m
 import { z } from 'zod';
 
 import { isMcpToolEnabled } from '../../../shared/constants/mcp-built-in-tools';
+import { MAX_SECRET_NAME, MAX_SECRET_REASON } from '../../../shared/lib/secret-request';
 import {
   MAX_STATUS_ITEM_TOOLTIP,
   STATUS_ITEM_STYLES,
@@ -10,6 +11,7 @@ import {
 import { createLogger } from '../../lib/logger';
 import { configService } from '../config.service';
 import {
+  MAX_PATH_LEN,
   statusIconSchema,
   statusItemColorSchema,
   statusItemIdSchema,
@@ -291,6 +293,50 @@ export function createMcpServer(requestContext: KomlaOperationContext = {}): Mcp
             : url !== undefined
               ? `Browser preview opened at ${url}`
               : 'Browser preview opened.'
+      );
+    }
+  );
+
+  registerTool(
+    'request_secret',
+    'Ask the user for a value you need, such as an API key or token, without it passing through you or this chat. Komla asks the user in this workspace, with your reason, and writes what they give to a file in the workspace: as name=value in a dotenv file such as .env, or, without name, as the whole file. This waits until the user answers, and returns only whether the value was written. Use the file or the variable afterwards; never print, read back or repeat the value, and never ask the user to paste a secret into the chat.',
+    {
+      cwd: z.string().describe('Current working directory of the calling agent.'),
+      file: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_PATH_LEN)
+        .describe("The file to write, relative to the workspace's folder, such as .env."),
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_SECRET_NAME)
+        .optional()
+        .describe(
+          'The variable to set in the dotenv file. Omit it to write the value as the whole file.'
+        ),
+      reason: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_SECRET_REASON)
+        .optional()
+        .describe('One line on why you need the value, which the user reads.'),
+    },
+    async ({ cwd, file, name, reason }, extra) => {
+      return executeMcpOperation(
+        // A call the agent cancels, or whose connection closes, stops waiting for the user.
+        { ...requestContext, cwd, signal: extra.signal },
+        {
+          type: 'secret.ask',
+          file,
+          ...(name !== undefined ? { name } : {}),
+          ...(reason !== undefined ? { reason } : {}),
+        },
+        (result) =>
+          `${result.secret.name ? `Saved ${result.secret.name} to ${result.secret.file}` : `Saved ${result.secret.file}`}${result.secret.kept ? ', and the project keeps it for new workspaces' : ''}.`
       );
     }
   );

@@ -448,6 +448,121 @@ describe('ProjectService', () => {
     expect(projectService.list()).toEqual(stored);
   });
 
+  it('finds the Secret file step that writes a file, or adds one that does', async () => {
+    vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
+    const project = {
+      id: 'project-1',
+      name: 'Secrets',
+      repositoryPath: '/repo/secrets',
+      defaultBranchPrefix: '',
+      createdAt: 1234567890,
+      order: 0,
+      managed: false,
+      setupSteps: [
+        {
+          id: 'local-copy-env',
+          name: 'Secret file',
+          command: '',
+          placement: 'background',
+          kind: 'secret-file',
+          file: '.env',
+          destination: 'ssh-local-copy',
+        },
+        {
+          id: 'web-env',
+          name: 'Secret file',
+          command: '',
+          placement: 'background',
+          kind: 'secret-file',
+          file: 'apps/web/.env',
+        },
+      ],
+    };
+    vfs.mock.writeFileSync(
+      '/mock/home/.komla/settings/projects.json',
+      JSON.stringify({ _version: 1, projects: [project] })
+    );
+    const { projectService } = await import('../../../src/main/services/project.service');
+    const changed = vi.fn();
+    projectService.onSecretFileStepsChange(changed);
+
+    expect(projectService.secretFileStepFor('project-1', './apps/web/.env', false)?.id).toBe(
+      'web-env'
+    );
+    expect(projectService.secretFileStepFor('project-1', 'apps/web/.env', true)?.id).toBe(
+      'web-env'
+    );
+    // The step that writes .env runs in the SSH Local copy, not the workspace's folder.
+    expect(projectService.secretFileStepFor('project-1', '.env', true)).toBeUndefined();
+
+    await projectService.addSecretFileStep('project-1', '.env', true, 'added-env');
+    expect(projectService.get('project-1')?.setupSteps?.at(-1)).toMatchObject({
+      id: 'added-env',
+      kind: 'secret-file',
+      file: '.env',
+      destination: 'workspace-repository',
+      trigger: 'workspace-creation',
+      placement: 'background',
+    });
+    expect(changed).toHaveBeenCalledWith(
+      'project-1',
+      new Set(['local-copy-env', 'web-env', 'added-env'])
+    );
+    expect(projectService.secretFileStepFor('project-1', '.env', false)?.id).toBe('added-env');
+    expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('added-env');
+  });
+
+  it('finds a Secret file step only where it writes, and adds one that writes there alone', async () => {
+    vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
+    const project = {
+      id: 'project-1',
+      name: 'Secrets',
+      repositoryPath: '/repo/secrets',
+      defaultBranchPrefix: '',
+      createdAt: 1234567890,
+      order: 0,
+      managed: false,
+      setupSteps: [
+        {
+          id: 'ssh-env',
+          name: 'Secret file',
+          command: '',
+          placement: 'background',
+          kind: 'secret-file',
+          file: '.env',
+          destination: 'ssh-workspace-repository',
+        },
+      ],
+    };
+    vfs.mock.writeFileSync(
+      '/mock/home/.komla/settings/projects.json',
+      JSON.stringify({ _version: 1, projects: [project] })
+    );
+    const { projectService } = await import('../../../src/main/services/project.service');
+
+    expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('ssh-env');
+    expect(projectService.secretFileStepFor('project-1', '.env', false)).toBeUndefined();
+
+    // A step for every workspace would overwrite what the SSH step writes on SSH hosts.
+    await projectService.addSecretFileStep('project-1', '.env', false, 'local-env');
+    expect(projectService.get('project-1')?.setupSteps?.at(-1)).toMatchObject({
+      id: 'local-env',
+      destination: 'local-workspace-repository',
+    });
+    expect(projectService.secretFileStepFor('project-1', '.env', false)?.id).toBe('local-env');
+    expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('ssh-env');
+
+    // Of two steps that write the file there, the later one, which writes it last.
+    await projectService.update('project-1', {
+      setupSteps: [
+        ...(projectService.get('project-1')?.setupSteps ?? []),
+        { ...project.setupSteps[0], id: 'every-env', destination: 'workspace-repository' },
+      ],
+    });
+    expect(projectService.secretFileStepFor('project-1', '.env', false)?.id).toBe('every-env');
+    expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('every-env');
+  });
+
   it('clears deleted agent preset references from setup steps', async () => {
     vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
     const project = {

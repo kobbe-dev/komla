@@ -1271,9 +1271,7 @@ describe('VoiceTranscriptionService', () => {
         .mocked(rmSync)
         .mock.calls.map((call) => String(call[0]))
         .filter((path) => path.includes('parakeet-tdt-ctc-110m-int8'));
-      expect(removedDirs).toEqual(
-        expect.arrayContaining([expect.stringContaining('.download-')])
-      );
+      expect(removedDirs).toEqual(expect.arrayContaining([expect.stringContaining('.download-')]));
       expect(removedDirs).not.toEqual(
         expect.arrayContaining([expect.stringMatching(/models\/parakeet-tdt-ctc-110m-int8$/)])
       );

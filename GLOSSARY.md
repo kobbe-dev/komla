@@ -42,9 +42,15 @@ order is launch order, not dependency order.
 A Setup step that writes a file, such as `.env`, from contents the user keeps in Komla on this
 computer, encrypted by its keychain. The project's settings and its Project manifest hold only the
 step and the file's path, so each Komla installation sets its own contents, and agents never read
-or set them through Komla. Once written, the file is the workspace's like any other, so agents
-working there can read it.
+them through Komla; they add to them only through a Secret request the user answers. Once written,
+the file is the workspace's like any other, so agents working there can read it.
 _Avoid_: Secret, which a Plugin Setting already names; vault, env secrets
+
+**Secret request**:
+An agent asking the user, with `komla secret ask`, for a value such as an API key, which Komla
+writes into a file in the workspace without it passing through the agent's terminal or chat. The
+user can have the project keep it in a Secret file, so new workspaces get it too.
+_Avoid_: Secret prompt, credential request
 
 **Saved layout**:
 A workspace's tabs as it last showed them while it had a browser or a note. When the workspace

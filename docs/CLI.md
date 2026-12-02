@@ -64,6 +64,35 @@ PORT=$(npx get-port-cli); (npx wait-on "tcp:$PORT" && komla preview --open "http
 Setup steps, background ones too, have `komla` on PATH, and its commands act on the step's
 workspace: a terminal has `KOMLA_TERMINAL_ID`, and a background step `KOMLA_WORKSPACE_ID`.
 
+`komla secret ask <name> --to <file>` asks the user for a value an agent needs, such as an API key,
+without it passing through the agent's terminal or chat: a key button beside the globe asks for it
+in a callout, with the agent's `--reason`, a masked field and where Komla writes it, and a key on
+the sidebar card marks a workspace that waits for one while another is on screen. As a preview's
+callout, it takes no focus; the key button moves to its field. Komla sets `<name>` to the value in
+that dotenv file, relative to the workspace's folder, replacing the line that set it, still exported
+when the file exported it, and keeping the rest, or with `--file <file>` in place of the name and
+`--to`, writes the value as the whole file. It quotes the value so Node's dotenv and a shell's
+`source` both get it as it is; a value no quoting does that for, one with a line break or with a
+single quote as well as `\`, `"`, `$` or `` ` ``, the callout refuses, for the agent to ask for it
+as a whole file. It refuses to set a name in a file that is a link (`INVALID_SECRET_FILE`), since
+that would replace the file the link points to. It writes the file readable by the user alone,
+through a temporary file renamed over it, so a link there is replaced rather than followed, as a
+Secret file is; on an SSH workspace it writes it on the host, the value going through stdin rather
+than a command line. Before showing the request, Komla asks Git whether it ignores the file; when
+Git would commit it, the callout says so, and the user writes it anyway or declines
+(`SECRET_TARGET_NOT_IGNORED`). Keep for this project also keeps the value in the project's Secret
+file step that writes that file in the folder of workspaces like this one, the last of them when
+there are several, since Workspace Setup starts them in order. Without one, it adds a step that
+writes it as each workspace is created: in every workspace, or only in those like this one when
+another step writes the file in the others'. The command waits for the answer, or for `--timeout
+<seconds>`, and prints only the outcome, `Saved <name> to <file>.`, never the value; `--json` prints
+`{"secret": {workspaceId, file, name, kept}}`. A dismissed request fails with `SECRET_DISMISSED`,
+and one that ran out or that its caller stopped waiting for with `SECRET_TIMEOUT`, which takes the
+callout away. A write that fails shows the error in the callout, which stays for the user to try
+again or dismiss. The file is then the workspace's like any other, so an agent there can still read
+it: the command keeps the value out of the chat, its transcript and the terminal, not out of the
+workspace. The user can turn it off with `secret.ask` in Settings → Integrations & MCP.
+
 `komla workspace list [--all] [--json]` lists the workspaces, with those in the Trash under
 `--all`: each one's `id`, `name`, `project`, `branch`, `path`, `environment`, `agentActive`, the
 `attention` it shows, its `tag` and the `linkedWorkspaceIds` it's linked to, its `markers` (each
@@ -719,6 +748,18 @@ Offer the user a page, as `komla preview` does: the workspace asks whether to op
 | `cwd`     | Yes      | Current working directory of the calling agent                                       |
 | `url`     | No       | HTTP(S) URL of the page; required unless `open` is set                               |
 | `open`    | No       | Open the page in Komla's browser now, or without `url`, show the workspace's browser |
+
+#### `request_secret`
+
+Ask the user for a value, as `komla secret ask` does, and wait for their answer. It returns only
+whether the value was written.
+
+| Parameter | Required | Description                                                         |
+| --------- | -------- | ------------------------------------------------------------------- |
+| `cwd`     | Yes      | Current working directory of the calling agent                      |
+| `file`    | Yes      | The file to write, relative to the workspace's folder, such as .env |
+| `name`    | No       | The variable to set in that dotenv file; without it, the whole file |
+| `reason`  | No       | One line on why the agent needs it, which the user reads            |
 
 #### `set_workspace_title`
 

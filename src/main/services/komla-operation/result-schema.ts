@@ -428,6 +428,23 @@ export const komlaOperationResultSchemas = {
         .strict(),
     })
     .strict(),
+  'secret.ask': z
+    .object({
+      secret: z
+        .object({
+          workspaceId: z.string(),
+          file: z.string(),
+          name: z.string().optional(),
+          kept: z
+            .boolean()
+            .describe('Whether the project keeps the value too, so new workspaces get the file.'),
+        })
+        .strict()
+        .describe(
+          'The user gave the value and Komla wrote it; the value itself is never returned.'
+        ),
+    })
+    .strict(),
   'desktop.open': z
     .object({
       desktop: z

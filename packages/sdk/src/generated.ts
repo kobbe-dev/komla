@@ -15,6 +15,7 @@ export const KOMLA_CAPABILITIES = [
   { id: 'terminal.read', description: 'List the terminals in the current workspace, read what one shows, and wait for its agent to finish or need you (komla terminals, read and wait).' },
   { id: 'terminal.send', description: 'Type a message into another terminal in the current workspace and submit it, as to steer an agent another agent started. Komla asks you first, the first time a sender messages a terminal and for every message that answers an agent waiting for you.' },
   { id: 'preview.open', description: 'Offer the user a page, such as a dev server, or open it in the workspace\'s browser.' },
+  { id: 'secret.ask', description: 'Ask you for a value, such as an API key, in the workspace, and write it to a file there, so it never passes through the agent or its chat.' },
 ] as const;
 
 export type KomlaCapability = (typeof KOMLA_CAPABILITIES)[number]['id'];
@@ -46,6 +47,7 @@ export const KOMLA_OPERATION_TYPES = [
   'status.clear',
   'status.refresh',
   'preview.open',
+  'secret.ask',
   'desktop.open',
 ] as const;
 
@@ -488,6 +490,35 @@ export interface PreviewOpenRequest {
   open?: boolean;
 }
 
+/** Asks the user for a value in the workspace and writes it to a file there, without it passing through the caller. */
+export interface SecretAskRequest {
+  type: 'secret.ask';
+  /**
+   * The variable to set in the dotenv `file`; without it the value is the whole file.
+   * @minLength 1
+   * @maxLength 200
+   */
+  name?: string;
+  /**
+   * The file Komla writes, relative to the workspace's folder, such as .env.
+   * @minLength 1
+   * @maxLength 4096
+   */
+  file: string;
+  /**
+   * Why the agent needs the value, which the user reads.
+   * @minLength 1
+   * @maxLength 300
+   */
+  reason?: string;
+  /**
+   * How long to wait for the user, in milliseconds; unset waits until they answer.
+   * @minimum 1
+   * @maximum 3600000
+   */
+  timeoutMs?: number;
+}
+
 /** Lists a virtual desktop under the workspace's globe button, and opens it where `viewer` asks. */
 export interface DesktopOpenRequest {
   type: 'desktop.open';
@@ -543,6 +574,7 @@ export type KomlaOperationRequest =
   | StatusClearRequest
   | StatusRefreshRequest
   | PreviewOpenRequest
+  | SecretAskRequest
   | DesktopOpenRequest;
 
 /** What `terminal.list` resolves to. */
@@ -958,6 +990,18 @@ export interface PreviewOpenResult {
   };
 }
 
+/** What `secret.ask` resolves to. */
+export interface SecretAskResult {
+  /** The user gave the value and Komla wrote it; the value itself is never returned. */
+  secret: {
+    workspaceId: string;
+    file: string;
+    name?: string;
+    /** Whether the project keeps the value too, so new workspaces get the file. */
+    kept: boolean;
+  };
+}
+
 /** What `desktop.open` resolves to. */
 export interface DesktopOpenResult {
   desktop: {
@@ -997,6 +1041,7 @@ export interface KomlaOperationResults {
   'status.clear': StatusClearResult;
   'status.refresh': StatusRefreshResult;
   'preview.open': PreviewOpenResult;
+  'secret.ask': SecretAskResult;
   'desktop.open': DesktopOpenResult;
 }
 
@@ -1030,6 +1075,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'status.clear': 'status.set',
   'status.refresh': null,
   'preview.open': 'preview.open',
+  'secret.ask': 'secret.ask',
   'desktop.open': 'preview.open',
 } as const;
 

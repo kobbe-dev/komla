@@ -48,7 +48,7 @@ function offerId(offer: BrowserOffer): number {
   return id;
 }
 
-interface CalloutPosition {
+export interface CalloutPosition {
   top: number;
   right: number;
 }
@@ -57,7 +57,7 @@ interface CalloutPosition {
  * Where the callout hangs: under the anchor, lined up with its right edge. Read each frame while
  * it shows, as banners, panels and the tab row can move the globe without resizing the window.
  */
-function useAnchorPosition(
+export function useAnchorPosition(
   anchorRef: RefObject<HTMLElement | null>,
   active: boolean
 ): CalloutPosition | null {

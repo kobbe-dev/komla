@@ -497,6 +497,32 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         group: Group::More,
+        name: "secret ask",
+        index: "<name> --to <file>",
+        usages: &[
+            "<name> --to <file> [--reason <text>] [--timeout <seconds>] [--json]",
+            "--file <file> [--reason <text>] [--timeout <seconds>] [--json]",
+        ],
+        summary: "Ask the user for a key or token, without seeing it",
+        description: &[
+            "Asks the user for a value, such as an API key, in the workspace, and has Komla write it to a file there, so the value never passes through this terminal or the agent's chat. It waits for the user's answer and prints only whether the value was written.",
+            "With --to, it sets <name> to the value in that dotenv file, replacing a line that set it and keeping the rest. With --file, the value is the whole file, such as a service account's JSON. The file is relative to the workspace's folder, and on an SSH workspace it's written on the host. Komla asks before writing a file Git would commit.",
+            "The user can have the project keep the value too, so Workspace Setup writes the file in its new workspaces. Use the file or the variable afterwards; never print or read back the value, and never ask the user to paste a secret into the chat. It fails when the user dismisses the request, with SECRET_DISMISSED.",
+        ],
+        options: &[
+            ("--to <file>", "The dotenv file to set <name> in, such as .env."),
+            ("--file <file>", "The file to write the value as, whole."),
+            ("--reason <text>", "One line on why you need it, which the user reads."),
+            ("--timeout <seconds>", "Give up after this long; without it, wait until the user answers."),
+            JSON,
+        ],
+        examples: &[
+            "komla secret ask STRIPE_SECRET_KEY --to .env --reason \"Run the webhook tests\"",
+            "komla secret ask --file secrets/gcp.json --reason \"Deploy to staging\"",
+        ],
+    },
+    Command {
+        group: Group::More,
         name: "desktop run",
         index: "<command>",
         usages: &["[--browser | --app] [--] <command> [arguments]"],

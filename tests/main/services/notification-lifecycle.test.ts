@@ -154,16 +154,24 @@ describe('NotificationLifecycle', () => {
     lifecycle.recordInferredCompletion('terminal-1', 'codex');
     expect(await lifecycle.accept('terminal-1', event('activity', 'old'))).toBe('stale');
     const child = event('activity');
-    expect(await lifecycle.accept('terminal-1', {
-      ...child, hookInput: { ...child.hookInput, agent_id: 'child' },
-    })).toBe('subagent');
+    expect(
+      await lifecycle.accept('terminal-1', {
+        ...child,
+        hookInput: { ...child.hookInput, agent_id: 'child' },
+      })
+    ).toBe('subagent');
     expect(await lifecycle.accept('terminal-1', event('turn-complete'))).toBe('duplicate');
-    expect(await lifecycle.accept('terminal-1', {
-      kind: 'turn-complete', source: 'codex', hookInput: { hook_event_name: 'Stop' },
-    })).toBe('duplicate');
+    expect(
+      await lifecycle.accept('terminal-1', {
+        kind: 'turn-complete',
+        source: 'codex',
+        hookInput: { hook_event_name: 'Stop' },
+      })
+    ).toBe('duplicate');
     const otherTerminal = lifecycle.accept('terminal-2', event('turn-complete'));
     const otherSource = lifecycle.accept('terminal-1', {
-      ...event('turn-complete'), source: 'claude',
+      ...event('turn-complete'),
+      source: 'claude',
     });
     await vi.advanceTimersByTimeAsync(COMPLETION_SETTLE_MS);
     expect(await otherTerminal).toBe('accept');
@@ -171,7 +179,8 @@ describe('NotificationLifecycle', () => {
   });
 
   it.each(['close', 'prune', 'clear'] as const)(
-    'forgets inferred completion on %s', async (cleanup) => {
+    'forgets inferred completion on %s',
+    async (cleanup) => {
       await lifecycle.accept('terminal-1', event('activity'));
       lifecycle.recordInferredCompletion('terminal-1', 'codex');
       if (cleanup === 'close') lifecycle.close('terminal-1');
@@ -374,9 +383,9 @@ describe('NotificationLifecycle', () => {
   it("ignores a nested session's end and error, and a subagent's", async () => {
     await lifecycle.accept('terminal-1', claude('prompt-submit', 'UserPromptSubmit', 'p1'));
     for (const kind of ['interrupted', 'error']) {
-      expect(
-        await lifecycle.accept('terminal-1', claude(kind, 'SessionEnd', 'p9', 'nested'))
-      ).toBe('stale');
+      expect(await lifecycle.accept('terminal-1', claude(kind, 'SessionEnd', 'p9', 'nested'))).toBe(
+        'stale'
+      );
       expect(
         await lifecycle.accept('terminal-1', {
           kind,

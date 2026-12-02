@@ -388,21 +388,24 @@ describe('sshWorkspaceGit sync outcomes', () => {
         return originPath;
       }
 
-      itWithPosixShell("replaces origin's copy of a branch rebased since it was pushed", async () => {
-        const originPath = publish();
-        advanceMain();
-        git('rebase', '--quiet', 'main');
+      itWithPosixShell(
+        "replaces origin's copy of a branch rebased since it was pushed",
+        async () => {
+          const originPath = publish();
+          advanceMain();
+          git('rebase', '--quiet', 'main');
 
-        expect(await sshWorkspaceGit.push(backend)).toEqual({
-          success: true,
-          message: "Replaced origin's copy of feature",
-        });
-        expect(
-          execFileSync('git', ['-C', originPath, 'rev-parse', 'feature'], {
-            encoding: 'utf8',
-          }).trim()
-        ).toBe(git('rev-parse', 'HEAD'));
-      });
+          expect(await sshWorkspaceGit.push(backend)).toEqual({
+            success: true,
+            message: "Replaced origin's copy of feature",
+          });
+          expect(
+            execFileSync('git', ['-C', originPath, 'rev-parse', 'feature'], {
+              encoding: 'utf8',
+            }).trim()
+          ).toBe(git('rev-parse', 'HEAD'));
+        }
+      );
 
       itWithPosixShell('replaces a rebased branch that tracks no upstream', async () => {
         const originPath = publish();

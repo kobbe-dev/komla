@@ -581,9 +581,7 @@ describe('TerminalTabs', () => {
       const tabBar = screen.getByTestId('workspace-top-row');
       expect(tabBar).toHaveClass('drag-region');
 
-      act(() =>
-        useWorkspacesStore.setState({ restartingWorkspaceIds: new Set([WORKSPACE_ID]) })
-      );
+      act(() => useWorkspacesStore.setState({ restartingWorkspaceIds: new Set([WORKSPACE_ID]) }));
       expect(screen.getByText('Restarting workspace...')).toBeInTheDocument();
 
       expect(screen.getByTestId('workspace-top-row')).toBe(tabBar);

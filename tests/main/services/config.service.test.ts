@@ -715,8 +715,7 @@ describe('ConfigService', () => {
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue(JSON.stringify(savedData));
       vi.resetModules();
-      const { configService: reloaded } =
-        await import('../../../src/main/services/config.service');
+      const { configService: reloaded } = await import('../../../src/main/services/config.service');
 
       expect(reloaded.get()).toEqual(updated);
     });
@@ -732,8 +731,7 @@ describe('ConfigService', () => {
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue(JSON.stringify(savedData));
       vi.resetModules();
-      const { configService: reloaded } =
-        await import('../../../src/main/services/config.service');
+      const { configService: reloaded } = await import('../../../src/main/services/config.service');
 
       expect(reloaded.get()).toEqual(configService.get());
       expect({ ...reloaded.get(), telemetryDistinctId: undefined }).toEqual(fresh);

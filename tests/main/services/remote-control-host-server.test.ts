@@ -745,7 +745,11 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
       credentialId: CREDENTIAL_ID,
       privateKey: phone.passkey,
     });
-    const proof = buildDeviceProof('authenticate', challenge.challenge as string, connection.binding());
+    const proof = buildDeviceProof(
+      'authenticate',
+      challenge.challenge as string,
+      connection.binding()
+    );
     await connection.send({
       type: 'pair:auth-response',
       authenticationResponse: response,
