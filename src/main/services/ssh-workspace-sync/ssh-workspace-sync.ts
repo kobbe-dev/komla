@@ -162,7 +162,7 @@ export interface SshWorkspaceSyncStore {
     manifest: SshWorkspaceManifest,
     placement: SshWorkspacePlacement
   ) => Workspace;
-  /** Adds a Scratch workspace an automation's run started on the host, and saves it. */
+  /** Adds a Scratch workspace an automation's run or a phone started on the host, and saves it. */
   addScratch: (hostId: string, manifest: SshScratchWorkspaceManifest) => Workspace;
   /** Deletes the workspace here only, leaving its files and manifest on the host. */
   deleteHere: (workspaceId: string) => Promise<void>;
@@ -499,20 +499,24 @@ export class SshWorkspaceSync {
     for (const manifest of scratch) {
       if (!host.hasHost(hostId)) return false;
       await this.adoptScratch(hostId, manifest).catch((error) => {
-        logger.warn('Could not add a scratch workspace an automation started on an SSH host', {
-          hostId,
-          workspaceId: manifest.workspaceId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        logger.warn(
+          'Could not add a scratch workspace an automation or a phone started on an SSH host',
+          {
+            hostId,
+            workspaceId: manifest.workspaceId,
+            error: error instanceof Error ? error.message : String(error),
+          }
+        );
       });
     }
     return true;
   }
 
   /**
-   * Adds a Scratch workspace an automation's run started on the host, once this installation
-   * removed its manifest: a scratch folder on a host stays with the one installation that has it,
-   * so no other adds it too. One already here only has a manifest left behind removed again.
+   * Adds a Scratch workspace an automation's run or a phone started on the host, once this
+   * installation removed its manifest: a scratch folder on a host stays with the one installation
+   * that has it, so no other adds it too. One already here only has a manifest left behind removed
+   * again.
    */
   private async adoptScratch(hostId: string, manifest: SshScratchWorkspaceManifest): Promise<void> {
     const { host, store } = this.dependencies;
@@ -1076,7 +1080,7 @@ export class SshWorkspaceSync {
     return (await this.read(hostId, background)).manifests;
   }
 
-  /** The host's manifests, with those of Scratch workspaces automations started there apart. */
+  /** The host's manifests, with those of Scratch workspaces started there without Komla apart. */
   private async read(
     hostId: string,
     background = false

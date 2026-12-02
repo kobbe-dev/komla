@@ -76,6 +76,8 @@ export const REMOTE_CAPABILITIES = {
   BACKGROUND_SESSION: 'background-session',
   /** The page may list, make and revoke Agent Tokens for Outside Agents (ADR 0013). */
   AGENT_TOKENS: 'agent-tokens',
+  /** Scratch workspaces in launch options, which an older page's strict schema would reject. */
+  SCRATCH_WORKSPACES: 'scratch-workspaces',
 } as const;
 
 const CapabilitiesSchema = z.array(z.string().min(1).max(64)).max(32);

@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { encodedJsonBytes, MAX_ENCRYPTED_BODY_BYTES } from '@komla/remote-protocol';
+import {
+  encodedJsonBytes,
+  MAX_ENCRYPTED_BODY_BYTES,
+  MAX_REMOTE_PROJECT_ICON_CHARS,
+} from '@komla/remote-protocol';
+
+import { MAX_NAME_CHARS } from '../../../packages/remote-protocol/src/app/frames';
 
 import type { AgentPreset } from '../../../src/shared/types/agent-preset';
 import type { Project } from '../../../src/shared/types/project';
@@ -310,6 +316,57 @@ describe('buildHostLaunchFile', () => {
       ['p-huge', undefined],
       ['p-html', undefined],
     ]);
+  });
+
+  it("fits icons to the host's longest launch options, which offer Scratch workspaces", async () => {
+    // Icons up to the longest a project may have fill the frame; the last fills what is left.
+    const prefix = 'data:image/png;base64,';
+    const fullIcon = prefix + 'B'.repeat(MAX_REMOTE_PROJECT_ICON_CHARS - prefix.length);
+    const ids = ['p-1', 'p-2', 'p-last'];
+    configureHostLaunch({ projectIdsOnHost: () => new Set(ids) });
+    state.presets.set('claude', preset({}));
+    const withIcons = (lastIcon?: string) =>
+      ids.map((id) => {
+        state.remotes.set(`/r/${id}`, `git@x:${id}`);
+        const icon = id === 'p-last' ? lastIcon : fullIcon;
+        return project({ id, name: id, repositoryPath: `/r/${id}`, ...(icon ? { icon } : {}) });
+      });
+    state.projects = withIcons();
+    const plain = JSON.parse(await buildHostLaunchFile('host-1', '/home/me/.komla'));
+    // What the host sends the phone, at the longest request id and host name.
+    const longestFrame = (projects: unknown[]) =>
+      encodedJsonBytes({
+        type: 'app:launch-options',
+        requestId: 'r'.repeat(128 * 6),
+        projects,
+        presets: plain.presets.map((entry: { summary: unknown }) => entry.summary),
+        environments: [{ kind: 'ssh', id: 'host-1', name: 'n'.repeat(MAX_NAME_CHARS * 6) }],
+        actions: [],
+        defaultLaunchModeId: plain.defaultLaunchModeId,
+        scratch: true,
+      });
+    const summaries = plain.projects.map((entry: { summary: object }, index: number) =>
+      index < 2 ? { ...entry.summary, icon: fullIcon } : entry.summary
+    );
+    // `,"icon":"…"` adds the icon's JSON less its braces, plus a comma.
+    const room = MAX_ENCRYPTED_BODY_BYTES - longestFrame(summaries);
+    const lastIcon = prefix + 'A'.repeat(room - (encodedJsonBytes({ icon: prefix }) - 1));
+    expect(lastIcon.length).toBeLessThan(MAX_REMOTE_PROJECT_ICON_CHARS);
+    state.projects = withIcons(lastIcon);
+
+    const file = JSON.parse(await buildHostLaunchFile('host-1', '/home/me/.komla'));
+    const sent = file.projects.map((entry: { summary: unknown }) => entry.summary);
+
+    expect(sent.map((summary: { icon?: string }) => summary.icon?.length)).toEqual([
+      fullIcon.length,
+      fullIcon.length,
+      lastIcon.length,
+    ]);
+    expect(longestFrame(sent)).toBe(MAX_ENCRYPTED_BODY_BYTES);
+
+    state.projects = withIcons(`${lastIcon}A`);
+    const over = JSON.parse(await buildHostLaunchFile('host-1', '/home/me/.komla'));
+    expect(over.projects[2].summary.icon).toBeUndefined();
   });
 });
 

@@ -202,6 +202,8 @@ export const RemoteLaunchOptionsSchema = z
     environments: z.array(RemoteLaunchEnvironmentSummarySchema).optional(),
     actions: z.array(RemoteActionSummarySchema).optional(),
     defaultLaunchModeId: IdSchema.optional(),
+    /** A workspace may start in a new Scratch folder, outside any project. */
+    scratch: z.literal(true).optional(),
   })
   .strict();
 
@@ -220,6 +222,8 @@ export const RemoteCreateWorkspaceSchema = z
     type: z.literal('app:workspace:create'),
     requestId: RequestIdSchema,
     projectId: IdSchema.optional(),
+    /** Starts it in a new Scratch folder, outside any project, instead of in `projectId`. */
+    scratch: z.literal(true).optional(),
     name: NameSchema.optional(),
     branchName: z.string().min(1).max(256).optional(),
     presetId: IdSchema.optional(),

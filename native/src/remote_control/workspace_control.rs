@@ -30,7 +30,8 @@ fn editing() -> MutexGuard<'static, ()> {
 
 #[derive(Debug, Default)]
 pub(crate) struct CreateRequest {
-    pub(crate) project_id: String,
+    /// The project to cut the workspace in; None starts a Scratch workspace, outside any project.
+    pub(crate) project_id: Option<String>,
     pub(crate) preset_id: Option<String>,
     pub(crate) launch_mode_id: Option<String>,
     pub(crate) name: Option<String>,
@@ -50,7 +51,8 @@ pub(crate) enum TerminalSource {
     },
 }
 
-/// Creates a workspace from a project the desktop shared and starts its agent. Returns its id.
+/// Creates a workspace from a project the desktop shared, or a Scratch workspace without one, and
+/// starts its agent. Returns its id.
 pub(crate) fn create(
     caller: &OfflineCaller,
     launch: &HostLaunch,
@@ -58,15 +60,24 @@ pub(crate) fn create(
     launcher: &mut dyn SessionLauncher,
     now_ms: u64,
 ) -> anyhow::Result<String> {
-    let project = launch.project(&caller.base, &request.project_id).context(
-        "This project isn't set up on this host yet. Start one workspace for it from Komla on your computer first.",
-    )?;
+    let project = request
+        .project_id
+        .as_deref()
+        .map(|project_id| {
+            launch.project(&caller.base, project_id).context(
+                "This project isn't set up on this host yet. Start one workspace for it from Komla on your computer first.",
+            )
+        })
+        .transpose()?;
     let preset = launch
         .preset(request.preset_id.as_deref())
         .context("This agent can't start on this host. Choose another.")?;
     let agent = preset
         .launch(request.launch_mode_id.as_deref())
         .context("This agent can't start on this host. Choose another.")?;
+    let Some(project) = project else {
+        return create_scratch(caller, &agent, request, launcher, now_ms);
+    };
     let prefix = project.branch_prefix.as_deref().unwrap_or_default();
     let branch = match &request.branch {
         Some(branch) => Some(with_prefix(branch, prefix)),
@@ -116,6 +127,45 @@ pub(crate) fn create(
     Ok(created.workspace_id)
 }
 
+/// Starts `agent` in a new Scratch folder, named after the workspace or its prompt as a branch
+/// would be.
+fn create_scratch(
+    caller: &OfflineCaller,
+    agent: &ManifestLaunch,
+    request: &CreateRequest,
+    launcher: &mut dyn SessionLauncher,
+    now_ms: u64,
+) -> anyhow::Result<String> {
+    if request.branch.is_some() {
+        bail!("A Scratch workspace has no branch.");
+    }
+    let folder_name = match [&request.name, &request.prompt]
+        .into_iter()
+        .flatten()
+        .map(|text| slug(text))
+        .find(|slug| !slug.is_empty())
+    {
+        Some(named) => named,
+        None => format!("scratch-{}", &random_uuid()?[..6]),
+    };
+    let created = offline_workspace::create_scratch_workspace(
+        caller,
+        agent,
+        &folder_name,
+        &OfflineLaunchRequest {
+            prompt: request.prompt.clone(),
+            name: request.name.clone(),
+            description: request.description.clone(),
+            branch: None,
+            from_current_branch: false,
+            cwd: None,
+        },
+        launcher,
+        now_ms,
+    )?;
+    Ok(created.workspace_id)
+}
+
 /// `branch` under the project's prefix, as the desktop names it, without doubling a typed prefix.
 fn with_prefix(branch: &str, prefix: &str) -> String {
     let rest = branch
@@ -130,7 +180,7 @@ struct Editable {
     /// An object, as `read_manifest` checked.
     manifest: Value,
     directory: PathBuf,
-    /// A Scratch workspace an automation's run started here: a folder, not a repository.
+    /// A Scratch workspace an automation's run or a phone started here: a folder, not a repository.
     scratch: bool,
 }
 
@@ -399,7 +449,7 @@ mod tests {
             &caller,
             &host_launch(&caller),
             &CreateRequest {
-                project_id: "p-app".to_owned(),
+                project_id: Some("p-app".to_owned()),
                 preset_id: Some("claude".to_owned()),
                 launch_mode_id: Some("yolo".to_owned()),
                 prompt: Some("Fix the login page".to_owned()),
@@ -436,6 +486,60 @@ mod tests {
     }
 
     #[test]
+    fn creates_a_scratch_workspace_named_after_its_prompt() {
+        let (_temp, caller) = host();
+        let mut launcher = RecordingLauncher::new();
+
+        let workspace_id = create(
+            &caller,
+            &host_launch(&caller),
+            &CreateRequest {
+                project_id: None,
+                preset_id: Some("claude".to_owned()),
+                prompt: Some("Try out the new API".to_owned()),
+                ..CreateRequest::default()
+            },
+            &mut launcher,
+            5_000,
+        )
+        .unwrap();
+
+        let written = manifest(&caller, &workspace_id);
+        let folder = caller.base.join("scratch/try-out-the-new-api");
+        assert_eq!(written["backend"]["scratch"], true);
+        assert_eq!(written["backend"]["remoteDirectory"], json!(folder));
+        assert_eq!(written["name"], "Try Out The New Api");
+        assert_eq!(written["adoptOnConnect"], true);
+        assert!(written.get("branchName").is_none());
+        assert!(folder.is_dir());
+        assert_eq!(launcher.started[0].directory, folder);
+        assert_eq!(launcher.started[0].command, "claude 'Try out the new API'");
+    }
+
+    #[test]
+    fn refuses_a_branch_for_a_scratch_workspace() {
+        let (_temp, caller) = host();
+        let mut launcher = RecordingLauncher::new();
+
+        let error = create(
+            &caller,
+            &host_launch(&caller),
+            &CreateRequest {
+                project_id: None,
+                branch: Some("fix-login".to_owned()),
+                ..CreateRequest::default()
+            },
+            &mut launcher,
+            5_000,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("no branch"));
+        assert!(launcher.started.is_empty());
+        assert!(!caller.base.join("scratch").exists());
+    }
+
+    #[test]
     fn refuses_a_project_not_set_up_here() {
         let (_temp, caller) = host();
         let mut launcher = RecordingLauncher::new();
@@ -444,7 +548,7 @@ mod tests {
             &caller,
             &host_launch(&caller),
             &CreateRequest {
-                project_id: "p-other".to_owned(),
+                project_id: Some("p-other".to_owned()),
                 ..CreateRequest::default()
             },
             &mut launcher,

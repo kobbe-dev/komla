@@ -944,6 +944,7 @@ impl Connection<'_> {
                 binary_frames,
                 project_icons,
                 workspace_tags,
+                scratch_workspaces,
                 background,
             } => {
                 self.register_device(&device.device_id, &device.credential_id, background);
@@ -963,6 +964,7 @@ impl Connection<'_> {
                         launch_path: self.shared.launch_path.clone(),
                         project_icons,
                         workspace_tags,
+                        scratch_workspaces,
                     },
                     self.events_tx.clone(),
                     Arc::clone(&self.wake),

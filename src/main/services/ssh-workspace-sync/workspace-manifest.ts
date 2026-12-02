@@ -425,7 +425,7 @@ const scratchManifestSchema = z.object({
   adoptOnConnect: z.literal(true),
 });
 
-/** Reads the manifest of a Scratch workspace an automation's run started on its host. */
+/** Reads the manifest of a Scratch workspace an automation's run or a phone started on its host. */
 export function parseSshScratchWorkspaceManifest(
   text: string
 ): SshScratchWorkspaceManifest | undefined {

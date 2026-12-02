@@ -291,7 +291,7 @@ fn run(tool: Tool, token: &AgentToken, host: &dyn AgentHost) -> Result<Value, St
             let (preset_id, launch_mode_id) =
                 launch.agent_launch(agent.as_deref(), mode.as_deref())?;
             let request = CreateRequest {
-                project_id: project.id.clone(),
+                project_id: Some(project.id.clone()),
                 preset_id: Some(preset_id.clone()),
                 launch_mode_id: launch_mode_id.clone(),
                 name,
@@ -501,7 +501,7 @@ mod tests {
             }
             self.created.borrow_mut().push(format!(
                 "{}|{:?}|{:?}|{:?}|{:?}",
-                request.project_id,
+                request.project_id.as_deref().unwrap_or_default(),
                 request.preset_id,
                 request.launch_mode_id,
                 request.prompt,

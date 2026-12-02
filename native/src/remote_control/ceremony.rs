@@ -27,11 +27,13 @@ pub(crate) const BINARY_FRAMES: &str = "binary-frames";
 pub(crate) const PROJECT_ICONS: &str = "project-icons";
 pub(crate) const WORKSPACE_TAGS: &str = "workspace-tags";
 pub(crate) const BACKGROUND_SESSION: &str = "background-session";
+pub(crate) const SCRATCH_WORKSPACES: &str = "scratch-workspaces";
 const HOST_CAPABILITIES: &[&str] = &[
     BINARY_FRAMES,
     PROJECT_ICONS,
     WORKSPACE_TAGS,
     BACKGROUND_SESSION,
+    SCRATCH_WORKSPACES,
 ];
 const MAX_CAPABILITIES: usize = 32;
 const MAX_CAPABILITY_CHARS: usize = 64;
@@ -62,6 +64,8 @@ pub(crate) enum CeremonyOutcome {
         project_icons: bool,
         /// The phone takes workspaces' tags in workspace summaries.
         workspace_tags: bool,
+        /// The phone can start Scratch workspaces, and takes launch options that offer them.
+        scratch_workspaces: bool,
         /// This session only lists workspaces, so it leaves one someone is using alone.
         background: bool,
     },
@@ -198,6 +202,7 @@ impl Ceremony {
             binary_frames,
             project_icons,
             workspace_tags,
+            scratch_workspaces,
             background,
             ..
         } = &mut outcome
@@ -210,6 +215,7 @@ impl Ceremony {
             *binary_frames = agreed.contains(&BINARY_FRAMES);
             *project_icons = agreed.contains(&PROJECT_ICONS);
             *workspace_tags = agreed.contains(&WORKSPACE_TAGS);
+            *scratch_workspaces = agreed.contains(&SCRATCH_WORKSPACES);
             *background = agreed.contains(&BACKGROUND_SESSION);
             if !agreed.is_empty() {
                 reply["capabilities"] = json!(agreed);
@@ -540,6 +546,7 @@ impl Ceremony {
             binary_frames: false,
             project_icons: false,
             workspace_tags: false,
+            scratch_workspaces: false,
             background: false,
         }
     }
@@ -664,6 +671,10 @@ mod tests {
                 json!(["workspace-tags", "binary-frames"]),
                 Some(json!(["binary-frames", "workspace-tags"])),
             ),
+            (
+                json!(["scratch-workspaces", "binary-frames"]),
+                Some(json!(["binary-frames", "scratch-workspaces"])),
+            ),
             (json!(["from-the-future"]), None),
         ] {
             let mut fixture = Fixture::new();
@@ -680,6 +691,7 @@ mod tests {
                 binary_frames,
                 project_icons,
                 workspace_tags,
+                scratch_workspaces,
                 ..
             } = fixture.run(&mut ceremony, response, 20)
             else {
@@ -695,7 +707,13 @@ mod tests {
             );
             assert_eq!(
                 workspace_tags,
-                agreed.is_some_and(|agreed| agreed.to_string().contains("workspace-tags"))
+                agreed
+                    .as_ref()
+                    .is_some_and(|agreed| agreed.to_string().contains("workspace-tags"))
+            );
+            assert_eq!(
+                scratch_workspaces,
+                agreed.is_some_and(|agreed| agreed.to_string().contains("scratch-workspaces"))
             );
         }
     }

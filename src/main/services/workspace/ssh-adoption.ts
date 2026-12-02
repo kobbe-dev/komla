@@ -366,8 +366,8 @@ export class SshWorkspaceAdoption {
   }
 
   /**
-   * Adds a Scratch workspace an automation's run started on its SSH host. Like one made here, it
-   * belongs to no project, and deleting it for good deletes its folder there.
+   * Adds a Scratch workspace an automation's run or a phone started on its SSH host. Like one made
+   * here, it belongs to no project, and deleting it for good deletes its folder there.
    */
   addAdoptedSshScratchWorkspace(hostId: string, manifest: SshScratchWorkspaceManifest): Workspace {
     const { workspace, agentSources } = hydrateWorkspace({

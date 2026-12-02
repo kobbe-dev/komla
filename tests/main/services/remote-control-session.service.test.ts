@@ -877,6 +877,21 @@ describe('RemoteControlSessionService', () => {
     });
   });
 
+  it('offers Scratch workspaces only to a page that agreed to them', async () => {
+    const agreed = makeFixture({
+      device: { credentialId: 'phone', capabilities: [REMOTE_CAPABILITIES.SCRATCH_WORKSPACES] },
+    });
+    const older = makeFixture({ device: { credentialId: 'phone' } });
+
+    agreed.peer.emitJson({ type: 'app:launch-options:get', requestId: 'r1' });
+    older.peer.emitJson({ type: 'app:launch-options:get', requestId: 'r1' });
+    await flush();
+
+    expect(agreed.peer.sent[0]).toMatchObject({ type: 'app:launch-options', scratch: true });
+    expect(older.peer.sent[0]).toMatchObject({ type: 'app:launch-options' });
+    expect(older.peer.sent[0]).not.toHaveProperty('scratch');
+  });
+
   it('lists Quick Commands most recently run or pasted first, as the desktop does', async () => {
     const { peer, actions } = makeFixture();
     actions.list.mockReturnValue([
@@ -2514,7 +2529,7 @@ describe('RemoteControlSessionService', () => {
     expect(peer.sent.at(-1)).toMatchObject({ type: 'app:error', code: 'not-attached' });
   });
 
-  it('creates only project-backed worktree workspaces', async () => {
+  it('creates worktree workspaces only in a project the phone names', async () => {
     const { peer, workspaces, windows } = makeFixture();
     const window = createMockBrowserWindow();
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([window]);
@@ -2553,6 +2568,71 @@ describe('RemoteControlSessionService', () => {
       expect.objectContaining({ id: 'w3' })
     );
     expect(window.webContents.send).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED);
+  });
+
+  it('creates a Scratch workspace outside any project where the phone picked', async () => {
+    const { peer, workspaces } = makeFixture();
+
+    peer.emitJson({
+      type: 'app:workspace:create',
+      requestId: 'r1',
+      scratch: true,
+      presetId: 'preset-1',
+      launchModeId: 'mode-1',
+      initialPrompt: 'Try the new API',
+      environment: { kind: 'ssh', hostId: 'ssh-1' },
+    });
+    await flush();
+
+    expect(workspaces.create).toHaveBeenCalledWith({
+      mode: 'directory',
+      scratch: true,
+      windowId: 'main-window',
+      presetId: 'preset-1',
+      launchModeId: 'mode-1',
+      initialPrompt: 'Try the new API',
+      environment: { kind: 'ssh', hostId: 'ssh-1' },
+    });
+    expect(peer.sent[0]).toMatchObject({ type: 'app:workspace:created', requestId: 'r1' });
+  });
+
+  it('refuses a Scratch workspace on this computer while access to it is off', async () => {
+    const { peer, workspaces, config } = makeFixture();
+    config.get.mockReturnValue({ directRemoteLocalAccess: false });
+
+    peer.emitJson({ type: 'app:workspace:create', requestId: 'r1', scratch: true });
+    peer.emitJson({
+      type: 'app:workspace:create',
+      requestId: 'r2',
+      scratch: true,
+      environment: { kind: 'local' },
+    });
+    await flush();
+
+    expect(workspaces.create).not.toHaveBeenCalled();
+    expect(peer.sent).toEqual([
+      expect.objectContaining({ type: 'app:error', requestId: 'r1', code: 'unsupported' }),
+      expect.objectContaining({ type: 'app:error', requestId: 'r2', code: 'unsupported' }),
+    ]);
+  });
+
+  it('refuses a Scratch workspace in a project or on a branch', async () => {
+    const { peer, workspaces } = makeFixture();
+
+    peer.emitJson({ type: 'app:workspace:create', requestId: 'r1', scratch: true, projectId: 'p1' });
+    peer.emitJson({
+      type: 'app:workspace:create',
+      requestId: 'r2',
+      scratch: true,
+      branchName: 'try-it',
+    });
+    await flush();
+
+    expect(workspaces.create).not.toHaveBeenCalled();
+    expect(peer.sent).toEqual([
+      expect.objectContaining({ type: 'app:error', requestId: 'r1', code: 'bad-frame' }),
+      expect.objectContaining({ type: 'app:error', requestId: 'r2', code: 'bad-frame' }),
+    ]);
   });
 
   it('creates protocol-valid provisioning workspace summaries', async () => {

@@ -308,14 +308,17 @@ impl HostLaunch {
         Ok((preset_id, launch_mode_id))
     }
 
-    /// The `app:launch-options` reply: nothing to start until a project's repository is here.
-    /// Projects keep the icons the desktop fitted in one frame only for a phone that takes them.
+    /// The `app:launch-options` reply: the projects whose repository is here, and Scratch
+    /// workspaces for a phone that starts them, with the agents that start here. Nothing while
+    /// neither can start. Projects keep the icons the desktop fitted in one frame only for a phone
+    /// that takes them.
     pub(crate) fn options_frame(
         &self,
         request_id: &str,
         base: &Path,
         host_name: &str,
         project_icons: bool,
+        scratch: bool,
     ) -> Value {
         let projects: Vec<Value> = self
             .projects
@@ -331,7 +334,8 @@ impl HostLaunch {
                 summary
             })
             .collect();
-        let presets: Vec<Value> = if projects.is_empty() {
+        // A Scratch workspace needs no project, so an agent alone can start one.
+        let presets: Vec<Value> = if projects.is_empty() && !scratch {
             Vec::new()
         } else {
             self.presets
@@ -340,19 +344,23 @@ impl HostLaunch {
                 .map(|preset| preset.summary.clone())
                 .collect()
         };
-        let environments = if presets.is_empty() {
-            json!([])
-        } else {
+        let startable = !presets.is_empty();
+        let environments = if startable {
             json!([{ "kind": "ssh", "id": self.host_id, "name": host_name }])
+        } else {
+            json!([])
         };
         let mut frame = json!({
             "type": "app:launch-options",
             "requestId": request_id,
-            "projects": if presets.is_empty() { Vec::new() } else { projects },
+            "projects": if startable { projects } else { Vec::new() },
             "presets": presets,
             "environments": environments,
             "actions": [],
         });
+        if startable && scratch {
+            frame["scratch"] = Value::Bool(true);
+        }
         if let Some(mode) = &self.default_launch_mode_id {
             frame["defaultLaunchModeId"] = Value::String(mode.clone());
         }
@@ -475,7 +483,7 @@ pub(crate) mod tests {
         fs::create_dir_all(base.path().join("repos/app/repo.git")).unwrap();
         let launch = HostLaunch::parse(launch_json(base.path()).to_string().as_bytes()).unwrap();
 
-        let frame = launch.options_frame("r1", base.path(), "devbox", false);
+        let frame = launch.options_frame("r1", base.path(), "devbox", false, true);
 
         assert_eq!(frame["projects"][0]["id"], "p-app");
         assert_eq!(frame["projects"].as_array().unwrap().len(), 1);
@@ -486,6 +494,7 @@ pub(crate) mod tests {
             json!([{ "kind": "ssh", "id": "host-1", "name": "devbox" }])
         );
         assert_eq!(frame["defaultLaunchModeId"], "yolo");
+        assert_eq!(frame["scratch"], true);
         assert!(launch.project(base.path(), "p-other").is_none());
         assert!(launch.project(base.path(), "p-outside").is_none());
     }
@@ -498,8 +507,8 @@ pub(crate) mod tests {
         file["projects"][0]["summary"]["icon"] = json!("data:image/png;base64,iVBORw0KGgo=");
         let launch = HostLaunch::parse(file.to_string().as_bytes()).unwrap();
 
-        let agreed = launch.options_frame("r1", base.path(), "devbox", true);
-        let older = launch.options_frame("r1", base.path(), "devbox", false);
+        let agreed = launch.options_frame("r1", base.path(), "devbox", true, false);
+        let older = launch.options_frame("r1", base.path(), "devbox", false, false);
 
         assert_eq!(
             agreed["projects"][0]["icon"],
@@ -509,17 +518,49 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn offers_nothing_without_a_project_here_or_a_file() {
+    fn offers_scratch_workspaces_without_a_project_here_to_a_phone_that_starts_them() {
         let base = tempfile::tempdir().unwrap();
         let launch = HostLaunch::parse(launch_json(base.path()).to_string().as_bytes()).unwrap();
+
+        let frame = launch.options_frame("r1", base.path(), "devbox", false, true);
+
+        assert_eq!(frame["projects"], json!([]));
+        assert_eq!(frame["presets"][0]["id"], "claude");
+        assert_eq!(frame["scratch"], true);
+        assert_eq!(
+            frame["environments"],
+            json!([{ "kind": "ssh", "id": "host-1", "name": "devbox" }])
+        );
+    }
+
+    #[test]
+    fn offers_an_older_phone_no_scratch_and_nothing_without_a_project_here() {
+        let base = tempfile::tempdir().unwrap();
+        let launch = HostLaunch::parse(launch_json(base.path()).to_string().as_bytes()).unwrap();
+
+        let frame = launch.options_frame("r1", base.path(), "devbox", false, false);
+
+        assert_eq!(frame["presets"], json!([]));
+        assert_eq!(frame["environments"], json!([]));
+        assert!(frame.get("scratch").is_none());
+
+        fs::create_dir_all(base.path().join("repos/app/repo.git")).unwrap();
+        let frame = launch.options_frame("r1", base.path(), "devbox", false, false);
+        assert_eq!(frame["projects"][0]["id"], "p-app");
+        assert!(frame.get("scratch").is_none());
+    }
+
+    #[test]
+    fn offers_nothing_without_a_file() {
+        let base = tempfile::tempdir().unwrap();
         let missing = HostLaunch::load(&base.path().join("launch.json")).unwrap();
 
-        for launch in [launch, missing] {
-            let frame = launch.options_frame("r1", base.path(), "devbox", false);
-            assert_eq!(frame["projects"], json!([]));
-            assert_eq!(frame["presets"], json!([]));
-            assert_eq!(frame["environments"], json!([]));
-        }
+        let frame = missing.options_frame("r1", base.path(), "devbox", false, true);
+
+        assert_eq!(frame["projects"], json!([]));
+        assert_eq!(frame["presets"], json!([]));
+        assert_eq!(frame["environments"], json!([]));
+        assert!(frame.get("scratch").is_none());
         assert!(HostLaunch::parse(br#"{"version":2,"hostId":"h"}"#).is_err());
     }
 

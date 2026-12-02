@@ -22,6 +22,7 @@ import {
   MAX_WORKSPACE_SEARCH_TEXT_CHARS,
   parseRemoteAppFrame,
   type RemoteAppFrame,
+  type RemoteCreateWorkspace,
   type RemoteVoiceTranscribe,
   type RemoteWorkspaceSummary,
 } from '../../../packages/remote-protocol/src/app/frames';
@@ -575,6 +576,10 @@ class RemoteControlAppSession implements RemoteControlSession {
         await this.sendLaunchOptions(frame.requestId);
         return;
       case 'app:workspace:create': {
+        if (frame.scratch) {
+          await this.createScratchWorkspace(frame);
+          return;
+        }
         if (!frame.projectId) {
           await this.sendError(
             frame.requestId,
@@ -590,7 +595,7 @@ class RemoteControlAppSession implements RemoteControlSession {
           await this.sendError(frame.requestId, 'unsupported', LOCAL_ACCESS_OFF);
           return;
         }
-        const workspace = await this.deps.workspaces.create({
+        await this.publishCreatedWorkspace(frame.requestId, {
           mode: 'worktree',
           projectId: frame.projectId,
           windowId: this.deps.windows.getMainWindowId() ?? undefined,
@@ -603,14 +608,6 @@ class RemoteControlAppSession implements RemoteControlSession {
           deferBranchNaming: !frame.branchName,
           autoResolveBranchConflicts: true,
         });
-        this.deps.windows.broadcastWhenReady(IPC.WORKSPACE_CREATED, workspace);
-        notifyDesktopWorkspacesChanged();
-        await this.peer.sendEncryptedJson({
-          type: 'app:workspace:created',
-          requestId: frame.requestId,
-          workspace: await this.summarizeWorkspace(workspace),
-        });
-        await this.sendWorkspaceList(frame.requestId);
         return;
       }
       case 'app:workspace:start': {
@@ -1647,6 +1644,48 @@ class RemoteControlAppSession implements RemoteControlSession {
     });
   }
 
+  /** A workspace in a new Scratch folder, made where the phone picked, outside any project. */
+  private async createScratchWorkspace(frame: RemoteCreateWorkspace): Promise<void> {
+    if (frame.projectId || frame.branchName) {
+      await this.sendError(
+        frame.requestId,
+        'bad-frame',
+        'A Scratch workspace makes its own folder, outside any project'
+      );
+      return;
+    }
+    if (!remoteLocalAccessAllowed(this.deps.config.get()) && frame.environment?.kind !== 'ssh') {
+      await this.sendError(frame.requestId, 'unsupported', LOCAL_ACCESS_OFF);
+      return;
+    }
+    await this.publishCreatedWorkspace(frame.requestId, {
+      mode: 'directory',
+      scratch: true,
+      windowId: this.deps.windows.getMainWindowId() ?? undefined,
+      ...(frame.name ? { name: frame.name } : {}),
+      ...(frame.presetId ? { presetId: frame.presetId } : {}),
+      ...(frame.launchModeId ? { launchModeId: frame.launchModeId } : {}),
+      ...(frame.initialPrompt ? { initialPrompt: frame.initialPrompt } : {}),
+      ...(frame.environment ? { environment: frame.environment } : {}),
+    });
+  }
+
+  /** Creates the workspace, tells the desktop's windows, and answers the phone with it. */
+  private async publishCreatedWorkspace(
+    requestId: string,
+    params: CreateWorkspaceParams
+  ): Promise<void> {
+    const workspace = await this.deps.workspaces.create(params);
+    this.deps.windows.broadcastWhenReady(IPC.WORKSPACE_CREATED, workspace);
+    notifyDesktopWorkspacesChanged();
+    await this.peer.sendEncryptedJson({
+      type: 'app:workspace:created',
+      requestId,
+      workspace: await this.summarizeWorkspace(workspace),
+    });
+    await this.sendWorkspaceList(requestId);
+  }
+
   private async sendLaunchOptions(requestId: string): Promise<void> {
     const config = this.deps.config.get();
     const defaultLaunchModeId = config.defaultLaunchModeId;
@@ -1679,6 +1718,10 @@ class RemoteControlAppSession implements RemoteControlSession {
         ...(action.projectIds?.length ? { projectIds: action.projectIds } : {}),
         ...(action.content.includes('{{user_input}}') ? { requiresInput: true } : {}),
       })),
+      // Wherever a workspace may start, a Scratch one may too, for a page that knows them.
+      ...(this.device?.capabilities?.includes(REMOTE_CAPABILITIES.SCRATCH_WORKSPACES)
+        ? { scratch: true as const }
+        : {}),
     };
     if (this.device?.capabilities?.includes(REMOTE_CAPABILITIES.PROJECT_ICONS)) {
       const icons = new Map(projects.map((project) => [project.id, project.icon]));

@@ -269,6 +269,8 @@ export async function buildHostLaunchFile(hostId: string, basePath: string): Pro
       environments: [{ kind: 'ssh', id: hostId, name: 'n'.repeat(MAX_NAME_CHARS * 6) }],
       actions: [],
       ...(defaultLaunchModeId ? { defaultLaunchModeId } : {}),
+      // The host offers Scratch workspaces wherever an agent starts.
+      ...(hostPresets.length > 0 ? { scratch: true } : {}),
     })
   );
   const file: HostLaunchFile = {

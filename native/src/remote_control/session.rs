@@ -46,6 +46,8 @@ pub(crate) struct SessionEnvironment {
     pub(crate) project_icons: bool,
     /// The phone agreed to take workspaces' tags.
     pub(crate) workspace_tags: bool,
+    /// The phone agreed to start Scratch workspaces.
+    pub(crate) scratch_workspaces: bool,
 }
 
 struct Attached {
@@ -144,8 +146,18 @@ fn required_id(frame: &Value, key: &str) -> Result<String, ()> {
 
 fn create_request(frame: &Value) -> Result<CreateRequest, ()> {
     let non_empty = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    // A Scratch workspace is outside any project; any other is in one.
+    let project_id = match frame.get("scratch") {
+        Some(Value::Bool(true))
+            if frame.get("projectId").is_none() && frame.get("branchName").is_none() =>
+        {
+            None
+        }
+        None => Some(required_id(frame, "projectId")?),
+        Some(_) => return Err(()),
+    };
     Ok(CreateRequest {
-        project_id: required_id(frame, "projectId")?,
+        project_id,
         preset_id: optional_id(frame, "presetId")?,
         launch_mode_id: optional_id(frame, "launchModeId")?,
         name: non_empty(optional_text(frame, "name", MAX_NAME_CHARS)?),
@@ -236,6 +248,7 @@ impl AppSession {
                         &self.environment.base,
                         &self.environment.host_name,
                         self.environment.project_icons,
+                        self.environment.scratch_workspaces,
                     )],
                     Err(cause) => {
                         eprintln!("phone launch options not read: {cause:#}");
@@ -243,6 +256,7 @@ impl AppSession {
                             request_id,
                             &self.environment.base,
                             &self.environment.host_name,
+                            false,
                             false,
                         )]
                     }
@@ -806,6 +820,30 @@ impl AppSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_scratch_workspace_request_as_one_outside_any_project() {
+        let frame = |fields: Value| {
+            let mut frame = json!({ "type": "app:workspace:create", "requestId": "r1" });
+            frame
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            create_request(&frame)
+        };
+
+        let scratch = frame(json!({ "scratch": true, "presetId": "claude" })).unwrap();
+        assert_eq!(scratch.project_id, None);
+        assert_eq!(scratch.preset_id.as_deref(), Some("claude"));
+        let project = frame(json!({ "projectId": "p-app" })).unwrap();
+        assert_eq!(project.project_id.as_deref(), Some("p-app"));
+
+        assert!(frame(json!({})).is_err());
+        assert!(frame(json!({ "scratch": true, "projectId": "p-app" })).is_err());
+        assert!(frame(json!({ "scratch": false, "projectId": "p-app" })).is_err());
+        assert!(frame(json!({ "scratch": "true", "projectId": "p-app" })).is_err());
+        assert!(frame(json!({ "scratch": true, "branchName": "fix-login" })).is_err());
+    }
 
     #[test]
     fn pages_a_workspace_list_too_large_for_one_frame() {

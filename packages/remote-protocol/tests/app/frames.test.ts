@@ -129,6 +129,18 @@ describe('remote app frames', () => {
     ).toBeNull();
   });
 
+  it('parses Scratch workspaces only as offered or asked for', () => {
+    const options = { type: 'app:launch-options', requestId: 'r1', projects: [], presets: [] };
+    expect(parseRemoteAppFrame({ ...options, scratch: true })).toMatchObject({ scratch: true });
+    const create = { type: 'app:workspace:create', requestId: 'r2', presetId: 'preset-1' };
+    expect(parseRemoteAppFrame({ ...create, scratch: true })).toMatchObject({ scratch: true });
+
+    for (const scratch of [false, 'true', 1, null]) {
+      expect(parseRemoteAppFrame({ ...options, scratch })).toBeNull();
+      expect(parseRemoteAppFrame({ ...create, scratch })).toBeNull();
+    }
+  });
+
   it('parses terminal creation and close frames', () => {
     expect(
       parseRemoteAppFrame({

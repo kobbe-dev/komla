@@ -612,6 +612,58 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
     connection.close();
   }, 60_000);
 
+  it('starts a Scratch workspace for a phone that agreed to them, without the desktop', async () => {
+    const older = await signIn();
+    await older.connection.send({ type: 'app:launch-options:get', requestId: 'o1' });
+    expect(await reply(older.connection, 'o1')).not.toHaveProperty('scratch');
+    older.connection.close();
+
+    const { connection } = await signIn(['scratch-workspaces']);
+    await connection.send({ type: 'app:launch-options:get', requestId: 'o2' });
+    const options = await reply(connection, 'o2');
+    expect(parseRemoteAppFrame(options)).toMatchObject({ scratch: true });
+
+    await connection.send({
+      type: 'app:workspace:create',
+      requestId: 'c1',
+      scratch: true,
+      presetId: 'echo',
+      initialPrompt: 'try scratch',
+      environment: { kind: 'ssh', hostId: 'host-1' },
+    });
+    const created = await reply(connection, 'c1', 30_000);
+    expect(created.type).toBe('app:workspace:created');
+    const workspace = created.workspace as {
+      id: string;
+      workingDirectory: string;
+      branchName?: string;
+      terminals: Array<{ id: string; status: string }>;
+    };
+    expect(workspace.workingDirectory).toBe(join(root, 'base', 'scratch', 'try-scratch'));
+    expect(workspace.branchName).toBeUndefined();
+    expect(workspace.terminals).toEqual([expect.objectContaining({ status: 'running' })]);
+    const agent = workspace.terminals[0]!.id;
+    await connection.send({
+      type: 'app:terminal:attach',
+      requestId: 'a1',
+      workspaceId: workspace.id,
+      terminalId: agent,
+      cols: 80,
+      rows: 24,
+    });
+    await reply(connection, 'a1');
+    await output(connection, agent, 'asked try scratch');
+
+    await connection.send({
+      type: 'app:workspace:create',
+      requestId: 'c2',
+      scratch: true,
+      projectId: 'p-app',
+    });
+    expect(await reply(connection, 'c2')).toMatchObject({ type: 'app:error', code: 'bad-request' });
+    connection.close();
+  }, 60_000);
+
   it('switches to binary frames when the phone asks, for output and typing alike', async () => {
     const { connection, authenticated } = await signIn(['binary-frames', 'from-the-future']);
     expect(authenticated.capabilities).toEqual(['binary-frames']);

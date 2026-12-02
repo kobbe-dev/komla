@@ -73,6 +73,7 @@ import {
   signInRejection,
   type PromptEnvironment,
 } from './passkey-sign-in';
+import { defaultLaunchProjectValue, launchProjectChoice, SCRATCH_CHOICE } from './launch-project';
 import { bindSelectPicker, colorDotMark, launchModeColor } from './select-picker';
 import {
   currentPushEnvironment,
@@ -206,6 +207,7 @@ const PAGE_CAPABILITIES = [
   REMOTE_CAPABILITIES.PROJECT_ICONS,
   REMOTE_CAPABILITIES.WORKSPACE_TAGS,
   REMOTE_CAPABILITIES.AGENT_TOKENS,
+  REMOTE_CAPABILITIES.SCRATCH_WORKSPACES,
 ];
 const RELOADED_FOR_BUILD_KEY = 'komla.remote.reloadedForBuild';
 // A flick leaves with the speed of its last moments, if fast enough to coast.
@@ -829,6 +831,8 @@ class RemoteAppClient {
   private readonly terminalMutations = new TerminalMutationQueue();
   private workspaces: RemoteWorkspaceSummary[] = [];
   private projects: RemoteProjectSummary[] = [];
+  /** Whether the desktop or host starts workspaces in new Scratch folders. */
+  private scratchOffered = false;
   private readonly agentAccess: AgentAccessPanel;
   /** Workspaces only other endpoints list, by id, as last shown. */
   private elsewhere = new Map<string, EndpointWorkspaces>();
@@ -1415,16 +1419,23 @@ class RemoteAppClient {
   private createWorkspace(promptOverride?: string): void {
     if (!this.ensureConnected()) return;
     this.renderLaunchOptions();
-    const projectId = this.els.projectSelect.value;
-    if (!projectId) {
+    const choice = launchProjectChoice(
+      this.els.projectSelect.value,
+      this.projects,
+      this.scratchOffered
+    );
+    if (!choice) {
       return;
     }
+    const projectId = 'projectId' in choice ? choice.projectId : null;
     const initialPrompt = (promptOverride ?? this.els.initialPrompt.value.trim()) || undefined;
     this.els.createWorkspaceError.hidden = true;
     const selectedEnvironment = parseEnvironmentValue(this.els.environmentSelect.value);
     this.setCreateWorkspacePending(true);
     const requestId = this.requestId();
-    const project = this.projects.find((candidate) => candidate.id === projectId);
+    const project = projectId
+      ? this.projects.find((candidate) => candidate.id === projectId)
+      : undefined;
     this.pendingCreateRequestId = requestId;
     this.pendingCreateWorkspace = {
       id: `pending-${requestId}`,
@@ -1445,7 +1456,7 @@ class RemoteAppClient {
       {
         type: 'app:workspace:create',
         requestId,
-        projectId,
+        ...choice,
         presetId: this.els.presetSelect.value || undefined,
         launchModeId: this.els.launchModeSelect.value || undefined,
         initialPrompt,
@@ -1504,12 +1515,13 @@ class RemoteAppClient {
       }
       case 'app:launch-options':
         this.projects = frame.projects;
+        this.scratchOffered = frame.scratch === true;
         this.presets = frame.presets;
         this.defaultLaunchModeId = frame.defaultLaunchModeId;
         this.environments = frame.environments ?? [{ kind: 'local', name: 'This computer' }];
         this.launchOptionsLoaded = true;
-        // Nowhere to create one: this computer isn't shared and it knows no SSH host, or this
-        // host has no project Komla set up here.
+        // Nowhere to create one: this computer isn't shared and it knows no SSH host, or no
+        // agent can start on this host.
         this.els.openCreateWorkspace.hidden = this.environments.length === 0;
         this.renderWorkspaces();
         this.actions = frame.actions ?? [];
@@ -2955,21 +2967,20 @@ class RemoteAppClient {
   }
 
   private renderLaunchOptions(): void {
-    const currentProjectId = this.validProjectId(this.els.projectSelect.value);
-    const storedProjectId = this.validProjectId(this.launchPreferences.projectId);
-    const selectedWorkspaceProjectId = this.validProjectId(
-      this.workspaces.find((workspace) => workspace.id === this.selectedWorkspaceId)?.projectId
+    const selectedProjectId = defaultLaunchProjectValue(
+      [
+        this.els.projectSelect.value,
+        this.launchPreferences.projectId,
+        this.workspaces.find((workspace) => workspace.id === this.selectedWorkspaceId)?.projectId,
+      ],
+      this.projects,
+      this.scratchOffered
     );
-    const selectedProjectId =
-      currentProjectId ||
-      storedProjectId ||
-      selectedWorkspaceProjectId ||
-      this.projects[0]?.id ||
-      '';
     this.els.projectSelect.replaceChildren(
       ...this.projects.map((project) =>
         option(project.id, project.name, selectedProjectId, project.color)
-      )
+      ),
+      ...(this.scratchOffered ? [option(SCRATCH_CHOICE, 'Scratch', selectedProjectId)] : [])
     );
 
     const selectedPresetId =
@@ -3026,12 +3037,6 @@ class RemoteAppClient {
       return this.validLaunchModeId(preset, preset.lastLaunchModeId) ?? null;
     }
     return this.validLaunchModeId(preset, this.defaultLaunchModeId) ?? null;
-  }
-
-  private validProjectId(projectId: string | null | undefined): string | undefined {
-    return projectId && this.projects.some((project) => project.id === projectId)
-      ? projectId
-      : undefined;
   }
 
   private validPresetId(presetId: string | null | undefined): string | undefined {

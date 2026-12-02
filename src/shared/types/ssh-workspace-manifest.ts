@@ -71,8 +71,8 @@ export interface SshWorkspaceManifest {
 }
 
 /**
- * A Scratch workspace an automation's run started on its SSH host while no Komla installation was
- * connected, written to the same folder as other manifests. The first installation to connect
+ * A Scratch workspace an automation's run or a phone started on its SSH host while no Komla
+ * installation was connected, written to the same folder as other manifests. The first installation to connect
  * adds it and removes the manifest: a scratch folder on a host stays with one installation.
  */
 export interface SshScratchWorkspaceManifest {
