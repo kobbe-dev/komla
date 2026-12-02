@@ -53,6 +53,7 @@ import {
   runOnSchema,
   serveCommandPage,
   timeoutSecondsSchema,
+  type CommandCheckOutcome,
   type CommandRunnerDependencies,
   type ServePage,
 } from './command-items';
@@ -406,6 +407,32 @@ export class StatusCommandsService {
   /** Runs one item's command for a workspace; a run already under way is shared. */
   run(workspaceId: string, id: string): Promise<StatusCommandResult> {
     return this.inFlight.get(this.runKey(workspaceId, id)) ?? this.startRun(workspaceId, id);
+  }
+
+  /** Whether a workspace shows the item, as its `projects` say. */
+  shows(workspaceId: string, id: string): boolean {
+    return this.items.shows(workspaceId, id);
+  }
+
+  /**
+   * Runs an item's command and popover command once for a workspace, for `komla settings apply`
+   * to say which fail. Undefined when there's no such item or it can't run now.
+   */
+  check(
+    workspaceId: string,
+    id: string,
+    waitMs: number
+  ): Promise<CommandCheckOutcome<'command' | 'popoverCommand'>[] | undefined> {
+    return this.items.check(
+      workspaceId,
+      id,
+      (item) => [
+        ['command', item.command],
+        ['popoverCommand', item.popoverCommand],
+      ],
+      itemTimeoutMs,
+      waitMs
+    );
   }
 
   /**

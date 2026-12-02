@@ -2,6 +2,8 @@ import { join } from 'path';
 
 import { nativeTheme } from 'electron';
 
+import { createLogger } from '../lib/logger';
+
 import { actionService } from './action.service';
 import { agentPresetService } from './agent-preset.service';
 import {
@@ -15,12 +17,22 @@ import { getKomlaBasePath } from './paths';
 import { pluginsService } from './plugins.service';
 import { projectService } from './project.service';
 import { settingsApprovalService } from './settings-approval.service';
+import { CHECK_WAIT_MS, checkCommands, type CommandCheckKind } from './settings-command-checks';
 import { createSettingsFiles } from './settings-files';
 import { SettingsManagementService } from './settings-management.service';
 import { shortcutsService } from './shortcuts.service';
+import { sidebarPanelsService } from './sidebar-panels.service';
 import { sshHostService } from './ssh-host.service';
+import { statusCommandsService } from './status-commands.service';
+import { canRunWorkspaceCommands } from './workspace-command';
 import { workspaceCwdResolutionService } from './workspace-cwd-resolution.service';
 import { workspaceService } from './workspace.service';
+
+const logger = createLogger('SettingsManagement');
+
+/** The service that runs an item's or a panel's commands. */
+const commandsOf = (kind: CommandCheckKind) =>
+  kind === 'status-item' ? statusCommandsService : sidebarPanelsService;
 
 let settingsService: SettingsManagementService | null = null;
 
@@ -94,6 +106,22 @@ export function getSettingsManagementService(): SettingsManagementService {
     approve: (request, signal) => settingsApprovalService.approve(request, signal),
     feedback: (message, workspace, tone) =>
       settingsApprovalService.sendFeedback(message, workspace, tone),
+    checkCommands: async (targets) => {
+      // What was just written to their file, without waiting for its watcher.
+      for (const kind of new Set(targets.map((target) => target.kind))) commandsOf(kind).reload();
+      try {
+        return await checkCommands(targets, {
+          listWorkspaces: () => workspaceService.list(),
+          canRun: canRunWorkspaceCommands,
+          hostName: (hostId) => sshHostService.get(hostId)?.name,
+          shows: (kind, workspaceId, id) => commandsOf(kind).shows(workspaceId, id),
+          run: (kind, workspaceId, id) => commandsOf(kind).check(workspaceId, id, CHECK_WAIT_MS),
+        });
+      } catch (error) {
+        logger.warn('Could not check the commands applied', error);
+        throw error;
+      }
+    },
   });
   return settingsService;
 }

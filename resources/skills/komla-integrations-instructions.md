@@ -95,8 +95,10 @@ env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" KOMLA_BRANCH="$(git branch -
   sh -lc 'cd "$1" && sh -c "$0"' '<the command>' "$PWD"
 ```
 
-`komla context --json` says whether this workspace is `local` or `ssh`. When the user has SSH
-hosts and you can't reach one, say which commands you couldn't run there.
+`komla context --json` says whether this workspace is `local` or `ssh`. Once the user applies an
+item or panel, apply's `checks` say how its commands ran on this computer and on each connected
+SSH host, as `komla skill customize` describes. When the user has SSH hosts and you
+can't reach one, say which commands you couldn't run there.
 
 ## HTML popovers
 

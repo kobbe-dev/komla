@@ -37,6 +37,7 @@ import {
 import { sidebarPanelsFileSchema } from './sidebar-panels.service';
 import { commandOutputSchema, statusCommandsFileSchema } from './status-commands.service';
 
+import type { CommandCheckKind, CommandCheckTarget } from './settings-command-checks';
 import type { SettingsFileAdapter } from './settings-management.service';
 import type {
   SettingsApprovalChange,
@@ -61,6 +62,23 @@ function problemsOf(error: z.ZodError): string[] {
   );
 }
 
+/** The entries of the next list that are new or changed, by id, each with which. */
+function addedOrEdited<Entry>(
+  before: Entry[],
+  after: Entry[],
+  idOf: (entry: Entry) => string,
+  contentOf: (entry: Entry) => unknown
+): { operation: 'add' | 'edit'; entry: Entry }[] {
+  const previous = new Map(before.map((entry) => [idOf(entry), entry]));
+  return after.flatMap((entry): { operation: 'add' | 'edit'; entry: Entry }[] => {
+    const old = previous.get(idOf(entry));
+    if (!old) return [{ operation: 'add', entry }];
+    return hashOf(contentOf(old)) !== hashOf(contentOf(entry))
+      ? [{ operation: 'edit', entry }]
+      : [];
+  });
+}
+
 /** What changes from one list to the next, by id: entries added, changed and removed. */
 function listChanges<Entry>(
   before: Entry[],
@@ -69,15 +87,9 @@ function listChanges<Entry>(
   contentOf: (entry: Entry) => unknown,
   describe: (entry: Entry) => Omit<SettingsApprovalChange, 'operation'>
 ): SettingsApprovalChange[] {
-  const previous = new Map(before.map((entry) => [idOf(entry), entry]));
-  const changes: SettingsApprovalChange[] = [];
-  for (const entry of after) {
-    const old = previous.get(idOf(entry));
-    if (!old) changes.push({ operation: 'add', ...describe(entry) });
-    else if (hashOf(contentOf(old)) !== hashOf(contentOf(entry))) {
-      changes.push({ operation: 'edit', ...describe(entry) });
-    }
-  }
+  const changes: SettingsApprovalChange[] = addedOrEdited(before, after, idOf, contentOf).map(
+    ({ operation, entry }) => ({ operation, ...describe(entry) })
+  );
   const kept = new Set(after.map(idOf));
   for (const entry of before) {
     if (!kept.has(idOf(entry))) changes.push({ operation: 'delete', ...describe(entry) });
@@ -90,6 +102,21 @@ interface CommandEntry {
   /** A sidebar panel with a page of its own may have none. */
   command?: string;
   projects?: string[];
+  runOn?: RunOn;
+}
+
+/**
+ * The items and panels among entries added or changed whose commands apply checks once the user
+ * applies them; a hook's never run to check, as hooks change things.
+ */
+function checkTargets(
+  kind: CommandCheckKind | undefined,
+  entries: { entry: CommandEntry }[]
+): CommandCheckTarget[] {
+  if (!kind) return [];
+  return entries
+    .filter(({ entry }) => entry.command !== undefined)
+    .map(({ entry }) => ({ kind, id: entry.id, ...(entry.runOn && { runOn: entry.runOn }) }));
 }
 
 function projectsLabel(projects: string[] | undefined): string {
@@ -108,6 +135,7 @@ function commandFile<Entry extends CommandEntry>({
   listKey,
   schema,
   outputs = [],
+  checkKind,
   describe,
 }: {
   path: string;
@@ -117,6 +145,8 @@ function commandFile<Entry extends CommandEntry>({
   schema: z.ZodType;
   /** What the entries' commands print, for `komla settings schema`. */
   outputs?: SettingsSchemaSection[];
+  /** What its entries are, when apply checks their commands once they're applied. */
+  checkKind?: CommandCheckKind;
   describe: (entry: Entry) => Omit<SettingsApprovalChange, 'operation'>;
 }): SettingsFileAdapter {
   const content = () => (existsSync(path) ? readFileSync(path, 'utf-8') : undefined);
@@ -145,16 +175,17 @@ function commandFile<Entry extends CommandEntry>({
       if (!parsed.success) return { problems: problemsOf(parsed.error) };
       // Both sides with the defaults filled in, so leaving out a default changes nothing.
       const after = (parsed.data as Record<string, unknown>)[listKey] as Entry[];
-      const changes = listChanges(
-        entries(),
-        after,
-        (entry) => entry.id,
-        (entry) => entry,
-        describe
+      const before = entries();
+      const idOf = (entry: Entry) => entry.id;
+      const changes = listChanges(before, after, idOf, (entry) => entry, describe);
+      const checks = checkTargets(
+        checkKind,
+        addedOrEdited(before, after, idOf, (entry) => entry)
       );
       return {
         next: { _version: FILE_VERSION, ...desired },
         changes,
+        ...(checks.length > 0 && { checks }),
         ...(changes.some((change) => change.operation !== 'delete') && {
           warning: COMMANDS_WARNING,
         }),
@@ -553,6 +584,26 @@ function contributionChanges(
   );
 }
 
+/** What a plugin runs before its manifest is written, and once it is, or nothing while it's off. */
+function contributionsRun(
+  { enabled, manifest }: Pick<PluginEntry, 'enabled' | 'manifest'>,
+  plugin: PluginFolder | undefined
+) {
+  return {
+    before: plugin?.state === 'on' && plugin.manifest ? contributionEntries(plugin.manifest) : [],
+    after: enabled && manifest ? contributionEntries(manifest) : [],
+  };
+}
+
+/** The items and panels among a plugin's contributions whose commands apply checks. */
+function contributionChecks(contributions: { info: PluginContributionInfo }[]) {
+  return contributions.flatMap(({ info }): CommandCheckTarget[] =>
+    info.kind !== 'hook' && info.command !== undefined
+      ? [{ kind: info.kind, id: info.id, ...(info.runOn && { runOn: info.runOn }) }]
+      : []
+  );
+}
+
 /**
  * What writing a plugin's manifest changes: the plugin itself, then what runs, from what ran before
  * to what runs once it's turned on, or nothing while it's off.
@@ -562,9 +613,7 @@ function manifestChanges(
   plugin: PluginFolder | undefined
 ): SettingsApprovalChange[] {
   const written = manifest!;
-  const before =
-    plugin?.state === 'on' && plugin.manifest ? contributionEntries(plugin.manifest) : [];
-  const after = enabled ? contributionEntries(written) : [];
+  const { before, after } = contributionsRun({ enabled, manifest }, plugin);
   const counts = [
     [written.contributes.statusItems?.length ?? 0, 'status bar item'],
     [written.contributes.hooks?.length ?? 0, 'hook'],
@@ -708,6 +757,7 @@ export function createSettingsFiles({
         const seen = new Set<string>();
         const next: PluginsNext = { enable: {}, manifests: [] };
         const changes: SettingsApprovalChange[] = [];
+        const checks: CommandCheckTarget[] = [];
         parsed.data.plugins.forEach((entry, index) => {
           const plugin = find(entry.id);
           const problem = pluginProblem(entry, plugin, {
@@ -724,6 +774,17 @@ export function createSettingsFiles({
           const current = plugin?.state !== 'invalid' ? plugin?.manifest : undefined;
           if (entry.manifest && (!current || hashOf(current) !== hashOf(entry.manifest))) {
             changes.push(...manifestChanges(entry, plugin));
+            const { before, after } = contributionsRun(entry, plugin);
+            checks.push(
+              ...contributionChecks(
+                addedOrEdited(
+                  before,
+                  after,
+                  ({ info }) => `${info.kind}:${info.id}`,
+                  ({ entry: contribution }) => contribution
+                ).map(({ entry: contribution }) => contribution)
+              )
+            );
             next.manifests.push({
               id: entry.id,
               folder: plugin?.folder ?? entry.id,
@@ -738,6 +799,9 @@ export function createSettingsFiles({
           if (!plugin || !changesPlugin(plugin.state, entry.enabled)) return;
           // The digest of the files the approval shows, so files that change after it don't run.
           next.enable[entry.id] = entry.enabled ? plugin.digest! : false;
+          if (entry.enabled) {
+            checks.push(...contributionChecks(plugin.contributions.map((info) => ({ info }))));
+          }
           for (const contribution of plugin.contributions) {
             changes.push({
               operation: entry.enabled ? 'add' : 'delete',
@@ -755,6 +819,7 @@ export function createSettingsFiles({
         return {
           next,
           changes,
+          ...(checks.length > 0 && { checks }),
           ...(changes.some(
             (change) => change.kind !== 'plugin' && change.operation !== 'delete'
           ) && {
@@ -799,6 +864,7 @@ export function createSettingsFiles({
       fileName: 'status-items.json',
       name: 'Status bar items',
       listKey: 'items',
+      checkKind: 'status-item',
       schema: statusCommandsFileSchema,
       outputs: [
         { title: 'What `command` prints', schema: commandOutputSchema },
@@ -838,6 +904,7 @@ export function createSettingsFiles({
       fileName: 'sidebar-panels.json',
       name: 'Sidebar panels',
       listKey: 'panels',
+      checkKind: 'sidebar-panel',
       schema: sidebarPanelsFileSchema,
       outputs: [{ title: 'What `command` prints', schema: pageOutputDescription }],
       describe: (panel) => {

@@ -147,6 +147,8 @@ describe('settings files', () => {
             ],
           },
         ],
+        // Its item's commands run once to check them, not its hook's, which may change things.
+        checks: [{ kind: 'status-item', id: 'github-prs.pr' }],
         warning: expect.stringContaining('A plugin stops when its files change'),
       });
       if ('problems' in prepared) throw new Error('unexpected problems');
@@ -385,6 +387,36 @@ describe('settings files', () => {
             contributions: [expect.anything()],
           }),
         ]);
+      });
+
+      it('checks only the items and panels whose commands change, and none of a plugin left off', async () => {
+        writePlugin(manifest);
+        await plugins.scan();
+        plugins.setEnabled({ 'github-prs': plugins.list()[0].digest! });
+        const contributes = {
+          statusItems: [
+            manifest.contributes.statusItems[0],
+            { id: 'ci', command: 'gh run list', runOn: 'local-per-workspace' },
+          ],
+          hooks: [{ id: 'lint', event: 'agent.done', command: 'npm run lint' }],
+          sidebarPanels: [
+            { id: 'log', title: 'Log', command: 'git log' },
+            { id: 'board', title: 'Board', page: 'panels/board.html' },
+          ],
+        };
+
+        const changed = files.plugins.prepare({
+          plugins: [{ id: 'github-prs', enabled: true, manifest: { ...manifest, contributes } }],
+        });
+        const off = files.plugins.prepare({
+          plugins: [{ id: 'github-prs', enabled: false, manifest: { ...manifest, contributes } }],
+        });
+
+        expect(changed).toHaveProperty('checks', [
+          { kind: 'status-item', id: 'github-prs.ci', runOn: 'local-per-workspace' },
+          { kind: 'sidebar-panel', id: 'github-prs.log' },
+        ]);
+        expect(off).not.toHaveProperty('checks');
       });
 
       it('makes a plugin that stays off until turned on', async () => {
@@ -710,6 +742,35 @@ describe('settings files', () => {
       });
     });
 
+    it('checks the commands of items added or changed, but never a hook', () => {
+      writeFile('status-items.json', {
+        items: [
+          { id: 'same', command: 'git status' },
+          { id: 'edited', command: 'git log' },
+          { id: 'gone', command: 'date' },
+        ],
+      });
+      writeFile('hooks.json', { hooks: [] });
+
+      const items = files['status-items'].prepare({
+        items: [
+          { id: 'same', command: 'git status', intervalSeconds: 60 },
+          { id: 'edited', command: 'git log -1' },
+          { id: 'usage', command: 'usage', runOn: 'local' },
+        ],
+      });
+      const hooks = files.hooks.prepare({
+        hooks: [{ id: 'lint', event: 'agent.done', command: 'npm run lint' }],
+      });
+
+      expect(items).toHaveProperty('checks', [
+        { kind: 'status-item', id: 'edited' },
+        { kind: 'status-item', id: 'usage', runOn: 'local' },
+      ]);
+      expect(hooks).not.toHaveProperty('checks');
+      expect(files['status-items'].prepare({ items: [] })).not.toHaveProperty('checks');
+    });
+
     it('does not warn about commands when the change only removes them', () => {
       writeFile('hooks.json', { hooks: [{ id: 'lint', event: 'agent.done', command: 'true' }] });
 
@@ -834,6 +895,19 @@ describe('settings files', () => {
       expect(files['sidebar-panels'].prepare({ panels: [pagePanel] })).not.toHaveProperty(
         'problems'
       );
+    });
+
+    it('checks the commands of panels that have one', () => {
+      const prepared = files['sidebar-panels'].prepare({
+        panels: [
+          { id: 'log', title: 'Log', command: 'git log', runOn: 'local-per-workspace' },
+          { id: 'board', title: 'Board', page: 'panels/board' },
+        ],
+      });
+
+      expect(prepared).toHaveProperty('checks', [
+        { kind: 'sidebar-panel', id: 'log', runOn: 'local-per-workspace' },
+      ]);
     });
 
     it("names a page panel's page and what its page may use, and leaves out a command it lacks", () => {

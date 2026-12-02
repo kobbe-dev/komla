@@ -33,6 +33,7 @@ import {
   runOnSchema,
   serveCommandPage,
   timeoutSecondsSchema,
+  type CommandCheckOutcome,
   type CommandRunnerDependencies,
   type ServePage,
 } from './command-items';
@@ -322,6 +323,29 @@ export class SidebarPanelsService {
     } catch (error) {
       return { error: failureMessage(error, timeoutMs) };
     }
+  }
+
+  /** Whether a workspace shows the panel, as its `projects` say. */
+  shows(workspaceId: string, id: string): boolean {
+    return this.panels.shows(workspaceId, id);
+  }
+
+  /**
+   * Runs a panel's command once for a workspace, for `komla settings apply` to say whether it
+   * fails. Undefined when there's no such panel or it can't run now.
+   */
+  check(
+    workspaceId: string,
+    id: string,
+    waitMs: number
+  ): Promise<CommandCheckOutcome<'command'>[] | undefined> {
+    return this.panels.check(
+      workspaceId,
+      id,
+      (panel) => [['command', panel.command]],
+      (panel) => this.timeoutMs(panel),
+      waitMs
+    );
   }
 
   /** Runs one of a panel's named commands, for a button on its page. */

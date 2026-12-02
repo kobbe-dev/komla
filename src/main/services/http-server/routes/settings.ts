@@ -374,7 +374,14 @@ export function handleSettingsManagementRequest(
       }
       const result = await route.propose(service, context, parsed.data, controller.signal);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: result.status, applied: result.applied, ...result.value }));
+      res.end(
+        JSON.stringify({
+          status: result.status,
+          applied: result.applied,
+          ...result.value,
+          ...(result.checks && { checks: result.checks }),
+        })
+      );
       logSettingsOutcome(service, route, context, result.status);
     } catch (error) {
       const managed = error instanceof SettingsManagementError;

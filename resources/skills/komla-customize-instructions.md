@@ -41,6 +41,15 @@ SSH host or in a VM can belong to another Komla.
 4. `komla settings apply <resource> --file <path>` waits while the user applies or cancels the
    change. Its result says `applied`, `cancelled` or `unchanged`. On `INVALID_SETTINGS`, fix what
    `error.details` names; on `STALE_VERSION`, get the settings again and redo the change.
+5. For `status-items`, `sidebar-panels` and `plugins`, Komla then runs each new or changed item's
+   and panel's commands once where they run: in a workspace on this computer and in one on each
+   connected SSH host, or once on this computer with `local` or `local-per-workspace`. `checks`
+   says how they went: each run in `runs`, with an `error` for one that failed or `stillRunning`
+   for one still going after a minute, whose result apply doesn't wait for; the SSH hosts it
+   couldn't reach in `notConnected`, where nothing ran; what couldn't run for another reason in
+   `notChecked`, with why, such as `projects` that match no workspace; and in `error` why Komla
+   couldn't check them at all. The settings are applied either way, so fix each command
+   that failed and apply again, and tell the user what wasn't checked.
 
 ## Tags, notifications and status items
 

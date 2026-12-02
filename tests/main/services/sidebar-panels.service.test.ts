@@ -128,6 +128,27 @@ describe('parseSidebarPanelsFile', () => {
 });
 
 describe('SidebarPanelsService', () => {
+  it("checks a panel by running its command once with its timeout, but not its page's buttons", async () => {
+    const run = vi.fn(async () => {
+      throw new WorkspaceCommandError('timed out', true);
+    });
+    const service = createService(
+      {
+        panels: [
+          { id: 'log', title: 'Log', command: 'git log', commands: { push: 'git push' } },
+          { id: 'board', title: 'Board', page: 'panels/board' },
+        ],
+      },
+      { run }
+    );
+
+    await expect(service.check('ws-1', 'log', 60_000)).resolves.toEqual([
+      { command: 'command', error: expect.stringContaining('30') },
+    ]);
+    expect(run).toHaveBeenCalledTimes(1);
+    await expect(service.check('ws-1', 'board', 60_000)).resolves.toEqual([]);
+  });
+
   it("lists the panels for a workspace's project, and the file's problem", async () => {
     const service = createService({
       panels: [

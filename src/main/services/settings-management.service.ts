@@ -37,6 +37,7 @@ import {
 } from './settings-approval-changes';
 
 import type { WorkspaceSetupState } from './project.service';
+import type { CommandChecks, CommandCheckTarget } from './settings-command-checks';
 import type { DesiredWorkspaceEnvironment } from '../../shared/lib/agent-environment';
 import type {
   Action,
@@ -171,6 +172,8 @@ export interface SettingsProposalResult<T> {
   status: 'unchanged' | 'cancelled' | 'applied';
   applied: boolean;
   value?: T;
+  /** How the commands of the items and panels applied went, run once where Komla runs them. */
+  checks?: CommandChecks;
 }
 
 /** A settings file an agent reads and changes whole with `komla settings`. */
@@ -194,6 +197,8 @@ export interface SettingsFileAdapter {
          * tells the user it changed.
          */
         withoutApproval?: { notice: string };
+        /** The items and panels added or changed, whose commands apply runs once written. */
+        checks?: CommandCheckTarget[];
       }
     | { problems: string[] };
   write(next: unknown): void | Promise<void>;
@@ -296,6 +301,8 @@ interface Dependencies {
   };
   approve(request: SettingsApprovalRequest, signal?: AbortSignal): Promise<boolean>;
   feedback(message: string, workspace?: Workspace, tone?: 'error' | 'info'): void;
+  /** Runs commands just applied once each, where Komla runs them, for apply to say how they went. */
+  checkCommands?(targets: CommandCheckTarget[]): Promise<CommandChecks>;
   generateId?: () => string;
 }
 
@@ -1408,6 +1415,7 @@ export class SettingsManagementService {
       );
     }
     if (prepared.changes.length === 0) return { status: 'unchanged', applied: false };
+    let value: Record<string, unknown>;
     this.acquire(resource);
     try {
       const approved =
@@ -1431,10 +1439,21 @@ export class SettingsManagementService {
       if (prepared.withoutApproval) {
         this.deps.feedback(prepared.withoutApproval.notice, this.findWorkspace(context), 'info');
       }
-      return { status: 'applied', applied: true, value: file.read() };
+      value = file.read();
     } finally {
       this.pending.delete(resource);
     }
+    // Once another apply may start, as the commands may take a while; they were applied, so
+    // checking them can't fail the apply.
+    const checks =
+      prepared.checks && this.deps.checkCommands && !signal?.aborted
+        ? await this.deps.checkCommands(prepared.checks).catch((error: unknown): CommandChecks => ({
+            failed: 0,
+            runs: [],
+            error: `Komla couldn't run them: ${error instanceof Error ? error.message : String(error)}`,
+          }))
+        : undefined;
+    return { status: 'applied', applied: true, value, ...(checks && { checks }) };
   }
 
   private requireWorkspaceSetupSupported(project: Project): void {

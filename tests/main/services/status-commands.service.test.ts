@@ -360,6 +360,78 @@ describe('parseCommandPageOutput', () => {
 });
 
 describe('StatusCommandsService', () => {
+  it('checks an item by running its command and popover command once, but not its buttons', async () => {
+    const run = vi.fn(async (_workspace: Workspace, command: string) => {
+      if (command === 'gh pr view --json body') {
+        throw new WorkspaceCommandError('sh: 1: gh: not found');
+      }
+      return 'ok';
+    });
+    const service = createService(
+      {
+        items: [
+          {
+            id: 'pr',
+            command: 'gh pr view',
+            popoverCommand: 'gh pr view --json body',
+            commands: { merge: 'gh pr merge' },
+            timeoutSeconds: 5,
+          },
+          { id: 'web-only', command: 'date', projects: ['web'] },
+        ],
+      },
+      { run }
+    );
+
+    await expect(service.check('ws-1', 'pr', 60_000)).resolves.toEqual([
+      { command: 'command' },
+      { command: 'popoverCommand', error: 'sh: 1: gh: not found' },
+    ]);
+    expect(run.mock.calls.map(([, command, timeoutMs]) => [command, timeoutMs])).toEqual([
+      ['gh pr view', 5000],
+      ['gh pr view --json body', 5000],
+    ]);
+    expect(service.shows('ws-1', 'pr')).toBe(true);
+    expect(service.shows('ws-1', 'web-only')).toBe(false);
+    await expect(service.check('ws-1', 'missing', 60_000)).resolves.toBeUndefined();
+  });
+
+  it('stops waiting for a command after a while, keeping what the others gave', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn((_workspace: Workspace, command: string) =>
+        command === 'slow' ? new Promise<string>(() => {}) : Promise.resolve('ok')
+      );
+      const service = createService(
+        {
+          items: [{ id: 'pr', command: 'gh pr view', popoverCommand: 'slow', timeoutSeconds: 300 }],
+        },
+        { run }
+      );
+
+      const checked = service.check('ws-1', 'pr', 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      await expect(checked).resolves.toEqual([
+        { command: 'command' },
+        { command: 'popoverCommand', stillRunning: true },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't check an item while its workspace can't run commands", async () => {
+    const service = createService(
+      { items: [{ id: 'tests', command: 'npm test' }] },
+      {
+        canRun: () => false,
+      }
+    );
+
+    await expect(service.check('ws-1', 'tests', 60_000)).resolves.toBeUndefined();
+  });
+
   it("lists the items for a workspace's project, with the file's problem", () => {
     const service = createService({
       items: [

@@ -497,6 +497,19 @@ app, restores and shows the resolved workspace window, and focuses it when dispa
 The input is the complete desired state for that resource. JSON CLI output uses stable domain
 results and errors rather than MCP response envelopes.
 
+Once the user applies `status-items`, `sidebar-panels` or `plugins`, Komla runs each new or
+changed item's `command` and `popoverCommand` and panel's `command` once where it will run them:
+on this computer once for `local`, for one workspace for `local-per-workspace`, and otherwise in
+one workspace on this computer and one on each connected SSH host, among those that show it. It
+never runs buttons or hooks, which may change things, nor anything before the user approves it,
+and it logs in to no host. The result's `checks` lists each run under `runs`, with `ranOn`,
+`workspace`, and an `error` for one that failed, which `failed` counts, or `stillRunning` for one
+apply stopped waiting for after 60 seconds, which runs on to its own timeout unreported.
+`notConnected` names the SSH hosts that weren't connected, where nothing ran; `notChecked` the
+items and panels that couldn't run for another reason, such as no workspace showing them, with
+why; and `error` why Komla couldn't check them at all. A failed check leaves the settings applied and the exit status 0, so
+the agent fixes the command and applies again.
+
 `plugins` lists the folders in `~/.komla/plugins/` with a `komla-plugin.json`, each with its
 `state` (`on`, `off` or `changed`) and the status bar items and hooks it adds, and under `invalid`
 the ones Komla can't read, with why, so each id is listed once. Apply takes

@@ -177,6 +177,10 @@ vi.mock('../../../src/main/services/settings-files', () => ({
   }),
 }));
 vi.mock('../../../src/main/services/shortcuts.service', () => ({ shortcutsService: {} }));
+const mockCheckCommands = vi.fn();
+vi.mock('../../../src/main/services/settings-command-checks', () => ({
+  checkCommands: mockCheckCommands,
+}));
 
 const mockSshHostService = {
   list: vi.fn((): unknown[] => []),
@@ -448,9 +452,8 @@ describe('HttpServerService', () => {
 
     const mod = await import('../../../src/main/services/http-server.service');
     httpServerService = mod.httpServerService;
-    ({ settingsApprovalService } = await import(
-      '../../../src/main/services/settings-approval.service'
-    ));
+    ({ settingsApprovalService } =
+      await import('../../../src/main/services/settings-approval.service'));
   });
 
   afterEach(async () => {
@@ -793,10 +796,7 @@ describe('HttpServerService', () => {
       });
       httpServerService.start();
 
-      const { res } = await sendRequest(
-        'GET',
-        '/terminals/terminal-1/settings/workspace-setup'
-      );
+      const { res } = await sendRequest('GET', '/terminals/terminal-1/settings/workspace-setup');
 
       expect(parseJsonResponse(res)).toMatchObject({
         setupCapabilities: {
@@ -1003,6 +1003,42 @@ describe('HttpServerService', () => {
       await vi.waitFor(() => expect(pending.res.end).toHaveBeenCalled());
       expect(mockSettingsFile.write).toHaveBeenCalledWith(desired);
       expect(parseJsonResponse(pending.res)).toMatchObject({ status: 'applied', applied: true });
+    });
+
+    it('answers an apply with how the commands it applied ran', async () => {
+      const window = createMockBrowserWindow();
+      vi.mocked(electronMock.BrowserWindow.getAllWindows).mockReturnValue([window]);
+      mockWindowService.getWindowId.mockReturnValue('window-1');
+      httpServerService.start();
+      const desired = { items: [{ id: 'tests', command: 'npm test' }] };
+      const checks = {
+        failed: 1,
+        runs: [
+          {
+            kind: 'status-item',
+            id: 'tests',
+            command: 'command',
+            ranOn: 'devbox',
+            error: 'sh: 1: npm: not found',
+          },
+        ],
+      };
+      mockCheckCommands.mockResolvedValueOnce(checks);
+      mockSettingsFile.prepare.mockReturnValueOnce({
+        next: desired,
+        changes: [{ operation: 'add', kind: 'status-item', title: 'tests', details: [] }],
+        checks: [{ kind: 'status-item', id: 'tests' }],
+      });
+      const pending = await sendRequest('PUT', '/settings/status-items', JSON.stringify(desired), {
+        'content-type': 'application/json',
+      });
+      const prompt = window.webContents.send.mock.calls.find(
+        ([channel]) => channel === IPC.SETTINGS_APPROVAL_REQUESTED
+      )?.[1] as { id: string };
+
+      settingsApprovalService.resolve(prompt.id, 'apply', window.webContents.id);
+      await vi.waitFor(() => expect(pending.res.end).toHaveBeenCalled());
+      expect(parseJsonResponse(pending.res)).toMatchObject({ status: 'applied', checks });
     });
 
     it("serves a settings file's format, and names the guide for a resource without one", async () => {
@@ -2720,7 +2756,9 @@ describe('HttpServerService', () => {
         hook.mockResolvedValueOnce('ignored');
         const copy = await copied(seen);
 
-        expect(copy.res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+        expect(copy.res.writeHead).toHaveBeenCalledWith(200, {
+          'Content-Type': 'application/json',
+        });
         expect(hook).toHaveBeenCalledWith(
           expect.objectContaining({ terminalId: 'term-1' }),
           expect.objectContaining({ kind: 'seen', hookInput: { seen_delivery_id: 'd1' } })

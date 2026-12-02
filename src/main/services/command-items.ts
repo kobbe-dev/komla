@@ -285,6 +285,15 @@ export function commandRunnerDependencies(maxOutput: number): CommandRunnerDepen
 
 export type RunCommand = (command: string, timeoutMs: number) => Promise<string>;
 
+/** How a command `komla settings apply` checked went: worked, failed, or still running. */
+export interface CommandCheckOutcome<Name extends string = string> {
+  command: Name;
+  /** Why it failed: the last line of its errors, or that it timed out. */
+  error?: string;
+  /** Still running when apply stopped waiting, as one with a long timeout may be. */
+  stillRunning?: true;
+}
+
 /**
  * The entries of one settings file, such as status-items.json, with those the plugins that run add
  * after them, and where their commands run. The file's entries win on an id.
@@ -419,6 +428,52 @@ export class CommandEntries<Entry extends CommandEntry> {
       plugin,
     ]);
     return { ...own, ...plugins };
+  }
+
+  /** Whether the workspace shows the entry, as its `projects` say. */
+  shows(workspaceId: string, id: string): boolean {
+    return this.forWorkspace(workspaceId).some((entry) => entry.id === id);
+  }
+
+  /**
+   * Runs an entry's commands once for a workspace, as `komla settings apply` checks a new one, and
+   * says why each that failed did. A command still running after `waitMs` goes on to its own
+   * timeout, unwaited for. Undefined when there's no such entry or it can't run now.
+   */
+  async check<Name extends string>(
+    workspaceId: string,
+    id: string,
+    commandsOf: (entry: Entry) => [Name, string | undefined][],
+    timeoutMs: number | ((entry: Entry) => number),
+    waitMs: number
+  ): Promise<CommandCheckOutcome<Name>[] | undefined> {
+    const entry = this.find(id);
+    const run = entry && this.runner(workspaceId, entry);
+    if (!entry || !run) return undefined;
+    const timeout = typeof timeoutMs === 'number' ? timeoutMs : timeoutMs(entry);
+    const commands = commandsOf(entry).filter(
+      (pair): pair is [Name, string] => pair[1] !== undefined
+    );
+    return Promise.all(
+      commands.map(async ([name, command]): Promise<CommandCheckOutcome<Name>> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const waited = new Promise<CommandCheckOutcome<Name>>((resolve) => {
+          timer = setTimeout(() => resolve({ command: name, stillRunning: true }), waitMs);
+        });
+        const ran = run(command, timeout).then(
+          (): CommandCheckOutcome<Name> => ({ command: name }),
+          (error: unknown): CommandCheckOutcome<Name> => ({
+            command: name,
+            error: failureMessage(error, timeout),
+          })
+        );
+        try {
+          return await Promise.race([ran, waited]);
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
   }
 
   /** Runs one of an entry's named commands, for a button on its page. */

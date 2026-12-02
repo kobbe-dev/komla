@@ -8,6 +8,10 @@ import {
 } from '../../../src/main/services/settings-management.service';
 import { themeChoice, themeMode } from '../../../src/shared/lib/appearance';
 
+import type {
+  CommandChecks,
+  CommandCheckTarget,
+} from '../../../src/main/services/settings-command-checks';
 import type { DesiredWorkspaceEnvironment } from '../../../src/shared/lib/agent-environment';
 import type { Automation, AutomationTarget } from '../../../src/shared/types/automation';
 import type { SshHostCapabilities } from '../../../src/shared/types/ssh';
@@ -87,6 +91,10 @@ function fixture() {
   });
   const approve = vi.fn().mockResolvedValue(true);
   const feedback = vi.fn();
+  const checkCommands = vi.fn(async (_targets: CommandCheckTarget[]): Promise<CommandChecks> => ({
+    failed: 0,
+    runs: [],
+  }));
   let hooksRevision = 1;
   let hooks: Record<string, unknown> = { _version: 1, hooks: [] };
   const hooksFile = {
@@ -267,12 +275,14 @@ function fixture() {
     automations: automationDeps,
     approve,
     feedback,
+    checkCommands,
     generateId: () => 'generated-id',
   });
   return {
     service,
     approve,
     feedback,
+    checkCommands,
     setAppearance,
     setTheme: (next: ThemeConfig) => {
       theme = next;
@@ -1178,6 +1188,74 @@ describe('SettingsManagementService', () => {
       );
       expect(hooksFile.write).toHaveBeenCalledWith(desired);
       expect(result).toEqual({ status: 'applied', applied: true, value: desired });
+    });
+
+    describe('with items whose commands apply checks', () => {
+      const checks: CommandChecks = {
+        failed: 1,
+        runs: [
+          {
+            kind: 'status-item',
+            id: 'tests',
+            command: 'command',
+            ranOn: 'devbox',
+            workspace: 'api',
+            error: 'sh: 1: jq: not found',
+          },
+        ],
+        notConnected: ['buildbox'],
+      };
+      const prepareWithChecks = (hooksFile: ReturnType<typeof fixture>['hooksFile']) =>
+        hooksFile.prepare.mockReturnValueOnce({
+          next: desired,
+          changes: [{ operation: 'add', kind: 'status-item', title: 'tests', details: [] }],
+          checks: [{ kind: 'status-item', id: 'tests' }],
+        });
+
+      it('runs them once written, and says how they went, failing or not', async () => {
+        const { service, hooksFile, checkCommands } = fixture();
+        prepareWithChecks(hooksFile);
+        checkCommands.mockImplementationOnce(async () => {
+          expect(hooksFile.write).toHaveBeenCalled();
+          return checks;
+        });
+
+        await expect(service.proposeSettingsFile({}, 'status-items', desired)).resolves.toEqual({
+          status: 'applied',
+          applied: true,
+          value: desired,
+          checks,
+        });
+        expect(checkCommands).toHaveBeenCalledWith([{ kind: 'status-item', id: 'tests' }]);
+      });
+
+      it('runs nothing the user cancelled', async () => {
+        const { service, approve, hooksFile, checkCommands } = fixture();
+        prepareWithChecks(hooksFile);
+        approve.mockResolvedValueOnce(false);
+
+        await service.proposeSettingsFile({}, 'status-items', desired);
+
+        expect(checkCommands).not.toHaveBeenCalled();
+      });
+
+      it('lets another apply start while they run, and stays applied if checking fails', async () => {
+        const { service, hooksFile, checkCommands } = fixture();
+        prepareWithChecks(hooksFile);
+        let other: Promise<unknown> | undefined;
+        checkCommands.mockImplementationOnce(async () => {
+          other = service.proposeSettingsFile({}, 'status-items', desired);
+          throw new Error('host went away');
+        });
+
+        await expect(service.proposeSettingsFile({}, 'status-items', desired)).resolves.toEqual({
+          status: 'applied',
+          applied: true,
+          value: desired,
+          checks: { failed: 0, runs: [], error: "Komla couldn't run them: host went away" },
+        });
+        await expect(other).resolves.toMatchObject({ status: 'applied' });
+      });
     });
 
     it('writes nothing when the user cancels', async () => {

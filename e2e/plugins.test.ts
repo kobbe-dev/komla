@@ -47,6 +47,16 @@ async function readServerPort(): Promise<number> {
   throw new Error('HTTP server port file never appeared');
 }
 
+async function createWorkspace(window: Page, branch: string): Promise<void> {
+  await window.getByRole('button', { name: 'New Workspace' }).first().click({ timeout: 15_000 });
+  const dialog = window.getByRole('dialog', { name: 'Create Workspace' });
+  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
+  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
+  await expect
+    .poll(async () => window.evaluate(async () => (await window.api.getWorkspaces()).length))
+    .toBe(1);
+}
+
 async function openIntegrations(window: Page): Promise<void> {
   // Settings loads lazily on first open; re-dispatch until it renders.
   await expect(async () => {
@@ -66,15 +76,7 @@ test.describe('Plugins', () => {
   test('runs a plugin once turned on, and stops it when its files change', async ({
     appWindow,
   }) => {
-    await appWindow.getByRole('button', { name: 'New Workspace' }).first().click({
-      timeout: 15_000,
-    });
-    const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-    await dialog.locator('input[placeholder$="swift-fox"]').fill('plugins/hello');
-    await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-    await expect
-      .poll(async () => appWindow.evaluate(async () => (await window.api.getWorkspaces()).length))
-      .toBe(1);
+    await createWorkspace(appWindow, 'plugins/hello');
 
     await openIntegrations(appWindow);
     const toggle = appWindow.getByRole('switch', { name: 'Turn on Hello' });
@@ -198,15 +200,17 @@ test.describe('Plugins', () => {
   });
 
   test('makes a plugin from a manifest, as an agent on an SSH host does', async ({ appWindow }) => {
-    await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // A workspace to show the plugin's items, which apply then checks.
+    await createWorkspace(appWindow, 'plugins/usage');
     const port = await readServerPort();
     const manifest = {
       id: 'usage',
       name: 'Usage',
       contributes: {
-        statusItems: [{ id: 'today', command: 'echo "12 runs today"', runOn: 'local' }],
+        statusItems: [
+          { id: 'today', command: 'echo "12 runs today"', runOn: 'local' },
+          { id: 'quota', command: 'komla-e2e-missing-tool --quota', runOn: 'local' },
+        ],
       },
     };
     // What `komla settings apply plugins` sends, from any computer.
@@ -224,10 +228,25 @@ test.describe('Plugins', () => {
     }
     await dialog.getByRole('button', { name: 'Apply changes' }).click();
 
-    expect(await applied).toMatchObject({
+    const result = await applied;
+    expect(result).toMatchObject({
       status: 'applied',
       plugins: expect.arrayContaining([
         expect.objectContaining({ id: 'usage', enabled: true, state: 'on' }),
+      ]),
+    });
+    // Each new item's command ran once where it runs, and the one that can't work says why.
+    expect(result.checks).toEqual({
+      failed: 1,
+      runs: expect.arrayContaining([
+        { kind: 'status-item', id: 'usage.today', command: 'command', ranOn: 'this computer' },
+        {
+          kind: 'status-item',
+          id: 'usage.quota',
+          command: 'command',
+          ranOn: 'this computer',
+          error: expect.stringContaining('komla-e2e-missing-tool'),
+        },
       ]),
     });
     expect(
