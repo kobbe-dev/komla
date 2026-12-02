@@ -51,13 +51,14 @@ const test = base.extend({
     seedDefaultProject({ branchPrefix: 'pr/' });
     fs.mkdirSync(FAKE_GH_DIR, { recursive: true });
     fs.writeFileSync(path.join(FAKE_GH_DIR, 'gh'), FAKE_GH, { mode: 0o755 });
-    // A zsh login shell would otherwise read the user's dotfiles, which can put the real gh first.
-    // /etc/zprofile still runs path_helper, which moves /etc/paths.d entries such as Homebrew's
-    // bin ahead of the PATH given here, so put the fake gh first again after it.
-    fs.writeFileSync(
-      path.join(FAKE_GH_DIR, '.zprofile'),
-      `export PATH='${FAKE_GH_DIR}'${path.delimiter}"$PATH"\n`
-    );
+    // A login shell would otherwise read the user's dotfiles, which can put the real gh first,
+    // and the system's run first: macOS's /etc/zprofile runs path_helper, which moves /etc/paths.d
+    // entries such as Homebrew's bin ahead of the PATH given here, and Debian's /etc/profile sets
+    // PATH outright. So put the fake gh first again after them: zsh reads .zprofile from ZDOTDIR,
+    // bash and sh read .profile from HOME.
+    const fakeGhFirst = `export PATH='${FAKE_GH_DIR}'${path.delimiter}"$PATH"\n`;
+    fs.writeFileSync(path.join(FAKE_GH_DIR, '.zprofile'), fakeGhFirst);
+    fs.writeFileSync(path.join(FAKE_GH_DIR, '.profile'), fakeGhFirst);
     await provide();
   },
 });
@@ -67,6 +68,7 @@ test.use({
     ...E2E_GIT_IDENTITY_ENV,
     PATH: `${FAKE_GH_DIR}${path.delimiter}${process.env.PATH ?? ''}`,
     ZDOTDIR: FAKE_GH_DIR,
+    HOME: FAKE_GH_DIR,
   },
 });
 
