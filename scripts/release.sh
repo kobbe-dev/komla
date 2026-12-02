@@ -185,6 +185,18 @@ validate_windows_signing() {
     || die "jsign not found — install with: brew install jsign (or set JSIGN)"
   command -v osslsigncode >/dev/null 2>&1 \
     || die "osslsigncode not found — install with: brew install osslsigncode"
+  # Azure Artifact Signing: without a token in WIN_SIGN_STOREPASS, the sign hook asks
+  # the Azure CLI for one, so check now that it can rather than halfway through a build.
+  # Only the build phase signs, so a run resumed after it needs no token.
+  if [[ "$(tr '[:lower:]' '[:upper:]' <<<"$WIN_SIGN_STORETYPE")" == "TRUSTEDSIGNING" \
+    && -z "${WIN_SIGN_STOREPASS:-}" ]] \
+    && { [[ -z "$RESUME_FROM" ]] || should_run_phase "build"; }; then
+    command -v "${AZ:-az}" >/dev/null 2>&1 \
+      || die "Azure CLI not found — install with: brew install azure-cli (or set AZ)"
+    "${AZ:-az}" account get-access-token --resource https://codesigning.azure.net \
+      --query expiresOn --output tsv >/dev/null 2>&1 \
+      || die "No Azure Artifact Signing token — run: az login"
+  fi
   success "Windows signing configured (${WIN_SIGN_STORETYPE}), jsign and osslsigncode found"
 }
 
@@ -1238,22 +1250,8 @@ verify_windows_signatures() {
 }
 
 phase_package() {
-  # Zip Windows installers for manual download (prevents browser SmartScreen warnings)
   if should_build "windows"; then
     verify_windows_signatures
-    info "Zipping Windows installers for manual download..."
-    for arch in x64 arm64; do
-      if should_build_arch "$arch"; then
-        exe="$DIST_DIR/komla-${VERSION}-${arch}-setup.exe"
-        zipfile="$DIST_DIR/komla-${VERSION}-${arch}-setup.zip"
-        if [[ -f "$exe" ]]; then
-          rm -f "$zipfile"
-          zip -j "$zipfile" "$exe"
-          echo "  created $(basename "$zipfile")"
-        fi
-      fi
-    done
-    success "Windows ZIP archives created"
   fi
 
   # Generate checksums
@@ -1290,12 +1288,10 @@ phase_upload() {
     if should_build_arch "x64"; then
       upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.exe"            "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.exe"
       upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.exe.blockmap"   "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.exe.blockmap"
-      upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.zip"            "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.zip"
     fi
     if should_build_arch "arm64"; then
       upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.exe"          "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.exe"
       upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.exe.blockmap" "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.exe.blockmap"
-      upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.zip"          "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.zip"
     fi
   fi
 
@@ -2047,9 +2043,9 @@ case "$SUBCOMMAND" in
     fi
     if should_build "windows"; then
       win_files=()
-      should_build_arch "x64" && win_files+=("komla-${VERSION}-x64-setup.zip")
-      should_build_arch "arm64" && win_files+=("komla-${VERSION}-arm64-setup.zip")
-      echo "      - Windows: ${win_files[*]} (+ .exe for auto-updater)"
+      should_build_arch "x64" && win_files+=("komla-${VERSION}-x64-setup.exe")
+      should_build_arch "arm64" && win_files+=("komla-${VERSION}-arm64-setup.exe")
+      echo "      - Windows: ${win_files[*]}"
     fi
     if should_build "linux"; then
       linux_files=()

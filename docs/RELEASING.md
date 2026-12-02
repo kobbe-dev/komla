@@ -94,7 +94,7 @@ Use `--no-rollback` to disable for manual recovery.
 
 ## What the Script Does
 
-1. **Preflight** — Validates prerequisites: wrangler and the ripgrep binary always; cargo-xwin when building; notarization creds when notarizing; docker whenever building (the bundled Linux companions build in Docker for every platform; colima is started if Docker isn't running); wine when Windows is targeted, plus jsign and osslsigncode when [Windows signing](#windows-code-signing) is configured (a warning when it is not); a running Docker when running the integration tests
+1. **Preflight** — Validates prerequisites: wrangler and the ripgrep binary always; cargo-xwin when building; notarization creds when notarizing; docker whenever building (the bundled Linux companions build in Docker for every platform; colima is started if Docker isn't running); wine when Windows is targeted, plus jsign and osslsigncode when [Windows signing](#windows-code-signing) is configured (a warning when it is not), and a signed-in Azure CLI for Azure Artifact Signing; a running Docker when running the integration tests
 2. **Version** — Bumps version, commits, and tags `v{version}`
 3. **Test** — Requires the commit's newest CI run that wasn't cancelled to have passed, waiting for it when it is still in progress. Preflight checks this too, so a red or unpushed commit stops the release before the version commit, and a release may wait there for a whole CI run. A dry run checks it too, but only warns about a run in progress. CI runs `npm test` on macOS, Linux and Windows. The version commit only bumps `package.json`, so its parent's run counts. With `--local-tests`, runs `npm test` here instead.
 4. **E2E** — Runs `npm run test:e2e` (Playwright) with `KOMLA_E2E_HIDE_WINDOWS=1`, so the app's windows open transparent, click-through and unfocusable (on Linux only unfocused and click-through). Skip with `--skip-e2e`.
@@ -105,7 +105,7 @@ Use `--no-rollback` to disable for manual recovery.
    - Windows (x64 + arm64) — via Wine, code-signed when configured
    - Linux (x64 + arm64) — via Docker
 8. **Notarize** — Submits macOS apps to Apple via `xcrun notarytool`, staples tickets, regenerates ZIPs/blockmaps from stapled apps, patches manifest hashes. Skipped for staging builds.
-9. **Package** — Verifies Windows signatures (when signing is configured), creates Windows ZIP wrappers and SHA256 checksums
+9. **Package** — Verifies Windows signatures (when signing is configured) and creates SHA256 checksums
 10. **Smoke test** — Loads every native module from the macOS arm64 build and starts a terminal with it (`scripts/check-packaged-native-modules.cjs`), then launches the app briefly to verify startup
     - **Production releases pause here.** The script prints a resume command and exits cleanly so you can manually verify the build before publishing. Staging releases skip the pause.
 11. **Upload** — Uploads artifacts to Cloudflare R2 with retry
@@ -150,16 +150,35 @@ Optional. Without `WIN_SIGN_STORETYPE`, Windows builds are unsigned and prefligh
 
 **What gets signed:** every PE file in the package that has no signature yet: `Komla.exe`, both bundled `komla.exe` CLIs (copied to `~/.komla/bin/komla.exe` at launch), Electron's DLLs, the node-pty, @parcel/watcher, ripgrep and sherpa-onnx binaries (Windows x64 only, as sherpa-onnx publishes no arm64 build), `elevate.exe`, the uninstaller and the setup `.exe`. Third-party binaries are signed too because Smart App Control checks every executable and DLL it loads. Files that already carry a vendor signature (Microsoft's `d3dcompiler_47.dll`, `dxil.dll`, and ConPTY's `OpenConsole.exe` and `conpty.dll`) keep it. The NSIS plugin DLLs inside the installer stay unsigned, because electron-builder does not pass them to the hook. A release signs a few dozen files, which matters for providers that meter signatures.
 
-| Variable             | Purpose                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `WIN_SIGN_STORETYPE` | jsign `--storetype`, which turns signing on: `PKCS12`, `PKCS11`, `ESIGNER`, `DIGICERTONE`, ...                     |
-| `WIN_SIGN_KEYSTORE`  | jsign `--keystore`: keystore file, PKCS#11 config or service endpoint, depending on the store type                 |
-| `WIN_SIGN_STOREPASS` | jsign `--storepass` (secret). Passed as `env:WIN_SIGN_STOREPASS`, so it never appears on a command line            |
-| `WIN_SIGN_KEYPASS`   | jsign `--keypass` (secret), e.g. the eSigner TOTP secret. Passed the same way                                      |
-| `WIN_SIGN_ALIAS`     | jsign `--alias`                                                                                                    |
-| `WIN_SIGN_CERTFILE`  | jsign `--certfile`, for stores that hold only the key                                                              |
-| `WIN_SIGN_TSA_URL`   | RFC 3161 timestamp servers, comma separated (default `http://timestamp.digicert.com,http://timestamp.sectigo.com`) |
-| `JSIGN`              | jsign executable (default `jsign` on `PATH`)                                                                       |
+| Variable             | Purpose                                                                                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WIN_SIGN_STORETYPE` | jsign `--storetype`, which turns signing on: `TRUSTEDSIGNING`, `PKCS12`, `PKCS11`, `ESIGNER`, ...                                                                                  |
+| `WIN_SIGN_KEYSTORE`  | jsign `--keystore`: keystore file, PKCS#11 config or service endpoint, depending on the store type                                                                                 |
+| `WIN_SIGN_STOREPASS` | jsign `--storepass` (secret). Passed as `env:WIN_SIGN_STOREPASS`, so it never appears on a command line                                                                            |
+| `WIN_SIGN_KEYPASS`   | jsign `--keypass` (secret), e.g. the eSigner TOTP secret. Passed the same way                                                                                                      |
+| `WIN_SIGN_ALIAS`     | jsign `--alias`                                                                                                                                                                    |
+| `WIN_SIGN_CERTFILE`  | jsign `--certfile`, for stores that hold only the key                                                                                                                              |
+| `WIN_SIGN_TSA_URL`   | RFC 3161 timestamp servers, comma separated (default `http://timestamp.acs.microsoft.com` for `TRUSTEDSIGNING`, else `http://timestamp.digicert.com,http://timestamp.sectigo.com`) |
+| `JSIGN`              | jsign executable (default `jsign` on `PATH`)                                                                                                                                       |
+| `AZ`                 | Azure CLI executable for Artifact Signing tokens (default `az` on `PATH`)                                                                                                          |
+
+### Azure Artifact Signing
+
+Official releases sign with Azure Artifact Signing (formerly Trusted Signing), jsign's `TRUSTEDSIGNING` store type. Its certificates are issued to the validated identity and last three days, so every signature is timestamped by Microsoft's server, `http://timestamp.acs.microsoft.com`, which is the default for this store type. Microsoft meters signatures per month; a release signs a few dozen files.
+
+Setup, once: in the Azure portal, the Artifact Signing account needs a Public Trust certificate profile on the validated identity, and your account needs the **Artifact Signing Certificate Profile Signer** role on it. Then `brew install azure-cli jsign osslsigncode` and `az login`, and in `.env`:
+
+```bash
+WIN_SIGN_STORETYPE=TRUSTEDSIGNING
+WIN_SIGN_KEYSTORE=<region>.codesigning.azure.net   # the account's endpoint, e.g. neu or weu
+WIN_SIGN_ALIAS=<account name>/<certificate profile name>
+```
+
+With `WIN_SIGN_STOREPASS` unset, the sign hook gets an access token from `az account get-access-token` and reuses it until ten minutes before it expires; preflight fails early when the Azure CLI is not signed in. Setting `WIN_SIGN_STOREPASS` to a token skips the Azure CLI. Releases sign from macOS; the hook does not find `az.cmd` on a Windows host.
+
+The certificate's subject is the organization name on the validated identity. A renamed company needs a new identity validation and a certificate profile on it; then change `WIN_SIGN_ALIAS`.
+
+### Other providers
 
 jsign's documentation lists what each store type expects. For example, SSL.com eSigner in `.env`:
 
@@ -224,18 +243,16 @@ bash scripts/build-windows.sh
 
 All artifacts are uploaded under the `latest/` prefix with versioned filenames. The auto-updater manifests reference these versioned names. The cleanup phase keeps the newest 20 versions (binaries are served with immutable cache headers).
 
-| Platform            | R2 key                               |
-| ------------------- | ------------------------------------ |
-| macOS arm64         | `latest/komla-{ver}-arm64.zip`       |
-| macOS x64           | `latest/komla-{ver}-x64.zip`         |
-| macOS arm64 DMG     | `latest/komla-{ver}-arm64.dmg`       |
-| macOS x64 DMG       | `latest/komla-{ver}-x64.dmg`         |
-| Windows x64         | `latest/komla-{ver}-x64-setup.exe`   |
-| Windows arm64       | `latest/komla-{ver}-arm64-setup.exe` |
-| Windows x64 (ZIP)   | `latest/komla-{ver}-x64-setup.zip`   |
-| Windows arm64 (ZIP) | `latest/komla-{ver}-arm64-setup.zip` |
-| Linux x64           | `latest/komla-{ver}-x86_64.AppImage` |
-| Linux arm64         | `latest/komla-{ver}-arm64.AppImage`  |
+| Platform        | R2 key                               |
+| --------------- | ------------------------------------ |
+| macOS arm64     | `latest/komla-{ver}-arm64.zip`       |
+| macOS x64       | `latest/komla-{ver}-x64.zip`         |
+| macOS arm64 DMG | `latest/komla-{ver}-arm64.dmg`       |
+| macOS x64 DMG   | `latest/komla-{ver}-x64.dmg`         |
+| Windows x64     | `latest/komla-{ver}-x64-setup.exe`   |
+| Windows arm64   | `latest/komla-{ver}-arm64-setup.exe` |
+| Linux x64       | `latest/komla-{ver}-x86_64.AppImage` |
+| Linux arm64     | `latest/komla-{ver}-arm64.AppImage`  |
 
 Blockmaps (`.blockmap`) are also uploaded for delta updates. Manifests: `latest-mac.yml` (macOS), `latest.yml` (Windows), `latest-arm64.yml` (Windows arm64), `latest-linux.yml` (Linux x64), `latest-linux-arm64.yml` (Linux arm64), plus `SHA256SUMS`.
 

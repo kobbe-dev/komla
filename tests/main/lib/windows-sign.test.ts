@@ -114,6 +114,147 @@ describe('Windows signing hook', () => {
     expect(await jsignCalls()).toBe('');
   });
 
+  describe('Azure Artifact Signing', () => {
+    let azRecord: string;
+
+    beforeEach(async () => {
+      azRecord = join(directory, 'az-calls.txt');
+      const az = join(directory, 'az');
+      await writeFile(
+        az,
+        [
+          '#!/bin/sh',
+          `printf '%s\\n' "$*" >> '${azRecord}'`,
+          `if [ -n "$AZ_STUB_FAIL" ]; then echo 'Please run az login' >&2; exit 1; fi`,
+          'if [ -n "$AZ_STUB_EMPTY" ]; then exit 0; fi',
+          'expires=$(( $(date +%s) + ${AZ_STUB_EXPIRES_IN:-3600} ))',
+          `echo "{\\"accessToken\\": \\"azure-token\\", \\"expires_on\\": $expires}"`,
+          '',
+        ].join('\n')
+      );
+      await chmod(az, 0o755);
+      vi.stubEnv('AZ', az);
+      vi.stubEnv('WIN_SIGN_STORETYPE', 'TRUSTEDSIGNING');
+      vi.stubEnv('WIN_SIGN_KEYSTORE', 'neu.codesigning.azure.net');
+      vi.stubEnv('WIN_SIGN_STOREPASS', '');
+      vi.stubEnv('WIN_SIGN_ALIAS', 'account/profile');
+      vi.resetModules();
+    });
+
+    // The az and jsign stubs are sh scripts, which Windows can't run as commands.
+    it.skipIf(process.platform === 'win32')(
+      'signs with an access token from the Azure CLI and Microsoft’s timestamp server',
+      async () => {
+        const file = await signFile('Komla.exe', peImage());
+        await signFile('komla.exe', peImage());
+
+        // One token serves the whole build.
+        expect((await readFile(azRecord, 'utf8')).trim().split('\n')).toEqual([
+          'account get-access-token --resource https://codesigning.azure.net --output json',
+        ]);
+        const calls = (await jsignCalls()).split('\n');
+        expect(calls.slice(0, 20)).toEqual([
+          '--storetype',
+          'TRUSTEDSIGNING',
+          '--keystore',
+          'neu.codesigning.azure.net',
+          '--storepass',
+          'env:WIN_SIGN_STOREPASS',
+          '--alias',
+          'account/profile',
+          '--alg',
+          'SHA-256',
+          '--tsaurl',
+          'http://timestamp.acs.microsoft.com',
+          '--tsmode',
+          'RFC3161',
+          '--name',
+          'Komla',
+          file,
+          'storepass=azure-token',
+          '--storetype',
+          'TRUSTEDSIGNING',
+        ]);
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'uses a token given in the environment instead of the Azure CLI',
+      async () => {
+        vi.stubEnv('WIN_SIGN_STOREPASS', 'given-token');
+
+        await signFile('Komla.exe', peImage());
+
+        expect(await readFile(azRecord, 'utf8').catch(() => '')).toBe('');
+        expect(await jsignCalls()).toContain('storepass=given-token');
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'asks the Azure CLI again for a token close to expiry',
+      async () => {
+        // The Azure CLI hands out its cached token until about five minutes before expiry.
+        vi.stubEnv('AZ_STUB_EXPIRES_IN', '420');
+
+        await signFile('Komla.exe', peImage());
+        await signFile('komla.exe', peImage());
+
+        expect((await readFile(azRecord, 'utf8')).trim().split('\n')).toHaveLength(2);
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'shares one refresh between files signed at the same time',
+      async () => {
+        vi.stubEnv('AZ_STUB_EXPIRES_IN', '420');
+        await signFile('first.exe', peImage());
+        const files = ['Komla.exe', 'komla.exe'].map((name) => join(directory, name));
+        await Promise.all(files.map((file) => writeFile(file, peImage())));
+        const { default: hook } = await import('../../../scripts/windows-sign.cjs');
+
+        // Started in the same tick, both find the cached token close to expiry.
+        await Promise.all(files.map((file) => hook.sign({ path: file, name: 'Komla' })));
+
+        expect((await readFile(azRecord, 'utf8')).trim().split('\n')).toHaveLength(2);
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps signing with a token that has time left when a refresh fails',
+      async () => {
+        vi.stubEnv('AZ_STUB_EXPIRES_IN', '420');
+        await signFile('first.exe', peImage());
+        vi.stubEnv('AZ_STUB_FAIL', '1');
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        await signFile('Komla.exe', peImage());
+
+        expect((await readFile(azRecord, 'utf8')).trim().split('\n')).toHaveLength(2);
+        expect((await jsignCalls()).match(/storepass=azure-token/g)).toHaveLength(2);
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'fails the build when the Azure CLI prints no token',
+      async () => {
+        vi.stubEnv('AZ_STUB_EMPTY', '1');
+
+        await expect(signFile('Komla.exe', peImage())).rejects.toThrow('printed no access token');
+        expect(await jsignCalls()).toBe('');
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'fails the build with a hint when the Azure CLI has no token',
+      async () => {
+        vi.stubEnv('AZ_STUB_FAIL', '1');
+
+        await expect(signFile('Komla.exe', peImage())).rejects.toThrow('az login');
+        expect(await jsignCalls()).toBe('');
+      }
+    );
+  });
+
   // The jsign stub is a sh script, which Windows can't run as a command.
   it.skipIf(process.platform === 'win32')('fails the build when jsign fails', async () => {
     vi.stubEnv('JSIGN_STUB_EXIT', '2');

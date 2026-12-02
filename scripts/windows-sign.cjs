@@ -1,4 +1,4 @@
-const { spawn } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 
 /**
@@ -13,17 +13,30 @@ const fs = require('fs');
  * ships next to the Windows ones) are skipped.
  *
  * Environment, see docs/RELEASING.md:
- *   WIN_SIGN_STORETYPE  jsign --storetype, e.g. PKCS12, PKCS11, ESIGNER, DIGICERTONE
+ *   WIN_SIGN_STORETYPE  jsign --storetype, e.g. TRUSTEDSIGNING, PKCS12, PKCS11, ESIGNER
  *   WIN_SIGN_KEYSTORE   jsign --keystore
- *   WIN_SIGN_STOREPASS  jsign --storepass, which jsign reads from the environment
+ *   WIN_SIGN_STOREPASS  jsign --storepass, which jsign reads from the environment. For
+ *                       TRUSTEDSIGNING (Azure Artifact Signing) it may be left unset: the
+ *                       hook then gets an access token from the Azure CLI (az login)
  *   WIN_SIGN_KEYPASS    jsign --keypass, which jsign reads from the environment
  *   WIN_SIGN_ALIAS      jsign --alias
  *   WIN_SIGN_CERTFILE   jsign --certfile
  *   WIN_SIGN_TSA_URL    RFC 3161 timestamp servers, comma separated
  *   JSIGN               jsign executable (default: jsign on PATH)
+ *   AZ                  Azure CLI executable (default: az on PATH)
  */
 
 const DEFAULT_TSA_URL = 'http://timestamp.digicert.com,http://timestamp.sectigo.com';
+// Artifact Signing certificates are valid for three days, so a signature outlives its
+// certificate only through a timestamp; Microsoft asks for its own server.
+const ARTIFACT_SIGNING_TSA_URL = 'http://timestamp.acs.microsoft.com';
+const ARTIFACT_SIGNING_RESOURCE = 'https://codesigning.azure.net';
+// A token is fetched again once it has less than this left. The Azure CLI hands out its
+// cached token until about five minutes before expiry, so this keeps each jsign call clear
+// of that edge without asking az for every file.
+const TOKEN_REFRESH_MARGIN_MS = 10 * 60 * 1000;
+// The least a token needs left to sign one file.
+const MIN_TOKEN_LIFETIME_MS = 60 * 1000;
 
 // IMAGE_DIRECTORY_ENTRY_SECURITY: the data directory that points at the Authenticode signatures.
 const SECURITY_DIRECTORY = 4;
@@ -57,6 +70,80 @@ function peSignatureState(file) {
   }
 }
 
+function isArtifactSigning(env) {
+  return env.WIN_SIGN_STORETYPE.toUpperCase() === 'TRUSTEDSIGNING';
+}
+
+// The last token fetched ({ token, expiresAt }), and the fetch in flight, which concurrent
+// sign calls share.
+let cachedToken;
+let pendingToken;
+
+/** Reads the token and its expiry from `az account get-access-token --output json`. */
+function parseAzToken(stdout) {
+  let parsed;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const token = parsed?.accessToken;
+  // expires_on (POSIX seconds) is in Azure CLI 2.54 and later; expiresOn is local time.
+  const expiresAt = parsed?.expires_on
+    ? Number(parsed.expires_on) * 1000
+    : Date.parse(parsed?.expiresOn ?? '');
+  if (typeof token !== 'string' || !token || !Number.isFinite(expiresAt)) return undefined;
+  return { token, expiresAt };
+}
+
+/** An Artifact Signing access token from the signed-in Azure CLI, reused until close to expiry. */
+async function artifactSigningToken(env) {
+  if (cachedToken && cachedToken.expiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS) {
+    return cachedToken.token;
+  }
+  pendingToken ??= fetchArtifactSigningToken(env).finally(() => {
+    pendingToken = undefined;
+  });
+  try {
+    cachedToken = await pendingToken;
+  } catch (error) {
+    // A failed refresh is not fatal while the token in hand has time left for this file.
+    if (!cachedToken || cachedToken.expiresAt - Date.now() < MIN_TOKEN_LIFETIME_MS) throw error;
+    console.warn(`  windows-sign: ${error.message}; using the current token`);
+  }
+  return cachedToken.token;
+}
+
+function fetchArtifactSigningToken(env) {
+  const command = env.AZ || 'az';
+  const args = [
+    'account',
+    'get-access-token',
+    '--resource',
+    ARTIFACT_SIGNING_RESOURCE,
+    '--output',
+    'json',
+  ];
+  const failure = (detail) =>
+    new Error(
+      `Could not get an Azure Artifact Signing token (${detail}). ` +
+        'Install the Azure CLI (brew install azure-cli) and run: az login'
+    );
+  return new Promise((resolve, reject) => {
+    execFile(command, args, (error, stdout, stderr) => {
+      if (error) {
+        reject(
+          failure(error.code === 'ENOENT' ? `${command} not found` : stderr.trim() || error.message)
+        );
+        return;
+      }
+      const token = parseAzToken(stdout);
+      if (token) resolve(token);
+      else reject(failure(`${command} printed no access token`));
+    });
+  });
+}
+
 function jsignArguments(file, programName, env) {
   const args = ['--storetype', env.WIN_SIGN_STORETYPE];
   if (env.WIN_SIGN_KEYSTORE) args.push('--keystore', env.WIN_SIGN_KEYSTORE);
@@ -69,7 +156,7 @@ function jsignArguments(file, programName, env) {
     '--alg',
     'SHA-256',
     '--tsaurl',
-    env.WIN_SIGN_TSA_URL || DEFAULT_TSA_URL,
+    env.WIN_SIGN_TSA_URL || (isArtifactSigning(env) ? ARTIFACT_SIGNING_TSA_URL : DEFAULT_TSA_URL),
     '--tsmode',
     'RFC3161',
     '--name',
@@ -79,9 +166,9 @@ function jsignArguments(file, programName, env) {
   return args;
 }
 
-function runJsign(command, args) {
+function runJsign(command, args, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: 'inherit' });
+    const child = spawn(command, args, { stdio: 'inherit', env });
     child.on('error', (error) => {
       reject(
         error.code === 'ENOENT'
@@ -107,7 +194,15 @@ async function sign(configuration) {
     console.log(`  windows-sign: skipped ${file} (${reason})`);
     return;
   }
-  await runJsign(env.JSIGN || 'jsign', jsignArguments(file, configuration.name, env));
+  let jsignEnv = env;
+  if (isArtifactSigning(env) && !env.WIN_SIGN_STOREPASS) {
+    jsignEnv = { ...env, WIN_SIGN_STOREPASS: await artifactSigningToken(env) };
+  }
+  await runJsign(
+    jsignEnv.JSIGN || 'jsign',
+    jsignArguments(file, configuration.name, jsignEnv),
+    jsignEnv
+  );
 }
 
 exports.sign = sign;
