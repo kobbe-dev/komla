@@ -41,6 +41,7 @@ import { htmlPreviewService } from './html-preview.service';
 import { KOMLA_STYLESHEET } from './komla-page-styles';
 import { getKomlaBasePath } from './paths';
 import { sidebarPanelPageHead } from './sidebar-panel-page';
+import { SSH_HOST_SHELL_DESCRIPTION } from './workspace-command';
 
 import type { PluginSource } from './plugins.service';
 import type { StatusButtonRunResult, StatusPopoverTheme } from '../../shared/types/status-items';
@@ -69,7 +70,9 @@ export const sidebarPanelSchema = z
     }),
     command: commandSchema.optional().meta({
       description:
-        "Runs in the user's shell when the panel opens and on each interval while it's open. Without `page`, it prints the panel: a JSON object with an `html` page or `markdown`, as under What `command` prints, or plain text, which shows as a terminal would show it, colors included. With `page`, the page gets what it prints as data: its JSON, or its text. It gets `KOMLA_WORKSPACE_ID`, which the `komla` CLI acts on, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), unless it runs with `runOn: local`.",
+        "Runs when the panel opens and on each interval while it's open, on this computer in the user's shell. " +
+        SSH_HOST_SHELL_DESCRIPTION +
+        " Without `page`, it prints the panel: a JSON object with an `html` page or `markdown`, as under What `command` prints, or plain text, which shows as a terminal would show it, colors included. With `page`, the page gets what it prints as data: its JSON, or its text. It gets `KOMLA_WORKSPACE_ID`, which the `komla` CLI acts on, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), unless it runs with `runOn: local`.",
     }),
     page: z
       .string()

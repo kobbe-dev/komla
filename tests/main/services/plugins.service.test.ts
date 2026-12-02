@@ -11,6 +11,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 vi.mock('../../../src/main/services/paths', () => ({ getKomlaBasePath: () => '/mock/.komla' }));
 vi.mock('../../../src/main/lib/logger', () => ({
@@ -778,3 +779,20 @@ describe('the example plugins', () => {
     }
   );
 });
+
+describe("the schema's command descriptions", () => {
+  it('say where an SSH workspace runs them, and how to run them on this computer', () => {
+    const { properties } = z.toJSONSchema(pluginManifestSchema, { io: 'input' }) as {
+      properties: { contributes: { properties: Record<string, { items: Schema }> } };
+    };
+    const contributes = properties.contributes.properties;
+
+    for (const kind of ['statusItems', 'hooks', 'sidebarPanels']) {
+      const command = contributes[kind].items.properties.command.description;
+      expect(command, kind).toContain("POSIX `sh` after the host's `~/.profile`");
+      expect(command, kind).toContain('`runOn: local-per-workspace`');
+    }
+  });
+});
+
+type Schema = { properties: Record<string, { description: string }> };

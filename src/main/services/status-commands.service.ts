@@ -58,6 +58,7 @@ import {
 } from './command-items';
 import { FileWatcher } from './file-watcher';
 import { getKomlaBasePath } from './paths';
+import { SSH_HOST_SHELL_DESCRIPTION } from './workspace-command';
 
 import type { PluginSource, PluginStatusCommand } from './plugins.service';
 
@@ -74,7 +75,9 @@ export const statusCommandSchema = z
     id: entryIdSchema.meta({ description: 'Unique in the file.' }),
     command: commandSchema.meta({
       description:
-        "Runs in the user's shell on each interval while the workspace is open. Komla shows the first line of its output, in the terminal colors it prints, with the rest as the tooltip, or a JSON object it prints, as under What `command` prints. Empty output hides the item. It gets `KOMLA_WORKSPACE_ID`, which the `komla` CLI acts on, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), unless it runs with `runOn: local`.",
+        "Runs on each interval while the workspace is open, on this computer in the user's shell. " +
+        SSH_HOST_SHELL_DESCRIPTION +
+        " Komla shows the first line of its output, in the terminal colors it prints, with the rest as the tooltip, or a JSON object it prints, as under What `command` prints. Empty output hides the item. It gets `KOMLA_WORKSPACE_ID`, which the `komla` CLI acts on, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), unless it runs with `runOn: local`.",
     }),
     intervalSeconds: intervalSecondsSchema.meta({
       description:

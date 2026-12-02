@@ -22,6 +22,7 @@ import {
   runLocalCommand,
   runWorkspaceCommand,
   workspaceProjectKeys,
+  SSH_HOST_SHELL_DESCRIPTION,
   WorkspaceCommandError,
 } from './workspace-command';
 import {
@@ -62,10 +63,17 @@ export const hookSchema = z
       description:
         "When it runs: `agent.done` when an agent finishes its turn, `agent.needs-input` when it asks for permission or an answer, `agent.error` when it reports an error, `agent.prompt` when a prompt is sent to it, `workspace.created` once a new workspace's terminals have started and it has its name (its setup steps may still be running), `workspace.trashed` when a workspace moves to the Trash, or `interval` on a timer.",
     }),
-    command: z.string().trim().min(1).max(16_000).meta({
-      description:
-        "Runs in the user's shell, which has the `komla` CLI. Its output is discarded, and its own notifications set off no hooks. It gets `KOMLA_EVENT` and `KOMLA_HOOK_ID`; when it runs for a workspace also `KOMLA_WORKSPACE_ID`, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), and for agent events `KOMLA_TERMINAL_ID`, `KOMLA_AGENT` (such as `claude-code`) and `KOMLA_MESSAGE` (the agent's last answer, what it asks for, or the prompt, up to 4,000 characters), when Komla has them.",
-    }),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .max(16_000)
+      .meta({
+        description:
+          "Runs on this computer in the user's shell. " +
+          SSH_HOST_SHELL_DESCRIPTION +
+          " It has the `komla` CLI. Its output is discarded, and its own notifications set off no hooks. It gets `KOMLA_EVENT` and `KOMLA_HOOK_ID`; when it runs for a workspace also `KOMLA_WORKSPACE_ID`, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL` (the project's origin), and for agent events `KOMLA_TERMINAL_ID`, `KOMLA_AGENT` (such as `claude-code`) and `KOMLA_MESSAGE` (the agent's last answer, what it asks for, or the prompt, up to 4,000 characters), when Komla has them.",
+      }),
     intervalSeconds: z.number().int().min(10).max(86_400).optional().meta({
       description:
         "How often an `interval` hook runs; only those take it, and they need it. Komla also runs them when it starts and after hooks.json changes, a few at a time, and doesn't start a run that's still going again.",

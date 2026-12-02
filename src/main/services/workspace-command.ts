@@ -185,6 +185,13 @@ export function remoteKomlaCliSetup(backend: SshWorkspaceBackend): string[] {
 }
 
 /**
+ * Where an SSH workspace's commands run, as remoteWorkspaceScript runs them, for the settings
+ * schemas' `command` descriptions: many agents read only those.
+ */
+export const SSH_HOST_SHELL_DESCRIPTION =
+  "For an SSH workspace it runs on the host, in POSIX `sh` after the host's `~/.profile` but not its `~/.bashrc`, so without a PATH that nvm or the like sets there, and without this computer's files, logins or a plugin's secrets: `runOn: local-per-workspace` runs it on this computer, for what needs them.";
+
+/**
  * The script that runs a command on an SSH host: in the workspace's folder, with Komla's helpers
  * on PATH, in a process group of its own that a watchdog stops when the timeout passes.
  */
