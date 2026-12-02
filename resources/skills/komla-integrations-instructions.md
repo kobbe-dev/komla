@@ -29,11 +29,12 @@ An item can also sit on a tinted pill, as the agents item does, with `"style": "
   "items": [
     {
       "id": "nightly",
-      "command": "gh run list --workflow nightly.yml --limit 1 --json conclusion --jq '.[0] | {text: \"\\uf186 nightly\", tone: (if .conclusion == \"success\" then \"success\" elif .conclusion == \"\" then \"info\" else \"error\" end)}'",
+      "command": "gh run list --repo \"$KOMLA_REPO_URL\" --workflow nightly.yml --limit 1 --json conclusion --jq '.[0] | {text: \"\\uf186 nightly\", tone: (if .conclusion == \"success\" then \"success\" elif .conclusion == \"\" then \"info\" else \"error\" end)}'",
       "intervalSeconds": 300,
+      "runOn": "local-per-workspace",
       "popoverCommand": "sh ~/.config/komla/nightly.sh",
       "commands": {
-        "run": "gh workflow run nightly.yml",
+        "run": "gh workflow run nightly.yml --repo \"$KOMLA_REPO_URL\"",
         "fix": "komla launch \"Fix what failed in the last nightly run\""
       },
       "projects": ["my-project"]
@@ -47,8 +48,55 @@ project. Ask the user which they want when the item is about one project, such a
 context --json` gives this workspace's project. Sidebar panels and a plugin's items and panels take
 it too. The user can also hide any item or panel in one project by right-clicking it.
 
-Run each command yourself first where it will run, to check that it prints what the item should
-show.
+`gh` is logged in on this computer, so the item runs there for each workspace with
+`local-per-workspace`, and names the repository rather than reading the workspace's folder: it
+works the same in an SSH workspace, as under **Local and SSH workspaces**.
+
+## Local and SSH workspaces
+
+An item or panel runs for every workspace that shows it, and an SSH workspace's commands run on
+its host. A command that works in your terminal often fails there, so write each one for both:
+
+- **Files.** A script under `~/.config/komla`, or anywhere else on this computer, isn't on an SSH
+  host. Ship it in a plugin, run as `sh "$KOMLA_PLUGIN_DIR/tests.sh"`, which Komla copies to
+  each host, or run the item on this computer with `local-per-workspace` or `local`. When you work
+  in an SSH workspace, the files you write are on the host, not on the computer Komla runs on, and
+  `komla settings apply plugins` writes only a plugin's manifest there: keep its commands in the
+  manifest, or tell the user the script has to be added from a local workspace.
+- **Shell.** On this computer a command runs in the user's login shell, often zsh. On a host it
+  runs in `sh`, which is dash on Debian and Ubuntu, after the host's `~/.profile` but not its
+  `~/.bashrc` or `~/.zshrc`. Write POSIX sh: `[ ]` rather than `[[ ]]`, `.` rather than `source`,
+  `printf` rather than `echo -e`, and no arrays or `{1..5}`. A script that needs bash says so when
+  it runs: `bash "$KOMLA_PLUGIN_DIR/report.sh"`.
+- **Tools.** A host can lack `jq`, `gh`, `python3` or `node`, or have them only on a PATH its
+  `~/.bashrc` sets, as nvm does. A command that fails shows only its last line of errors, so check
+  what it needs with `command -v` and print what's missing, such as `{"text": "needs jq", "tone":
+  "warning"}`.
+- **Logins and secrets.** `gh`, cloud CLIs and API tokens are usually logged in only on this
+  computer, and a plugin's secret settings never reach a host. An item that asks a service about
+  the workspace, such as its pull request or CI, runs with `local-per-workspace`, in the home
+  folder, so it names the repository with `--repo "$KOMLA_REPO_URL"` and the branch with
+  `$KOMLA_BRANCH` instead of reading the project. A project without an origin, such as a plain
+  folder, has no `KOMLA_REPO_URL`: start with `[ -n "$KOMLA_REPO_URL" ] || exit 0` to hide the
+  item there.
+- **One place for all its commands.** An item's `command`, `popoverCommand` and `commands` all run
+  where its `runOn` says. When it needs a login but a button needs the project's files, make that
+  button a Quick Command, which runs in the workspace's terminal, and run it from the item's
+  `action`.
+- **Test both ways.** Run each command as Komla will, with the `KOMLA_*` variables it uses: a
+  `workspace` command in the workspace's folder, and a `local` or `local-per-workspace` one in the
+  home folder on this computer. For an SSH workspace, run a `workspace` command on its host in a
+  clean login `sh`, where your terminal's PATH can't hide a missing tool. On the host, which is
+  where you are in an SSH workspace, add the variables it uses after `LOGNAME`; `komla` itself is
+  on its PATH only when Komla runs it:
+
+```sh
+env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" KOMLA_BRANCH="$(git branch --show-current)" \
+  sh -lc 'cd "$1" && sh -c "$0"' '<the command>' "$PWD"
+```
+
+`komla context --json` says whether this workspace is `local` or `ssh`. When the user has SSH
+hosts and you can't reach one, say which commands you couldn't run there.
 
 ## HTML popovers
 
@@ -59,7 +107,7 @@ last runs:
 
 ```sh
 #!/bin/sh
-gh run list --workflow nightly.yml --limit 5 --json displayTitle,conclusion,createdAt | jq '{
+gh run list --repo "$KOMLA_REPO_URL" --workflow nightly.yml --limit 5 --json displayTitle,conclusion,createdAt | jq '{
   html: ("<style>
     .row { display: flex; gap: 8px; padding: 3px 0 }
     .row > :nth-child(2) { flex: 1 }
@@ -96,8 +144,9 @@ in place of `label` and no icon, and its `command` prints what a popover command
       "title": "Nightly",
       "command": "sh ~/.config/komla/nightly.sh",
       "intervalSeconds": 120,
+      "runOn": "local-per-workspace",
       "commands": {
-        "run": "gh workflow run nightly.yml",
+        "run": "gh workflow run nightly.yml --repo \"$KOMLA_REPO_URL\"",
         "fix": "komla launch \"Fix what failed in the last nightly run\""
       },
       "projects": ["my-project"]
@@ -134,9 +183,12 @@ rather than a page:
   "id": "reviews",
   "title": "Reviews",
   "page": "panels/reviews",
-  "command": "gh pr list --search 'review-requested:@me' --json number,title,url",
+  "command": "gh pr list --repo \"$KOMLA_REPO_URL\" --search 'review-requested:@me' --json number,title,url",
   "intervalSeconds": 300,
-  "commands": { "checkout": "gh pr checkout \"$(cat ~/.cache/komla-review)\"" },
+  "runOn": "local-per-workspace",
+  "commands": {
+    "browse": "gh pr list --repo \"$KOMLA_REPO_URL\" --search 'review-requested:@me' --web"
+  },
   "capabilities": ["agent.launch.workspace"]
 }
 ```
@@ -271,13 +323,14 @@ An item is one part of what Komla can show; combine it with the rest:
   start. An item's command runs again and again, so tag or notify only when what it sees
   changes, keeping the last state in a file. `komla skill customize` says how to keep tags and
   notifications short.
-- **Where they run** is `runOn`. `workspace`, the default, runs them where the workspace's files
-  are: in its folder, or on its SSH host. Pick it for anything that reads the project, such as its
-  tests or `git status`. `local` runs them on this computer in the home folder, once for every
-  workspace, which all show the same output: for what doesn't depend on the workspace, such as an
-  account's usage. `local-per-workspace` runs them on this computer in the home folder for each
-  workspace: for what is about the workspace but needs a login or a secret only this computer
-  has, such as its branch's pull request, which works the same for an SSH workspace:
+- **Where they run** is `runOn`, as under **Local and SSH workspaces**. `workspace`, the default,
+  runs them where the workspace's files are: in its folder, or on its SSH host. Pick it for
+  anything that reads the project, such as its tests or `git status`. `local` runs them on this
+  computer in the home folder, once for every workspace, which all show the same output: for what
+  doesn't depend on the workspace, such as an account's usage. `local-per-workspace` runs them on
+  this computer in the home folder for each workspace: for what is about the workspace but needs
+  a login or a secret only this computer has, such as its branch's pull request, which works the
+  same for an SSH workspace:
   `gh pr view "$KOMLA_BRANCH" --repo "$KOMLA_REPO_URL" --json state --jq .state`.
 - **Variables**: except with `local`, commands get `KOMLA_WORKSPACE_ID`, which the `komla` CLI
   acts on, `KOMLA_WORKSPACE_NAME`, `KOMLA_BRANCH`, `KOMLA_PROJECT` and `KOMLA_REPO_URL`, the URL
@@ -314,8 +367,11 @@ export function activate(komla: KomlaPlugin) {
 ```
 
 - `komla.exec(command, { workspace })` runs a shell command where the workspace's files are, on its
-  SSH host for an SSH workspace, and resolves to what it printed; without a workspace, in the
-  plugin's folder on this computer.
+  SSH host for an SSH workspace, as under **Local and SSH workspaces**, and resolves to what it
+  printed; without a workspace, in the plugin's folder on this computer.
+- The code itself runs on this computer, SSH workspaces too: Node's `fs` and `child_process` see
+  this computer's files, not an SSH workspace's, so read a workspace's files and run its tools
+  with `komla.exec` and its `workspace`, never with a workspace's `path`.
 - `komla.panels.post(panel, data, { workspace })` gives the plugin's panel's page data, which it
   gets from `komla.onData`; without a workspace, every workspace's page gets it. `komla.panels.onOpen` says when a window opens the panel, and
   `komla.panels.onMessage(panel, (message, { workspace, activated }) => answer)` answers the page's

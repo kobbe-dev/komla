@@ -118,8 +118,11 @@ id>", "enabled": true, "manifest": {...}}]}`, from any computer: Komla writes th
 plugin's folder once the user applies it. `"enabled": false` makes it without running it. Komla runs
 a plugin only once the user turns it on, and stops it when any of its files change until they turn
 it on again. Each item, panel and hook gets the id `<plugin id>.<id>`. Commands get
-`KOMLA_PLUGIN_DIR`, the plugin's folder, for scripts it ships. An SSH workspace's commands run on
-its host, where it is Komla's copy of the folder, made with `tar` there: a command that names
+`KOMLA_PLUGIN_DIR`, the plugin's folder, for scripts it ships: run one as `sh
+"$KOMLA_PLUGIN_DIR/<script>"`, in POSIX sh, so it runs the same on this computer and on an SSH
+host, as **Local and SSH workspaces** in `komla skill integrations` says. An SSH workspace's
+commands run on its host, where it is Komla's copy of the folder, made with `tar` there: a
+command that names
 `KOMLA_PLUGIN_DIR` itself waits for the copy, and one that doesn't may run before it's there.
 They get no secret settings. Keep a plugin's state, such as an `interval` hook's last result,
 outside its folder, since any change there stops it, and its copy on a host is replaced when its
