@@ -380,6 +380,19 @@ export interface SetupActivityRun {
   truncated?: boolean;
 }
 
+/** A program's command to resume it, as it reported with OSC 7577. */
+export interface ProgramResume {
+  /** The program, a bare name looked up on PATH or an absolute path, then its arguments. */
+  argv: string[];
+  /** The absolute directory to run it in, when it named one. */
+  cwd?: string;
+  /**
+   * Saved on the record of the workspace's primary Terminal, which a local workspace doesn't keep
+   * across a relaunch otherwise.
+   */
+  primary?: boolean;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -492,6 +505,11 @@ export interface Workspace {
   trashedAt?: number;
   autoNaming?: boolean; // True while auto-naming is in progress
   promptSubmits?: WorkspacePromptSubmit[]; // Bounded local history of user prompts submitted in this workspace
+  /**
+   * The commands its local agents reported would resume them (OSC 7577), by the id of the Terminal
+   * each ran in, oldest first. Restarting the workspace runs each in a tab of its own.
+   */
+  programResumes?: Record<string, ProgramResume>;
   // Workspace Provision State. Only src/shared/lib/workspace-provision-state.ts reads or
   // writes these four; ask its questions instead.
   provisioning?: boolean; // True while its files are being created

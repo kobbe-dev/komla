@@ -249,6 +249,10 @@ app.on('second-instance', (_event, argv, workingDirectory) => {
 // wait briefly and relaunch so the new binary gets picked up.
 const pendingRelaunch = app.isPackaged && handlePendingUpdateRelaunch();
 
+// The terminal that started Komla offers its own programs resume (OSC 7577). Its token isn't
+// Komla's to hand on, to a terminal of Komla's or to any other process Komla starts.
+delete process.env.OSC7577_TOKEN;
+
 // Global error handlers - must be registered early
 process.on('unhandledRejection', (reason) => {
   const error = reason instanceof Error ? reason : new Error(String(reason));

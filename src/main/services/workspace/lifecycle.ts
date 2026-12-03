@@ -10,6 +10,7 @@ import {
 import { createLogger } from '../../lib/logger';
 import { deleteReleasingOpenCodeLocation } from '../../lib/opencode-service';
 import { isSamePath } from '../../lib/same-path';
+import { templateExecutable } from '../agent-detection.service';
 import { agentPresetService } from '../agent-preset.service';
 import { configService } from '../config.service';
 import { executionLocations } from '../execution-location';
@@ -29,7 +30,20 @@ import { workspaceSetupService } from '../workspace-setup.service';
 import { workspaceStatusService } from '../workspace-status.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
-import { resolveContinueCommand, resolvePreset } from './agent-launch';
+import {
+  agentPresetExecutables,
+  resolveAgentCommand,
+  resolveContinueCommand,
+  resolvePreset,
+} from './agent-launch';
+import {
+  isResumableProgram,
+  programResumeCommand,
+  restoreProgramResume,
+  takeRestartResumes,
+  type RecordedResume,
+  type RestartResumes,
+} from './program-resumes';
 import { moveFolderIntoProject, workspaceProject } from './projects';
 import { removeScratchFolder } from './scratch';
 import { workspaceStore } from './store';
@@ -50,6 +64,23 @@ export interface WorkspaceLifecycleDeps {
   naming: WorkspaceNaming;
   terminals: WorkspaceTerminals;
   provisioning: WorkspaceProvisioning;
+}
+
+/**
+ * The primary agent's own resume command, else the continue command from the workspace's preset.
+ * When another tab resumes a session of the preset's agent, the continue command could reopen that
+ * same session, the folder's newest, so the primary agent starts a new one instead.
+ */
+function primaryAgentCommand(workspace: Workspace, resumes: RestartResumes): string | null {
+  if (resumes.primary) return programResumeCommand(resumes.primary.resume);
+  const preset = resolvePreset(null, workspace);
+  const executable = templateExecutable(preset?.openCommand ?? '');
+  const sameAgentResumes =
+    executable !== null &&
+    resumes.others.some(({ resume }) => isResumableProgram(resume.argv, [executable]));
+  return sameAgentResumes
+    ? resolveAgentCommand(preset ?? null, undefined, workspace.launchModeId ?? undefined)
+    : resolveContinueCommand(preset, workspace, workspace.launchModeId);
 }
 
 /** Stops, restarts and deletes workspaces, and clears out those left stale by a crash. */
@@ -180,6 +211,14 @@ export class WorkspaceLifecycle {
       }
     }
 
+    // Each agent that reported how to resume it (OSC 7577) comes back in its own tab.
+    // Taken now, so a second restart while this one starts doesn't run them again.
+    const resumes = takeRestartResumes(
+      workspace,
+      workspace.primaryTerminalId,
+      agentPresetExecutables()
+    );
+
     // Restart should clean up the same terminal resources as stop before
     // setup steps and the continue command create fresh terminals.
     this.deps.terminals.cancelDeferredWorkspaceLaunches(workspace);
@@ -229,29 +268,62 @@ export class WorkspaceLifecycle {
       }
     }
 
-    // Build continue command from workspace's preset
-    const command = resolveContinueCommand(
-      resolvePreset(null, workspace),
-      workspace,
-      workspace.launchModeId
-    );
+    const command = primaryAgentCommand(workspace, resumes);
+    // The commands taken are saved as gone, unless they fail to start.
+    workspaceStore.saveWorkspaces();
+    const startOtherResumes = <T>(primary: T): T => {
+      this.startResumedTabs(workspace, resumes.others);
+      return primary;
+    };
+    // Commands that never started stay for the next restart.
+    const keepResumes = (error: unknown): never => {
+      if (resumes.primary) restoreProgramResume(workspace, resumes.primary, true);
+      for (const entry of resumes.others) restoreProgramResume(workspace, entry);
+      workspaceStore.saveWorkspaces();
+      throw error;
+    };
 
-    // Re-apply setup steps for worktree workspaces with a project
-    const primaryTerminal = workspaceSetupService.start(workspace, command, 'start');
-    if (primaryTerminal) {
-      return primaryTerminal;
-    }
+    try {
+      // Re-apply setup steps for worktree workspaces with a project
+      const primaryTerminal = workspaceSetupService.start(workspace, command, 'start');
+      if (primaryTerminal) return startOtherResumes(primaryTerminal);
 
-    // Default: create single terminal with agent command
-    const terminal = this.deps.terminals.addTerminal(workspaceId, workspace.name, command);
-    if (terminal instanceof Promise) {
-      return terminal.then((startedTerminal) => {
-        workspace.primaryTerminalId = startedTerminal.id;
-        return startedTerminal;
-      });
+      // Default: create single terminal with agent command
+      const terminal = this.deps.terminals.addTerminal(workspaceId, workspace.name, command);
+      if (terminal instanceof Promise) {
+        return terminal.then((startedTerminal) => {
+          workspace.primaryTerminalId = startedTerminal.id;
+          return startOtherResumes(startedTerminal);
+        }, keepResumes);
+      }
+      workspace.primaryTerminalId = terminal.id;
+      return startOtherResumes(terminal);
+    } catch (error) {
+      return keepResumes(error);
     }
-    workspace.primaryTerminalId = terminal.id;
-    return terminal;
+  }
+
+  /** A tab for each other agent that reported how to resume it; one that fails keeps its command. */
+  private startResumedTabs(workspace: Workspace, resumes: readonly RecordedResume[]): void {
+    const keep = (entry: RecordedResume, err: unknown): void => {
+      logger.error(`Failed to resume an agent in ${workspace.id}:`, err);
+      if (!workspaceStore.workspaces.has(workspace.id)) return;
+      restoreProgramResume(workspace, entry);
+      workspaceStore.saveWorkspaces();
+    };
+    for (const entry of resumes) {
+      try {
+        const started = this.deps.terminals.addTerminal(
+          workspace.id,
+          undefined,
+          programResumeCommand(entry.resume),
+          'tab'
+        );
+        if (started instanceof Promise) started.catch((err) => keep(entry, err));
+      } catch (err) {
+        keep(entry, err);
+      }
+    }
   }
 
   async restartWithCleanup(workspaceId: string): Promise<Terminal> {

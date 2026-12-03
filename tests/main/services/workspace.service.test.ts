@@ -251,6 +251,7 @@ const mockPtyService = {
   onData: vi.fn(),
   readText: vi.fn(() => Promise.resolve(undefined)),
   onManagedRemoteTerminalSessionReplaced: vi.fn(),
+  onProgramResume: vi.fn(),
   onSshTerminalPoolAssignment: vi.fn(),
   onStatus: vi.fn(
     (listener: (terminalId: string, status: 'starting' | 'running' | 'stopped') => void) => {
@@ -385,6 +386,7 @@ const mockAgentPresetService = {
     }
   ),
   recordPresetUsage: vi.fn(),
+  list: vi.fn(() => [mockClaudePreset]),
 };
 vi.mock('../../../src/main/services/agent-preset.service', () => ({
   agentPresetService: mockAgentPresetService,
@@ -13397,6 +13399,232 @@ describe('WorkspaceService', () => {
         '/ws1',
         'claude --resume'
       );
+    });
+
+    describe('agents that reported how to resume them (OSC 7577)', () => {
+      const localWorkspace = {
+        id: 'ws-1',
+        name: 'Workspace',
+        workingDirectory: '/ws1',
+        isWorktree: false,
+        projectId: null,
+        windowId: null,
+        categoryId: null,
+        createdAt: 1000,
+        lastActivityAt: 1000,
+        order: 0,
+      };
+
+      // The commands are quoted for the shell of the platform they run on.
+      beforeEach(() => pinPlatform('linux'));
+
+      function reportResume(terminalId: string, resume: { argv: string[] } | null): void {
+        const listener = mockPtyService.onProgramResume.mock.calls.at(-1)?.[0] as (
+          terminalId: string,
+          resume: { argv: string[] } | null
+        ) => void;
+        listener(terminalId, resume);
+      }
+
+      it("resumes each agent's own session in a tab of its own, the primary one's first", async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const first = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const second = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        reportResume(first.id, { argv: ['claude', '--resume', 'session one'] });
+        reportResume(second.id, { argv: ['claude', '--resume', 'session two'] });
+        workspaceService.get('ws-1')!.primaryTerminalId = second.id;
+
+        const primary = workspaceService.restart('ws-1') as Terminal;
+
+        const terminals = workspaceService.get('ws-1')!.terminals;
+        expect(terminals).toHaveLength(2);
+        expect(terminals[0].id).toBe(primary.id);
+        const spawned = mockPtyService.spawn.mock.calls.slice(-2);
+        expect(spawned.map((call) => [call[0], call[2]])).toEqual([
+          [primary.id, "'claude' '--resume' 'session two'"],
+          [terminals[1].id, "'claude' '--resume' 'session one'"],
+        ]);
+      });
+
+      it('saves them, so a restart after Komla quits resumes them too', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const terminal = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = terminal.id;
+        reportResume(terminal.id, { argv: ['claude', '--resume', 'abc'] });
+        await workspaceService.saveWorkspacesImmediate();
+
+        const [path, data, mode] = mockWriteFileAtomic.mock.calls.at(-1) as unknown as [
+          string,
+          string,
+          number,
+        ];
+        expect(path).toBe('/mock/home/.komla/workspaces.json');
+        // Only the user can read the commands.
+        expect(mode).toBe(0o600);
+        expect(JSON.parse(data as string)[0].programResumes).toEqual({
+          [terminal.id]: { argv: ['claude', '--resume', 'abc'], primary: true },
+        });
+
+        // As read back at the next launch.
+        vfs.setFile('/mock/home/.komla/workspaces.json', data as string);
+        vi.resetModules();
+        const reloaded = await import('../../../src/main/services/workspace.service');
+        const primary = reloaded.workspaceService.restart('ws-1') as Terminal;
+        expect(mockPtyService.spawn).toHaveBeenLastCalledWith(
+          primary.id,
+          '/ws1',
+          "'claude' '--resume' 'abc'"
+        );
+      });
+
+      it('starts the continue command once the agent cleared it, or for a program no preset starts', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const first = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const second = workspaceService.addTerminal('ws-1', 'Two', 'vim') as Terminal;
+        reportResume(first.id, { argv: ['claude', '--resume', 'abc'] });
+        reportResume(first.id, null);
+        reportResume(second.id, { argv: ['vim', '-S', 'Session.vim'] });
+
+        const primary = workspaceService.restart('ws-1') as Terminal;
+
+        expect(workspaceService.get('ws-1')!.terminals).toHaveLength(1);
+        expect(mockPtyService.spawn).toHaveBeenLastCalledWith(
+          primary.id,
+          '/ws1',
+          'claude --resume'
+        );
+      });
+
+      it("resumes the primary agent's session in the primary terminal after a relaunch", async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const primary = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const other = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = primary.id;
+        // The other tab's agent reports first.
+        reportResume(other.id, { argv: ['claude', '--resume', 'other'] });
+        reportResume(primary.id, { argv: ['claude', '--resume', 'primary'] });
+        await workspaceService.saveWorkspacesImmediate();
+        const [, data] = mockWriteFileAtomic.mock.calls.at(-1) as unknown as [string, string];
+
+        vfs.setFile('/mock/home/.komla/workspaces.json', data);
+        vi.resetModules();
+        const reloaded = await import('../../../src/main/services/workspace.service');
+        const restarted = reloaded.workspaceService.restart('ws-1') as Terminal;
+
+        const spawned = mockPtyService.spawn.mock.calls.slice(-2);
+        expect(spawned.map((call) => [call[0], call[2]])).toEqual([
+          [restarted.id, "'claude' '--resume' 'primary'"],
+          [expect.any(String), "'claude' '--resume' 'other'"],
+        ]);
+      });
+
+      it('starts a new session for a primary agent that never reported when a tab resumes the same agent', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const primary = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const other = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = primary.id;
+        reportResume(other.id, { argv: ['claude', '--resume', 'other'] });
+
+        const restarted = workspaceService.restart('ws-1') as Terminal;
+
+        const spawned = mockPtyService.spawn.mock.calls.slice(-2);
+        expect(spawned.map((call) => [call[0], call[2]])).toEqual([
+          // `claude --resume` could reopen the other tab's session, the folder's newest.
+          [restarted.id, 'claude'],
+          [expect.any(String), "'claude' '--resume' 'other'"],
+        ]);
+      });
+
+      it('runs each command once, however often the workspace restarts', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const primary = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const other = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = primary.id;
+        reportResume(other.id, { argv: ['claude', '--resume', 'other'] });
+
+        workspaceService.restart('ws-1');
+        workspaceService.restart('ws-1');
+
+        const resumed = mockPtyService.spawn.mock.calls.filter(
+          (call) => call[2] === "'claude' '--resume' 'other'"
+        );
+        expect(resumed).toHaveLength(1);
+      });
+
+      it("keeps a tab's command when its tab fails to start", async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const primary = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        const other = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = primary.id;
+        reportResume(other.id, { argv: ['claude', '--resume', 'other'] });
+        mockPtyService.spawn
+          .mockImplementationOnce(() => undefined)
+          .mockImplementationOnce(() => {
+            throw new Error('spawn failed');
+          });
+
+        workspaceService.restart('ws-1');
+
+        expect(workspaceService.get('ws-1')!.programResumes).toEqual({
+          [other.id]: { argv: ['claude', '--resume', 'other'] },
+        });
+      });
+
+      it('keeps the commands when the restart fails before the primary terminal starts', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const terminal = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        reportResume(terminal.id, { argv: ['claude', '--resume', 'abc'] });
+        mockPtyService.spawn.mockImplementationOnce(() => {
+          throw new Error('spawn failed');
+        });
+
+        expect(() => workspaceService.restart('ws-1')).toThrow('spawn failed');
+
+        expect(workspaceService.get('ws-1')!.programResumes).toEqual({
+          [terminal.id]: { argv: ['claude', '--resume', 'abc'] },
+        });
+      });
+
+      it('drops saved commands a report could not have made', async () => {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...localWorkspace,
+              programResumes: {
+                relative: { argv: ['./claude'] },
+                option: { argv: ['-c', 'x'] },
+                relativeCwd: { argv: ['claude'], cwd: 'src' },
+                good: { argv: ['claude', '--resume', 'x'], cwd: '/ws1' },
+              },
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        expect(workspaceService.get('ws-1')!.programResumes).toEqual({
+          good: { argv: ['claude', '--resume', 'x'], cwd: '/ws1' },
+        });
+      });
+
+      it("forgets a closed tab's agent", async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const terminal = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        reportResume(terminal.id, { argv: ['claude', '--resume', 'abc'] });
+
+        await workspaceService.removeTerminal('ws-1', terminal.id);
+
+        expect(workspaceService.get('ws-1')!.programResumes).toBeUndefined();
+      });
     });
 
     it('applies the workspace launch mode arguments to the continue command', async () => {

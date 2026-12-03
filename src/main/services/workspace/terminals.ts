@@ -34,6 +34,7 @@ import {
   resolveLaunchModeId,
   resolvePreset,
 } from './agent-launch';
+import { forgetProgramResume } from './program-resumes';
 import { moveFolderIntoProject } from './projects';
 import { workspaceStore } from './store';
 
@@ -497,6 +498,8 @@ export class WorkspaceTerminals {
       .release(terminalId);
     if (released) await released;
     this.deps.attention.removed(workspaceId, terminalId);
+    // Closing a tab on purpose ends its agent for good.
+    forgetProgramResume(workspace, terminalId);
 
     // Found again: session recovery can replace the list while the release runs.
     const terminalIndex = workspace.terminals.findIndex((t) => t.id === terminalId);

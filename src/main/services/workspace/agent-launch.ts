@@ -8,6 +8,7 @@ import {
 import { promptSkillFamily } from '../../../shared/lib/agent-skills';
 import { isSshWorkspace } from '../../../shared/types/workspace';
 import { publishHookEvent } from '../../lib/hook-events';
+import { templateExecutable } from '../agent-detection.service';
 import { agentPresetService } from '../agent-preset.service';
 import { workspaceFileService } from '../workspace-file.service';
 
@@ -80,6 +81,13 @@ export function resolveAgentCommand(
     );
   // An agent that can't start with a prompt still opens.
   return resolve(prompt) || (prompt && resolve(undefined)) || null;
+}
+
+/** The programs the agent presets start, which Komla resumes from what they report (OSC 7577). */
+export function agentPresetExecutables(): string[] {
+  return (agentPresetService.list?.() ?? []).flatMap(
+    (preset) => templateExecutable(preset.openCommand ?? '') ?? []
+  );
 }
 
 /**

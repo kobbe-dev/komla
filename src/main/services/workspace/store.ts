@@ -21,6 +21,8 @@ const logger = createLogger('WorkspaceService');
 
 // Debounce delay for workspace persistence
 const SAVE_DEBOUNCE_MS = 500;
+// Only the user reads it: it holds the commands that resume their agents (OSC 7577).
+const WORKSPACES_FILE_MODE = 0o600;
 
 /** Who owns the store: where it saves, and the parts of a save that live with others. */
 export interface WorkspaceStoreOwner {
@@ -153,7 +155,9 @@ class WorkspaceStore {
 
       // Serialize async writes to prevent concurrent writes racing on the same .tmp file
       const data = JSON.stringify(workspacesList, null, 2);
-      const write = this.writePromise.then(() => writeFileAtomic(workspacesPath, data));
+      const write = this.writePromise.then(() =>
+        writeFileAtomic(workspacesPath, data, WORKSPACES_FILE_MODE)
+      );
       this.writePromise = write.catch((error) => {
         logger.error('Failed to save workspaces:', error);
       });

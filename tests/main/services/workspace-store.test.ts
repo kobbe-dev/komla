@@ -70,7 +70,12 @@ describe('workspaceStore', () => {
     await workspaceStore.saveWorkspacesImmediateChecked();
 
     expect(saving).toHaveBeenCalledOnce();
-    expect(writeFileAtomic).toHaveBeenCalledWith('/data/workspaces.json', expect.any(String));
+    // Only the user may read it: it holds the commands that resume their agents.
+    expect(writeFileAtomic).toHaveBeenCalledWith(
+      '/data/workspaces.json',
+      expect.any(String),
+      0o600
+    );
   });
 
   it('gives lookups the status the owner reports for a Terminal', async () => {

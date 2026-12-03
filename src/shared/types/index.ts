@@ -43,6 +43,7 @@ export type {
   WorkspaceSavedLayout,
   WorkspaceSetupPane,
   WorkspaceVirtualDesktop,
+  ProgramResume,
   RestartTerminalOptions,
   AddAgentTabOptions,
   WorkspaceBackend,

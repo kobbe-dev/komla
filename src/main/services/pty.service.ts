@@ -20,6 +20,12 @@ import { extractHostOsc, isLocalHost, splitPendingOsc } from '../lib/host-osc';
 import { createLogger } from '../lib/logger';
 import { powerShellCommandArgs } from '../lib/powershell-native-arguments';
 import {
+  PROGRAM_RESUME_TOKEN_ENV,
+  createProgramResumeToken,
+  extractProgramResumeBodies,
+  verifyProgramResumeReport,
+} from '../lib/program-resume-osc';
+import {
   exitWaiters,
   isCurrent,
   liveHolds,
@@ -58,7 +64,7 @@ import { isWslMode, windowsPathToWsl } from '../lib/wsl';
 import { configService } from './config.service';
 
 import type { TerminalOscNotificationState } from '../../shared/lib/terminal-escape';
-import type { TerminalHostInfo, TerminalStatus } from '../../shared/types';
+import type { ProgramResume, TerminalHostInfo, TerminalStatus } from '../../shared/types';
 import type { SshTerminalPoolAssignment } from '../lib/terminal-control';
 
 const logger = createLogger('PtyService');
@@ -151,7 +157,20 @@ interface PtyProcess {
   // terminal for about 3 s until it hears back. xterm answers only while a view is attached, so
   // the first output's query is answered here.
   answersConptyStartupQuery: boolean;
+  // The OSC7577_TOKEN this PTY's programs sign resume reports with; null where none is offered.
+  resumeToken: string | null;
+  // The programs whose resume commands the terminal took (OSC 7577), by pid, each watched so its
+  // record goes when it exits by itself.
+  resumeOwners: Map<number, NodeJS.Timeout>;
+  // Each pid's latest report time and the reports it sent then: a later report must not be older,
+  // nor one of those printed again.
+  lastResumeReports: Map<number, { time: number; bodies: Set<string> }>;
 }
+
+/** How often a program that reported its resume command is checked for having exited. */
+const RESUME_OWNER_POLL_MS = 2000;
+/** A program found exited keeps its record this long, so a PTY ending with it keeps it. */
+const RESUME_OWNER_EXIT_GRACE_MS = 2000;
 
 /** How a terminal's process ended by itself, unlike one Komla killed. */
 export interface PtyExit {
@@ -179,6 +198,17 @@ function foregroundProcess(ptyProcess: pty.IPty): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * Offers a terminal's programs resume (OSC 7577) with a token of its own in `env`; returns it,
+ * or null where none is offered: programs in WSL report pids of its VM, which can't be checked.
+ */
+function offerProgramResume(env: NodeJS.ProcessEnv): string | null {
+  if (isWslMode()) return null;
+  const token = createProgramResumeToken();
+  env[PROGRAM_RESUME_TOKEN_ENV] = token;
+  return token;
 }
 
 function isProgramRunning(pid: number): boolean {
@@ -351,6 +381,9 @@ class PtyService {
   private dataListeners: Array<(terminalId: string, data: string, seq: number) => void> = [];
   private statusListeners: Array<(terminalId: string, status: TerminalStatus) => void> = [];
   private resetListeners: Array<(terminalId: string) => void> = [];
+  private programResumeListeners: Array<
+    (terminalId: string, resume: ProgramResume | null, pid: number) => void
+  > = [];
   private errorListeners: Array<(terminalId: string, message: string) => void> = [];
   // PTYs in the 'exiting' phase: their terminals let go of them, and node-pty hasn't reported
   // their exit yet. Kept in step with the phase by advance().
@@ -484,6 +517,20 @@ class PtyService {
     };
   }
 
+  /**
+   * Hears a program in a terminal, by its pid, report the command that resumes it (OSC 7577), and
+   * null once it has none: it cleared it, or exited by itself while its PTY ran on. A PTY that
+   * ends, or that Komla kills, keeps what its programs last reported.
+   */
+  onProgramResume(
+    listener: (terminalId: string, resume: ProgramResume | null, pid: number) => void
+  ): () => void {
+    this.programResumeListeners.push(listener);
+    return () => {
+      this.programResumeListeners = this.programResumeListeners.filter((l) => l !== listener);
+    };
+  }
+
   onError(listener: (terminalId: string, message: string) => void): () => void {
     this.errorListeners.push(listener);
     return () => {
@@ -585,6 +632,7 @@ class PtyService {
     if (env.KOMLA_API_URL) {
       env.KOMLA_API_URL = buildTerminalApiUrl(env.KOMLA_API_URL, terminalId);
     }
+    const resumeToken = offerProgramResume(env);
 
     const { initialSize, sized } = this.takeSpawnSize(terminalId, cols, rows);
     const spawnOptions = {
@@ -623,6 +671,9 @@ class PtyService {
       statusReporter: null,
       answersStatusQueries: process.platform !== 'win32' || bundledConpty,
       answersConptyStartupQuery: bundledConpty,
+      resumeToken,
+      resumeOwners: new Map(),
+      lastResumeReports: new Map(),
     };
     this.holdUntilSized(processInfo, starting.holds, sized);
 
@@ -897,6 +948,7 @@ class PtyService {
       }
       emitTerminalProgramStatus(terminalId, status);
     }
+    this.takeResumeReports(process, cleaned);
 
     const notificationState =
       this.terminalOscNotificationStates.get(terminalId) ?? createTerminalOscNotificationState();
@@ -1002,6 +1054,8 @@ class PtyService {
   /** Drops what a terminal kept for the PTY it no longer has; its seq carries on into the next. */
   private forgetPty(proc: PtyProcess, options: { keepFocusSuppression: boolean }): void {
     const { terminalId } = proc;
+    // The record outlives the PTY: an app that quits, or a terminal Komla stops, resumes it.
+    this.stopWatchingResumeOwner(proc);
     this.terminalLastSeq.set(terminalId, proc.seq);
     this.outputBuffers.delete(terminalId);
     this.terminalPresentations.get(terminalId)?.dispose();
@@ -1010,6 +1064,67 @@ class PtyService {
     if (!options.keepFocusSuppression) this.terminalFocusReportSuppressUntil.delete(terminalId);
     this.terminalOscNotificationStates.delete(terminalId);
     this.emitTitle(terminalId, null);
+  }
+
+  /** Takes the OSC 7577 reports in a PTY's output that are signed with the PTY's token. */
+  private takeResumeReports(proc: PtyProcess, output: string): void {
+    if (!proc.resumeToken) return;
+    for (const body of extractProgramResumeBodies(output)) this.takeResumeReport(proc, body);
+  }
+
+  private takeResumeReport(proc: PtyProcess, body: string): void {
+    if (!proc.resumeToken) return;
+    const report = verifyProgramResumeReport(body, proc.resumeToken, Math.floor(Date.now() / 1000));
+    if (!report) return;
+    const { pid, time } = report;
+    const last = proc.lastResumeReports.get(pid);
+    // An older report, or the same one printed again, as by `cat` of a log, changes nothing.
+    if (last && (time < last.time || (time === last.time && last.bodies.has(body)))) return;
+    // The pid is advisory, but a report from a program that is gone would never be cleared.
+    if (!isProgramRunning(pid)) return;
+    if (last?.time === time) last.bodies.add(body);
+    else proc.lastResumeReports.set(pid, { time, bodies: new Set([body]) });
+    if ('clear' in report) {
+      this.stopWatchingResumeOwner(proc, pid);
+      this.emitProgramResume(proc.terminalId, null, pid);
+      return;
+    }
+    if (!proc.resumeOwners.has(pid)) this.watchResumeOwner(proc, pid);
+    this.emitProgramResume(
+      proc.terminalId,
+      { argv: report.argv, ...(report.cwd !== undefined && { cwd: report.cwd }) },
+      pid
+    );
+  }
+
+  /** Forgets a program's resume command once it exits while its terminal runs on. */
+  private watchResumeOwner(proc: PtyProcess, pid: number): void {
+    const timer = setInterval(() => {
+      if (isProgramRunning(pid)) return;
+      this.stopWatchingResumeOwner(proc, pid);
+      // A PTY that is ending takes its program with it; only a program that exited while its
+      // shell runs on has ended by itself.
+      setTimeout(() => {
+        if (this.processes.get(proc.terminalId) !== proc || proc.resumeOwners.has(pid)) return;
+        if (proc.phase.kind !== 'starting' && proc.phase.kind !== 'running') return;
+        this.emitProgramResume(proc.terminalId, null, pid);
+      }, RESUME_OWNER_EXIT_GRACE_MS);
+    }, RESUME_OWNER_POLL_MS);
+    timer.unref?.();
+    proc.resumeOwners.set(pid, timer);
+  }
+
+  /** Stops watching one program, or every program of the PTY. */
+  private stopWatchingResumeOwner(proc: PtyProcess, pid?: number): void {
+    for (const [ownerPid, timer] of proc.resumeOwners) {
+      if (pid !== undefined && ownerPid !== pid) continue;
+      clearInterval(timer);
+      proc.resumeOwners.delete(ownerPid);
+    }
+  }
+
+  private emitProgramResume(terminalId: string, resume: ProgramResume | null, pid: number): void {
+    for (const listener of this.programResumeListeners) listener(terminalId, resume, pid);
   }
 
   private reportStatus(terminalId: string, status: TerminalStatus): void {

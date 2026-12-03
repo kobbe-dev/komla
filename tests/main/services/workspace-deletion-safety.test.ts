@@ -50,6 +50,7 @@ describe('Workspace Stale Cleanup', () => {
         onData: vi.fn(),
         onSshTerminalPoolAssignment: vi.fn(),
         onManagedRemoteTerminalSessionReplaced: vi.fn(),
+        onProgramResume: vi.fn(),
         onStatus: vi.fn(),
       },
     }));

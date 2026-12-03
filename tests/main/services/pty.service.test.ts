@@ -1844,6 +1844,162 @@ describe('PtyService', () => {
     });
   });
 
+  describe('program resume (OSC 7577)', () => {
+    const NOW = 1_795_543_200;
+    let alive: Set<number>;
+
+    beforeEach(() => {
+      vi.setSystemTime(NOW * 1000);
+      alive = new Set([4242]);
+      vi.spyOn(process, 'kill').mockImplementation(((pid: number) => {
+        if (alive.has(pid)) return true;
+        throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+      }) as typeof process.kill);
+    });
+
+    afterEach(() => {
+      vi.mocked(process.kill).mockRestore();
+    });
+
+    async function spawnTerminal() {
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+      const { programResumeMac } = await import('../../../src/main/lib/program-resume-osc');
+      const resumes: Array<[string, unknown]> = [];
+      const pids: number[] = [];
+      ptyService.onProgramResume((terminalId, resume, pid) => {
+        resumes.push([terminalId, resume]);
+        pids.push(pid);
+      });
+      ptyService.spawn('term-1', '/home/user', null);
+      const pty = spawnedPtys[0];
+      const token = mockSpawn.mock.calls[0]?.[2]?.env?.OSC7577_TOKEN as string;
+      const report = (fields: string, signWith = token) =>
+        `\x1b]7577;${fields}:mac=${programResumeMac(fields, signWith)}\x1b\\`;
+      return { ptyService, pty, token, report, resumes, pids };
+    }
+
+    const b64 = (text: string) => Buffer.from(text).toString('base64');
+    const argv = ['pi', '--session', 'abc 1'].map(b64).join(',');
+
+    it('offers each terminal a token of its own, never the one Komla was started with', async () => {
+      process.env.OSC7577_TOKEN = 'inherited-token-from-outer-terminal';
+      try {
+        const { ptyService } = await import('../../../src/main/services/pty.service');
+        ptyService.spawn('term-1', '/home/user', null);
+        ptyService.spawn('term-2', '/home/user', null);
+        const first = mockSpawn.mock.calls[0]?.[2]?.env?.OSC7577_TOKEN;
+        const second = mockSpawn.mock.calls[1]?.[2]?.env?.OSC7577_TOKEN;
+        expect(first).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+        expect(second).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+        expect(first).not.toBe(second);
+        expect(first).not.toBe('inherited-token-from-outer-terminal');
+      } finally {
+        delete process.env.OSC7577_TOKEN;
+      }
+    });
+
+    it("takes a report signed with the terminal's token", async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}:cwd=${b64('/home/user/app')}`));
+      vi.advanceTimersByTime(2);
+
+      expect(resumes).toEqual([
+        ['term-1', { argv: ['pi', '--session', 'abc 1'], cwd: '/home/user/app' }],
+      ]);
+    });
+
+    it('ignores printed text that is signed with another token, or not recently', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`, 'another-terminals-token-123'));
+      pty._simulateData(report(`pid=4242:time=${NOW - 61}:argv=${argv}`));
+      vi.advanceTimersByTime(2);
+
+      expect(resumes).toEqual([]);
+    });
+
+    it('ignores a report from a program that is not running, or older than the last', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=999:time=${NOW}:argv=${argv}`));
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      pty._simulateData(report(`pid=4242:time=${NOW - 1}:clear=1`));
+      vi.advanceTimersByTime(2);
+
+      expect(resumes).toEqual([['term-1', { argv: ['pi', '--session', 'abc 1'] }]]);
+    });
+
+    it('forgets the command when the program clears it', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      pty._simulateData(report(`pid=4242:time=${NOW}:clear=1`));
+      vi.advanceTimersByTime(2);
+
+      expect(resumes.at(-1)).toEqual(['term-1', null]);
+    });
+
+    it('forgets the command of a program that exited while its shell runs on', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      vi.advanceTimersByTime(2);
+      alive.delete(4242);
+      vi.advanceTimersByTime(2000);
+      expect(resumes).toHaveLength(1);
+
+      vi.advanceTimersByTime(2000);
+      expect(resumes.at(-1)).toEqual(['term-1', null]);
+    });
+
+    it('ignores a report printed again after its program cleared it, as by cat of a log', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      const first = report(`pid=4242:time=${NOW}:argv=${argv}`);
+      pty._simulateData(first);
+      pty._simulateData(report(`pid=4242:time=${NOW}:clear=1`));
+      pty._simulateData(first);
+      vi.advanceTimersByTime(2);
+
+      expect(resumes).toEqual([
+        ['term-1', { argv: ['pi', '--session', 'abc 1'] }],
+        ['term-1', null],
+      ]);
+    });
+
+    it('says which program exited, so another program leaving keeps the agent’s command', async () => {
+      alive.add(5151);
+      const { pty, report, resumes, pids } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      pty._simulateData(
+        report(`pid=5151:time=${NOW}:argv=${Buffer.from('vim').toString('base64')}`)
+      );
+      vi.advanceTimersByTime(2);
+      alive.delete(5151);
+      vi.advanceTimersByTime(4000);
+
+      expect(resumes.at(-1)).toEqual(['term-1', null]);
+      expect(pids).toEqual([4242, 5151, 5151]);
+    });
+
+    it('keeps the command when the terminal ends with its program, as when Komla quits', async () => {
+      const { pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      vi.advanceTimersByTime(2);
+      alive.delete(4242);
+      pty._simulateExit(0);
+      vi.advanceTimersByTime(10_000);
+
+      expect(resumes).toEqual([['term-1', { argv: ['pi', '--session', 'abc 1'] }]]);
+    });
+
+    it('keeps the command when Komla kills the terminal', async () => {
+      const { ptyService, pty, report, resumes } = await spawnTerminal();
+      pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));
+      vi.advanceTimersByTime(2);
+      ptyService.kill('term-1');
+      alive.delete(4242);
+      vi.advanceTimersByTime(10_000);
+
+      expect(resumes).toEqual([['term-1', { argv: ['pi', '--session', 'abc 1'] }]]);
+    });
+  });
+
   describe('handleExit', () => {
     it('tells exit listeners the exit code and the last output', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');

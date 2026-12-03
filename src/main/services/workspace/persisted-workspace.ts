@@ -27,6 +27,7 @@ import {
   type WorkspaceGitStatusSnapshot,
 } from '../../../shared/types/workspace';
 import { migrate } from '../../lib/migration';
+import { isAbsolutePath, isRunnableProgram } from '../../lib/program-resume-osc';
 import { normalizePersistedTerminalLayout } from '../ssh-workspace-sync/terminal-layout';
 
 import { normalizePromptSubmits } from './prompt-submits';
@@ -98,6 +99,8 @@ export type PersistedWorkspace = {
   lastStoppedAt?: number;
   /** A local workspace that was running when Komla last quit, so the next launch can restart it. */
   runningAtQuit?: boolean;
+  /** Its local agents' commands to resume them (OSC 7577). */
+  programResumes?: Workspace['programResumes'];
   order: number;
   unread?: Workspace['unread'];
   pinned?: boolean;
@@ -374,6 +377,46 @@ function isLocalTerminalLocation(location: TerminalExecutionLocation | undefined
   return isLocalTerminalExecutionLocation(location);
 }
 
+/** Resume commands as saved: the primary Terminal's marked, as local Terminals aren't saved. */
+function markPrimaryProgramResume(
+  resumes: Workspace['programResumes'],
+  primaryTerminalId: string | undefined
+): Workspace['programResumes'] {
+  if (!resumes || !primaryTerminalId || !resumes[primaryTerminalId]) return resumes;
+  return Object.fromEntries(
+    Object.entries(resumes).map(([terminalId, { primary: _primary, ...resume }]) => [
+      terminalId,
+      terminalId === primaryTerminalId ? { ...resume, primary: true } : resume,
+    ])
+  );
+}
+
+/** Saved resume commands, without any a hand-edited file broke. */
+function normalizeProgramResumes(value: unknown): Workspace['programResumes'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const resumes: NonNullable<Workspace['programResumes']> = {};
+  for (const [terminalId, resume] of Object.entries(value as Record<string, unknown>)) {
+    if (!resume || typeof resume !== 'object') continue;
+    const { argv, cwd, primary } = resume as { argv?: unknown; cwd?: unknown; primary?: unknown };
+    if (
+      !Array.isArray(argv) ||
+      argv.length === 0 ||
+      argv.length > 64 ||
+      !argv.every((element) => typeof element === 'string') ||
+      !isRunnableProgram(argv[0])
+    ) {
+      continue;
+    }
+    if (cwd !== undefined && (typeof cwd !== 'string' || !isAbsolutePath(cwd))) continue;
+    resumes[terminalId] = {
+      argv: [...argv],
+      ...(cwd !== undefined && { cwd }),
+      ...(primary === true && { primary }),
+    };
+  }
+  return Object.keys(resumes).length > 0 ? resumes : undefined;
+}
+
 export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   workspace: Workspace;
   /** Saved spinner sources by Terminal id, restored once the workspace is in the store. */
@@ -403,6 +446,8 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   const workspace: Workspace = {
     ...persisted,
     promptSubmits: normalizePromptSubmits(persisted.promptSubmits),
+    programResumes:
+      backend?.kind === 'ssh' ? undefined : normalizeProgramResumes(persisted.programResumes),
     tag:
       typeof persisted.tag === 'string'
         ? normalizeWorkspaceTagName(persisted.tag) || undefined
@@ -554,6 +599,9 @@ export function serializeWorkspace(
     lastActivityAt: w.lastActivityAt,
     lastStoppedAt: w.lastStoppedAt,
     runningAtQuit: runningAtQuit || undefined,
+    programResumes: isSshWorkspace(w)
+      ? undefined
+      : markPrimaryProgramResume(w.programResumes, w.primaryTerminalId),
     order: w.order,
     unread: w.unread,
     pinned: w.pinned,

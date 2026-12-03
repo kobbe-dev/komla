@@ -111,6 +111,9 @@ export function buildTerminalEnv(): NodeJS.ProcessEnv {
   // terminals, the komla CLI would take that terminal's workspace from it and answer to it.
   delete env.TMUX;
   delete env.TMUX_PANE;
+  // The terminal Komla was started from offers its own programs resume (OSC 7577); a terminal
+  // Komla runs gets a token of Komla's, and setup steps and other commands none.
+  delete env.OSC7577_TOKEN;
   // App runtime env should not leak into user shells.
   delete env.NODE_ENV;
   delete env.NODE_OPTIONS;

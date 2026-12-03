@@ -70,7 +70,11 @@ import { telemetryService } from './telemetry.service';
 import { FolderTrustWatch } from './terminal-attention/folder-trust-watch';
 import { TerminalAttention, type AgentHook } from './terminal-attention/terminal-attention';
 import { electronAttentionWindows } from './terminal-attention/windows';
-import { resolveAgentCommand, resolvePreset } from './workspace/agent-launch';
+import {
+  agentPresetExecutables,
+  resolveAgentCommand,
+  resolvePreset,
+} from './workspace/agent-launch';
 import {
   relayInterrupt,
   relaySeen,
@@ -91,6 +95,7 @@ import {
 } from './workspace/local-copy';
 import { WorkspaceNaming } from './workspace/naming';
 import { hydrateWorkspace } from './workspace/persisted-workspace';
+import { forgetProgramResume, recordProgramResume } from './workspace/program-resumes';
 import {
   managedWorktree,
   moveFolderIntoProject,
@@ -584,6 +589,22 @@ class WorkspaceService {
     // agent's title confirmed the interrupt: an Esc may just have closed a menu.
     ptyService.onAbort((terminalId, confirmed) => this.attention.aborted(terminalId, confirmed));
     ptyService.onAnswerKey((terminalId) => this.attention.answerKeyPressed(terminalId));
+
+    // What an agent reports would resume it (OSC 7577); a program that starts anew in the
+    // Terminal has reported nothing yet.
+    ptyService.onProgramResume((terminalId, resume, pid) => {
+      const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
+      if (
+        workspace &&
+        recordProgramResume(workspace, terminalId, resume, agentPresetExecutables(), pid)
+      ) {
+        workspaceStore.saveWorkspaces();
+      }
+    });
+    ptyService.onReset((terminalId) => {
+      const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
+      if (workspace && forgetProgramResume(workspace, terminalId)) workspaceStore.saveWorkspaces();
+    });
 
     ptyService.onManagedRemoteTerminalSessionReplaced((terminalId) => {
       const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);

@@ -491,6 +491,29 @@ of such a session reports to that session's terminal; hooks from any other backg
 such as an agent the daemon starts, are dropped. Komla's terminals don't inherit `CLAUDE_JOB_DIR` or
 `CLAUDE_CODE_ENTRYPOINT` from the process that started Komla.
 
+A program can also tell Komla how to resume it with the Program Resume Protocol (rev 0.5, `OSC 7577
+; pid=… : time=… : argv=<base64>,… [: cwd=<base64>] : mac=<hex> ST`, or `clear=1` in place of
+`argv`), as Pi, Copilot CLI 1.0.119 and Mistral Vibe 3.2 do. Each local terminal gets its own random
+`OSC7577_TOKEN`, and Komla takes only reports whose `mac` is the SHA-256 of the body before `:mac=`,
+then `:`, then that token, whose `time` is within 60 seconds and no older than the pid's last
+report, and whose pid is running. Komla drops the token it inherited as it starts, so no process it
+starts gets it, and background setup steps and other commands get none. A visible setup step's
+terminal gets one, but Komla doesn't keep its reports, as the step starts its program again. WSL
+terminals get none either, as their pids can't be checked. Komla keeps a report only when its
+program is one an agent preset starts, matched by name; a launcher or shell a preset starts the
+agent with, such as `npx` or `bash`, doesn't count. It saves it with the workspace by terminal, in
+`workspaces.json`, which only the user can read. A report from a program no preset starts, such as
+an editor the agent opens, leaves the agent's report alone. The program's `clear`, its own exit
+while its shell runs on, closing its tab, or a new program starting in its terminal forgets the
+report. Quitting Komla, stopping the workspace, or the terminal ending keeps it. Restarting the
+workspace runs the primary terminal's saved command in the primary terminal, marked as the primary's
+when saved, and every other saved command in a tab of its own, with each argument quoted whole. A
+primary agent without one, or whose `cwd` no longer exists, runs its preset's continue command, or a
+new session when another tab resumes a session of the same agent; other commands whose `cwd` is
+gone, or whose preset was removed, are skipped. A command that fails to start is kept for the next
+restart. SSH workspaces don't take reports yet. See
+`docs/adr/0014-resume-agents-from-the-commands-they-report.md`.
+
 Codex 0.161 and later run every session's hooks in one shared `codex app-server` process, with the
 environment of the terminal that started it, so a Codex hook's `terminalId` and `workspaceId` may
 belong to another session. Komla places a `--source codex` hook in the workspace matching its `cwd`,
