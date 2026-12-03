@@ -34,10 +34,11 @@ import type { AppConfig } from '@/types';
 const AGENT_NAMES: Record<AgentUsageSource, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  antigravity: 'Antigravity CLI',
 };
 
-/** Where each provider shows the signed-in account's usage on the web. */
-const USAGE_PAGES: Record<AgentUsageSource, { site: string; url: string }> = {
+/** Where each provider shows the signed-in account's usage on the web, for those that do. */
+const USAGE_PAGES: Partial<Record<AgentUsageSource, { site: string; url: string }>> = {
   'claude-code': { site: 'claude.ai', url: 'https://claude.ai/settings/usage' },
   codex: { site: 'chatgpt.com', url: 'https://chatgpt.com/codex/settings/usage' },
 };
@@ -71,16 +72,56 @@ export function currentPercent(window: AgentUsageWindow, now: number): number {
   return window.resetsAt !== null && window.resetsAt <= now ? 0 : Math.round(window.usedPercent);
 }
 
+type BarWindow = AgentUsageWindow & { percent: number };
+
+interface UsageGroup {
+  /** Null for a plan whose limits cover every model. */
+  name: string | null;
+  windows: AgentUsageWindow[];
+}
+
+/** A group none of whose limits has been used yet; Antigravity gives those no reset time. */
+function isUnused(group: UsageGroup): boolean {
+  return group.windows.every((window) => window.usedPercent === 0 && window.resetsAt === null);
+}
+
+/**
+ * The limits by the models they cover, in the provider's order, leaving out groups not used yet
+ * unless none has been. A plan with no groups is one group.
+ */
+export function usageGroups(windows: AgentUsageWindow[]): UsageGroup[] {
+  const groups: UsageGroup[] = [];
+  for (const window of windows) {
+    const name = window.group ?? null;
+    const group = groups.find((candidate) => candidate.name === name);
+    if (group) group.windows.push(window);
+    else groups.push({ name, windows: [window] });
+  }
+  const used = groups.filter((group) => !isUnused(group));
+  return used.length > 0 ? used : groups.slice(0, 1);
+}
+
 /**
  * The limits the bar shows. By default that's the longest, such as the weekly one, and the
  * shortest, such as the five-hour one, beside it only once that is nearly full, when it is the
- * one about to stop the agent.
+ * one about to stop the agent. For a plan that limits groups of models apart, each group used
+ * so far shows its own.
  */
 export function barWindows(
   windows: AgentUsageWindow[],
   now: number,
   limits: BarLimits = 'auto'
-): (AgentUsageWindow & { percent: number })[] {
+): BarWindow[] {
+  return usageGroups(windows).flatMap((group) => groupBarWindows(group.windows, now, limits));
+}
+
+/** "Gemini weekly limit" in the Gemini group → "Weekly". */
+function limitNameInGroup(name: string, group: string): string {
+  const short = name.replace(`${group} `, '').replace(/ limit$/, '');
+  return `${short[0].toUpperCase()}${short.slice(1)}`;
+}
+
+function groupBarWindows(windows: AgentUsageWindow[], now: number, limits: BarLimits): BarWindow[] {
   const named = windows
     .filter((window) => window.short !== null)
     .map((window) => ({ ...window, percent: currentPercent(window, now) }));
@@ -91,6 +132,11 @@ export function barWindows(
   if (limits === 'weekly') return [last];
   if (limits === 'both') return named;
   return first !== last && first.percent >= SHORTER_LIMIT_SHOWN_PERCENT ? [first, last] : [last];
+}
+
+/** "Weekly Opus limit" → "weekly Opus limit"; a name that starts with a model's keeps it. */
+function limitNameInSentence(name: string): string {
+  return name.replace(/^Weekly\b/, 'weekly');
 }
 
 function toneClass(percent: number): string {
@@ -135,6 +181,9 @@ function retryWait(reading: AgentUsageReading, now: number): number {
 function problemText(reading: AgentUsageReading, name: string, now: number): string | null {
   if (reading.problem === 'signed-out') {
     return `Sign in to ${name} with a plan on this computer to see its usage.`;
+  }
+  if (reading.problem === 'not-installed') {
+    return `Komla can't find ${name} on this computer. Its usage shows once ${name} is installed.`;
   }
   if (reading.problem === 'expired') {
     return `${name}'s sign-in has expired. It renews when you next run ${name}.`;
@@ -284,6 +333,33 @@ function openUsagePage(url: string): void {
   });
 }
 
+function UsageLimitRow({
+  window,
+  label,
+  now,
+}: {
+  window: AgentUsageWindow;
+  label: string;
+  now: number;
+}) {
+  const percent = currentPercent(window, now);
+  const untilReset = timeUntilReset(window, now);
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="truncate">{label}</span>
+        <span className={cn('shrink-0 tabular-nums', toneClass(percent))}>{percent}% used</span>
+      </div>
+      <UsageBar percent={percent} className="w-full" />
+      {window.resetsAt !== null && (
+        <div className="mt-1 text-2xs text-muted-foreground">
+          {untilReset ? `Resets in ${untilReset}` : 'Reset since the last read'}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function UsagePopover({
   name,
   reading,
@@ -311,21 +387,24 @@ function UsagePopover({
       <div className="flex items-center gap-1.5 border-b border-foreground/10 px-3 py-1.5 font-status">
         <AgentPresetIcon preset={{ name }} className="size-3.5 shrink-0" />
         <h2 className="truncate text-[13px] font-semibold">{name} usage</h2>
-        <PopoverClose asChild>
-          <IconButton
-            label={`Open usage on ${usagePage.site}`}
-            size="xs"
-            variant="ghost"
-            className="ml-auto"
-            onClick={() => openUsagePage(usagePage.url)}
-          >
-            <ArrowSquareOut />
-          </IconButton>
-        </PopoverClose>
+        {usagePage && (
+          <PopoverClose asChild>
+            <IconButton
+              label={`Open usage on ${usagePage.site}`}
+              size="xs"
+              variant="ghost"
+              className="ml-auto"
+              onClick={() => openUsagePage(usagePage.url)}
+            >
+              <ArrowSquareOut />
+            </IconButton>
+          </PopoverClose>
+        )}
         <IconButton
           label="Refresh"
           size="xs"
           variant="ghost"
+          className={usagePage ? undefined : 'ml-auto'}
           disabled={refreshing || retryWait(reading, now) > 0}
           onClick={refresh}
         >
@@ -334,26 +413,29 @@ function UsagePopover({
       </div>
       <div className="space-y-2.5 px-3 py-2.5">
         {detail && <div className="truncate text-muted-foreground">{detail}</div>}
-        {reading.windows.map((window) => {
-          const percent = currentPercent(window, now);
-          const untilReset = timeUntilReset(window, now);
-          return (
-            <div key={window.name}>
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <span className="truncate">{window.name}</span>
-                <span className={cn('shrink-0 tabular-nums', toneClass(percent))}>
-                  {percent}% used
-                </span>
-              </div>
-              <UsageBar percent={percent} className="w-full" />
-              {window.resetsAt !== null && (
-                <div className="mt-1 text-2xs text-muted-foreground">
-                  {untilReset ? `Resets in ${untilReset}` : 'Reset since the last read'}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {usageGroups(reading.windows).map((group, index) =>
+          group.name === null ? (
+            group.windows.map((window) => (
+              <UsageLimitRow key={window.name} window={window} label={window.name} now={now} />
+            ))
+          ) : (
+            <section
+              key={group.name}
+              aria-label={group.name}
+              className={cn('space-y-2', index > 0 && 'border-t border-foreground/10 pt-2.5')}
+            >
+              <h3 className="font-semibold">{group.name}</h3>
+              {group.windows.map((window) => (
+                <UsageLimitRow
+                  key={window.name}
+                  window={window}
+                  label={limitNameInGroup(window.name, group.name ?? '')}
+                  now={now}
+                />
+              ))}
+            </section>
+          )
+        )}
         {problem && <p className="text-warning">{problem}</p>}
         {reading.readAt > 0 && (
           <p className="text-2xs text-muted-foreground">
@@ -378,16 +460,21 @@ function AgentUsageItem({
 }) {
   const limits = useConfigStore((s) => s.config?.statusBarUsageLimits);
   const resetTimeShown = useConfigStore((s) => s.config?.statusBarUsageResetTime ?? true);
-  const inBar = barWindows(reading.windows, now, limits).map((window) => ({
+  const shown = barWindows(reading.windows, now, limits);
+  // Two groups' reset times would crowd the bar; the popover has them.
+  const groupCount = new Set(shown.map((window) => window.group)).size;
+  const inBar = shown.map((window, index) => ({
     ...window,
-    untilReset: resetTimeShown ? timeUntilReset(window, now) : null,
+    untilReset: resetTimeShown && groupCount === 1 ? timeUntilReset(window, now) : null,
+    // A group's first limit carries its initial: "G 6% · C 40%".
+    groupInitial: window.group && shown[index - 1]?.group !== window.group ? window.group[0] : null,
   }));
   const summary =
     inBar.length > 0
       ? inBar
           .map(
             (window) =>
-              `${window.percent}% of the ${window.name.toLowerCase()}` +
+              `${window.percent}% of the ${limitNameInSentence(window.name)}` +
               (window.untilReset ? `, resets in ${window.untilReset}` : '')
           )
           .join('; ')
@@ -406,6 +493,9 @@ function AgentUsageItem({
           {inBar.map((window, index) => (
             <span key={window.name} className={toneClass(window.percent)}>
               {index > 0 && <span className="mr-1.5 text-muted-foreground-60">·</span>}
+              {window.groupInitial && (
+                <span className="mr-1 text-muted-foreground">{window.groupInitial}</span>
+              )}
               {window.percent}%
               {/* The time left tells the limits apart, so the limit's name only shows without it. */}
               {window.untilReset ? (

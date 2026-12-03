@@ -5,6 +5,8 @@ import { join } from 'path';
 
 import { z } from 'zod';
 
+import { ANTIGRAVITY_SETTINGS_DIR } from '../../lib/antigravity-hooks';
+
 export interface ClaudeCredentials {
   accessToken: string;
   /** Epoch milliseconds; Claude Code renews the token on its next run after this. */
@@ -32,6 +34,8 @@ const claudeAccountSchema = z.object({
 const codexAuthSchema = z.object({
   tokens: z.object({ access_token: z.string().min(1), account_id: z.string().nullish() }).nullish(),
 });
+
+const antigravityTokenSchema = z.object({ id_token_email: z.string().min(1) });
 
 function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
@@ -94,4 +98,11 @@ export async function readCodexCredentials(): Promise<CodexCredentials | null> {
   const tokens = parsed.success ? parsed.data.tokens : null;
   if (!tokens) return null;
   return { accessToken: tokens.access_token, accountId: tokens.account_id ?? null };
+}
+
+/** The Google account Antigravity CLI signed in with, from the token file it keeps. */
+export async function readAntigravityAccountEmail(): Promise<string | null> {
+  const path = join(homedir(), ...ANTIGRAVITY_SETTINGS_DIR, 'antigravity-oauth-token');
+  const parsed = antigravityTokenSchema.safeParse(await readJson(path));
+  return parsed.success ? parsed.data.id_token_email : null;
 }

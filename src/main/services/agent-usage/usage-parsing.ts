@@ -172,3 +172,64 @@ export function parseCodexUsage(body: unknown): ParsedUsage | null {
     account: usage.email ?? null,
   };
 }
+
+const antigravityBucketSchema = z.object({
+  window: z.string(),
+  remaining_fraction: z.number(),
+  reset_time: z.string().nullish(),
+});
+
+const antigravityGroupSchema = z.object({
+  name: z.string().min(1),
+  buckets: z.array(z.unknown()).catch([]),
+});
+
+const antigravityUsageSchema = z.object({
+  status: z.literal('SUCCESS'),
+  command: z.object({ data: z.object({ groups: z.array(z.unknown()) }) }),
+});
+
+/** A bucket's window as Antigravity names it, "5h" or "weekly", in minutes. */
+function antigravityWindowMinutes(window: string): number | null {
+  if (window === 'weekly') return WEEK_MINUTES;
+  if (window === 'daily') return 24 * 60;
+  const hours = /^(\d+)h$/.exec(window);
+  return hours ? Number(hours[1]) * 60 : null;
+}
+
+function antigravityGroupWindows(group: unknown): TimedWindow[] {
+  const parsed = antigravityGroupSchema.safeParse(group);
+  if (!parsed.success) return [];
+  // "Gemini Models" → "Gemini", "Claude and GPT models" → "Claude and GPT".
+  const groupName = parsed.data.name.replace(/\s+models$/i, '');
+  return parsed.data.buckets.flatMap((entry) => {
+    const bucket = antigravityBucketSchema.safeParse(entry);
+    const minutes = bucket.success ? antigravityWindowMinutes(bucket.data.window) : null;
+    if (!bucket.success || minutes === null) return [];
+    const names = namesForDuration(minutes);
+    const resetsAt = epochMs(bucket.data.reset_time);
+    return {
+      name: `${groupName} ${names.name[0].toLowerCase()}${names.name.slice(1)}`,
+      short: names.short,
+      group: groupName,
+      minutes,
+      usedPercent: Math.min(100, Math.max(0, (1 - bucket.data.remaining_fraction) * 100)),
+      // A limit not used yet resets at the epoch.
+      resetsAt: resetsAt !== null && resetsAt > 0 ? resetsAt : null,
+    };
+  });
+}
+
+/**
+ * `agy usage --json`. Antigravity's models share limits by group, such as Gemini's and the one
+ * for Claude and GPT, each with its own 5-hour and weekly limit. Each group's come out shortest
+ * first, in Antigravity's order of groups.
+ */
+export function parseAntigravityUsage(output: unknown): ParsedUsage | null {
+  const parsed = antigravityUsageSchema.safeParse(output);
+  if (!parsed.success) return null;
+  const windows = parsed.data.command.data.groups.flatMap((group) =>
+    shortestFirst(antigravityGroupWindows(group))
+  );
+  return windows.length > 0 ? { windows, plan: null, account: null } : null;
+}

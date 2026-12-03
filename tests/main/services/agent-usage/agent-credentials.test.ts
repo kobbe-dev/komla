@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -11,6 +11,7 @@ vi.mock('child_process', () => ({
 }));
 
 import {
+  readAntigravityAccountEmail,
   readClaudeAccountEmail,
   readClaudeCredentials,
   readCodexCredentials,
@@ -48,6 +49,21 @@ describe('agent credentials', () => {
       plan: 'max',
     });
     await expect(readClaudeAccountEmail()).resolves.toBe('dev@example.com');
+  });
+
+  it("reads Antigravity CLI's account, and none without its token file", async () => {
+    // os.homedir() reads HOME, or USERPROFILE on Windows.
+    vi.stubEnv('HOME', dir);
+    vi.stubEnv('USERPROFILE', dir);
+    await expect(readAntigravityAccountEmail()).resolves.toBeNull();
+
+    const cliDir = join(dir, '.gemini', 'antigravity-cli');
+    mkdirSync(cliDir, { recursive: true });
+    writeFileSync(
+      join(cliDir, 'antigravity-oauth-token'),
+      JSON.stringify({ token: { access_token: 'tok' }, id_token_email: 'agy@example.com' })
+    );
+    await expect(readAntigravityAccountEmail()).resolves.toBe('agy@example.com');
   });
 
   it("reads Codex's ChatGPT sign-in", async () => {

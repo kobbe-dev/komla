@@ -69,6 +69,7 @@ const ITEM_ICONS: Record<StatusBarItemId, Icon> = {
   agents: Robot,
   'claude-code-usage': ChartBar,
   'codex-usage': ChartBar,
+  'antigravity-usage': ChartBar,
   automations: CalendarDots,
   'notification-sounds': SpeakerHigh,
   'keep-awake': Coffee,

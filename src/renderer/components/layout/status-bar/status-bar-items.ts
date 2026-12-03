@@ -16,6 +16,7 @@ export type StatusBarItemId =
   | 'agents'
   | 'claude-code-usage'
   | 'codex-usage'
+  | 'antigravity-usage'
   | 'automations'
   | 'notification-sounds'
   | 'keep-awake'
@@ -40,6 +41,7 @@ export const STATUS_BAR_ITEMS: { id: StatusBarItemId; label: string; group: Stat
     { id: 'agents', label: 'Agent activity', group: 'app' },
     { id: 'claude-code-usage', label: 'Claude Code usage', group: 'app' },
     { id: 'codex-usage', label: 'Codex usage', group: 'app' },
+    { id: 'antigravity-usage', label: 'Antigravity CLI usage', group: 'app' },
     { id: 'automations', label: 'Automations', group: 'app' },
     { id: 'notification-sounds', label: 'Notification sounds', group: 'app' },
     { id: 'keep-awake', label: 'Keep awake', group: 'app' },
@@ -63,6 +65,7 @@ const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set<StatusBarItemId>([
   'commit-graph',
   'claude-code-usage',
   'codex-usage',
+  'antigravity-usage',
   'keep-awake',
 ]);
 

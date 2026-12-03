@@ -1738,6 +1738,100 @@ describe('StatusBar', () => {
       expect(refreshAgentUsage).toHaveBeenLastCalledWith({ sources: ['claude-code'], force: true });
     });
 
+    function antigravityLimit(group: string, short: '5h' | '7d', usedPercent: number) {
+      return {
+        name: `${group} ${short === '5h' ? '5-hour' : 'weekly'} limit`,
+        short,
+        group,
+        usedPercent,
+        resetsAt: null,
+      };
+    }
+
+    it("shows each Antigravity model group's limits, under its name in the popover", async () => {
+      mockState.config = { statusBarShownItems: ['antigravity-usage'] };
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const refreshAgentUsage = mockUsage({
+        antigravity: reading({
+          source: 'antigravity',
+          plan: null,
+          account: 'agy@example.com',
+          windows: [
+            antigravityLimit('Gemini', '5h', 10),
+            antigravityLimit('Gemini', '7d', 50),
+            antigravityLimit('Claude and GPT', '5h', 60),
+            antigravityLimit('Claude and GPT', '7d', 5),
+          ],
+        }),
+      });
+
+      renderStatusBar();
+
+      const button = await screen.findByRole('button', {
+        name:
+          'Antigravity CLI usage: 50% of the Gemini weekly limit; ' +
+          '5% of the Claude and GPT weekly limit',
+      });
+      expect(button).toHaveTextContent(/^G50% 7d·C5% 7d$/);
+      expect(refreshAgentUsage).toHaveBeenCalledWith({ sources: ['antigravity'] });
+      await user.click(button);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('agy@example.com')).toBeInTheDocument();
+      const claude = within(dialog).getByRole('region', { name: 'Claude and GPT' });
+      expect(within(claude).getByText('5-hour')).toBeInTheDocument();
+      expect(within(claude).getByText('60% used')).toBeInTheDocument();
+      // Antigravity has no usage page on the web to link to.
+      expect(within(dialog).queryByRole('button', { name: /^Open usage on/ })).toBeNull();
+    });
+
+    it('leaves out an Antigravity model group not used yet', async () => {
+      mockState.config = { statusBarShownItems: ['antigravity-usage'] };
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      mockUsage({
+        antigravity: reading({
+          source: 'antigravity',
+          windows: [
+            antigravityLimit('Gemini', '5h', 4),
+            { ...antigravityLimit('Gemini', '7d', 6), resetsAt: NOW + 4 * 86_400_000 },
+            antigravityLimit('Claude and GPT', '5h', 0),
+            antigravityLimit('Claude and GPT', '7d', 0),
+          ],
+        }),
+      });
+
+      renderStatusBar();
+
+      // With one group in the bar, it keeps the time until reset.
+      const button = await screen.findByRole('button', {
+        name: 'Antigravity CLI usage: 6% of the Gemini weekly limit, resets in 4d 0h',
+      });
+      expect(button).toHaveTextContent(/^G6%4d 0h$/);
+      await user.click(button);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByRole('region', { name: 'Gemini' })).toBeInTheDocument();
+      expect(within(dialog).queryByText('Claude and GPT')).toBeNull();
+    });
+
+    it('says when Komla cannot find agy', async () => {
+      mockState.config = { statusBarShownItems: ['antigravity-usage'] };
+      mockUsage({
+        antigravity: reading({
+          source: 'antigravity',
+          windows: [],
+          readAt: 0,
+          problem: 'not-installed',
+        }),
+      });
+
+      renderStatusBar();
+
+      expect(
+        await screen.findByRole('button', {
+          name: "Antigravity CLI usage: Komla can't find Antigravity CLI on this computer. Its usage shows once Antigravity CLI is installed.",
+        })
+      ).toBeInTheDocument();
+    });
+
     it.each([
       ['claude-code', 'Claude Code', 'claude.ai', 'https://claude.ai/settings/usage'],
       ['codex', 'Codex', 'chatgpt.com', 'https://chatgpt.com/codex/settings/usage'],
@@ -4445,6 +4539,7 @@ describe('StatusBar', () => {
         'Agent activity',
         'Claude Code usage',
         'Codex usage',
+        'Antigravity CLI usage',
         'Automations',
         'Notification sounds',
         'Keep awake',
@@ -4512,6 +4607,7 @@ describe('StatusBar', () => {
           'commit-graph',
           'claude-code-usage',
           'codex-usage',
+          'antigravity-usage',
           'automations',
           'notification-sounds',
           'keep-awake',
@@ -4544,6 +4640,7 @@ describe('StatusBar', () => {
           'claude-code-usage',
           'agents',
           'codex-usage',
+          'antigravity-usage',
           'automations',
           'notification-sounds',
           'keep-awake',
@@ -4588,6 +4685,7 @@ describe('StatusBar', () => {
             'claude-code-usage',
             'codex-usage',
             'agents',
+            'antigravity-usage',
             'automations',
             'notification-sounds',
             'keep-awake',
@@ -4622,6 +4720,7 @@ describe('StatusBar', () => {
             'agents',
             'claude-code-usage',
             'codex-usage',
+            'antigravity-usage',
             'automations',
             'notification-sounds',
             'keep-awake',
@@ -4723,14 +4822,15 @@ describe('StatusBar', () => {
           'agents',
           'claude-code-usage',
           'codex-usage',
+          'antigravity-usage',
           'automations',
           'notification-sounds',
           'keep-awake',
           'ssh-hosts',
           'system-metrics',
-          'tips',
-          // Its row on the left, past Tips.
+          // At its row on the left.
           'agent:tests',
+          'tips',
         ],
       });
     });

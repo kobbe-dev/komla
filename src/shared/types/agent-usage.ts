@@ -1,5 +1,5 @@
 /** Agents whose plan usage limits Komla reads and shows. */
-export type AgentUsageSource = 'claude-code' | 'codex';
+export type AgentUsageSource = 'claude-code' | 'codex' | 'antigravity';
 
 /** One limit of an agent's plan, such as Claude's five-hour or weekly limit. */
 export interface AgentUsageWindow {
@@ -11,14 +11,25 @@ export interface AgentUsageWindow {
   usedPercent: number;
   /** When the limit resets, in epoch milliseconds, when the provider said. */
   resetsAt: number | null;
+  /**
+   * The models the limit covers, for a plan that limits groups of models apart, such as
+   * Antigravity's "Gemini" and "Claude and GPT". The bar shows the group closest to a limit.
+   */
+  group?: string;
 }
 
 /**
- * Why the latest read failed: the agent isn't signed in with a plan on this computer, its sign-in
+ * Why the latest read failed: the agent isn't signed in with a plan on this computer, Komla can't
+ * find the agent's command (for an agent whose usage it reads through it), its sign-in
  * expired and it renews it on its next run, the provider said its usage was read too often for
  * now, or the provider couldn't be reached or answered with something Komla can't read.
  */
-export type AgentUsageProblem = 'signed-out' | 'expired' | 'rate-limited' | 'unavailable';
+export type AgentUsageProblem =
+  | 'signed-out'
+  | 'not-installed'
+  | 'expired'
+  | 'rate-limited'
+  | 'unavailable';
 
 /** An agent's plan usage, as of the latest read that worked. */
 export interface AgentUsageReading {

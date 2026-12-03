@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   namesForDuration,
+  parseAntigravityUsage,
   parseClaudeUsage,
   parseCodexUsage,
 } from '../../../../src/main/services/agent-usage/usage-parsing';
@@ -155,6 +156,104 @@ describe('parseCodexUsage', () => {
       })?.windows
     ).toEqual([{ name: '30-day limit', short: '30d', usedPercent: 100, resetsAt: 1000 }]);
     expect(parseCodexUsage({ plan_type: 'team', rate_limit: null })?.windows).toEqual([]);
+  });
+});
+
+// `agy usage --json`, as Antigravity CLI 1.5 prints it.
+function antigravityOutput(groups: unknown[]): unknown {
+  return { status: 'SUCCESS', response: '…', command: { name: 'usage', data: { groups } } };
+}
+
+const GEMINI_GROUP = {
+  name: 'Gemini Models',
+  buckets: [
+    {
+      id: 'gemini-weekly',
+      window: 'weekly',
+      remaining_fraction: 0.75,
+      reset_time: '2026-12-09T00:07:37Z',
+    },
+    {
+      id: 'gemini-5h',
+      window: '5h',
+      remaining_fraction: 0.875,
+      reset_time: '2026-12-03T03:22:23Z',
+    },
+  ],
+};
+
+const THIRD_PARTY_GROUP = {
+  name: 'Claude and GPT models',
+  buckets: [
+    {
+      id: '3p-weekly',
+      window: 'weekly',
+      remaining_fraction: 1,
+      reset_time: '1970-01-01T00:00:00Z',
+    },
+    { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+  ],
+};
+
+describe('parseAntigravityUsage', () => {
+  it("lists each model group's limits, shortest first", () => {
+    expect(parseAntigravityUsage(antigravityOutput([GEMINI_GROUP, THIRD_PARTY_GROUP]))).toEqual({
+      windows: [
+        {
+          name: 'Gemini 5-hour limit',
+          short: '5h',
+          group: 'Gemini',
+          usedPercent: 12.5,
+          resetsAt: Date.parse('2026-12-03T03:22:23Z'),
+        },
+        {
+          name: 'Gemini weekly limit',
+          short: '7d',
+          group: 'Gemini',
+          usedPercent: 25,
+          resetsAt: Date.parse('2026-12-09T00:07:37Z'),
+        },
+        // An unused limit has no reset time; Antigravity sends the epoch.
+        {
+          name: 'Claude and GPT 5-hour limit',
+          short: '5h',
+          group: 'Claude and GPT',
+          usedPercent: 0,
+          resetsAt: null,
+        },
+        {
+          name: 'Claude and GPT weekly limit',
+          short: '7d',
+          group: 'Claude and GPT',
+          usedPercent: 0,
+          resetsAt: null,
+        },
+      ],
+      plan: null,
+      account: null,
+    });
+  });
+
+  it('drops only a limit it cannot read', () => {
+    const odd = {
+      name: 'Gemini Models',
+      buckets: [
+        { window: 'fortnightly', remaining_fraction: 0.5, reset_time: null },
+        { window: '5h', remaining_fraction: 'lots' },
+        { window: '24h', remaining_fraction: 0.5 },
+      ],
+    };
+    expect(parseAntigravityUsage(antigravityOutput([odd, 'junk']))?.windows).toEqual([
+      { name: 'Gemini 1-day limit', short: '1d', group: 'Gemini', usedPercent: 50, resetsAt: null },
+    ]);
+  });
+
+  it('refuses output that failed or has no limit it can read', () => {
+    expect(
+      parseAntigravityUsage({ ...(antigravityOutput([GEMINI_GROUP]) as object), status: 'ERROR' })
+    ).toBeNull();
+    expect(parseAntigravityUsage(antigravityOutput([]))).toBeNull();
+    expect(parseAntigravityUsage('Gemini Models\tWeekly Limit Remaining\t95%')).toBeNull();
   });
 });
 

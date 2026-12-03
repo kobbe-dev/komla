@@ -62,6 +62,7 @@ const SEGMENTS: Record<Exclude<StatusBarItemId, 'tips'>, () => React.ReactNode> 
   agents: () => <AgentsStatusSegment />,
   'claude-code-usage': () => <AgentUsageSegment source="claude-code" />,
   'codex-usage': () => <AgentUsageSegment source="codex" />,
+  'antigravity-usage': () => <AgentUsageSegment source="antigravity" />,
   automations: () => <AutomationsStatusSegment />,
   'notification-sounds': () => <NotificationSoundsStatusSegment />,
   'keep-awake': () => <KeepAwakeStatusSegment />,

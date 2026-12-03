@@ -13,9 +13,9 @@ export const agentUsageRefreshArgsSchema = z.tuple([
   z
     .object({
       sources: z
-        .array(z.enum(['claude-code', 'codex']))
+        .array(z.enum(['claude-code', 'codex', 'antigravity']))
         .min(1)
-        .max(2),
+        .max(3),
       force: z.boolean().optional(),
     })
     .strict(),

@@ -8,11 +8,18 @@ import { IPC } from '../../../shared/constants/ipc-channels';
 import { createLogger } from '../../lib/logger';
 
 import {
+  readAntigravityAccountEmail,
   readClaudeAccountEmail,
   readClaudeCredentials,
   readCodexCredentials,
 } from './agent-credentials';
-import { parseClaudeUsage, parseCodexUsage, type ParsedUsage } from './usage-parsing';
+import { runAntigravityUsage, type RunAntigravityUsage } from './antigravity-usage';
+import {
+  parseAntigravityUsage,
+  parseClaudeUsage,
+  parseCodexUsage,
+  type ParsedUsage,
+} from './usage-parsing';
 
 import type {
   AgentUsage,
@@ -68,7 +75,8 @@ function signedOut(source: AgentUsageSource): AgentUsageReading {
  * The plan usage limits of the agents signed in on this computer, asked of each provider with
  * the agent's own sign-in, as the agents' `/usage` and `/status` do. Each agent is read only
  * while the bar shows it. Komla never renews a sign-in: the agent does that on its next run, and
- * until then the last reading stays, marked expired.
+ * until then the last reading stays, marked expired. Antigravity is the exception: Komla runs
+ * `agy usage`, which renews its own.
  */
 export class AgentUsageService {
   private usage: AgentUsage = {};
@@ -78,7 +86,10 @@ export class AgentUsageService {
   private retryAt: Partial<Record<AgentUsageSource, number>> = {};
   private claudeEmail: { token: string; email: string | null } | null = null;
 
-  constructor(private readonly fetchJson: FetchJson = fetchJsonWithNet) {}
+  constructor(
+    private readonly fetchJson: FetchJson = fetchJsonWithNet,
+    private readonly runAntigravity: RunAntigravityUsage = runAntigravityUsage
+  ) {}
 
   get(): AgentUsage {
     return this.usage;
@@ -97,7 +108,7 @@ export class AgentUsageService {
     if (Date.now() - (this.lastReadAt[source] ?? 0) < interval) return Promise.resolve();
     this.lastReadAt[source] = Date.now();
     const previous = this.usage[source];
-    const read = (source === 'claude-code' ? this.readClaude(previous) : this.readCodex(previous))
+    const read = this.read(source, previous)
       .then((reading) => this.record(reading))
       .finally(() => {
         delete this.reading[source];
@@ -112,6 +123,15 @@ export class AgentUsageService {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(IPC.AGENT_USAGE_CHANGED, this.usage);
     }
+  }
+
+  private read(
+    source: AgentUsageSource,
+    previous: AgentUsageReading | undefined
+  ): Promise<AgentUsageReading> {
+    if (source === 'claude-code') return this.readClaude(previous);
+    if (source === 'codex') return this.readCodex(previous);
+    return this.readAntigravity(previous);
   }
 
   private async readClaude(previous: AgentUsageReading | undefined): Promise<AgentUsageReading> {
@@ -161,6 +181,31 @@ export class AgentUsageService {
     );
     if ('problem' in parsed) return parsed;
     return { source: 'codex', ...parsed, readAt: Date.now(), problem: null, retryAt: null };
+  }
+
+  /** Antigravity's usage comes from `agy usage`, which renews the sign-in itself. */
+  private async readAntigravity(
+    previous: AgentUsageReading | undefined
+  ): Promise<AgentUsageReading> {
+    const run = await this.runAntigravity();
+    if (run.kind === 'signed-out') return signedOut('antigravity');
+    if (run.kind === 'not-installed') return withProblem('antigravity', previous, 'not-installed');
+    const parsed = run.kind === 'ok' ? parseAntigravityUsage(run.output) : null;
+    if (!parsed) {
+      logger.info('Could not read usage', {
+        source: 'antigravity',
+        error: run.kind === 'failed' ? run.reason : 'unexpected output',
+      });
+      return withProblem('antigravity', previous, 'unavailable');
+    }
+    return {
+      source: 'antigravity',
+      ...parsed,
+      account: await readAntigravityAccountEmail(),
+      readAt: Date.now(),
+      problem: null,
+      retryAt: null,
+    };
   }
 
   /** The parsed response, or the previous reading marked with why the request failed. */

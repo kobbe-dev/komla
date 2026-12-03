@@ -8,8 +8,13 @@ const credentials = vi.hoisted(() => ({
   readClaudeCredentials: vi.fn(),
   readClaudeAccountEmail: vi.fn(),
   readCodexCredentials: vi.fn(),
+  readAntigravityAccountEmail: vi.fn(),
 }));
 vi.mock('../../../../src/main/services/agent-usage/agent-credentials', () => credentials);
+// Each test passes its own agy run.
+vi.mock('../../../../src/main/services/agent-usage/antigravity-usage', () => ({
+  runAntigravityUsage: vi.fn(),
+}));
 
 const logger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock('../../../../src/main/lib/logger', () => ({ createLogger: () => logger }));
@@ -36,6 +41,23 @@ const CODEX_BODY = {
   },
 };
 
+const ANTIGRAVITY_OUTPUT = {
+  status: 'SUCCESS',
+  command: {
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            { window: '5h', remaining_fraction: 0.75, reset_time: '2026-10-23T15:00:00Z' },
+            { window: 'weekly', remaining_fraction: 0.5, reset_time: '2026-10-27T00:00:00Z' },
+          ],
+        },
+      ],
+    },
+  },
+};
+
 function respond(responses: Record<string, { status: number; body?: unknown } | Error>) {
   return vi.fn(async (url: string) => {
     const response = responses[new URL(url).hostname];
@@ -59,6 +81,7 @@ describe('AgentUsageService', () => {
       accessToken: 'codex-token',
       accountId: 'acct',
     });
+    credentials.readAntigravityAccountEmail.mockResolvedValue('agy@example.com');
   });
 
   afterEach(() => {
@@ -124,6 +147,67 @@ describe('AgentUsageService', () => {
       retryAt: null,
     });
     expect(fetchJson).not.toHaveBeenCalled();
+  });
+
+  it("reads Antigravity's usage from agy, not over the network", async () => {
+    const fetchJson = respond({});
+    const runAntigravity = vi.fn(async () => ({ kind: 'ok' as const, output: ANTIGRAVITY_OUTPUT }));
+
+    const usage = await new AgentUsageService(fetchJson, runAntigravity).refresh({
+      sources: ['antigravity'],
+    });
+
+    expect(fetchJson).not.toHaveBeenCalled();
+    expect(usage.antigravity).toEqual({
+      source: 'antigravity',
+      windows: [
+        {
+          name: 'Gemini 5-hour limit',
+          short: '5h',
+          group: 'Gemini',
+          usedPercent: 25,
+          resetsAt: Date.parse('2026-10-23T15:00:00Z'),
+        },
+        {
+          name: 'Gemini weekly limit',
+          short: '7d',
+          group: 'Gemini',
+          usedPercent: 50,
+          resetsAt: Date.parse('2026-10-27T00:00:00Z'),
+        },
+      ],
+      plan: null,
+      account: 'agy@example.com',
+      readAt: NOW,
+      problem: null,
+      retryAt: null,
+    });
+  });
+
+  it('says when agy is missing or signed out, and keeps the last reading, marked, when it fails', async () => {
+    const runAntigravity = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'not-installed' })
+      .mockResolvedValueOnce({ kind: 'signed-out' })
+      .mockResolvedValueOnce({ kind: 'ok', output: ANTIGRAVITY_OUTPUT })
+      .mockResolvedValueOnce({ kind: 'failed', reason: 'network' })
+      .mockResolvedValueOnce({ kind: 'ok', output: { status: 'ERROR' } })
+      .mockResolvedValueOnce({ kind: 'not-installed' });
+    const service = new AgentUsageService(respond({}), runAntigravity);
+    const read = () => service.refresh({ sources: ['antigravity'], force: true });
+
+    expect((await read()).antigravity?.problem).toBe('not-installed');
+    vi.advanceTimersByTime(10_000);
+    expect((await read()).antigravity?.problem).toBe('signed-out');
+    vi.advanceTimersByTime(10_000);
+    const good = (await read()).antigravity;
+    expect(good?.problem).toBeNull();
+    vi.advanceTimersByTime(10_000);
+    expect((await read()).antigravity).toEqual({ ...good, problem: 'unavailable' });
+    vi.advanceTimersByTime(10_000);
+    expect((await read()).antigravity).toEqual({ ...good, problem: 'unavailable' });
+    vi.advanceTimersByTime(10_000);
+    expect((await read()).antigravity).toEqual({ ...good, problem: 'not-installed' });
   });
 
   it('reads each agent at most every 4 minutes, or every 10 seconds when forced', async () => {
