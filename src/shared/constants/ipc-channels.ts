@@ -214,6 +214,7 @@ export const IPC = {
   SSH_INTEGRATION_UPDATES_CHANGED: 'ssh:integration-updates-changed',
   SSH_GET_PORT_FORWARD_STATUS: 'ssh:get-port-forward-status',
   SSH_LIST_FORWARDED_PORTS: 'ssh:list-forwarded-ports',
+  SSH_FIND_LOCAL_PORT_HOLDER: 'ssh:find-local-port-holder',
   SSH_STOP_DESKTOP_FORWARD: 'ssh:stop-desktop-forward',
   SSH_ENABLE_INTEGRATION: 'ssh:enable-integration',
   SSH_DISABLE_INTEGRATION: 'ssh:disable-integration',

@@ -94,6 +94,14 @@ export interface SshForwardedPort {
   state?: SshPortForwardStatus['state'];
 }
 
+/**
+ * What listens on a port of this computer where localhost reaches it: one of Komla's forwards
+ * from an SSH host, or another program.
+ */
+export type LocalPortHolder =
+  | { kind: 'forward'; hostId: string; remotePort: number }
+  | { kind: 'program'; name: string };
+
 const KOMLA_SSH_REMOTE_PORT_BASE = 62_000;
 const KOMLA_SSH_REMOTE_PORT_RANGE = 2_000;
 

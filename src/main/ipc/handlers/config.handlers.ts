@@ -6,6 +6,7 @@ import { turnedOffQueuedCommands } from '../../../shared/constants/agent-capabil
 import { IPC } from '../../../shared/constants/ipc-channels';
 import {
   CustomEndpointTestResult,
+  LocalPortHolder,
   SshConfigHost,
   SshHost,
   SshHostSetupResult,
@@ -214,6 +215,10 @@ export function registerConfigHandlers(): void {
 
   handleIpc(IPC.SSH_LIST_FORWARDED_PORTS, (): SshForwardedPort[] =>
     sshPortForwardService.listForwardedPorts()
+  );
+
+  handleIpc(IPC.SSH_FIND_LOCAL_PORT_HOLDER, (_, [port]): Promise<LocalPortHolder | null> =>
+    sshPortForwardService.findLocalPortHolder(port)
   );
 
   handleIpc(IPC.SSH_STOP_DESKTOP_FORWARD, async (_, [hostId, remotePort]): Promise<void> => {

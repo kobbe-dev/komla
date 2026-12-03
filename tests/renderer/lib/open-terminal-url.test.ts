@@ -17,6 +17,7 @@ import type { SshHost, SshLinkForward, Workspace } from '../../../src/shared/typ
 const openExternal = vi.fn();
 const startSshLinkForward = vi.fn();
 const stopSshLinkForward = vi.fn();
+const findLocalPortHolder = vi.fn();
 const updateWorkspace = vi.fn();
 
 function forwardTo(localPort: number, remotePort: number, started = false): SshLinkForward {
@@ -34,9 +35,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   openExternal.mockResolvedValue(undefined);
   stopSshLinkForward.mockResolvedValue(undefined);
+  findLocalPortHolder.mockResolvedValue(null);
   updateWorkspace.mockResolvedValue(undefined);
   useToastStore.setState({ toasts: [] });
-  useSshHostsStore.setState({ hosts: [{ id: 'devbox', name: 'Devbox' } as SshHost] });
+  useSshHostsStore.setState({
+    hosts: [
+      { id: 'devbox', name: 'Devbox' },
+      { id: 'otherbox', name: 'Otherbox' },
+    ] as SshHost[],
+  });
   useWorkspacesStore.setState({
     workspaces: [
       { id: 'ssh-ws', backend: { kind: 'ssh', hostId: 'devbox' } },
@@ -47,21 +54,114 @@ beforeEach(() => {
     openExternal,
     startSshLinkForward,
     stopSshLinkForward,
+    findLocalPortHolder,
     updateWorkspace,
   };
 });
 
 describe('openTerminalUrl in the default browser', () => {
   it('opens a localhost link from an SSH host through a tunnel, at the same host name', async () => {
-    startSshLinkForward.mockResolvedValue(forwardTo(5174, 5173));
+    startSshLinkForward.mockResolvedValue(forwardTo(5173, 5173));
 
     openTerminalUrl('http://localhost:5173/app?tab=2#top', 'external', { workspaceId: 'ssh-ws' });
 
     await vi.waitFor(() =>
-      expect(openExternal).toHaveBeenCalledWith('http://localhost:5174/app?tab=2#top')
+      expect(openExternal).toHaveBeenCalledWith('http://localhost:5173/app?tab=2#top')
     );
     expect(startSshLinkForward).toHaveBeenCalledWith('ssh-ws', 5173, 'http');
     // A forward the host already had serves it, so there's nothing new to stop.
+    expect(useToastStore.getState().toasts).toEqual([]);
+    expect(findLocalPortHolder).not.toHaveBeenCalled();
+  });
+
+  it('says what holds the port when the page opens at another one, which a site may refuse', async () => {
+    startSshLinkForward.mockResolvedValue(forwardTo(54321, 3000, true));
+    findLocalPortHolder.mockResolvedValue({ kind: 'program', name: 'node' });
+
+    openTerminalUrl('http://localhost:3000', 'external', { workspaceId: 'ssh-ws' });
+
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts).toMatchObject([
+        {
+          type: 'info',
+          message:
+            'Port 3000 on Devbox is forwarded to localhost:54321, as node uses port 3000 on this computer. A site that checks its address may refuse to load there.',
+          dismissOnTimeout: false,
+          action: { label: 'Stop' },
+        },
+      ])
+    );
+    expect(openExternal).toHaveBeenCalledWith('http://localhost:54321/');
+    expect(findLocalPortHolder).toHaveBeenCalledWith(3000);
+  });
+
+  it.each([
+    [
+      { kind: 'forward', hostId: 'otherbox', remotePort: 3000 },
+      "Komla's forward of port 3000 on Otherbox uses port 3000",
+    ],
+    [null, "port 3000 isn't free"],
+  ])('names a holder %j', async (holder, phrase) => {
+    startSshLinkForward.mockResolvedValue(forwardTo(54321, 3000, true));
+    findLocalPortHolder.mockResolvedValue(holder);
+
+    openTerminalUrl('http://localhost:3000', 'external', { workspaceId: 'ssh-ws' });
+
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts[0]?.message).toContain(`, as ${phrase} on this`)
+    );
+  });
+
+  it('says a holder it cannot find without blaming a program', async () => {
+    startSshLinkForward.mockResolvedValue(forwardTo(54321, 80, true));
+    findLocalPortHolder.mockRejectedValue(new Error('gone'));
+
+    openTerminalUrl('http://localhost', 'external', { workspaceId: 'ssh-ws' });
+
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts[0]?.message).toBe(
+        "Port 80 on Devbox is forwarded to localhost:54321, as port 80 isn't free on this computer. A site that checks its address may refuse to load there."
+      )
+    );
+  });
+
+  it('reminds why a forward the host already had opens the page at another port, once', async () => {
+    startSshLinkForward.mockResolvedValue(forwardTo(5174, 5173));
+
+    openTerminalUrl('http://localhost:5173', 'external', { workspaceId: 'ssh-ws' });
+    openTerminalUrl('http://localhost:5173', 'external', { workspaceId: 'ssh-ws' });
+
+    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts).toMatchObject([
+        {
+          message:
+            "Port 5173 on Devbox is forwarded to localhost:5174, as port 5173 wasn't free on this computer when the forward started. A site that checks its address may refuse to load there.",
+          dismissOnTimeout: true,
+        },
+      ])
+    );
+    expect(openExternal).toHaveBeenCalledWith('http://localhost:5174/');
+    // What held the port then may be gone now, so it isn't looked up again.
+    expect(findLocalPortHolder).not.toHaveBeenCalled();
+    // It isn't this link's forward to stop.
+    expect(useToastStore.getState().toasts[0]?.action).toBeUndefined();
+  });
+
+  it('stops showing progress once the page opens, while it finds what holds the port', async () => {
+    let finishForward: (forward: SshLinkForward) => void = () => {};
+    startSshLinkForward.mockReturnValue(
+      new Promise<SshLinkForward>((resolve) => (finishForward = resolve))
+    );
+    findLocalPortHolder.mockReturnValue(new Promise(() => {}));
+
+    openTerminalUrl('http://localhost:3000', 'external', { workspaceId: 'ssh-ws' });
+
+    await vi.waitFor(() =>
+      expect(useToastStore.getState().toasts).toMatchObject([{ progress: true }])
+    );
+    finishForward(forwardTo(54321, 3000, true));
+    await vi.waitFor(() => expect(findLocalPortHolder).toHaveBeenCalled());
     expect(useToastStore.getState().toasts).toEqual([]);
   });
 

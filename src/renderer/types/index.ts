@@ -140,6 +140,7 @@ export type {
   SshConfigHost,
   SshForwardedPort,
   SshLinkForward,
+  LocalPortHolder,
   SshPreviewForward,
   SshPreviewScheme,
   SshPortForward,

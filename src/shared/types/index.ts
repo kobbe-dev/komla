@@ -164,6 +164,7 @@ export type {
   SshIntegrationUpdates,
   SshForwardedPort,
   SshLinkForward,
+  LocalPortHolder,
   SshPreviewForward,
   SshPreviewScheme,
   SshConfigHost,

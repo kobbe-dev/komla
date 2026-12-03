@@ -11,12 +11,17 @@ import { buildSshEnv, sshTarget } from '../lib/ssh-client';
 import { keepSshLeaseAlive, sshHeartbeatLeaseCommand } from '../lib/ssh-heartbeat-lease';
 
 import { askpassService } from './askpass.service';
+import {
+  collectListeningPorts,
+  isLoopbackReachableAddress,
+} from './dev-preview-services/listening-ports';
 import { logSshLogin } from './ssh-connection/logins';
 import { sshTunnelControlPath } from './ssh-connection/policy';
 import { assertSshHostConnected, isSshHostDisconnected } from './ssh-host-disconnection';
 import { remoteKomlaDataPort, sshWorkspaceService } from './ssh-workspace.service';
 
 import type {
+  LocalPortHolder,
   SshForwardedPort,
   SshHost,
   SshLinkForward,
@@ -749,6 +754,35 @@ class SshPortForwardService {
       });
     }
     return ports;
+  }
+
+  /**
+   * What holds `port` on this computer where localhost reaches it, so a forward that couldn't
+   * have its remote port's number can say why. Null when nothing Komla can see holds it.
+   */
+  async findLocalPortHolder(port: number): Promise<LocalPortHolder | null> {
+    // Only a running forward listens; a stopped one leaves the port to whatever holds it.
+    const forward = this.listForwardedPorts().find(
+      (candidate) =>
+        candidate.direction === 'remote-to-local' &&
+        candidate.localPort === port &&
+        (candidate.state === undefined || candidate.state === 'connected')
+    );
+    if (forward) return { kind: 'forward', hostId: forward.hostId, remotePort: forward.remotePort };
+    try {
+      const { processes, listeners } = await collectListeningPorts({ cwds: false });
+      const listener = listeners.find(
+        (candidate) => candidate.port === port && isLoopbackReachableAddress(candidate.address)
+      );
+      const name = processes.find(({ pid }) => pid === listener?.pid)?.name;
+      return name ? { kind: 'program', name } : null;
+    } catch (error) {
+      logger.warn('Failed to find what holds a local port', {
+        port,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
   }
 
   async stopVncForward(hostId: string): Promise<void> {

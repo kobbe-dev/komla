@@ -10,6 +10,7 @@ import {
   sshGetIntegrationStatusArgsSchema,
   sshGetPortForwardStatusArgsSchema,
   sshStopDesktopForwardArgsSchema,
+  sshFindLocalPortHolderArgsSchema,
   sshEnableIntegrationArgsSchema,
   sshDisableIntegrationArgsSchema,
   sshSetKomlaSkillArgsSchema,
@@ -22,6 +23,7 @@ import { invoke } from './define';
 
 import type { AppConfig, Category } from '../../../renderer/types';
 import type {
+  LocalPortHolder,
   SshConfigHost,
   SshForwardedPort,
   SshHost,
@@ -64,6 +66,9 @@ export const configContract = {
     sshGetPortForwardStatusArgsSchema
   ).returns<SshPortForwardStatus>(),
   [IPC.SSH_LIST_FORWARDED_PORTS]: invoke().returns<SshForwardedPort[]>(),
+  [IPC.SSH_FIND_LOCAL_PORT_HOLDER]: invoke(
+    sshFindLocalPortHolderArgsSchema
+  ).returns<LocalPortHolder | null>(),
   [IPC.SSH_STOP_DESKTOP_FORWARD]: invoke(sshStopDesktopForwardArgsSchema).returns<void>(),
   [IPC.SSH_ENABLE_INTEGRATION]: invoke(sshEnableIntegrationArgsSchema).returns<void>(),
   [IPC.SSH_DISABLE_INTEGRATION]: invoke(sshDisableIntegrationArgsSchema).returns<void>(),

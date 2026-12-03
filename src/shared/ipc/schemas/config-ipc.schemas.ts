@@ -663,6 +663,7 @@ export const sshStopDesktopForwardArgsSchema = z.tuple([
   idSchema,
   z.number().int().min(1).max(65535),
 ]);
+export const sshFindLocalPortHolderArgsSchema = z.tuple([z.number().int().min(1).max(65535)]);
 export const sshEnableIntegrationArgsSchema = z.tuple([
   idSchema,
   sshAgentSchema,

@@ -73,6 +73,7 @@ import type {
   SshIntegrationUpdates,
   SshForwardedPort,
   SshLinkForward,
+  LocalPortHolder,
   SshPreviewForward,
   SshPortForwardStatus,
   SettingsApprovalPrompt,
@@ -723,6 +724,10 @@ const api = {
 
   listSshForwardedPorts: (): Promise<SshForwardedPort[]> =>
     ipcRenderer.invoke(IPC.SSH_LIST_FORWARDED_PORTS),
+
+  /** What holds a port of this computer where localhost reaches it, if Komla can tell. */
+  findLocalPortHolder: (port: number): Promise<LocalPortHolder | null> =>
+    ipcRenderer.invoke(IPC.SSH_FIND_LOCAL_PORT_HOLDER, port),
 
   /** Stops the forward of one of the host's virtual desktops. */
   stopSshDesktopForward: (hostId: string, remotePort: number): Promise<void> =>

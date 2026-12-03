@@ -19,6 +19,7 @@ const {
   mockGetHost,
   mockRemoteKomlaDataPort,
   mockAskpassService,
+  mockCollectListeningPorts,
 } = vi.hoisted(() => ({
   mockSpawn: vi.fn(),
   mockExecFile: vi.fn(),
@@ -32,6 +33,7 @@ const {
     getHelperScriptPath: vi.fn(),
     getSocketPath: vi.fn(),
   },
+  mockCollectListeningPorts: vi.fn(),
 }));
 
 // `ssh -O` commands to a tunnel's master go to their own mock, so tests that answer `ssh -G`
@@ -61,6 +63,14 @@ vi.mock('../../../src/main/lib/logger', () => ({
 vi.mock('../../../src/main/services/askpass.service', () => ({
   askpassService: mockAskpassService,
 }));
+
+vi.mock(
+  '../../../src/main/services/dev-preview-services/listening-ports',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    collectListeningPorts: mockCollectListeningPorts,
+  })
+);
 
 vi.mock('../../../src/main/services/ssh-workspace.service', () => ({
   remoteKomlaDataPort: mockRemoteKomlaDataPort,
@@ -1698,6 +1708,91 @@ describe('sshPortForwardService', () => {
     await sshPortForwardService.stopLinkForward('ws-1', linkForward.id);
     expect(mockSpawn).toHaveBeenCalledTimes(1);
     expect(controlCommands().at(-1)).toEqual(['cancel', '127.0.0.1:53128:localhost:6082']);
+  });
+
+  describe('finds what holds a port of this computer', () => {
+    const backend = {
+      kind: 'ssh' as const,
+      hostId: 'ssh-devbox',
+      remoteDirectory: '/remote/worktree',
+      remoteRepoPath: '/remote/repo.git',
+      remoteProjectRoot: '/remote',
+    };
+
+    it("names Komla's own forward on that port", async () => {
+      mockSpawn.mockImplementation(() => createMockChild());
+      const { sshPortForwardService } =
+        await import('../../../src/main/services/ssh-port-forward.service');
+      await sshPortForwardService.startLinkForward({
+        workspaceId: 'ws-1',
+        backend,
+        remotePort: 3000,
+      });
+
+      await expect(sshPortForwardService.findLocalPortHolder(53127)).resolves.toEqual({
+        kind: 'forward',
+        hostId: 'ssh-devbox',
+        remotePort: 3000,
+      });
+      expect(mockCollectListeningPorts).not.toHaveBeenCalled();
+    });
+
+    it("doesn't blame a forward whose tunnel dropped", async () => {
+      const child = createMockChild();
+      mockSpawn.mockReturnValue(child);
+      mockCollectListeningPorts.mockResolvedValue({
+        processes: [{ pid: 42, ppid: 1, name: 'node' }],
+        listeners: [{ pid: 42, address: '127.0.0.1', port: 53127 }],
+      });
+      const { sshPortForwardService } =
+        await import('../../../src/main/services/ssh-port-forward.service');
+      await sshPortForwardService.startLinkForward({
+        workspaceId: 'ws-1',
+        backend,
+        remotePort: 3000,
+      });
+      child.exitCode = 255;
+      child.emit('exit', 255, null);
+
+      await expect(sshPortForwardService.findLocalPortHolder(53127)).resolves.toEqual({
+        kind: 'program',
+        name: 'node',
+      });
+    });
+
+    it('names the program listening where localhost reaches', async () => {
+      mockCollectListeningPorts.mockResolvedValue({
+        processes: [
+          { pid: 41, ppid: 1, name: 'python3' },
+          { pid: 42, ppid: 1, name: 'node' },
+        ],
+        listeners: [
+          { pid: 41, address: '192.168.1.20', port: 3000 },
+          { pid: 42, address: '::1', port: 3000 },
+        ],
+      });
+      const { sshPortForwardService } =
+        await import('../../../src/main/services/ssh-port-forward.service');
+
+      await expect(sshPortForwardService.findLocalPortHolder(3000)).resolves.toEqual({
+        kind: 'program',
+        name: 'node',
+      });
+      expect(mockCollectListeningPorts).toHaveBeenCalledWith({ cwds: false });
+    });
+
+    it('finds nothing when no listener it can see holds the port, or the lookup fails', async () => {
+      mockCollectListeningPorts.mockResolvedValueOnce({
+        processes: [{ pid: 41, ppid: 1, name: 'python3' }],
+        listeners: [{ pid: 41, address: '192.168.1.20', port: 3000 }],
+      });
+      mockCollectListeningPorts.mockRejectedValueOnce(new Error('lsof: not found'));
+      const { sshPortForwardService } =
+        await import('../../../src/main/services/ssh-port-forward.service');
+
+      await expect(sshPortForwardService.findLocalPortHolder(3000)).resolves.toBeNull();
+      await expect(sshPortForwardService.findLocalPortHolder(3000)).resolves.toBeNull();
+    });
   });
 
   it('lists the ports it forwards for each host, by what each is for', async () => {

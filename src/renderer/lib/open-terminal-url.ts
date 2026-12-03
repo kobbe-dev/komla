@@ -11,6 +11,7 @@ import { isSshWorkspace } from '@/types';
 import { normalizeLocalDevServerUrl } from '../../shared/lib/loopback-url';
 import { isLocalTerminalExecutionLocation } from '../../shared/types/terminal';
 
+import type { LocalPortHolder } from '../../shared/types/ssh';
 import type { TerminalExecutionLocation } from '../../shared/types/terminal';
 
 // Starting a tunnel usually takes a moment; past this, a toast says it's under way.
@@ -46,6 +47,18 @@ export function openTerminalUrl(
   } else {
     openBrowserPane(workspaceId, target, normalized, executionLocation);
   }
+}
+
+function sshHostName(hostId: string): string {
+  return (
+    useSshHostsStore.getState().hosts.find((host) => host.id === hostId)?.name ?? 'the SSH host'
+  );
+}
+
+function describeLocalPortHolder(holder: LocalPortHolder): string {
+  return holder.kind === 'program'
+    ? holder.name
+    : `Komla's forward of port ${holder.remotePort} on ${sshHostName(holder.hostId)}`;
 }
 
 /**
@@ -93,16 +106,32 @@ export async function openLinkExternally(
     const forwarded = new URL(url);
     forwarded.port = String(forward.localPort);
     await window.api.openExternal(forwarded.toString());
-    if (forward.started) {
-      // Nothing else shows the tunnel, which runs until the workspace stops.
-      const hostName =
-        useSshHostsStore.getState().hosts.find((host) => host.id === workspace.backend.hostId)
-          ?.name ?? 'the SSH host';
-      toasts.addToast(
-        `Port ${intent.remotePort} on ${hostName} is forwarded to ${forwarded.host}`,
-        'info',
-        {
-          action: {
+    const moved = forward.localPort !== forward.remotePort;
+    if (!forward.started && !moved) return;
+    // The page is open, so the forward no longer needs its progress toast.
+    clearTimeout(progressTimer);
+    if (progressToastId) toasts.removeToast(progressToastId);
+    progressToastId = undefined;
+    // Nothing else shows a new tunnel, which runs until the workspace stops, or why the page
+    // opens at another port, whose address a server that checks it can refuse.
+    const hostName = sshHostName(workspace.backend.hostId);
+    let message = `Port ${intent.remotePort} on ${hostName} is forwarded to ${forwarded.host}`;
+    if (moved) {
+      let reason = `port ${intent.remotePort} wasn't free on this computer when the forward started`;
+      if (forward.started) {
+        const holder = await window.api.findLocalPortHolder(intent.remotePort).catch(() => null);
+        reason = holder
+          ? `${describeLocalPortHolder(holder)} uses port ${intent.remotePort} on this computer`
+          : `port ${intent.remotePort} isn't free on this computer`;
+      }
+      message += `, as ${reason}. A site that checks its address may refuse to load there.`;
+    }
+    toasts.addToast(message, 'info', {
+      // A new forward that moved says so until dismissed; a reused one only reminds.
+      dismissOnTimeout: !(moved && forward.started),
+      key: forward.started ? undefined : `ssh-link-moved:${forward.id}`,
+      action: forward.started
+        ? {
             label: 'Stop',
             onClick: () => {
               window.api.stopSshLinkForward(workspace.id, forward.id).catch((error: unknown) => {
@@ -112,10 +141,9 @@ export async function openLinkExternally(
                 );
               });
             },
-          },
-        }
-      );
-    }
+          }
+        : undefined,
+    });
   } catch (error) {
     // A tunnel whose page didn't open would run unseen until the workspace stops.
     if (workspace && startedForwardId) {
