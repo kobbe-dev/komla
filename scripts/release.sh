@@ -1250,8 +1250,23 @@ verify_windows_signatures() {
 }
 
 phase_package() {
+  # Zip Windows installers for manual download: a browser warns about a bare .exe from a
+  # publisher SmartScreen hasn't built download reputation for yet, signed or not.
   if should_build "windows"; then
     verify_windows_signatures
+    info "Zipping Windows installers for manual download..."
+    for arch in x64 arm64; do
+      if should_build_arch "$arch"; then
+        exe="$DIST_DIR/komla-${VERSION}-${arch}-setup.exe"
+        zipfile="$DIST_DIR/komla-${VERSION}-${arch}-setup.zip"
+        if [[ -f "$exe" ]]; then
+          rm -f "$zipfile"
+          zip -j "$zipfile" "$exe"
+          echo "  created $(basename "$zipfile")"
+        fi
+      fi
+    done
+    success "Windows ZIP archives created"
   fi
 
   # Generate checksums
@@ -1288,10 +1303,12 @@ phase_upload() {
     if should_build_arch "x64"; then
       upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.exe"            "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.exe"
       upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.exe.blockmap"   "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.exe.blockmap"
+      upload_with_retry "$DIST_DIR/komla-${VERSION}-x64-setup.zip"            "${UPLOAD_PREFIX}/komla-${VERSION}-x64-setup.zip"
     fi
     if should_build_arch "arm64"; then
       upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.exe"          "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.exe"
       upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.exe.blockmap" "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.exe.blockmap"
+      upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64-setup.zip"          "${UPLOAD_PREFIX}/komla-${VERSION}-arm64-setup.zip"
     fi
   fi
 
@@ -2043,9 +2060,9 @@ case "$SUBCOMMAND" in
     fi
     if should_build "windows"; then
       win_files=()
-      should_build_arch "x64" && win_files+=("komla-${VERSION}-x64-setup.exe")
-      should_build_arch "arm64" && win_files+=("komla-${VERSION}-arm64-setup.exe")
-      echo "      - Windows: ${win_files[*]}"
+      should_build_arch "x64" && win_files+=("komla-${VERSION}-x64-setup.zip")
+      should_build_arch "arm64" && win_files+=("komla-${VERSION}-arm64-setup.zip")
+      echo "      - Windows: ${win_files[*]} (+ .exe for auto-updater)"
     fi
     if should_build "linux"; then
       linux_files=()

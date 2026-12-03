@@ -33,6 +33,8 @@ checksum_artifact "komla-${VERSION}-arm64.dmg"
 checksum_artifact "komla-${VERSION}-x64.dmg"
 checksum_artifact "komla-${VERSION}-x64-setup.exe"
 checksum_artifact "komla-${VERSION}-arm64-setup.exe"
+checksum_artifact "komla-${VERSION}-x64-setup.zip"
+checksum_artifact "komla-${VERSION}-arm64-setup.zip"
 checksum_artifact "komla-${VERSION}-x86_64.AppImage"
 checksum_artifact "komla-${VERSION}-arm64.AppImage"
 

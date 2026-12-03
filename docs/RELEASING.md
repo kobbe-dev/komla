@@ -105,7 +105,7 @@ Use `--no-rollback` to disable for manual recovery.
    - Windows (x64 + arm64) — via Wine, code-signed when configured
    - Linux (x64 + arm64) — via Docker
 8. **Notarize** — Submits macOS apps to Apple via `xcrun notarytool`, staples tickets, regenerates ZIPs/blockmaps from stapled apps, patches manifest hashes. Skipped for staging builds.
-9. **Package** — Verifies Windows signatures (when signing is configured) and creates SHA256 checksums
+9. **Package** — Verifies Windows signatures (when signing is configured), creates Windows ZIP wrappers for browser downloads and SHA256 checksums
 10. **Smoke test** — Loads every native module from the macOS arm64 build and starts a terminal with it (`scripts/check-packaged-native-modules.cjs`), then launches the app briefly to verify startup
     - **Production releases pause here.** The script prints a resume command and exits cleanly so you can manually verify the build before publishing. Staging releases skip the pause.
 11. **Upload** — Uploads artifacts to Cloudflare R2 with retry
@@ -243,16 +243,18 @@ bash scripts/build-windows.sh
 
 All artifacts are uploaded under the `latest/` prefix with versioned filenames. The auto-updater manifests reference these versioned names. The cleanup phase keeps the newest 20 versions (binaries are served with immutable cache headers).
 
-| Platform        | R2 key                               |
-| --------------- | ------------------------------------ |
-| macOS arm64     | `latest/komla-{ver}-arm64.zip`       |
-| macOS x64       | `latest/komla-{ver}-x64.zip`         |
-| macOS arm64 DMG | `latest/komla-{ver}-arm64.dmg`       |
-| macOS x64 DMG   | `latest/komla-{ver}-x64.dmg`         |
-| Windows x64     | `latest/komla-{ver}-x64-setup.exe`   |
-| Windows arm64   | `latest/komla-{ver}-arm64-setup.exe` |
-| Linux x64       | `latest/komla-{ver}-x86_64.AppImage` |
-| Linux arm64     | `latest/komla-{ver}-arm64.AppImage`  |
+| Platform            | R2 key                               |
+| ------------------- | ------------------------------------ |
+| macOS arm64         | `latest/komla-{ver}-arm64.zip`       |
+| macOS x64           | `latest/komla-{ver}-x64.zip`         |
+| macOS arm64 DMG     | `latest/komla-{ver}-arm64.dmg`       |
+| macOS x64 DMG       | `latest/komla-{ver}-x64.dmg`         |
+| Windows x64         | `latest/komla-{ver}-x64-setup.exe`   |
+| Windows arm64       | `latest/komla-{ver}-arm64-setup.exe` |
+| Windows x64 (ZIP)   | `latest/komla-{ver}-x64-setup.zip`   |
+| Windows arm64 (ZIP) | `latest/komla-{ver}-arm64-setup.zip` |
+| Linux x64           | `latest/komla-{ver}-x86_64.AppImage` |
+| Linux arm64         | `latest/komla-{ver}-arm64.AppImage`  |
 
 Blockmaps (`.blockmap`) are also uploaded for delta updates. Manifests: `latest-mac.yml` (macOS), `latest.yml` (Windows), `latest-arm64.yml` (Windows arm64), `latest-linux.yml` (Linux x64), `latest-linux-arm64.yml` (Linux arm64), plus `SHA256SUMS`.
 
