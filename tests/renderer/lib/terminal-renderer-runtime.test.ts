@@ -43,6 +43,7 @@ interface MockTerminal {
 
 interface MockWebglAddon {
   contextLoss?: () => void;
+  atlasMerge?: () => void;
   dispose: ReturnType<typeof vi.fn>;
   loseContext: ReturnType<typeof vi.fn>;
   contextLost: boolean;
@@ -178,6 +179,10 @@ vi.mock('@xterm/addon-webgl', () => ({
     contextLoss: (() => void) | undefined;
     onContextLoss = vi.fn((callback: () => void) => {
       this.contextLoss = callback;
+    });
+    atlasMerge: (() => void) | undefined;
+    onRemoveTextureAtlasCanvas = vi.fn((callback: () => void) => {
+      this.atlasMerge = callback;
     });
     dispose = vi.fn();
     contextLost = false;
@@ -1552,6 +1557,17 @@ describe('TerminalRendererRuntime', () => {
 
     runtime.dispose('term-release-shown');
     expect(shownWebgl.loseContext).toHaveBeenCalledOnce();
+  });
+
+  it('redraws a terminal when the glyph atlas it shares merges its pages', () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-atlas', makeHost());
+    const terminal = xtermState.terminals[0];
+    terminal.refresh.mockClear();
+
+    xtermState.webglInstances[0].atlasMerge?.();
+
+    expect(terminal.refresh).toHaveBeenCalledWith(0, 23);
   });
 
   it('leaves alone a context Chromium already took', () => {

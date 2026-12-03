@@ -39,6 +39,7 @@ import {
   WrappedUrlLinksAddon,
   type TerminalDetectedLink,
 } from '../xterm-url-links';
+import { reuploadAtlasAfterMerge } from '../xterm-webgl-atlas';
 import { disposeWebglAddon } from '../xterm-webgl-release';
 
 import type {
@@ -1239,6 +1240,7 @@ export class TerminalRendererRuntime {
       const createdAddon = new WebglAddon();
       addon = createdAddon;
       createdAddon.onContextLoss(() => this.handleWebglContextLoss(entry, createdAddon));
+      reuploadAtlasAfterMerge(entry.terminal, createdAddon);
       loadRenderAddon(entry.terminal, createdAddon);
       entry.webglAddon = createdAddon;
       entry.webglLastUsed = ++this.webglUseSequence;

@@ -194,6 +194,7 @@ vi.mock('@xterm/addon-webgl', () => ({
       createWebglAddon();
     }
     onContextLoss() {}
+    onRemoveTextureAtlasCanvas() {}
     dispose() {
       webglTestState.disposedAddonIds.push(this.addonId);
     }
