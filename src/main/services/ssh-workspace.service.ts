@@ -61,6 +61,7 @@ import { PUBLISHED_GIT_HOST_KEYS, publishedKeyHostForGitUrl } from './git-host-k
 import { buildOpenCodeNotifyPlugin } from './opencode-settings.service';
 import { getKomlaBasePath } from './paths';
 import { sshConnectionService } from './ssh-connection.service';
+import { isSshTimeout } from './ssh-host-status.service';
 import { sshHostService } from './ssh-host.service';
 import {
   isRemoteScratchFolder,
@@ -104,6 +105,10 @@ import type { SshTerminalPoolAssignment } from '../lib/terminal-control';
 const execFileAsync = promisify(execFile);
 const logger = createLogger('SshWorkspaceService');
 const SSH_TRASH_CLEANUP_TIMEOUT_MS = 15 * 60 * 1000;
+// Setup clones the project the first time it runs on a host, which for a large repository or a
+// slow link takes well past a command's usual two minutes. Each retry starts the clone over, so
+// a timeout too short fails every retry the same way.
+const SSH_WORKSPACE_SETUP_TIMEOUT_MS = 30 * 60 * 1000;
 const SSH_MAX_BUFFER = 10 * 1024 * 1024;
 const LOCAL_CAPABILITY_TIMEOUT_MS = 5_000;
 const SSH_BRANCH_ALREADY_EXISTS_MARKER = '__KOMLA_SSH_BRANCH_ALREADY_EXISTS__';
@@ -413,6 +418,14 @@ function getUserFacingSetupError(error: unknown): Error {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+  if (isSshTimeout(error)) {
+    // The last line is only where setup was when it was stopped, such as git's "Cloning into".
+    // No duration: a retry on a connection of its own, or a wait for a run slot, adds to it.
+    const at = lines.findLast((line) => !line.startsWith('__KOMLA_'))?.replace(/^\[komla\] /, '');
+    return new Error(
+      `Setting up the workspace on the SSH host timed out${at ? `, at: ${at.slice(0, 500)}` : '.'}`
+    );
+  }
   const komlaError = lines.find((line) => line.startsWith('[komla] '));
   if (komlaError) {
     return new Error(formatKomlaSetupError(komlaError.slice('[komla] '.length)));
@@ -1131,6 +1144,7 @@ class SshWorkspaceService {
         this.buildLazySetupCommand(backend, companionPath),
         {
           purpose: { kind: 'interactive' },
+          timeout: SSH_WORKSPACE_SETUP_TIMEOUT_MS,
         }
       );
       const createdWorkspace = stdout

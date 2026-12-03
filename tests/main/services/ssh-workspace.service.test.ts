@@ -7103,6 +7103,58 @@ describe('sshWorkspaceService', () => {
     expect(remoteCommand?.slice(worktreeAddIndex)).toContain(marker);
   });
 
+  it('gives setup long enough to clone a large repository', async () => {
+    execFileMock.mockImplementation((_file, _args, _options, callback) => {
+      return captureSshStringInput(() => callback(null, '', ''));
+    });
+    const { sshWorkspaceService } =
+      await import('../../../src/main/services/ssh-workspace.service');
+    const plan = sshWorkspaceService.createWorkspacePlan({
+      hostId: 'ssh-dev',
+      gitUrl: 'git@github.com:komla-dev/komla.git',
+      projectName: 'komla',
+      branchName: 'agent/new-work',
+      baseBranch: 'main',
+      resolvedBasePath: '/home/devuser/.komla',
+    });
+
+    await sshWorkspaceService.ensureWorkspaceReady(plan.backend);
+
+    const options = execFileMock.mock.calls[0]?.[2] as { timeout?: number };
+    expect(options.timeout).toBeGreaterThanOrEqual(30 * 60 * 1000);
+  });
+
+  it('says setup timed out, not the last line git printed, when the command is killed', async () => {
+    execFileMock.mockImplementation((_file, _args, _options, callback) => {
+      return captureSshStringInput(() => {
+        callback(
+          Object.assign(new Error('Command failed'), {
+            code: null,
+            killed: true,
+            signal: 'SIGTERM',
+            stderr: "Cloning into bare repository '/home/devuser/.komla/repos/komla/repo.git'...\n",
+          }),
+          '\u001b[2m[komla] cloning remote bare repo\u001b[0m\n',
+          "Cloning into bare repository '/home/devuser/.komla/repos/komla/repo.git'...\n"
+        );
+      });
+    });
+    const { sshWorkspaceService } =
+      await import('../../../src/main/services/ssh-workspace.service');
+    const plan = sshWorkspaceService.createWorkspacePlan({
+      hostId: 'ssh-dev',
+      gitUrl: 'git@github.com:komla-dev/komla.git',
+      projectName: 'komla',
+      branchName: 'agent/new-work',
+      baseBranch: 'main',
+      resolvedBasePath: '/home/devuser/.komla',
+    });
+
+    await expect(sshWorkspaceService.ensureWorkspaceReady(plan.backend)).rejects.toThrow(
+      "Setting up the workspace on the SSH host timed out, at: Cloning into bare repository '/home/devuser/.komla/repos/komla/repo.git'..."
+    );
+  });
+
   it('reports whether this setup invocation created the workspace branch and worktree', async () => {
     const branchMarker = '__KOMLA_SSH_WORKSPACE_BRANCH_CREATED__';
     const worktreeMarker = '__KOMLA_SSH_WORKSPACE_WORKTREE_CREATED__';
@@ -7166,6 +7218,7 @@ describe('sshWorkspaceService', () => {
         expect.stringContaining('creating remote worktree'),
         {
           purpose: { kind: 'interactive' },
+          timeout: 30 * 60 * 1000,
         }
       );
       expect(execFileMock).not.toHaveBeenCalled();
