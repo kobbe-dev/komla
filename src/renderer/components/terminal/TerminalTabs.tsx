@@ -34,6 +34,7 @@ import { TabRowBranchControls } from '@/components/layout/TabRowBranchControls';
 import {
   WINDOWS_CAPTION_BUTTONS_WIDTH_PX,
   titleBarHeightPx,
+  useWindowControlsInStatusBar,
 } from '@/components/layout/title-bar-metrics';
 import { Button } from '@/components/ui/button';
 import {
@@ -197,11 +198,15 @@ function inlineTreeMinWidthPx(treeTabsWidthPx: number, cornerWidthPx: number): n
 /** The file panel header's padding before its tabs, and the sliver after them. */
 const TREE_HEADER_SPARE_PX = 8;
 
-/** The tab row is the top of the window: as tall as the title bar, with room for the caption buttons. */
-function topRowMetrics(): { heightPx: number; captionWidthPx: number } {
+/**
+ * The tab row is the top of the window: as tall as the title bar, with room for the caption
+ * buttons, unless a status bar along the top of the window holds them (`windowControlsHere` false).
+ */
+function topRowMetrics(windowControlsHere: boolean): { heightPx: number; captionWidthPx: number } {
   return {
     heightPx: titleBarHeightPx(),
-    captionWidthPx: window.api.platform === 'win32' ? WINDOWS_CAPTION_BUTTONS_WIDTH_PX : 0,
+    captionWidthPx:
+      window.api.platform === 'win32' && windowControlsHere ? WINDOWS_CAPTION_BUTTONS_WIDTH_PX : 0,
   };
 }
 const EMPTY_TERMINALS: Terminal[] = [];
@@ -1246,7 +1251,9 @@ export const TerminalTabs = memo(function TerminalTabs({
   const [topRowActionsRef, topRowActionsWidth] = useElementWidth();
   // The file panel's tabs at their narrowest, two tabs, so more show as the panel widens.
   const [treeTabsWidth, setTreeTabsWidth] = useState(0);
-  const { heightPx: topRowHeightPx, captionWidthPx: topRowCaptionWidthPx } = topRowMetrics();
+  const windowControlsHere = !useWindowControlsInStatusBar();
+  const { heightPx: topRowHeightPx, captionWidthPx: topRowCaptionWidthPx } =
+    topRowMetrics(windowControlsHere);
   // The corner buttons sit left of the Windows window controls, so the header holds both.
   const treeMinWidthPx = inlineTreeMinWidthPx(
     treeTabsWidth,
@@ -2549,7 +2556,7 @@ export const TerminalTabs = memo(function TerminalTabs({
                 </BrowserLinksPopover>
               )}
               <FileTreeToggleButton workspaceId={selectedWorkspaceId} />
-              {window.api.platform === 'linux' && (
+              {window.api.platform === 'linux' && windowControlsHere && (
                 <>
                   <span aria-hidden className="mx-2 h-4 w-px shrink-0 bg-foreground/15" />
                   <LinuxWindowControls />

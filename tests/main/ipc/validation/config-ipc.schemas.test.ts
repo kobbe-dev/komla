@@ -117,6 +117,13 @@ describe('configUpdateArgsSchema', () => {
     expect(() => configUpdateArgsSchema.parse([{ statusBarSize: 32 }])).toThrow();
   });
 
+  it('preserves a known status bar position and rejects any other', () => {
+    const [updates] = configUpdateArgsSchema.parse([{ statusBarPosition: 'top' }]);
+    expect(updates).toEqual({ statusBarPosition: 'top' });
+
+    expect(() => configUpdateArgsSchema.parse([{ statusBarPosition: 'left' }])).toThrow();
+  });
+
   it('preserves direct remote keep-awake updates', () => {
     const [enabled] = configUpdateArgsSchema.parse([{ directRemoteKeepAwake: true }]);
     expect(enabled).toEqual({ directRemoteKeepAwake: true });

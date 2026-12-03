@@ -5,6 +5,7 @@ import { useConfigStore } from '@/stores/config.store';
 import { applyStatusCommandResult } from '@/stores/status-items.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { DEFAULT_STATUS_BAR_POSITION } from '../../../../shared/lib/status-bar-size';
 import { GitProgressIndicator } from '../GitProgressIndicator';
 import { TargetBranchSelector } from '../TargetBranchSelector';
 import { UnifiedMenu } from '../UnifiedMenu';
@@ -166,7 +167,10 @@ function StatusBarItems({
   return <StatusBarSides left={left} right={right} />;
 }
 
-/** The thin bar along the bottom of the window. Items hide themselves while they have nothing to show. */
+/**
+ * The thin bar along the bottom of the window, or across its top as its top row. Items hide
+ * themselves while they have nothing to show.
+ */
 export function StatusBar({ tipsActions }: { tipsActions?: TipsActions }) {
   const config = useConfigStore((s) => s.config);
   // While the bar is hidden too, so it shows what a refresh ran once it's shown again.
@@ -179,6 +183,7 @@ export function StatusBar({ tipsActions }: { tipsActions?: TipsActions }) {
         {/* On the sidebar's --chrome, so the bottom row reads as one with the sidebar. */}
         <footer
           data-status-bar
+          data-position={config.statusBarPosition ?? DEFAULT_STATUS_BAR_POSITION}
           data-testid="status-bar"
           className="window-chrome @container flex h-(--status-bar-row-height) shrink-0 items-center gap-2 px-1.5 text-ui select-none"
         >

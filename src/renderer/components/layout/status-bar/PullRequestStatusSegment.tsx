@@ -18,6 +18,7 @@ import { useConfigStore } from '@/stores/config.store';
 import { useWorkspaceObservationStore } from '@/stores/workspace-observation.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { STATUS_BAR_BUTTON_CLASS, StatusBarButton } from './StatusBarButton';
 
 import type {
@@ -220,6 +221,7 @@ function PullRequestPopover({ pullRequest }: { pullRequest: PullRequestSummary }
 const SIGNED_OUT_HINT = 'Run gh auth login to see this branch’s pull request';
 
 function PullRequestItem({ workspaceId }: { workspaceId: string }) {
+  const popoverSide = useStatusBarPopoverSide();
   const status = usePullRequestStatus(workspaceId);
   // Shown by default, so it stays out of the way of whoever doesn't use the GitHub CLI.
   if (!status || status.kind === 'none') return null;
@@ -240,7 +242,7 @@ function PullRequestItem({ workspaceId }: { workspaceId: string }) {
             <GitPullRequest aria-hidden="true" className="size-3.5" />
           </span>
         </TooltipTrigger>
-        <TooltipContent side="top">{SIGNED_OUT_HINT}</TooltipContent>
+        <TooltipContent side={popoverSide}>{SIGNED_OUT_HINT}</TooltipContent>
       </Tooltip>
     );
   }
@@ -275,7 +277,7 @@ function PullRequestItem({ workspaceId }: { workspaceId: string }) {
           )}
         </StatusBarButton>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-88 p-0 text-xs">
+      <PopoverContent side={popoverSide} align="start" className="w-88 p-0 text-xs">
         <PullRequestPopover pullRequest={pullRequest} />
       </PopoverContent>
     </Popover>

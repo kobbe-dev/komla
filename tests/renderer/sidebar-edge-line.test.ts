@@ -10,7 +10,7 @@ const globalsCss = readFileSync(
 
 const EDGE_PAGES =
   '.window-chrome:has(:is(.empty-work-area:not(.overview-surface), .workspace-status-page))';
-const SELECTOR = `${EDGE_PAGES} > .sidebar-surface::after`;
+const SELECTOR = `${EDGE_PAGES} > .window-body > .sidebar-surface::after`;
 
 /** The declarations of the rule with exactly this selector. */
 function declarations(selector: string): string | undefined {
@@ -48,18 +48,19 @@ describe("the line at the sidebar's edge", () => {
 
   it("stops at the status bar's line", () => {
     expect(declarations(SELECTOR)).toContain('bottom: var(--status-bar-height, 0px);');
-    // Set only while the status bar shows, so without one the line runs to the window's bottom.
-    expect(declarations(':root:has([data-status-bar])')).toContain(
+    // Set only while the status bar shows along the bottom, so without one there the line runs to
+    // the window's bottom.
+    expect(declarations(":root:has([data-status-bar][data-position='bottom'])")).toContain(
       '--status-bar-height: var(--status-bar-row-height);'
     );
     expect(globalsCss.match(/--status-bar-height:/g)).toHaveLength(1);
   });
 
-  // With the status bar off, the footer's top line ends at the sidebar's edge, so the short line
-  // carries it over the gutter to the edge line.
+  // With the status bar off or along the top, the footer's top line ends at the sidebar's edge, so
+  // the short line carries it over the gutter to the edge line.
   it("runs to the window's bottom with the status bar off, the footer's line carried over to it", () => {
     const stub = declarations(
-      `:root:not(:has([data-status-bar])) ${EDGE_PAGES} [data-sidebar-footer]::after`
+      `:root:not(:has([data-status-bar][data-position='bottom'])) ${EDGE_PAGES} [data-sidebar-footer]::after`
     );
     expect(stub).toContain('top: 0;');
     expect(stub).toContain('right: calc(-1px - var(--pane-gap));');

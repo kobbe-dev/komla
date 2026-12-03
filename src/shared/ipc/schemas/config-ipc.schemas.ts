@@ -7,7 +7,7 @@ import { MAX_BROWSER_TABS, MAX_BROWSER_URL_LENGTH } from '../../lib/browser-tabs
 import { MAX_PROJECT_ICON_DATA_URL_LENGTH, PROJECT_ICON_DATA_URL } from '../../lib/project-icon';
 import { REMOTE_PASSKEY_WINDOW_MINUTES } from '../../lib/remote-passkey-window';
 import { MAX_SECRET_FILE_CONTENTS } from '../../lib/secret-file';
-import { STATUS_BAR_SIZES } from '../../lib/status-bar-size';
+import { STATUS_BAR_POSITIONS, STATUS_BAR_SIZES } from '../../lib/status-bar-size';
 import { WORKSPACE_GROUPINGS } from '../../lib/workspace-grouping';
 import {
   isWorkspaceTagIcon,
@@ -213,6 +213,7 @@ const appConfigUpdateSchema = z
     showTipsInToolbar: z.boolean().optional(),
     showStatusBar: z.boolean().optional(),
     statusBarSize: z.enum(STATUS_BAR_SIZES).optional(),
+    statusBarPosition: z.enum(STATUS_BAR_POSITIONS).optional(),
     showAgentsInMenuBar: z.boolean().optional(),
     agentsMenuBarInBackgroundOnly: z.boolean().optional(),
     agentsDoneClearedAt: z.number().int().nonnegative().optional(),

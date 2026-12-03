@@ -19,6 +19,7 @@ import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isSshWorkspace, type AppConfig, type SshHost, type Workspace } from '@/types';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 import { workspaceLabel } from './StatusBarWorkspaceRow';
 
@@ -710,6 +711,7 @@ export function resourceUsageBarChoiceLabel(choice: string, hosts: SshHost[]): s
 }
 
 function BarChoicePicker() {
+  const popoverSide = useStatusBarPopoverSide();
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const hosts = useSshHostsStore((s) => s.hosts);
   const choice = resourceUsageBarChoice(useResourceUsageBarSource());
@@ -747,7 +749,7 @@ function BarChoicePicker() {
             <CaretDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" className="w-72 min-w-0">
+        <DropdownMenuContent side={popoverSide} align="end" className="w-72 min-w-0">
           <DropdownMenuRadioGroup
             value={choice}
             onValueChange={(value) => void updateConfig(resourceUsageBarChoiceUpdate(value))}
@@ -927,6 +929,7 @@ function useBarReading(source: BarSource): BarReading {
  * SSH hosts.
  */
 export function ResourceUsageSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const source = useResourceUsageBarSource();
   const reading = useBarReading(source);
@@ -947,7 +950,7 @@ export function ResourceUsageSegment() {
           <span>{reading.memory}</span>
         </StatusBarButton>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-[26rem] p-0 text-xs">
+      <PopoverContent side={popoverSide} align="end" className="w-[26rem] p-0 text-xs">
         {open && <ResourceUsagePanel onOpenWorkspace={() => setOpen(false)} />}
       </PopoverContent>
     </Popover>

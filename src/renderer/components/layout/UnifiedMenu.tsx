@@ -23,7 +23,7 @@ import { BranchActionPicker } from '@/components/layout/BranchActionPicker';
 import { GitOperationDetails, gitOperationLabel } from '@/components/layout/GitProgressIndicator';
 import { PublishRepoDialog } from '@/components/layout/PublishRepoDialog';
 import {
-  branchTooltipSide,
+  useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
 import { UnpushedCount } from '@/components/layout/UnpushedCount';
@@ -322,7 +322,7 @@ interface UnifiedMenuProps {
 }
 
 export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
-  const tooltipSide = branchTooltipSide(inStatusBar);
+  const tooltipSide = useBranchTooltipSide(inStatusBar);
   const projects = useProjectsStore((s) => s.projects);
   const updateWorkspace = useWorkspacesStore((s) => s.updateWorkspace);
   const invalidateStatus = useGitStatusStore((s) => s.invalidateStatus);

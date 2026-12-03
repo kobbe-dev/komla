@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { WindowControlsInStatusBarProvider } from '../../../../src/renderer/components/layout/title-bar-metrics';
 import { useCommandCenterStore } from '../../../../src/renderer/stores/command-center.store';
 
 const mockState = vi.hoisted(() => ({
@@ -229,6 +230,48 @@ describe('TitleBar', { timeout: 30000 }, () => {
     expect(screen.queryByTestId('window-controls-divider')).toBeNull();
   });
 
+  describe('with the status bar along the top of the window, which holds the window controls', () => {
+    async function renderUnderTopBar(platform: 'darwin' | 'win32' | 'linux') {
+      mockState.windowStore.isFullscreen = false;
+      setWindowApi(platform);
+      render(
+        <WindowControlsInStatusBarProvider value>
+          <TitleBar />
+        </WindowControlsInStatusBarProvider>
+      );
+      return screen.getByTestId('title-bar');
+    }
+
+    it('keeps no room for the macOS traffic lights', async () => {
+      const titleBar = await renderUnderTopBar('darwin');
+      expect(titleBar).toHaveStyle({ paddingLeft: '0px' });
+    });
+
+    it('keeps no room for the Windows caption buttons', async () => {
+      const titleBar = await renderUnderTopBar('win32');
+      expect(titleBar.style.paddingRight).toBe('');
+      expect(screen.queryByTestId('window-controls-divider')).toBeNull();
+    });
+
+    it("leaves Linux's window controls to the status bar", async () => {
+      await renderUnderTopBar('linux');
+      expect(screen.queryByTestId('window-controls-divider')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    });
+  });
+
+  // Setup shows the title bar alone, with no status bar to hold them.
+  it.each(['darwin', 'win32', 'linux'] as const)(
+    'keeps the window controls on %s with the status bar set to the top but not drawn',
+    async (platform) => {
+      mockState.configStore.config = { statusBarPosition: 'top' };
+      const titleBar = await renderTitleBar(platform, false);
+      if (platform === 'darwin') expect(titleBar).toHaveStyle({ paddingLeft: '80px' });
+      if (platform === 'win32') expect(titleBar).toHaveStyle({ paddingRight: '138px' });
+      if (platform === 'linux') expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    }
+  );
+
   it('keeps Windows right padding when fullscreen', async () => {
     const titleBar = await renderTitleBar('win32', true);
 
@@ -428,6 +471,24 @@ describe('TitleBar', { timeout: 30000 }, () => {
       expect(screen.getByRole('button', { name: 'Search' })).toHaveTextContent('Search');
 
       resizeTitleBar(760);
+      expect(screen.getByRole('button', { name: 'Search' })).toHaveTextContent(/^$/);
+    });
+
+    it('counts no caption buttons on Windows while a status bar along the top holds them', () => {
+      setWindowApi('win32');
+      render(
+        <WindowControlsInStatusBarProvider value>
+          <TitleBar
+            onOpenSettings={vi.fn()}
+            onOpenShortcuts={vi.fn()}
+            onOpenFeedback={vi.fn()}
+            onOpenSettingsTab={vi.fn()}
+            onOpenNewWorkspace={vi.fn()}
+          />
+        </WindowControlsInStatusBarProvider>
+      );
+      // Beside the caption buttons, 900px would keep its labels; without them it's just 900px.
+      resizeTitleBar(900);
       expect(screen.getByRole('button', { name: 'Search' })).toHaveTextContent(/^$/);
     });
 

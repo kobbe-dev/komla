@@ -12,6 +12,7 @@ import {
   isStatusBarItemShown,
   statusBarItemVisibilityUpdate,
 } from '@/components/layout/status-bar/status-bar-items';
+import { StatusBarPositionControl } from '@/components/layout/status-bar/StatusBarPositionControl';
 import { StatusBarSizeControl } from '@/components/layout/status-bar/StatusBarSizeControl';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -35,15 +36,22 @@ export function StatusBarSettingsCard() {
     <SettingsCard title="Status bar">
       <SettingsRow
         label="Show status bar"
-        description="Show agent activity and more along the bottom of the window. Right-click the bar to choose what it shows."
+        description="Show agent activity and more along the edge of the window. Right-click the bar to choose what it shows."
       >
         <Switch
           checked={showStatusBar}
           onCheckedChange={(checked) => void updateConfig({ showStatusBar: checked })}
         />
       </SettingsRow>
-      <SettingsRow label="Status bar size" description="How tall the bar along the bottom is">
+      <SettingsRow label="Status bar size" description="How tall the bar is">
         <StatusBarSizeControl disabled={!showStatusBar} />
+      </SettingsRow>
+      <SettingsRow
+        label="Status bar position"
+        description="Along the bottom of the window, or across its top"
+        disabled={!showStatusBar}
+      >
+        <StatusBarPositionControl disabled={!showStatusBar} />
       </SettingsRow>
       <SettingsRow
         label="Resource usage"

@@ -44,6 +44,7 @@ import {
   TITLE_BAR_ICON_BUTTON_CLASS,
   MAC_TRAFFIC_LIGHT_INSET_PX,
   WINDOWS_CAPTION_BUTTONS_WIDTH_PX,
+  useWindowControlsInStatusBar,
 } from './title-bar-metrics';
 import { UnifiedMenu } from './UnifiedMenu';
 
@@ -52,22 +53,30 @@ import type { SettingsDialogTarget } from '@/stores/settings-dialog.store';
 /** Below this content width (px), title-bar text labels collapse to icons. */
 const TITLE_BAR_COMPACT_WIDTH_PX = 1024;
 
-/** Tracks whether the title bar is too narrow for text labels. */
-function useCompactTitleBar(ref: React.RefObject<HTMLElement | null>): boolean {
+/**
+ * Tracks whether the title bar is too narrow for text labels. `windowControlsHere` is whether the
+ * title bar holds the window's controls, rather than a status bar along the top of the window.
+ */
+function useCompactTitleBar(
+  ref: React.RefObject<HTMLElement | null>,
+  windowControlsHere: boolean
+): boolean {
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     // Linux draws its window controls inside the content, but Windows keeps its caption buttons
-    // outside it. Count them on Windows too, so labels collapse at the same window width.
-    const captionWidth = window.api.platform === 'win32' ? WINDOWS_CAPTION_BUTTONS_WIDTH_PX : 0;
+    // outside it. Count them on Windows too, so labels collapse at the same window width. Out of
+    // this row, they take none of its width.
+    const captionWidth =
+      window.api.platform === 'win32' && windowControlsHere ? WINDOWS_CAPTION_BUTTONS_WIDTH_PX : 0;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0;
       setCompact(width > 0 && width + captionWidth < TITLE_BAR_COMPACT_WIDTH_PX);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, windowControlsHere]);
   return compact;
 }
 
@@ -114,6 +123,8 @@ export function TitleBar({
     s.selectedWorkspaceId ? s.workspaces.find((w) => w.id === s.selectedWorkspaceId) : null
   );
   const isFullscreen = useWindowStore((s) => s.isFullscreen);
+  // A status bar along the top of the window holds its controls, so this row keeps no room for them.
+  const windowControlsHere = !useWindowControlsInStatusBar();
   const { fileViewerMode, requestFileViewerTransition } = useFileViewerStore();
   const toggleCommandCenter = useCommandCenterStore((s) => s.toggle);
   const fileTreeShortcut = useShortcutsStore((s) => s.getDisplayShortcut('file.tree'));
@@ -121,7 +132,7 @@ export function TitleBar({
   const fileOpenShortcut = useShortcutsStore((s) => s.getDisplayShortcut('file.open'));
   const { config, updateConfig } = useConfigStore();
   const contentRef = useRef<HTMLDivElement>(null);
-  const compact = useCompactTitleBar(contentRef);
+  const compact = useCompactTitleBar(contentRef, windowControlsHere);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [tipsOpen, setTipsOpen] = useState(false);
   const openTipsOnMoreClose = useRef(false);
@@ -142,7 +153,7 @@ export function TitleBar({
   // The sidebar carries the traffic lights when it is shown.
   const macLeftPadding =
     window.api.platform === 'darwin'
-      ? isFullscreen || sidebarVisible
+      ? isFullscreen || sidebarVisible || !windowControlsHere
         ? 0
         : MAC_TRAFFIC_LIGHT_INSET_PX
       : undefined;
@@ -163,7 +174,7 @@ export function TitleBar({
         // Platform-specific padding for native window controls
         ...(window.api.platform === 'darwin'
           ? { paddingLeft: macLeftPadding } // macOS traffic lights on left
-          : window.api.platform === 'win32'
+          : window.api.platform === 'win32' && windowControlsHere
             ? { paddingRight: WINDOWS_CAPTION_BUTTONS_WIDTH_PX } // Windows overlay controls on right
             : {}), // Linux: WM handles its own controls
       }}
@@ -278,7 +289,7 @@ export function TitleBar({
             </DropdownMenu>
           )}
           {/* Linux custom window controls */}
-          {window.api.platform === 'linux' && (
+          {window.api.platform === 'linux' && windowControlsHere && (
             <>
               <div
                 data-testid="window-controls-divider"
@@ -291,7 +302,7 @@ export function TitleBar({
         </div>
       </div>
       {/* At the edge of the Windows caption buttons, as far from the first one as from the gear. */}
-      {window.api.platform === 'win32' && (
+      {window.api.platform === 'win32' && windowControlsHere && (
         <div
           data-testid="window-controls-divider"
           aria-hidden

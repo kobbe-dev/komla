@@ -34,6 +34,7 @@ import {
   type Workspace,
 } from '@/types';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 import { StatusBarWorkspaceRow, workspaceLabel } from './StatusBarWorkspaceRow';
 
@@ -424,6 +425,7 @@ function HostRow({
 
 /** What Komla last saw on each SSH host, and what runs there. Hidden until a host is set up. */
 export function SshHostsStatusSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const hosts = useSshHostsStore((s) => s.hosts);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
@@ -500,7 +502,7 @@ export function SshHostsStatusSegment() {
           )}
         </StatusBarButton>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-80 p-0 text-xs">
+      <PopoverContent side={popoverSide} align="end" className="w-80 p-0 text-xs">
         <div className="flex items-center justify-between gap-3 border-b border-foreground/10 px-3 py-2">
           <h2 className="text-[13px] font-semibold">SSH hosts</h2>
           <span className="truncate text-ui text-muted-foreground">{states.join(' · ')}</span>

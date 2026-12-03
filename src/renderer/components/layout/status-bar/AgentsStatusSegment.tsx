@@ -17,6 +17,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { agentCountsSummary } from '../../../../shared/lib/agent-state';
 
 import { AgentsPanel, agentStateCounts, listAgents } from './AgentsPanel';
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { STATUS_BAR_PILL_CLASS, StatusBarButton } from './StatusBarButton';
 
 /**
@@ -50,6 +51,7 @@ function useListedAgents(): Agent[] {
  * workspace; clicking one opens its pane.
  */
 export function AgentsStatusSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const agents = useListedAgents();
   const projects = useProjectsStore((s) => s.projects);
@@ -79,7 +81,7 @@ export function AgentsStatusSegment() {
         </StatusBarButton>
       </PopoverTrigger>
       <PopoverContent
-        side="top"
+        side={popoverSide}
         align="end"
         className="w-100 p-0 text-xs"
         // Focusing the first row would open its tooltip; Tab still moves into the list.

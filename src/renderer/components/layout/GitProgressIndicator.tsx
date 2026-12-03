@@ -3,6 +3,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { latestGitOperation, useGitProgressStore } from '@/stores/git-progress.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { useStatusBarPopoverSide } from './status-bar/status-bar-position';
+
 import type { GitOperation } from '@/stores/git-progress.store';
 
 /**
@@ -38,6 +40,7 @@ export function GitOperationDetails({ operation }: { operation: GitOperation }) 
  * is hidden from it. The label goes first when the bar is narrow; the spinner always stays.
  */
 export function GitProgressIndicator() {
+  const popoverSide = useStatusBarPopoverSide();
   const workingDirectory = useWorkspacesStore(
     (s) => s.workspaces.find((w) => w.id === s.selectedWorkspaceId)?.workingDirectory
   );
@@ -60,7 +63,7 @@ export function GitProgressIndicator() {
           <span className="truncate @max-3xl:hidden">{label}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top">
+      <TooltipContent side={popoverSide}>
         <GitOperationDetails operation={activeOp} />
       </TooltipContent>
     </Tooltip>

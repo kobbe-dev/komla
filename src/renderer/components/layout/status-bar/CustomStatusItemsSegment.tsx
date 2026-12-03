@@ -36,6 +36,7 @@ import {
 } from '../../../../shared/types/status-items';
 
 import { isStatusBarItemShown } from './status-bar-items';
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { STATUS_BAR_PILL_CLASS, StatusBarButton } from './StatusBarButton';
 import {
   AgentItemPopover,
@@ -285,6 +286,7 @@ function PopoverItem({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
+  const popoverSide = useStatusBarPopoverSide();
   const [ownOpen, setOwnOpen] = useState(false);
   const open = shown ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;
@@ -302,7 +304,7 @@ function PopoverItem({
         />
       </PopoverTrigger>
       <PopoverContent
-        side="top"
+        side={popoverSide}
         align="start"
         className="p-0"
         style={{ width: STATUS_POPOVER_WIDTH }}

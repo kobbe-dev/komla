@@ -22,6 +22,7 @@ import {
   AGENT_USAGE_RATE_LIMITED_BACKOFF_MS,
 } from '../../../../shared/constants/agent-usage';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
 import type {
@@ -258,6 +259,7 @@ function useMinuteClock(): number {
 
 /** The popover's footer row that picks which limits the bar shows, for both agents. */
 function BarLimitsPicker() {
+  const popoverSide = useStatusBarPopoverSide();
   const limits = useConfigStore((s) => s.config?.statusBarUsageLimits ?? 'auto');
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const label = USAGE_LIMIT_BAR_CHOICES.find((choice) => choice.value === limits)?.label;
@@ -275,7 +277,7 @@ function BarLimitsPicker() {
             <CaretDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" className="w-72 min-w-0">
+        <DropdownMenuContent side={popoverSide} align="end" className="w-72 min-w-0">
           <DropdownMenuRadioGroup
             value={limits}
             onValueChange={(value) =>
@@ -458,6 +460,7 @@ function AgentUsageItem({
   reading: AgentUsageReading;
   now: number;
 }) {
+  const popoverSide = useStatusBarPopoverSide();
   const limits = useConfigStore((s) => s.config?.statusBarUsageLimits);
   const resetTimeShown = useConfigStore((s) => s.config?.statusBarUsageResetTime ?? true);
   const shown = barWindows(reading.windows, now, limits);
@@ -507,7 +510,7 @@ function AgentUsageItem({
           ))}
         </StatusBarButton>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-72 p-0 text-xs">
+      <PopoverContent side={popoverSide} align="end" className="w-72 p-0 text-xs">
         <UsagePopover name={name} reading={reading} now={now} />
       </PopoverContent>
     </Popover>

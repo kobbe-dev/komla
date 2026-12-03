@@ -129,6 +129,7 @@ describe('ConfigService', () => {
         dashboardHiddenProjects: [],
         dashboardHiddenWorkspaceTags: [],
         statusBarSize: 'medium',
+        statusBarPosition: 'bottom',
         workspaceNamingPrompt: '',
         commitMessagePrompt: '',
         workspaceTags: [
@@ -390,6 +391,19 @@ describe('ConfigService', () => {
       const { configService } = await import('../../../src/main/services/config.service');
 
       expect(configService.get().statusBarSize).toBe(loaded);
+    });
+
+    it.each([
+      ['top', 'top'],
+      ['left', 'bottom'],
+      [true, 'bottom'],
+    ])('should load the status bar position %j as %j', async (stored, loaded) => {
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(JSON.stringify({ statusBarPosition: stored }));
+
+      const { configService } = await import('../../../src/main/services/config.service');
+
+      expect(configService.get().statusBarPosition).toBe(loaded);
     });
 
     it.each([

@@ -33,6 +33,7 @@ import { useWorkspaceObservationStore } from '@/stores/workspace-observation.sto
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { resolveWorkspaceTargetBranch, type Workspace } from '@/types';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
 import type { CommitGraph } from '../../../../shared/types/commit-graph';
@@ -360,6 +361,7 @@ function useCommitGraph(workspace: Workspace, open: boolean, limit: number, targ
 }
 
 function CommitGraphMenu({ workspace }: { workspace: Workspace }) {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const openedViewer = useRef(false);
@@ -484,7 +486,7 @@ function CommitGraphMenu({ workspace }: { workspace: Workspace }) {
         </StatusBarButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="top"
+        side={popoverSide}
         align="start"
         className="w-[28rem] max-w-[calc(100vw-1rem)] min-w-0"
         onCloseAutoFocus={(event) => {

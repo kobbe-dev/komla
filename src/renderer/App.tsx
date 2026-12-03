@@ -28,7 +28,10 @@ import { RebaseAbortDialog } from '@/components/layout/RebaseAbortDialog';
 import { RunningAtLastQuitBanner } from '@/components/layout/RunningAtLastQuitBanner';
 import { SettingsDialogHost } from '@/components/layout/settings/SettingsDialogHost';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { useStatusBarAtTop } from '@/components/layout/status-bar/status-bar-position';
 import { StatusBar } from '@/components/layout/status-bar/StatusBar';
+import { WindowTopStatusBar } from '@/components/layout/status-bar/WindowTopStatusBar';
+import { WindowControlsInStatusBarProvider } from '@/components/layout/title-bar-metrics';
 import { TitleBar } from '@/components/layout/TitleBar';
 import { UpdateBanner } from '@/components/layout/UpdateBanner';
 import { UsageAnalyticsConsentBanner } from '@/components/layout/UsageAnalyticsConsentBanner';
@@ -198,6 +201,8 @@ export default function App() {
   // State rather than refs, so the project accent reaches them whenever they mount.
   const [sidebarElement, setSidebarElement] = useState<HTMLDivElement | null>(null);
   const [mainElement, setMainElement] = useState<HTMLElement | null>(null);
+  // Along the top, the status bar is the window's top row, over the sidebar and the work column.
+  const statusBarAtTop = useStatusBarAtTop();
 
   const selectedWorkspaceId = useWorkspacesStore((s) => s.selectedWorkspaceId);
   const showDashboard = useWorkspacesStore((s) => s.showDashboard);
@@ -344,61 +349,71 @@ export default function App() {
     );
   }
 
+  const statusBar = (
+    <StatusBar
+      tipsActions={{
+        onOpenShortcuts: () => setShortcutsOpen(true),
+        onOpenFeedback: () => setFeedbackOpen(true),
+        onOpenSettingsTab: (tab, target) => openSettings({ ...target, tab }),
+        onOpenNewWorkspace: () => setNewWorkspaceDialogOpen(true),
+      }}
+    />
+  );
+
   return (
     <AppShell>
       <ShortcutProvider onOpenNewWorkspaceDialog={() => setNewWorkspaceDialogOpen(true)}>
         {/* The sidebar runs the full window height; the title and status bars span only the main
-            column, which sits on the sidebar's color too. */}
-        <div className="window-chrome flex h-screen min-h-0 overflow-hidden">
-          {sidebarMounted && (
-            <Activity mode={showSidebar ? 'visible' : 'hidden'}>
-              <Sidebar
-                ref={setSidebarElement}
-                width={sidebarWidth}
-                onResize={handleSidebarResize}
-                onNewWorkspaceDialogChange={setNewWorkspaceDialogOpen}
-                onOpenCommandCenter={openCommandCenter}
-                renderAppMenu={renderAppMenu}
-              />
-            </Activity>
-          )}
-
-          <div
-            // On the sidebar's chrome with no line between them, so the rounded panes are the only
-            // raised surface: the chrome runs on under the tab row, around the panes and under the
-            // status bar.
-            className="work-column relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          >
-            <WorkArea banners={<AppBanners />}>
-              <TitleBarSlot tabsAtTop={tabsAtTop}>
-                <TitleBar
-                  sidebarVisible={sidebarShown}
-                  onOpenSettings={() => openSettings()}
-                  onOpenShortcuts={() => setShortcutsOpen(true)}
-                  onOpenFeedback={() => setFeedbackOpen(true)}
-                  onOpenSettingsTab={(tab, target) => openSettings({ ...target, tab })}
-                  onOpenNewWorkspace={() => setNewWorkspaceDialogOpen(true)}
-                  onOpenCommandCenter={openCommandCenter}
-                />
-              </TitleBarSlot>
-              <main ref={setMainElement} className="min-h-0 flex-1 overflow-hidden">
-                <ErrorBoundary>
-                  <TerminalTabs
+            column, which sits on the sidebar's color too. A status bar along the top instead runs
+            across the whole window as its top row, over the sidebar, holding the window's controls. */}
+        <div className="window-chrome flex h-screen min-h-0 flex-col overflow-hidden">
+          {statusBarAtTop && <WindowTopStatusBar>{statusBar}</WindowTopStatusBar>}
+          <WindowControlsInStatusBarProvider value={statusBarAtTop}>
+            <div className="window-body flex min-h-0 flex-1">
+              {sidebarMounted && (
+                <Activity mode={showSidebar ? 'visible' : 'hidden'}>
+                  <Sidebar
+                    ref={setSidebarElement}
+                    width={sidebarWidth}
+                    onResize={handleSidebarResize}
                     onNewWorkspaceDialogChange={setNewWorkspaceDialogOpen}
-                    renderCollapsedSidebarControls={renderCollapsedSidebarControls}
+                    onOpenCommandCenter={openCommandCenter}
+                    renderAppMenu={renderAppMenu}
                   />
-                </ErrorBoundary>
-              </main>
-            </WorkArea>
-            <StatusBar
-              tipsActions={{
-                onOpenShortcuts: () => setShortcutsOpen(true),
-                onOpenFeedback: () => setFeedbackOpen(true),
-                onOpenSettingsTab: (tab, target) => openSettings({ ...target, tab }),
-                onOpenNewWorkspace: () => setNewWorkspaceDialogOpen(true),
-              }}
-            />
-          </div>
+                </Activity>
+              )}
+
+              <div
+                // On the sidebar's chrome with no line between them, so the rounded panes are the only
+                // raised surface: the chrome runs on under the tab row, around the panes and under the
+                // status bar.
+                className="work-column relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+              >
+                <WorkArea banners={<AppBanners />}>
+                  <TitleBarSlot tabsAtTop={tabsAtTop}>
+                    <TitleBar
+                      sidebarVisible={sidebarShown}
+                      onOpenSettings={() => openSettings()}
+                      onOpenShortcuts={() => setShortcutsOpen(true)}
+                      onOpenFeedback={() => setFeedbackOpen(true)}
+                      onOpenSettingsTab={(tab, target) => openSettings({ ...target, tab })}
+                      onOpenNewWorkspace={() => setNewWorkspaceDialogOpen(true)}
+                      onOpenCommandCenter={openCommandCenter}
+                    />
+                  </TitleBarSlot>
+                  <main ref={setMainElement} className="min-h-0 flex-1 overflow-hidden">
+                    <ErrorBoundary>
+                      <TerminalTabs
+                        onNewWorkspaceDialogChange={setNewWorkspaceDialogOpen}
+                        renderCollapsedSidebarControls={renderCollapsedSidebarControls}
+                      />
+                    </ErrorBoundary>
+                  </main>
+                </WorkArea>
+                {!statusBarAtTop && statusBar}
+              </div>
+            </div>
+          </WindowControlsInStatusBarProvider>
 
           <DeferredDialog open={newWorkspaceDialogOpen} preload={loadNewWorkspaceDialog}>
             <NewWorkspaceDialog

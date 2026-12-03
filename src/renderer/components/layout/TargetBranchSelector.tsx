@@ -23,7 +23,7 @@ import {
 } from '@/components/layout/BranchMenuParts';
 import { PublishRepoDialog } from '@/components/layout/PublishRepoDialog';
 import {
-  branchTooltipSide,
+  useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
 import { UnpushedCount } from '@/components/layout/UnpushedCount';
@@ -62,7 +62,7 @@ interface TargetBranchSelectorProps {
 }
 
 export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelectorProps = {}) {
-  const tooltipSide = branchTooltipSide(inStatusBar);
+  const tooltipSide = useBranchTooltipSide(inStatusBar);
   // Reads only the active workspace and its status, so updates to other workspaces, as their
   // agents run, don't re-render it.
   // It shows no titles, so an agent's spinner doesn't re-render it.

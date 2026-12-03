@@ -2252,7 +2252,10 @@ describe('StatusBar', () => {
       await user.click(screen.getByRole('button', { name: 'Commit graph' }));
 
       const fix = await screen.findByRole('menuitem', { name: /Fix the login redirect/ });
-      expect(getWorkspaceCommitGraph).toHaveBeenCalledWith(workspace.id, { limit: 100, targetBranch: 'main' });
+      expect(getWorkspaceCommitGraph).toHaveBeenCalledWith(workspace.id, {
+        limit: 100,
+        targetBranch: 'main',
+      });
       expect(screen.getByText('login-fix', { selector: '.font-mono' })).toBeInTheDocument();
       expect(within(fix).getByText('login-fix')).toBeInTheDocument();
       // The target branch first; origin/main only repeats main; one more ref than fits.
@@ -2308,7 +2311,9 @@ describe('StatusBar', () => {
         .getAllByRole('menuitem')
         .map((item) => item.textContent ?? '')
         .filter((text) => /Bump|Fix the login|Initial/.test(text))
-        .map((text) => text.match(/Bump the dependencies|Fix the login redirect|Initial commit/)![0]);
+        .map(
+          (text) => text.match(/Bump the dependencies|Fix the login redirect|Initial commit/)![0]
+        );
       expect(subjects).toEqual([
         'Bump the dependencies',
         'Fix the login redirect',
@@ -2347,7 +2352,7 @@ describe('StatusBar', () => {
       expect(again.closest('[role="group"]')!.scrollTop).toBe(48);
     });
 
-    it('opens an incoming commit in History without searching HEAD\'s history for it', async () => {
+    it("opens an incoming commit in History without searching HEAD's history for it", async () => {
       const user = userEvent.setup();
       openWorkspace();
       const bump = 'b'.repeat(40);
@@ -2651,7 +2656,10 @@ describe('StatusBar', () => {
       act(() => initial.focus());
       await user.keyboard('{Control>}c{/Control}');
 
-      expect(getWorkspaceCommitGraph).toHaveBeenCalledWith(workspace.id, { limit: 100, targetBranch: 'main' });
+      expect(getWorkspaceCommitGraph).toHaveBeenCalledWith(workspace.id, {
+        limit: 100,
+        targetBranch: 'main',
+      });
       expect(copyToClipboard).toHaveBeenCalledWith(INITIAL);
       expect(useToastStore.getState().toasts[0].message).toBe('Copied commit aaaaaaa');
       expect(screen.getByRole('menu')).toBeInTheDocument();
@@ -2827,9 +2835,7 @@ describe('StatusBar', () => {
 
     it('shows an item on a pill when it asks, with gaps between its groups of parts', async () => {
       mockApi({
-        listStatusItems: vi.fn(() =>
-          Promise.resolve([item({ id: 'plain', text: 'Plain' })])
-        ),
+        listStatusItems: vi.fn(() => Promise.resolve([item({ id: 'plain', text: 'Plain' })])),
         listStatusCommands: vi.fn(() =>
           Promise.resolve({ items: [{ id: 'checks', intervalSeconds: 60 }] })
         ),
@@ -4517,6 +4523,7 @@ describe('StatusBar', () => {
 
       expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
         'Hide status bar',
+        'Move to top',
         'Customize status bar…',
         'Add an item with your agent…',
       ]);
@@ -4571,6 +4578,59 @@ describe('StatusBar', () => {
       await user.click(within(sizes).getByRole('radio', { name: 'Large' }));
 
       expect(mockState.updateConfig).toHaveBeenCalledWith({ statusBarSize: 'large' });
+    });
+
+    it('moves the bar to the top from the customize panel', async () => {
+      const user = userEvent.setup();
+      mockState.config = {};
+      renderStatusBar();
+      expect(screen.getByTestId('status-bar')).toHaveAttribute('data-position', 'bottom');
+
+      const panel = await openCustomizePanel(user);
+      const positions = within(panel).getByRole('radiogroup', { name: 'Status bar position' });
+      expect(within(positions).getByRole('radio', { name: 'Bottom' })).toBeChecked();
+
+      await user.click(within(positions).getByRole('radio', { name: 'Top' }));
+
+      expect(mockState.updateConfig).toHaveBeenCalledWith({ statusBarPosition: 'top' });
+    });
+
+    it.each([
+      ['to the top from the bottom', undefined, 'Move to top', 'top'],
+      ['back to the bottom from the top', 'top', 'Move to bottom', 'bottom'],
+    ] as const)('moves the bar %s from its menu', async (_, position, label, next) => {
+      const user = userEvent.setup();
+      mockState.config = position ? { statusBarPosition: position } : {};
+      renderStatusBar();
+
+      fireEvent.contextMenu(screen.getByTestId('status-bar'));
+      await user.click(screen.getByRole('menuitem', { name: label }));
+
+      expect(mockState.updateConfig).toHaveBeenCalledWith({ statusBarPosition: next });
+    });
+
+    it('marks a bar along the top, which floating UI at the bottom no longer clears', () => {
+      mockState.config = { statusBarPosition: 'top' };
+      renderStatusBar();
+      expect(screen.getByTestId('status-bar')).toHaveAttribute('data-position', 'top');
+    });
+
+    it.each([
+      ['above a bar along the bottom', 'bottom', 764],
+      ['below a bar along the top', 'top', 36],
+    ] as const)('opens the customize panel from its menu %s', async (_, position, y) => {
+      const user = userEvent.setup();
+      mockState.config = { statusBarPosition: position };
+      renderStatusBar();
+      const bar = screen.getByTestId('status-bar');
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(
+        position === 'top' ? new DOMRect(0, 0, 1200, 36) : new DOMRect(0, 764, 1200, 36)
+      );
+
+      fireEvent.contextMenu(bar, { clientX: 300 });
+      await user.click(screen.getByRole('menuitem', { name: 'Customize status bar…' }));
+
+      expect(useStatusBarCustomizeStore.getState().anchor).toEqual({ x: 300, y });
     });
 
     it('drags an item to the other side of the bar', async () => {

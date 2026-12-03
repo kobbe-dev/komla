@@ -53,7 +53,7 @@ describe('empty page options', () => {
   it("can take away today's line at the sidebar's edge, which the card does too", () => {
     for (const id of ['none', 'card']) {
       expect(optionCss(LAB_EMPTY_PAGES, id)).toContain(
-        '> .sidebar-surface::after {\n  content: none !important;\n}'
+        '> .window-body > .sidebar-surface::after {\n  content: none !important;\n}'
       );
     }
   });

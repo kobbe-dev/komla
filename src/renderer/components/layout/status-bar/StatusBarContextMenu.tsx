@@ -26,6 +26,7 @@ import {
   type StatusBarItemId,
 } from './status-bar-items';
 import { OVERFLOW_MENU_ATTRIBUTE } from './status-bar-overflow';
+import { useStatusBarAtTop, useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarCustomizePanel } from './StatusBarCustomizePanel';
 
 import type * as React from 'react';
@@ -62,16 +63,19 @@ function hideTargetAt(element: Element): HideTarget | null {
 
 /**
  * The panel that shows, hides and moves the bar's items, above where the bar was right-clicked,
- * or above its right end when opened from elsewhere, such as Tips. Rendered once, with the bar.
+ * or above its right end when opened from elsewhere, such as Tips; below, with the bar at the top.
+ * Rendered once, with the bar.
  */
 export function StatusBarCustomizePopover() {
   const { open, close } = useStatusBarCustomizeStore();
+  const side = useStatusBarPopoverSide();
   const anchorRef = useRef({
     getBoundingClientRect: () => {
-      const bar = document.querySelector('[data-status-bar]')?.getBoundingClientRect();
+      const element = document.querySelector<HTMLElement>('[data-status-bar]');
+      const bar = element?.getBoundingClientRect();
       const { x, y } = useStatusBarCustomizeStore.getState().anchor ?? {
         x: (bar?.right ?? 0) - 8,
-        y: bar?.top ?? 0,
+        y: (element?.dataset.position === 'top' ? bar?.bottom : bar?.top) ?? 0,
       };
       return { x, y, top: y, left: x, right: x, bottom: y, width: 0, height: 0 } as DOMRect;
     },
@@ -80,7 +84,7 @@ export function StatusBarCustomizePopover() {
     <Popover open={open} onOpenChange={(next) => !next && close()}>
       <PopoverAnchor virtualRef={anchorRef} />
       <PopoverContent
-        side="top"
+        side={side}
         sideOffset={6}
         collisionPadding={8}
         aria-label="Customize status bar"
@@ -107,6 +111,7 @@ export function StatusBarContextMenu({ children }: { children: React.ReactElemen
   // The panel opens above the bar where it was right-clicked.
   const anchorPoint = useRef<Point>({ x: 0, y: 0 });
   const openPanelOnClose = useRef(false);
+  const atTop = useStatusBarAtTop();
   if (!config || config.showStatusBar === false) return children;
 
   const onContextMenu = (event: React.MouseEvent<HTMLElement>) => {
@@ -121,7 +126,12 @@ export function StatusBarContextMenu({ children }: { children: React.ReactElemen
       return;
     }
     setTarget(hideTargetAt(target));
-    anchorPoint.current = { x: event.clientX, y: event.currentTarget.getBoundingClientRect().top };
+    // At the bar's edge the panel opens from: below a bar along the top, above one at the bottom.
+    const bar = event.currentTarget.getBoundingClientRect();
+    anchorPoint.current = {
+      x: event.clientX,
+      y: event.currentTarget.dataset.position === 'top' ? bar.bottom : bar.top,
+    };
   };
 
   const hideStatusBar = () => {
@@ -148,8 +158,13 @@ export function StatusBarContextMenu({ children }: { children: React.ReactElemen
           showCustomize(anchorPoint.current);
         }}
       >
-        {/* The menu opens upward from the bar, so this sits farthest from the pointer. */}
+        {/* The menu opens upward from a bar along the bottom, so these sit farthest from the pointer. */}
         <ContextMenuItem onSelect={hideStatusBar}>Hide status bar</ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => void updateConfig({ statusBarPosition: atTop ? 'bottom' : 'top' })}
+        >
+          {atTop ? 'Move to bottom' : 'Move to top'}
+        </ContextMenuItem>
         <ContextMenuSeparator />
         {target && project && (
           // Where to hide it: in the open workspace's project, or in every project.

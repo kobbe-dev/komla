@@ -22,6 +22,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
 import type { Automation, AutomationRun } from '../../../../shared/types/automation';
@@ -194,6 +195,7 @@ function AutomationRow({
  * once there is an automation.
  */
 export function AutomationsStatusSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const snapshots = useAutomationsStore((s) => s.snapshots);
   const loadAutomations = useAutomationsStore((s) => s.loadAutomations);
@@ -269,7 +271,7 @@ export function AutomationsStatusSegment() {
           )}
         </StatusBarButton>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-96 p-0 text-xs">
+      <PopoverContent side={popoverSide} align="end" className="w-96 p-0 text-xs">
         <div className="flex items-center justify-between gap-3 border-b border-foreground/10 px-3 py-2">
           <h2 className="text-[13px] font-semibold">Automations</h2>
           <span className="flex items-center gap-2.5 text-ui text-muted-foreground tabular-nums">

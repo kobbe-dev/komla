@@ -14,6 +14,7 @@ import { useConfigStore } from '@/stores/config.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { agentsWorkingHere, commandsWorkingHere, type AppConfig } from '@/types';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
 type KeepAwakeMode = NonNullable<AppConfig['keepAwakeMode']>;
@@ -44,6 +45,7 @@ function describe(mode: KeepAwakeMode, working: number, commands: number): strin
 }
 
 export function KeepAwakeStatusSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const mode = useConfigStore((s) => s.config?.keepAwakeMode ?? 'off');
   const updateConfig = useConfigStore((s) => s.updateConfig);
   // Every window's agents count, as the main process keeps the computer awake for all of them.
@@ -76,7 +78,12 @@ export function KeepAwakeStatusSegment() {
           {awake && <span className="@max-3xl:hidden">Awake</span>}
         </StatusBarButton>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" collisionPadding={8} className="w-72 min-w-0">
+      <DropdownMenuContent
+        side={popoverSide}
+        align="end"
+        collisionPadding={8}
+        className="w-72 min-w-0"
+      >
         <MenuHeader title="Keep awake">
           {/* Only while agents work does the picked mode leave whether it's awake open. */}
           {mode === 'agents' && (

@@ -179,6 +179,12 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
     },
     {
       kind: 'row',
+      label: 'Status bar position',
+      card: 'Status bar',
+      keywords: 'top bottom move dock covers hides auto-hide autohide footer bar edge',
+    },
+    {
+      kind: 'row',
       label: 'Resource usage',
       card: 'Status bar',
       keywords: 'cpu memory ram system metrics performance',

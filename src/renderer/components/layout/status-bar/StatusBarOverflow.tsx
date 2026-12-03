@@ -11,6 +11,7 @@ import {
   OVERFLOW_MENU_ATTRIBUTE,
   type StatusBarFit,
 } from './status-bar-overflow';
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 import { moveInto } from './StatusItemPopover';
 
@@ -96,6 +97,7 @@ export function StatusBarSides({
   left: StatusBarEntry[];
   right: StatusBarEntry[];
 }) {
+  const popoverSide = useStatusBarPopoverSide();
   const entries = { left, right };
   const [layout, setLayout] = useState<Layout>(ALL_FIT);
   const [open, setOpen] = useState(false);
@@ -343,7 +345,7 @@ export function StatusBarSides({
                 </StatusBarButton>
               </PopoverTrigger>
               <PopoverContent
-                side="top"
+                side={popoverSide}
                 align="center"
                 sideOffset={6}
                 collisionPadding={8}

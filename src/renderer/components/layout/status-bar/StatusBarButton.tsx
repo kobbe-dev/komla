@@ -3,6 +3,8 @@ import * as React from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
+
 /** The look of a status bar item, for triggers that render their own button. */
 export const STATUS_BAR_BUTTON_CLASS = cn(
   'flex h-(--status-bar-item-height) shrink-0 items-center gap-1 rounded-lg px-1.5 whitespace-nowrap text-muted-foreground transition-colors',
@@ -24,9 +26,11 @@ export function branchTriggerClass(inStatusBar: boolean): string {
     : 'no-drag h-7 min-w-0 gap-1.5 px-2';
 }
 
-/** Tooltips open above status bar items, away from the window edge. */
-export function branchTooltipSide(inStatusBar: boolean): 'top' | undefined {
-  return inStatusBar ? 'top' : undefined;
+/** Tooltips open beside status bar items away from the window edge: above them, or below them
+ *  with the bar at the top. */
+export function useBranchTooltipSide(inStatusBar: boolean): 'top' | 'bottom' | undefined {
+  const side = useStatusBarPopoverSide();
+  return inStatusBar ? side : undefined;
 }
 
 interface StatusBarButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -34,22 +38,25 @@ interface StatusBarButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElem
 }
 
 /**
- * A status bar item: compact text and icons with a tooltip above. Works as an
- * `asChild` trigger (DropdownMenuTrigger, PopoverTrigger, ...).
+ * A status bar item: compact text and icons with a tooltip above, or below with the bar at the
+ * top. Works as an `asChild` trigger (DropdownMenuTrigger, PopoverTrigger, ...).
  */
 export const StatusBarButton = React.forwardRef<HTMLButtonElement, StatusBarButtonProps>(
-  ({ tooltip, className, type = 'button', ...props }, ref) => (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          ref={ref}
-          type={type}
-          className={cn(STATUS_BAR_BUTTON_CLASS, className)}
-          {...props}
-        />
-      </TooltipTrigger>
-      <TooltipContent side="top">{tooltip}</TooltipContent>
-    </Tooltip>
-  )
+  ({ tooltip, className, type = 'button', ...props }, ref) => {
+    const side = useStatusBarPopoverSide();
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            ref={ref}
+            type={type}
+            className={cn(STATUS_BAR_BUTTON_CLASS, className)}
+            {...props}
+          />
+        </TooltipTrigger>
+        <TooltipContent side={side}>{tooltip}</TooltipContent>
+      </Tooltip>
+    );
+  }
 );
 StatusBarButton.displayName = 'StatusBarButton';

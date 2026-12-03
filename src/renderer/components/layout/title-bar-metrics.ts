@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 import { useWindowStore } from '@/stores/window.store';
 
 import type { CSSProperties } from 'react';
@@ -12,6 +14,25 @@ export const MAC_TRAFFIC_LIGHT_INSET_PX = 80;
 export function useHasTrafficLights(): boolean {
   const isFullscreen = useWindowStore((state) => state.isFullscreen);
   return window.api.platform === 'darwin' && !isFullscreen;
+}
+
+const WindowControlsInStatusBarContext = createContext(false);
+
+/**
+ * Tells the rows under it that a status bar along the top of the window draws the window's
+ * controls: the app's main layout sets it while it draws one. Elsewhere, such as setup, the rows
+ * keep the controls whatever the bar's setting.
+ */
+export const WindowControlsInStatusBarProvider = WindowControlsInStatusBarContext.Provider;
+
+/**
+ * Whether the window's controls (the macOS traffic lights, the Windows caption buttons, Linux's
+ * own) sit in a status bar along the top of the window, which is then the window's top row. The
+ * sidebar's top row, the title bar and the tab row below it keep no room for them. Full-window
+ * views, such as Settings, cover that bar and still do.
+ */
+export function useWindowControlsInStatusBar(): boolean {
+  return useContext(WindowControlsInStatusBarContext);
 }
 
 /** Title-bar icon buttons keep the foreground color of the text buttons beside them. */

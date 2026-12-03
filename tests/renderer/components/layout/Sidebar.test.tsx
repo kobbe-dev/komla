@@ -6,6 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { Sidebar } from '../../../../src/renderer/components/layout/Sidebar';
+import { WindowControlsInStatusBarProvider } from '../../../../src/renderer/components/layout/title-bar-metrics';
 import { DEFAULT_SIDEBAR_WIDTH } from '../../../../src/renderer/lib/sidebar-width';
 import { useConfigStore } from '../../../../src/renderer/stores/config.store';
 
@@ -976,6 +977,16 @@ describe('Sidebar', () => {
     // the field.
     const tooltip = screen.getByText(/^Search workspaces and commands/);
     expect(within(tooltip).getByText('Ctrl+Shift+P').tagName).toBe('KBD');
+  });
+
+  it('leaves the traffic lights to a status bar along the top of the window', () => {
+    window.api = { platform: 'darwin' } as typeof window.api;
+    render(
+      <WindowControlsInStatusBarProvider value>
+        <Sidebar width={240} onResize={vi.fn()} onNewWorkspaceDialogChange={vi.fn()} />
+      </WindowControlsInStatusBarProvider>
+    );
+    expect(screen.getByTestId('sidebar-top-row').style.paddingLeft).toBe('');
   });
 
   it('leaves no traffic-light room in full screen', () => {

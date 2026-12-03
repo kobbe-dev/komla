@@ -6,7 +6,11 @@ import { setSidebarCollapsed, useSidebarCollapsed } from '@/lib/sidebar-collapse
 import { cn } from '@/lib/utils';
 import { useShortcutsStore } from '@/stores/shortcuts.store';
 
-import { MAC_TRAFFIC_LIGHT_INSET_PX, useHasTrafficLights } from './title-bar-metrics';
+import {
+  MAC_TRAFFIC_LIGHT_INSET_PX,
+  useHasTrafficLights,
+  useWindowControlsInStatusBar,
+} from './title-bar-metrics';
 
 /**
  * Brings a collapsed sidebar back, at the left of the window's top row, followed by children such
@@ -24,13 +28,14 @@ export function SidebarExpandButton({
 }) {
   const collapsed = useSidebarCollapsed();
   const hasTrafficLights = useHasTrafficLights();
+  const windowControlsInStatusBar = useWindowControlsInStatusBar();
   const shortcut = useShortcutsStore((s) => s.getDisplayShortcut('sidebar.toggle'));
   if (!collapsed) return null;
   return (
     <div
       className={cn('flex shrink-0 items-center', className)}
       style={
-        trafficLightInset && hasTrafficLights
+        trafficLightInset && hasTrafficLights && !windowControlsInStatusBar
           ? { paddingLeft: MAC_TRAFFIC_LIGHT_INSET_PX }
           : undefined
       }

@@ -2,11 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
 import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
 
 import { useAnyBannerShowing } from '../BannerHost';
 import { GettingStartedMenu, type TipsActions } from '../GettingStartedMenu';
+
+import { useStatusBarPopoverSide } from './status-bar-position';
 
 import type { RefObject } from 'react';
 
@@ -41,6 +44,7 @@ function useModalOpen(): boolean {
  * closed and no banner asks for attention. It stays until dismissed or Tips opens.
  */
 export function TipsStatusSegment(actions: TipsActions) {
+  const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
   const [pointerDue, setPointerDue] = useState(false);
   const [home, setHome] = useState('settings menu');
@@ -80,7 +84,7 @@ export function TipsStatusSegment(actions: TipsActions) {
         {...actions}
         open={open}
         onOpenChange={openTips}
-        side="top"
+        side={popoverSide}
         hideHint={`Tips is also in the ${home}`}
         onHideButton={() => {
           void updateConfig({ showTipsInToolbar: false });
@@ -90,6 +94,7 @@ export function TipsStatusSegment(actions: TipsActions) {
       {pointerDue && introPending && !waiting && !open && (
         <TipsPointer
           anchorRef={anchorRef}
+          side={popoverSide}
           onDismiss={finishIntro}
           onShowTips={() => openTips(true)}
         />
@@ -99,34 +104,41 @@ export function TipsStatusSegment(actions: TipsActions) {
 }
 
 /**
- * A card above Tips that points down at it. Not a popover: those close on Escape pressed anywhere,
+ * A card that points at Tips from `side` of it, the side the bar's popovers open on, so it stays
+ * inside the window with the bar along the top or bottom. Not a popover: those close on Escape pressed anywhere,
  * which would dismiss it for good while the user only meant their terminal. Escape closes it only
  * from inside, and clicks elsewhere leave it be.
  */
 function TipsPointer({
   anchorRef,
+  side,
   onDismiss,
   onShowTips,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
+  side: 'top' | 'bottom';
   onDismiss: () => void;
   onShowTips: () => void;
 }) {
-  const [position, setPosition] = useState<{ bottom: number; right: number } | null>(null);
+  const [position, setPosition] = useState<
+    { top: number; right: number } | { bottom: number; right: number } | null
+  >(null);
 
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
-      setPosition({
-        bottom: window.innerHeight - rect.top + 8,
-        right: window.innerWidth - rect.right,
-      });
+      const right = window.innerWidth - rect.right;
+      setPosition(
+        side === 'bottom'
+          ? { top: rect.bottom + 8, right }
+          : { bottom: window.innerHeight - rect.top + 8, right }
+      );
     };
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [anchorRef]);
+  }, [anchorRef, side]);
 
   if (!position) return null;
   return createPortal(
@@ -156,10 +168,13 @@ function TipsPointer({
           Show tips
         </Button>
       </div>
-      {/* Points down at the bulb, which sits under the pointer's right end. */}
+      {/* Points at the bulb, which sits under, or over, the pointer's right end. */}
       <span
         aria-hidden="true"
-        className="absolute right-[7px] -bottom-[5px] size-2.5 rotate-45 border-r border-b border-inherit bg-inherit"
+        className={cn(
+          'absolute right-[7px] size-2.5 rotate-45 border-inherit bg-inherit',
+          side === 'bottom' ? '-top-[5px] border-t border-l' : '-bottom-[5px] border-r border-b'
+        )}
       />
     </div>,
     document.body

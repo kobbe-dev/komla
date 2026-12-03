@@ -239,8 +239,9 @@ html[data-status-bar-row='large'] [data-status-bar] {
   line-height: var(--text-xs--line-height);
 }
 
-/* Floating UI pinned to the window's bottom edge clears the status bar. */
-:root:has([data-status-bar]) {
+/* Floating UI pinned to the window's bottom edge clears the status bar, while it runs along the
+   bottom. */
+:root:has([data-status-bar][data-position='bottom']) {
   --status-bar-height: var(--status-bar-row-height);
 }
 
@@ -1073,6 +1074,7 @@ html[data-status-bar-row='large'] [data-status-bar] {
    line stays until the panes take over. The Overview hides the sidebar; a collapsed sidebar draws
    nothing. */
 .window-chrome:has(:is(.empty-work-area:not(.overview-surface), .workspace-status-page))
+  > .window-body
   > .sidebar-surface::after {
   content: '';
   position: absolute;
@@ -1083,7 +1085,7 @@ html[data-status-bar-row='large'] [data-status-bar] {
   background-color: oklch(var(--foreground) / 0.14);
   pointer-events: none;
 }
-:root:not(:has([data-status-bar]))
+:root:not(:has([data-status-bar][data-position='bottom']))
   .window-chrome:has(:is(.empty-work-area:not(.overview-surface), .workspace-status-page))
   [data-sidebar-footer]::after {
   top: 0;
@@ -1299,7 +1301,7 @@ html[data-status-bar-row='large'] [data-status-bar] {
    above it, and a short soft line, as in the top row, divides the sidebar's footer from the status
    bar. */
 [data-sidebar-footer],
-[data-status-bar] {
+[data-status-bar][data-position='bottom'] {
   box-shadow: inset 0 1px 0 oklch(var(--foreground) / 0.14);
 }
 [data-sidebar-footer]::after {

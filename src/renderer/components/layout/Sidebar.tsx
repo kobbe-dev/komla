@@ -29,7 +29,11 @@ import { cn } from '@/lib/utils';
 import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
-import { MAC_TRAFFIC_LIGHT_INSET_PX, useHasTrafficLights } from './title-bar-metrics';
+import {
+  MAC_TRAFFIC_LIGHT_INSET_PX,
+  useHasTrafficLights,
+  useWindowControlsInStatusBar,
+} from './title-bar-metrics';
 
 interface SidebarProps {
   ref?: Ref<HTMLDivElement>;
@@ -60,6 +64,7 @@ export const Sidebar = memo(function Sidebar({
       }))
     );
   const hasTrafficLights = useHasTrafficLights();
+  const windowControlsInStatusBar = useWindowControlsInStatusBar();
   // Collapsed, it stays mounted but hidden, so its cards still answer the delete shortcut and
   // the list keeps its scroll position.
   useSidebarMounted();
@@ -73,8 +78,9 @@ export const Sidebar = memo(function Sidebar({
   const { getDisplayShortcut } = useShortcutsStore();
   const overviewShortcut = getDisplayShortcut('workspace.overview');
 
-  // The macOS traffic lights sit at the left of the top row.
-  const topRowInset = hasTrafficLights ? MAC_TRAFFIC_LIGHT_INSET_PX : 0;
+  // The macOS traffic lights sit at the left of the top row, unless a status bar above it has them.
+  const topRowInset =
+    hasTrafficLights && !windowControlsInStatusBar ? MAC_TRAFFIC_LIGHT_INSET_PX : 0;
 
   // Narrower, New Workspace drops its shortcut, and the footer's SSH count its icon.
   const showNewWorkspaceShortcut = width >= 185;

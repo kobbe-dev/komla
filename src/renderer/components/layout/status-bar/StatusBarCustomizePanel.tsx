@@ -51,6 +51,7 @@ import {
   type StatusBarPlacedId,
   type StatusBarSide,
 } from './status-bar-items';
+import { StatusBarPositionControl } from './StatusBarPositionControl';
 import { StatusBarSizeControl } from './StatusBarSizeControl';
 
 import type { AppConfig } from '@/types';
@@ -341,6 +342,10 @@ export function StatusBarCustomizePanel({ onClose }: { onClose: () => void }) {
       <div className="flex items-center justify-between border-t border-foreground/10 py-1.5 pr-1.5 pl-3">
         <span className="font-[450]">Size</span>
         <StatusBarSizeControl size="xs" />
+      </div>
+      <div className="flex items-center justify-between border-t border-foreground/10 py-1.5 pr-1.5 pl-3">
+        <span className="font-[450]">Position</span>
+        <StatusBarPositionControl size="xs" />
       </div>
       <div className="border-t border-foreground/10 p-1">
         <button

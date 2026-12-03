@@ -76,6 +76,27 @@ describe('TipsStatusSegment', () => {
     expect(mockState.updateConfig).toHaveBeenCalledWith({ tipsIntroPending: false });
   });
 
+  it.each([
+    [
+      'above Tips with the bar at the bottom',
+      {},
+      { bottom: `${window.innerHeight + 8}px`, top: '' },
+    ],
+    [
+      'below Tips with the bar at the top',
+      { statusBarPosition: 'top' },
+      { top: '8px', bottom: '' },
+    ],
+  ])('sits %s, inside the window', (_, config, placement) => {
+    mockState.config = { tipsIntroPending: true, ...config };
+    render(<TipsStatusSegment {...actions} />);
+    act(() => vi.advanceTimersByTime(2000));
+
+    // jsdom puts Tips at the window's top left, with no size.
+    expect(pointer()?.style.top).toBe(placement.top);
+    expect(pointer()?.style.bottom).toBe(placement.bottom);
+  });
+
   it('opens Tips from the pointer', () => {
     mockState.config = { tipsIntroPending: true };
     render(<TipsStatusSegment {...actions} />);

@@ -35,7 +35,7 @@ const EDGE_PAGE = `:is(${EMPTY_PAGE}, .workspace-status-page)`;
 const EDGE_WORK_COLUMN = `.work-column:has(${EDGE_PAGE})`;
 const LINE = 'oklch(var(--foreground) / 0.14)';
 
-const NO_SIDEBAR_LINE = `.window-chrome:has(${EDGE_PAGE}) > .sidebar-surface::after {\n  content: none !important;\n}\n`;
+const NO_SIDEBAR_LINE = `.window-chrome:has(${EDGE_PAGE}) > .window-body > .sidebar-surface::after {\n  content: none !important;\n}\n`;
 
 export const LAB_EMPTY_PAGES: readonly LabOption[] = [
   {

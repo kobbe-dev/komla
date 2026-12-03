@@ -14,10 +14,12 @@ import {
   useEditorOptions,
 } from '../EditorToolbarButton';
 
+import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
 /** Opens the workspace in the default editor or file manager; the caret picks another. */
 export function EditorStatusSegment() {
+  const popoverSide = useStatusBarPopoverSide();
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const { allOptions, defaultOption, workspacePath, handleOpen } = useEditorOptions();
   if (!workspacePath) return null;
@@ -45,7 +47,7 @@ export function EditorStatusSegment() {
               <CaretDown className="size-2.5" />
             </StatusBarButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start">
+          <DropdownMenuContent side={popoverSide} align="start">
             <EditorMenuItems
               allOptions={allOptions}
               defaultOption={defaultOption}
