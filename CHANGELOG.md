@@ -4,16 +4,20 @@
 
 ### New
 
-- **Signed Windows builds.** The Windows installer and app are now code signed, and the installer downloads as a plain `.exe` instead of a ZIP.
+- **Signed Windows builds.** The Windows installer and app are now code signed.
 - **Secret requests.** An agent can ask you for an API key with `komla secret ask`. You type it into Komla, and it goes straight into the workspace's file, never through the chat.
 - **Scratch workspaces from the phone.**
 
 ### Improvements
 
 - Agents find out right away when a status bar item or sidebar panel they add fails on an SSH host.
+- A status bar item shows Antigravity CLI's plan usage.
+- The status bar can run along the top of the window: right-click it and choose Move to top.
 
 ### Fixes
 
+- Terminal text no longer goes blank or garbled in long, colorful sessions across many terminals.
+- Large repositories no longer fail SSH workspace setup when the first clone takes over two minutes.
 - Terminals no longer act as if they're inside the tmux session Komla was started from.
 
 ## [1.4.0]
