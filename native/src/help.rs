@@ -328,7 +328,7 @@ const COMMANDS: &[Command] = &[
         description: &[
             "Waits until the terminal's agent ends its turn (done, error, or idle when it stopped without saying), needs the user (blocked) or exits, and says which. An agent that isn't working answers at once, except one that started under a minute ago, whose first turn it waits for. Use it instead of sleeping and reading again.",
             "With --output it waits instead for the terminal to print that text after the wait starts, as a dev server's ready line.",
-            "A timeout is a check-in, not a failure: the agent goes on, so wait again. It exits 0 when the turn ended or the text came, 2 when the agent waits for the user, 124 on a timeout and 1 otherwise.",
+            "A timeout is a check-in, not a failure: the agent goes on, so wait again. It exits 0 when the turn ended or the text came, 5 when the agent waits for the user, 124 on a timeout and 1 otherwise.",
         ],
         options: &[
             ("--output <text>", "Wait for this text in place of the agent's turn."),
@@ -634,9 +634,30 @@ pub(crate) fn index() -> String {
     for (option, description) in COMMON_OPTIONS {
         out.push_str(&row(option, description, column));
     }
+    out.push_str("\nExit statuses\n");
+    for (status, meaning) in EXIT_STATUSES {
+        out.push_str(&row(status, meaning, column));
+    }
     out.push_str("\nRun `komla <command> --help` for a command's options and examples.\n");
     out
 }
+
+/// What each status `komla` exits with means, as `cli::exit` defines them.
+pub(crate) const EXIT_STATUSES: &[(&str, &str)] = &[
+    ("0", "It worked."),
+    ("1", "It failed, or Komla refused it."),
+    ("2", "The command line was wrong, so nothing was sent."),
+    (
+        "3",
+        "No such workspace, terminal, project or preset, or a name several share.",
+    ),
+    (
+        "4",
+        "No Komla could be found, or it refused the connection.",
+    ),
+    ("5", "An agent waits for the user."),
+    ("124", "A wait or secret request ran out of time."),
+];
 
 /// The pages for the command `words` name, such as `tag` or `status`, or `None` when none does.
 pub(crate) fn command(words: &[&str]) -> Option<String> {

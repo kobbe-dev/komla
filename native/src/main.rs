@@ -29,14 +29,12 @@ mod transport;
 
 fn main() {
     if let Err(error) = run() {
-        if error.downcast_ref::<cli::ReportedCliError>().is_some() {
-            std::process::exit(1);
+        let reported = error.downcast_ref::<cli::ReportedCliError>().is_some()
+            || error.downcast_ref::<cli::CliExit>().is_some();
+        if !reported {
+            eprintln!("{error:#}");
         }
-        if let Some(cli::CliExit(code)) = error.downcast_ref::<cli::CliExit>() {
-            std::process::exit(*code);
-        }
-        eprintln!("{error:#}");
-        std::process::exit(1);
+        std::process::exit(cli::exit_code(&error));
     }
 }
 
@@ -108,7 +106,7 @@ fn run() -> anyhow::Result<()> {
         #[cfg(unix)]
         Some("__pty-proxy") => pty_proxy::run(&args[2..]),
         Some(_) => cli::run(&args[1..]),
-        _ => bail!("usage: komla <launch|preview|title|notify|settings|skill|context|workspace|agent|desktop|git|mcp|automation|version> [arguments]"),
+        _ => cli::usage!("usage: komla <launch|preview|title|notify|settings|skill|context|workspace|agent|desktop|git|mcp|automation|version> [arguments]"),
     }
 }
 

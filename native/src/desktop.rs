@@ -8,7 +8,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{bail, Context};
+use crate::cli::usage;
+use anyhow::Context;
 
 const DESKTOP_USAGE: &str = "usage: komla desktop <run|start|status|stop>\n\n\
   run [--browser | --app] [--] <command> [arguments]\n    Runs a GUI app. On Linux without a display, such as on an SSH host, it runs on a virtual\n    desktop of its own, which Komla lists under its globe button to open in the app your\n    computer opens vnc:// links with, such as Screen Sharing on macOS, or in a tab of Komla's\n    browser preview. --app opens it in that app right away, and --browser in a tab. The desktop\n    stops when the app exits. Run from a terminal on a virtual desktop, the app opens on that\n    desktop.\n  start\n    Starts a virtual desktop for apps you start yourself, which runs until stopped.\n  status\n    Lists the virtual desktops, with their VNC ports and how to start apps on them.\n  stop [:<number>]\n    Stops every virtual desktop, or the one numbered, and the apps on it.\n\n\
@@ -71,7 +72,7 @@ pub(crate) type ShowDesktop<'a> = dyn FnMut(&DesktopView) -> anyhow::Result<Show
 
 pub(crate) fn run(args: &[String], show: &mut ShowDesktop) -> anyhow::Result<()> {
     let Some((operation, rest)) = args.split_first() else {
-        bail!(DESKTOP_USAGE);
+        usage!(DESKTOP_USAGE);
     };
     // Run by `desktop run` itself, with the app's arguments, --help included, after them.
     #[cfg(target_os = "linux")]
@@ -93,7 +94,7 @@ pub(crate) fn run(args: &[String], show: &mut ShowDesktop) -> anyhow::Result<()>
         "run" => run_app(rest, show),
         "start" | "status" if rest.is_empty() => manage(operation, None),
         "stop" if rest.len() <= 1 => manage(operation, rest.first().map(String::as_str)),
-        _ => bail!(DESKTOP_USAGE),
+        _ => usage!(DESKTOP_USAGE),
     }
 }
 
@@ -113,12 +114,12 @@ fn run_arguments(args: &[String]) -> anyhow::Result<(Option<Viewer>, &[String])>
     let command = match rest.first().map(String::as_str) {
         Some("--") => &rest[1..],
         Some("--browser" | "--app") if viewer.is_some() => {
-            bail!("give only one of --browser and --app\n{RUN_USAGE}")
+            usage!("give only one of --browser and --app\n{RUN_USAGE}")
         }
         _ => rest,
     };
     if command.is_empty() {
-        bail!(RUN_USAGE);
+        usage!(RUN_USAGE);
     }
     Ok((viewer, command))
 }
@@ -261,6 +262,7 @@ mod linux {
     use std::thread::sleep;
     use std::time::{Duration, Instant, SystemTime};
 
+    use crate::cli::usage;
     use anyhow::{anyhow, bail, Context};
 
     use super::vnc_auth::vnc_password_file;
@@ -500,7 +502,7 @@ Komla's browser preview."
             .split_first()
             .filter(|(claim, command)| !claim.contains('/') && !command.is_empty())
         else {
-            bail!("usage: komla desktop {START_FOR_APP} <claim> <command> [arguments]");
+            usage!("usage: komla desktop {START_FOR_APP} <claim> <command> [arguments]");
         };
         // Ctrl+C or a closed terminal stops `desktop run`, and its claim goes with it; a desktop
         // started halfway would have no watcher, while a finished one's watcher stops it.
@@ -612,7 +614,7 @@ Komla's browser preview."
     /// apps that joined the desktop have all exited.
     pub(super) fn watch(args: &[String]) -> anyhow::Result<()> {
         let [number] = args else {
-            bail!("usage: komla desktop {WATCH} <display>");
+            usage!("usage: komla desktop {WATCH} <display>");
         };
         let number = parse_display(number).context("not a display number")?;
         let state = state_path()?;
@@ -1509,10 +1511,21 @@ mod tests {
     #[test]
     fn start_and_status_take_no_arguments() {
         let mut show = |_: &DesktopView| Ok(Shown::Preview);
-        assert!(run(&strings(&["status", "now"]), &mut show).is_err());
-        assert!(run(&strings(&["stop", ":1", ":2"]), &mut show).is_err());
-        assert!(run(&strings(&["restart"]), &mut show).is_err());
-        assert!(run(&[], &mut show).is_err());
+        for args in [
+            vec!["status", "now"],
+            vec!["stop", ":1", ":2"],
+            vec!["restart"],
+            vec![],
+            vec!["run"],
+            vec!["run", "--browser", "--app", "xterm"],
+        ] {
+            let error = run(&strings(&args), &mut show).unwrap_err();
+            assert_eq!(
+                crate::cli::exit_code(&error),
+                crate::cli::exit::USAGE,
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

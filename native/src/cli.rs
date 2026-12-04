@@ -77,6 +77,83 @@ impl fmt::Display for CliExit {
 
 impl std::error::Error for CliExit {}
 
+/// The statuses the CLI exits with, so a script can tell what went wrong without parsing
+/// its output. `komla wait` adds its own for how the wait ended.
+pub(crate) mod exit {
+    pub(crate) const FAILED: i32 = 1;
+    /// An unknown command or option, or a missing or malformed argument: nothing was sent.
+    pub(crate) const USAGE: i32 = 2;
+    /// No such workspace, terminal, project, agent preset or the like, or a name several share.
+    pub(crate) const TARGET: i32 = 3;
+    /// No Komla answered.
+    pub(crate) const UNREACHABLE: i32 = 4;
+    /// An agent waits for the user: `wait` saw it ask, or `send` won't answer for them.
+    pub(crate) const NEEDS_USER: i32 = 5;
+    /// Waiting ran out, as GNU `timeout` reports it.
+    pub(crate) const TIMEOUT: i32 = 124;
+}
+
+/// The command line was wrong, so the command stopped before reaching Komla.
+#[derive(Debug)]
+pub(crate) struct UsageError(pub(crate) String);
+
+impl UsageError {
+    pub(crate) fn new(message: impl fmt::Display) -> Self {
+        Self(message.to_string())
+    }
+}
+
+impl fmt::Display for UsageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for UsageError {}
+
+/// `bail!` for a wrong command line, which exits with `exit::USAGE`.
+macro_rules! usage {
+    ($message:literal $(,)?) => {
+        return Err($crate::cli::UsageError(format!($message)).into())
+    };
+    ($format:literal, $($argument:tt)+) => {
+        return Err($crate::cli::UsageError(format!($format, $($argument)+)).into())
+    };
+    ($message:expr $(,)?) => {
+        return Err($crate::cli::UsageError($message.to_string()).into())
+    };
+}
+pub(crate) use usage;
+
+/// The status the CLI exits with for `error`.
+pub(crate) fn exit_code(error: &anyhow::Error) -> i32 {
+    if let Some(CliExit(code)) = error.downcast_ref::<CliExit>() {
+        return *code;
+    }
+    if error.downcast_ref::<UsageError>().is_some() {
+        return exit::USAGE;
+    }
+    if is_unreachable(error)
+        || error.downcast_ref::<HintedUnreachable>().is_some()
+        || error.downcast_ref::<KomlaNotRunning>().is_some()
+    {
+        return exit::UNREACHABLE;
+    }
+    match error.downcast_ref::<OperationFailure>() {
+        Some(failure) => failure_exit_code(&failure.code),
+        None => exit::FAILED,
+    }
+}
+
+fn failure_exit_code(code: &str) -> i32 {
+    match code {
+        code if code.ends_with("_NOT_FOUND") || code.ends_with("_AMBIGUOUS") => exit::TARGET,
+        "TERMINAL_BLOCKED" => exit::NEEDS_USER,
+        "SECRET_TIMEOUT" => exit::TIMEOUT,
+        _ => exit::FAILED,
+    }
+}
+
 /// No Komla installation answered, so the request cannot have reached one.
 #[derive(Debug)]
 struct KomlaUnreachable(String);
@@ -89,6 +166,30 @@ impl fmt::Display for KomlaUnreachable {
 
 impl std::error::Error for KomlaUnreachable {}
 
+/// No Komla could be found to ask, as when none wrote its port file: says why.
+#[derive(Debug)]
+struct KomlaNotRunning(&'static str);
+
+impl fmt::Display for KomlaNotRunning {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for KomlaNotRunning {}
+
+/// `KomlaUnreachable` with what to do about it, which still exits as unreachable.
+#[derive(Debug)]
+struct HintedUnreachable(String);
+
+impl fmt::Display for HintedUnreachable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HintedUnreachable {}
+
 fn is_unreachable(error: &anyhow::Error) -> bool {
     error.downcast_ref::<KomlaUnreachable>().is_some()
 }
@@ -99,10 +200,11 @@ fn with_network_hint(error: anyhow::Error) -> anyhow::Error {
     if !is_unreachable(&error) {
         return error;
     }
-    anyhow::anyhow!(
+    HintedUnreachable(format!(
         "{error:#}. If a sandbox blocked it, rerun this command once with network access approved; \
          if that fails too, report that Komla is unavailable."
-    )
+    ))
+    .into()
 }
 
 const UNKNOWN_COMMAND: &str = "komla has no such command; `komla --help` lists them";
@@ -428,14 +530,21 @@ fn parse_tmux_environment(output: &[u8]) -> KomlaEnvironmentValues {
 }
 
 fn discover_local_api_url() -> anyhow::Result<String> {
-    let komla_dir = komla_data_dir()
-        .context("KOMLA_API_URL is not set and the Komla data directory could not be found")?;
-    let port_text = fs::read_to_string(komla_dir.join("port"))
-        .context("Komla is not running (its port file is unavailable)")?;
+    let komla_dir = komla_data_dir().ok_or(KomlaNotRunning(
+        "KOMLA_API_URL is not set and the Komla data directory could not be found",
+    ))?;
+    local_api_url(&komla_dir)
+}
+
+/// The route of the Komla that wrote its port file in `komla_dir`.
+fn local_api_url(komla_dir: &Path) -> anyhow::Result<String> {
+    let port_text = fs::read_to_string(komla_dir.join("port")).context(KomlaNotRunning(
+        "Komla is not running (its port file is unavailable)",
+    ))?;
     let port = port_text
         .trim()
         .parse::<u16>()
-        .context("Komla's port file is invalid")?;
+        .context(KomlaNotRunning("Komla's port file is invalid"))?;
     Ok(format!("http://127.0.0.1:{port}"))
 }
 
@@ -952,7 +1061,7 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
                 | "wait"
         )
     ) {
-        bail!(UNKNOWN_COMMAND);
+        usage!(UNKNOWN_COMMAND);
     }
     let environment = CliEnvironment::discover(reaches_host_desktop(args))?;
     let mut api = HttpKomlaApi {
@@ -989,16 +1098,21 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
             &mut errors,
         )
     };
-    if let Err(error) = result {
-        if args.iter().any(|argument| argument == "--json") {
-            if let Some(failure) = error.downcast_ref::<OperationFailure>() {
-                write_operation_error(failure, &mut output)?;
-                return Err(ReportedCliError.into());
-            }
-        }
-        return Err(error);
+    result.map_err(|error| report_failure(args, error, &mut output))
+}
+
+/// With `--json`, prints Komla's refusal as JSON in place of the message, and exits by its kind.
+fn report_failure(args: &[String], error: anyhow::Error, output: &mut dyn Write) -> anyhow::Error {
+    if !args.iter().any(|argument| argument == "--json") {
+        return error;
     }
-    Ok(())
+    let Some(failure) = error.downcast_ref::<OperationFailure>() else {
+        return error;
+    };
+    if let Err(write_error) = write_operation_error(failure, output) {
+        return write_error;
+    }
+    CliExit(exit_code(&error)).into()
 }
 
 /// Whether a desktop that uses this SSH host takes the command from outside every workspace.
@@ -1067,7 +1181,9 @@ fn show_desktop_with(
 
 fn git_command(args: &[String], output: &mut dyn Write) -> anyhow::Result<()> {
     if args.first().map(String::as_str) == Some("target") {
-        let operation = args.get(1).context("target operation is required")?;
+        let operation = args
+            .get(1)
+            .ok_or_else(|| UsageError::new("target operation is required"))?;
         let mut options = args[2..].to_vec();
         let cwd = take_option(&mut options, "-C")?
             .map(std::path::PathBuf::from)
@@ -1087,13 +1203,13 @@ fn git_command(args: &[String], output: &mut dyn Write) -> anyhow::Result<()> {
         return Ok(());
     }
     let Some("snapshot") = args.first().map(String::as_str) else {
-        bail!("usage: komla git snapshot [-C <path>] [--target <branch>]");
+        usage!("usage: komla git snapshot [-C <path>] [--target <branch>]");
     };
     let mut options = args[1..].to_vec();
     let cwd = take_option(&mut options, "--cwd")?;
     let short_cwd = take_option(&mut options, "-C")?;
     if cwd.is_some() && short_cwd.is_some() {
-        bail!("use only one of --cwd or -C");
+        usage!("use only one of --cwd or -C");
     }
     let target = take_option(&mut options, "--target")?
         .or_else(|| non_empty_env("KOMLA_TARGET_BRANCH"))
@@ -1215,7 +1331,7 @@ fn run_command_with_hook_input(
     let cwd = take_option(&mut args, "--cwd")?;
     let short_cwd = take_option(&mut args, "-C")?;
     if cwd.is_some() && short_cwd.is_some() {
-        bail!("use only one of --cwd or -C");
+        usage!("use only one of --cwd or -C");
     }
     if let Some(cwd) = cwd.or(short_cwd) {
         environment.cwd = cwd;
@@ -1224,7 +1340,7 @@ fn run_command_with_hook_input(
     if let Some(target) = take_option(&mut args, "--workspace")? {
         let target = target.trim();
         if target.is_empty() {
-            bail!("--workspace needs a workspace id, as `komla workspace list --json` shows it");
+            usage!("--workspace needs a workspace id, as `komla workspace list --json` shows it");
         }
         if matches!(
             args.first().map(String::as_str),
@@ -1233,11 +1349,11 @@ fn run_command_with_hook_input(
             .get(..2)
             .is_some_and(|words| words == ["workspace", "trash"])
         {
-            bail!("--workspace works with workspace, status, notify, agent and context commands");
+            usage!("--workspace works with workspace, status, notify, agent and context commands");
         }
         if args.first().map(String::as_str) == Some("notify") && args.iter().any(|arg| arg == "--")
         {
-            bail!(
+            usage!(
                 "--workspace doesn't work with `komla notify -- <command>`, which shows the terminal it runs in working"
             );
         }
@@ -1264,7 +1380,7 @@ fn run_command_with_hook_input(
             let mut options = args[1..].to_vec();
             let here = take_flag(&mut options, "--here")?;
             if option_arguments(&options).any(|(_, arg)| arg == "--new-workspace") {
-                bail!("komla launch creates a new workspace by default; use --here for a tab");
+                usage!("komla launch creates a new workspace by default; use --here for a tab");
             }
             if here
                 && option_arguments(&options).any(|(_, arg)| {
@@ -1279,7 +1395,7 @@ fn run_command_with_hook_input(
                     )
                 })
             {
-                bail!(
+                usage!(
                     "--project, --name, --description, --branch, --from-current-branch, and --draft \
 cannot be used with --here"
                 );
@@ -1309,7 +1425,7 @@ cannot be used with --here"
         Some("wait") => wait_command(&args[1..], &environment, api, output),
         Some("notify") => notify_command(&args[1..], &environment, api, input, output, hook_input),
         Some("mcp") => mcp_command(&args[1..], api, input, output, errors),
-        _ => bail!(UNKNOWN_COMMAND),
+        _ => usage!(UNKNOWN_COMMAND),
     }
 }
 
@@ -1320,13 +1436,15 @@ fn settings_command(
     input: &mut dyn Read,
     output: &mut dyn Write,
 ) -> anyhow::Result<()> {
-    let operation = args.first().context(SETTINGS_USAGE)?;
+    let operation = args
+        .first()
+        .ok_or_else(|| UsageError::new(SETTINGS_USAGE))?;
     let usage = if operation == "schema" {
         SETTINGS_SCHEMA_USAGE
     } else {
         SETTINGS_USAGE
     };
-    let resource = args.get(1).context(usage)?;
+    let resource = args.get(1).ok_or_else(|| UsageError::new(usage))?;
     let mut options = args[2..].to_vec();
     if operation == "schema" {
         let json_output = take_flag(&mut options, "--json")?;
@@ -1338,25 +1456,27 @@ fn settings_command(
     ensure_no_arguments(&options)?;
     let mut path = match resource.as_str() {
         "actions" => {
-            let scope = scope.context("actions require --scope global or current-project")?;
+            let scope = scope.ok_or_else(|| {
+                UsageError::new("actions require --scope global or current-project")
+            })?;
             if scope != "global" && scope != "current-project" {
-                bail!("actions scope must be global or current-project");
+                usage!("actions scope must be global or current-project");
             }
             format!("/settings/actions?scope={scope}")
         }
         "automations" => match scope.as_deref() {
             None | Some("current-project") => "/settings/automations".to_owned(),
             Some("scratch") => "/settings/automations/scratch".to_owned(),
-            Some(_) => bail!("automations scope must be current-project or scratch"),
+            Some(_) => usage!("automations scope must be current-project or scratch"),
         },
         "workspace-setup" | "appearance" | "status-items" | "sidebar-panels" | "hooks"
         | "plugins" | "shortcuts" | "terminal" | "agents" => {
             if scope.is_some() {
-                bail!("{resource} does not accept --scope");
+                usage!("{resource} does not accept --scope");
             }
             format!("/settings/{resource}")
         }
-        _ => bail!(
+        _ => usage!(
             "settings resource must be actions, workspace-setup, automations, appearance, \
              status-items, sidebar-panels, hooks, plugins, shortcuts, terminal or agents"
         ),
@@ -1367,7 +1487,7 @@ fn settings_command(
     let (method, body, allow_long_running) = match operation.as_str() {
         "get" => {
             if file.is_some() {
-                bail!("--file is only valid with settings apply");
+                usage!("--file is only valid with settings apply");
             }
             ("GET", Vec::new(), false)
         }
@@ -1375,7 +1495,7 @@ fn settings_command(
             let body = read_json_input(file.as_deref(), input)?;
             ("PUT", body, true)
         }
-        _ => bail!("settings operation must be get, apply or schema"),
+        _ => usage!("settings operation must be get, apply or schema"),
     };
     let response = api.request(method, &path, &body, allow_long_running)?;
     // Komla answers NOT_FOUND to a path it doesn't have, as one from before Scratch automations.
@@ -1398,7 +1518,7 @@ fn settings_schema(
             .chars()
             .all(|character| character.is_ascii_lowercase() || character == '-')
     {
-        bail!(SETTINGS_SCHEMA_USAGE);
+        usage!(SETTINGS_SCHEMA_USAGE);
     }
     let response = api.request("GET", &format!("/settings/{resource}/schema"), &[], false)?;
     if json_output || !(200..300).contains(&response.status) {
@@ -1419,9 +1539,12 @@ fn skill_command(
     output: &mut dyn Write,
     errors: &mut dyn Write,
 ) -> anyhow::Result<()> {
-    let name = args.first().context(SKILL_USAGE)?.as_str();
+    let name = args
+        .first()
+        .ok_or_else(|| UsageError::new(SKILL_USAGE))?
+        .as_str();
     if args.len() != 1 {
-        bail!(SKILL_USAGE);
+        usage!(SKILL_USAGE);
     }
     let filename = match SKILL_GUIDES.iter().find(|(guide, _)| *guide == name) {
         Some((_, filename)) => (*filename).to_owned(),
@@ -1432,7 +1555,7 @@ fn skill_command(
         .chars()
         .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
     {
-        bail!("skill name contains unsupported characters");
+        usage!("skill name contains unsupported characters");
     }
     match api.request("GET", &format!("/skills/{filename}"), &[], false) {
         Ok(response) => write_success(response, output),
@@ -1466,16 +1589,18 @@ fn workspace_command(
     output: &mut dyn Write,
     errors: &mut dyn Write,
 ) -> anyhow::Result<()> {
-    let operation = args.first().context(
-        "usage: komla workspace <list|title|snooze|wake|tag|untag|mark|unmark|progress|trash|link|unlink> [arguments]",
-    )?;
+    let operation = args.first().ok_or_else(|| {
+        UsageError::new(
+            "usage: komla workspace <list|title|snooze|wake|tag|untag|mark|unmark|progress|trash|link|unlink> [arguments]",
+        )
+    })?;
     let mut options = args[1..].to_vec();
     match operation.as_str() {
         "list" => {
             let json_output = take_flag(&mut options, "--json")?;
             let include_trashed = take_flag(&mut options, "--all")?;
             if !options.is_empty() || environment.target_workspace_id.is_some() {
-                bail!("usage: komla workspace list [--all] [--json]");
+                usage!("usage: komla workspace list [--all] [--json]");
             }
             let request = if include_trashed {
                 json!({"type": "workspace.list", "includeTrashed": true})
@@ -1548,7 +1673,7 @@ without their tags or links."
             let json_output = take_flag(&mut options, "--json")?;
             let description = take_option(&mut options, "--description")?;
             if options.len() != 1 {
-                bail!("usage: komla workspace title <title> [--description <text>] [--cwd <path>]");
+                usage!("usage: komla workspace title <title> [--description <text>] [--cwd <path>]");
             }
             let mut operation = json!({"type": "workspace.title", "title": options.remove(0)});
             insert_json_optional(&mut operation, "description", description);
@@ -1565,7 +1690,7 @@ without their tags or links."
                 if (until.trim().is_empty() && !until_notified)
                     || until.encode_utf16().count() > MAX_SNOOZE_UNTIL
                 {
-                    bail!("usage: komla snooze <30m|2h|1d|17:30|YYYY-MM-DD HH:MM> [--until-notified] [--json]");
+                    usage!("usage: komla snooze <30m|2h|1d|17:30|YYYY-MM-DD HH:MM> [--until-notified] [--json]");
                 }
                 let mut request = json!({"type": "workspace.snooze"});
                 if !until.trim().is_empty() {
@@ -1577,7 +1702,7 @@ without their tags or links."
                 request
             } else {
                 if !options.is_empty() {
-                    bail!("usage: komla wake [--json]");
+                    usage!("usage: komla wake [--json]");
                 }
                 json!({"type": "workspace.wake"})
             };
@@ -1632,7 +1757,7 @@ without their tags or links."
                 // Komla refuses it, so it mustn't wait on the host to be refused.
                 if let Some(link) = &link {
                     if !(link.starts_with("http://") || link.starts_with("https://")) {
-                        bail!("--link must be an http:// or https:// URL");
+                        usage!("--link must be an http:// or https:// URL");
                     }
                 }
                 (tooltip, tone, link, take_flag(&mut options, "--spinner")?)
@@ -1640,23 +1765,23 @@ without their tags or links."
                 (None, None, None, false)
             };
             if let Some(option) = options.iter().find(|option| option.starts_with("--")) {
-                bail!("{operation} doesn't take {option}; usage: {usage}");
+                usage!("{operation} doesn't take {option}; usage: {usage}");
             }
             // Every marker only when asked by name, never for a key left out.
             if all {
                 if !options.is_empty() || if_label.is_some() {
-                    bail!("unmark --all takes every marker off, so it takes no key or --if; usage: {usage}");
+                    usage!("unmark --all takes every marker off, so it takes no key or --if; usage: {usage}");
                 }
                 let request = json!({"type": "workspace.mark", "all": true});
                 return execute_or_queue(api, environment, request, json_output, output);
             }
             let Some((key, rest)) = options.split_first() else {
-                bail!("{operation} takes the marker's key; usage: {usage}");
+                usage!("{operation} takes the marker's key; usage: {usage}");
             };
             let key = marker_key(key, usage)?;
             // Komla refuses it, so it mustn't wait on the host to be refused.
             if operation == "mark" && key == PROGRESS_MARKER_KEY && !spinner {
-                bail!("the progress marker shows work under way: add --spinner, or use komla progress or another key; usage: {usage}");
+                usage!("the progress marker shows work under way: add --spinner, or use komla progress or another key; usage: {usage}");
             }
             let mut request = json!({"type": "workspace.mark", "key": key});
             if operation == "mark" {
@@ -1669,7 +1794,7 @@ without their tags or links."
                     request["spinner"] = json!(true);
                 }
             } else if !rest.is_empty() {
-                bail!("unmark takes only the marker's key; usage: {usage}");
+                usage!("unmark takes only the marker's key; usage: {usage}");
             }
             insert_json_optional(&mut request, "ifLabel", if_label);
             // A spinner shows progress, which a queue would replay long after the work it showed,
@@ -1686,7 +1811,7 @@ without their tags or links."
             let mut request = json!({"type": "workspace.progress"});
             if clear {
                 if options.iter().any(|option| option.starts_with("--")) {
-                    bail!("usage: komla progress --clear [<label>] [--json]");
+                    usage!("usage: komla progress --clear [<label>] [--json]");
                 }
                 // Only that progress, so a script leaves alone progress another one shows since.
                 if !options.is_empty() {
@@ -1709,7 +1834,7 @@ without their tags or links."
         "trash" => {
             let json_output = take_flag(&mut options, "--json")?;
             if !options.is_empty() {
-                bail!("usage: komla trash [--json]");
+                usage!("usage: komla trash [--json]");
             }
             execute_or_queue(
                 api,
@@ -1722,7 +1847,7 @@ without their tags or links."
         "link" | "unlink" => {
             let json_output = take_flag(&mut options, "--json")?;
             if options.is_empty() || options.iter().any(|id| id.starts_with('-')) {
-                bail!(
+                usage!(
                     "usage: komla workspace {operation} <workspace-id>... [--json]; \
 `komla workspace list` shows the ids"
                 );
@@ -1731,7 +1856,7 @@ without their tags or links."
             let result = execute_operation(api, environment, request)?;
             write_operation_result(&result, json_output, output)
         }
-        _ => bail!(
+        _ => usage!(
             "workspace operation must be list, title, snooze, wake, tag, untag, mark, unmark, progress, trash, link or unlink"
         ),
     }
@@ -1747,7 +1872,7 @@ fn tags_command(
     let json_output = take_flag(&mut options, "--json")?;
     // `komla tags Blocked` is most likely `komla tag Blocked` mistyped.
     if !options.is_empty() {
-        bail!("usage: komla tags [--json]; komla tag <tag> tags a workspace");
+        usage!("usage: komla tags [--json]; komla tag <tag> tags a workspace");
     }
     let result = execute_operation(api, environment, json!({"type": "tag.list"}))?;
     if json_output {
@@ -1788,7 +1913,7 @@ fn tooltip_and_tone(options: &mut Vec<String>) -> anyhow::Result<(Option<String>
     let tone = take_option(options, "--tone")?;
     if let Some(tone) = &tone {
         if !TAG_TONES.contains(&tone.as_str()) {
-            bail!("--tone is {}, not {tone}", TAG_TONES.join(", "));
+            usage!("--tone is {}, not {tone}", TAG_TONES.join(", "));
         }
     }
     Ok((tooltip, tone))
@@ -1808,7 +1933,7 @@ fn tag_name(value: &str, what: &str) -> anyhow::Result<String> {
 fn label(value: &str, what: &str, noun: &str, usage: &str) -> anyhow::Result<String> {
     let label = value.trim();
     if label.is_empty() || label.encode_utf16().count() > MAX_TAG {
-        bail!("{what} takes {noun} of at most {MAX_TAG} characters; usage: {usage}");
+        usage!("{what} takes {noun} of at most {MAX_TAG} characters; usage: {usage}");
     }
     Ok(label.to_owned())
 }
@@ -1816,7 +1941,7 @@ fn label(value: &str, what: &str, noun: &str, usage: &str) -> anyhow::Result<Str
 /// A marker's key, as a status item's id is.
 fn marker_key(key: &str, usage: &str) -> anyhow::Result<String> {
     if !is_short_id(key) {
-        bail!("marker keys are up to 40 letters, digits, dots, dashes and underscores, such as pr or deploy; usage: {usage}");
+        usage!("marker keys are up to 40 letters, digits, dots, dashes and underscores, such as pr or deploy; usage: {usage}");
     }
     Ok(key.to_owned())
 }
@@ -1835,7 +1960,7 @@ fn is_short_id(id: &str) -> bool {
 
 fn status_item_id(id: String) -> anyhow::Result<String> {
     if !is_short_id(&id) {
-        bail!("status item ids are up to 40 letters, digits, dots, dashes and underscores, such as tests or pr");
+        usage!("status item ids are up to 40 letters, digits, dots, dashes and underscores, such as tests or pr");
     }
     Ok(id)
 }
@@ -1844,10 +1969,10 @@ fn status_item_id(id: String) -> anyhow::Result<String> {
 fn bounded_status_text(name: &str, value: String, max: usize) -> anyhow::Result<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        bail!("{name} must not be empty");
+        usage!("{name} must not be empty");
     }
     if trimmed.encode_utf16().count() > max {
-        bail!("{name} must be at most {max} characters");
+        usage!("{name} must be at most {max} characters");
     }
     Ok(trimmed.to_owned())
 }
@@ -1893,12 +2018,12 @@ fn status_text(value: String) -> anyhow::Result<String> {
     let trimmed = value.trim();
     let visible = visible_status_text(trimmed);
     if visible.trim().is_empty() {
-        bail!("status text must not be empty");
+        usage!("status text must not be empty");
     }
     if visible.trim().encode_utf16().count() > MAX_STATUS_TEXT
         || trimmed.encode_utf16().count() > MAX_STATUS_RAW_TEXT
     {
-        bail!("status text must be at most {MAX_STATUS_TEXT} characters, not counting terminal colors");
+        usage!("status text must be at most {MAX_STATUS_TEXT} characters, not counting terminal colors");
     }
     Ok(trimmed.to_owned())
 }
@@ -1911,7 +2036,7 @@ fn status_icon(value: &str) -> anyhow::Result<String> {
     let value = value.trim();
     if value.starts_with("<svg") || value.starts_with("data:image/") {
         if value.len() > MAX_STATUS_ICON_INPUT {
-            bail!("icons must be at most {} KB", MAX_STATUS_ICON / 1024);
+            usage!("icons must be at most {} KB", MAX_STATUS_ICON / 1024);
         }
         return Ok(value.to_owned());
     }
@@ -1925,14 +2050,14 @@ fn status_icon(value: &str) -> anyhow::Result<String> {
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
         Some("jpg" | "jpeg") => "image/jpeg",
-        _ => bail!(
+        _ => usage!(
             "icons are .svg, .png, .webp, .gif or .jpg files, SVG markup or an image data URL: {value}"
         ),
     };
     let mut file = fs::File::open(value).with_context(|| format!("could not read {value}"))?;
     let bytes = read_bounded(&mut file, MAX_STATUS_ICON, value)?;
     if bytes.is_empty() {
-        bail!("{value} is empty");
+        usage!("{value} is empty");
     }
     Ok(format!(
         "data:{media_type};base64,{}",
@@ -1944,22 +2069,25 @@ fn status_icon(value: &str) -> anyhow::Result<String> {
 // invalid operation, and reads the icon files they name.
 fn status_segments(json_text: &str) -> anyhow::Result<Value> {
     const EXAMPLE: &str = r#"[{"icon": "logo.svg"}, {"text": " CI", "color": "success"}]"#;
-    let mut segments: Value = serde_json::from_str(json_text)
-        .with_context(|| format!("segments must be a JSON array, such as {EXAMPLE}"))?;
+    let mut segments: Value = serde_json::from_str(json_text).map_err(|error| {
+        UsageError::new(format!(
+            "segments must be a JSON array, such as {EXAMPLE}: {error}"
+        ))
+    })?;
     let Some(list) = segments.as_array_mut() else {
-        bail!("segments must be a JSON array, such as {EXAMPLE}");
+        usage!("segments must be a JSON array, such as {EXAMPLE}");
     };
     if list.is_empty() || list.len() > MAX_STATUS_SEGMENTS {
-        bail!("segments must be 1 to {MAX_STATUS_SEGMENTS} parts");
+        usage!("segments must be 1 to {MAX_STATUS_SEGMENTS} parts");
     }
     let mut text = String::new();
     for segment in list.iter_mut() {
         let Some(fields) = segment.as_object_mut() else {
-            bail!("each segment is an object, such as {EXAMPLE}");
+            usage!("each segment is an object, such as {EXAMPLE}");
         };
         if fields.contains_key("gap") {
             if fields.len() != 1 || fields["gap"] != Value::Bool(true) {
-                bail!(r#"a gap segment is {{"gap": true}}, space between groups of parts"#);
+                usage!(r#"a gap segment is {{"gap": true}}, space between groups of parts"#);
             }
             // A gap reads as a space in the item's text.
             text.push(' ');
@@ -1967,38 +2095,38 @@ fn status_segments(json_text: &str) -> anyhow::Result<Value> {
         }
         if let Some(color) = fields.get("color") {
             if !color.as_str().is_some_and(is_status_color) {
-                bail!("segment colors are success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
+                usage!("segment colors are success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
             }
         }
         if let Some(icon) = fields.get("icon") {
             let Some(icon) = icon.as_str() else {
-                bail!("a segment's icon is a file, SVG markup or an image data URL");
+                usage!("a segment's icon is a file, SVG markup or an image data URL");
             };
             let icon = status_icon(icon)?;
             fields.insert("icon".to_owned(), Value::String(icon));
             if fields.keys().any(|key| key != "icon" && key != "color") {
-                bail!("an icon segment takes only icon and color");
+                usage!("an icon segment takes only icon and color");
             }
             continue;
         }
         match fields.get("text").and_then(Value::as_str) {
             Some(part) if !part.is_empty() => text.push_str(part),
-            _ => bail!("each segment has text or an icon, such as {EXAMPLE}"),
+            _ => usage!("each segment has text or an icon, such as {EXAMPLE}"),
         }
         if fields.get("bold").is_some_and(|bold| !bold.is_boolean()) {
-            bail!("a segment's bold is true or false");
+            usage!("a segment's bold is true or false");
         }
         if fields
             .keys()
             .any(|key| !matches!(key.as_str(), "text" | "color" | "bold"))
         {
-            bail!("a text segment takes only text, color and bold");
+            usage!("a text segment takes only text, color and bold");
         }
     }
     let visible = visible_status_text(&text);
     let visible = visible.trim();
     if visible.is_empty() || visible.encode_utf16().count() > MAX_STATUS_TEXT {
-        bail!("segments must have 1 to {MAX_STATUS_TEXT} characters of text together, each gap counting as one");
+        usage!("segments must have 1 to {MAX_STATUS_TEXT} characters of text together, each gap counting as one");
     }
     Ok(segments)
 }
@@ -2043,23 +2171,23 @@ fn status_command(
                 &markdown_file,
             ];
             if popovers.iter().filter(|popover| popover.is_some()).count() > 1 {
-                bail!("use only one of --popover, --popover-file, --popover-markdown or --popover-markdown-file");
+                usage!("use only one of --popover, --popover-file, --popover-markdown or --popover-markdown-file");
             }
             if segments_option.is_some() && segments_file.is_some() {
-                bail!("use only one of --segments or --segments-file");
+                usage!("use only one of --segments or --segments-file");
             }
             let popover_stdin =
                 popover_file.as_deref() == Some("-") || markdown_file.as_deref() == Some("-");
             if popover_stdin && segments_file.as_deref() == Some("-") {
-                bail!("only one of the popover and --segments-file can read stdin");
+                usage!("only one of the popover and --segments-file can read stdin");
             }
             let has_segments = segments_option.is_some() || segments_file.is_some();
             let arguments = if has_segments { 1 } else { 2 };
             if options.len() != arguments || options.iter().any(|option| option.starts_with("--")) {
                 if has_segments && options.len() == 2 {
-                    bail!("give the text or --segments, not both");
+                    usage!("give the text or --segments, not both");
                 }
-                bail!(STATUS_USAGE);
+                usage!(STATUS_USAGE);
             }
             let text = if has_segments {
                 None
@@ -2076,29 +2204,29 @@ fn status_command(
             let icon = icon.map(|icon| status_icon(&icon)).transpose()?;
             if let Some(icon_color) = &icon_color {
                 if icon.is_none() {
-                    bail!("--icon-color colors the --icon, so it needs one");
+                    usage!("--icon-color colors the --icon, so it needs one");
                 }
                 if !is_status_color(icon_color) {
-                    bail!("--icon-color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
+                    usage!("--icon-color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
                 }
             }
             if let Some(Value::Array(list)) = &segments {
                 let icons = list.iter().filter(|segment| segment.get("icon").is_some());
                 if icons.count() + usize::from(icon.is_some()) > MAX_STATUS_ICONS {
-                    bail!("a status item shows at most {MAX_STATUS_ICONS} icons");
+                    usage!("a status item shows at most {MAX_STATUS_ICONS} icons");
                 }
             }
             if let Some(tone) = &tone {
                 if !STATUS_TONES.contains(&tone.as_str()) {
-                    bail!("--tone must be success, warning, error or info");
+                    usage!("--tone must be success, warning, error or info");
                 }
             }
             if style.as_deref().is_some_and(|style| style != "pill") {
-                bail!("--style must be pill");
+                usage!("--style must be pill");
             }
             if let Some(color) = &color {
                 if !is_status_color(color) {
-                    bail!("--color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
+                    usage!("--color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
                 }
             }
             let tooltip = tooltip
@@ -2126,7 +2254,7 @@ fn status_command(
             .transpose()?;
             if let Some(link) = &link {
                 if !(link.starts_with("http://") || link.starts_with("https://")) {
-                    bail!("--link must be an http:// or https:// URL");
+                    usage!("--link must be an http:// or https:// URL");
                 }
             }
             let mut operation = json!({"type": "status.set", "id": id});
@@ -2147,7 +2275,7 @@ fn status_command(
         }
         Some("clear") => {
             if options.len() > 1 || options.iter().any(|option| option.starts_with("--")) {
-                bail!(STATUS_USAGE);
+                usage!(STATUS_USAGE);
             }
             let mut operation = json!({"type": "status.clear"});
             insert_json_optional(
@@ -2159,11 +2287,11 @@ fn status_command(
         }
         Some("refresh") => {
             if options.len() != 1 || options[0].starts_with("--") {
-                bail!(STATUS_USAGE);
+                usage!(STATUS_USAGE);
             }
             json!({"type": "status.refresh", "id": status_item_id(options.remove(0))?})
         }
-        _ => bail!(STATUS_USAGE),
+        _ => usage!(STATUS_USAGE),
     };
     let refresh = operation["type"] == "status.refresh";
     let result = execute_operation(api, environment, operation)?;
@@ -2203,12 +2331,12 @@ fn agent_command(
             let prompt_option = take_option(&mut options, "--prompt")?;
             let prompt_file = take_option(&mut options, "--prompt-file")?;
             if prompt_option.is_some() && prompt_file.is_some() {
-                bail!("use only one of --prompt or --prompt-file");
+                usage!("use only one of --prompt or --prompt-file");
             }
             let preset = take_option(&mut options, "--preset")?;
             let mode = take_option(&mut options, "--mode")?;
             if mode.is_some() && preset.is_none() {
-                bail!("--mode requires --preset");
+                usage!("--mode requires --preset");
             }
             // Without --preset, Komla picks the level on the agent it would start anyway.
             let effort = take_option(&mut options, "--effort")?;
@@ -2226,7 +2354,7 @@ fn agent_command(
                     || from_current_branch
                     || draft)
             {
-                bail!(
+                usage!(
                     "--project, --name, --description, --branch, --from-current-branch, and --draft \
 require --new-workspace"
                 );
@@ -2234,7 +2362,7 @@ require --new-workspace"
             if draft
                 && (name.is_some() || description.is_some() || branch.is_some() || effort.is_some())
             {
-                bail!(
+                usage!(
                     "--draft fills in New Workspace's prompt, project, agent, mode and starting branch; \
 leave out --name, --description, --branch and --effort"
                 );
@@ -2242,12 +2370,12 @@ leave out --name, --description, --branch and --effort"
             let positional_prompt = match options.as_slice() {
                 [] => None,
                 [prompt] if !prompt.starts_with('-') => Some(prompt.clone()),
-                _ => bail!(
+                _ => usage!(
                     "usage: komla agent launch [prompt] [--new-workspace] [--preset <name-or-id>]"
                 ),
             };
             if positional_prompt.is_some() && (prompt_option.is_some() || prompt_file.is_some()) {
-                bail!("provide the prompt positionally or with --prompt/--prompt-file, not both");
+                usage!("provide the prompt positionally or with --prompt/--prompt-file, not both");
             }
             let prompt = match (positional_prompt, prompt_option, prompt_file) {
                 (Some(prompt), None, None) | (None, Some(prompt), None) => Some(prompt),
@@ -2312,7 +2440,7 @@ Leave them out to start this workspace's agent in a new workspace on this host."
             };
             write_operation_result(&result, json_output, output)
         }
-        _ => bail!("usage: komla agent <presets|launch> [arguments]"),
+        _ => usage!("usage: komla agent <presets|launch> [arguments]"),
     }
 }
 
@@ -2378,7 +2506,7 @@ fn first_line(text: &str) -> String {
 fn terminal_argument(options: &[String], usage: &str) -> anyhow::Result<String> {
     match options {
         [terminal] if !terminal.starts_with('-') => Ok(terminal.clone()),
-        _ => bail!("{usage}"),
+        _ => usage!("{usage}"),
     }
 }
 
@@ -2388,7 +2516,7 @@ fn timeout_ms(options: &mut Vec<String>) -> anyhow::Result<Option<u64>> {
     };
     match value.parse::<u64>() {
         Ok(seconds) if (1..=MAX_WAIT_SECONDS).contains(&seconds) => Ok(Some(seconds * 1000)),
-        _ => bail!("--timeout takes whole seconds, from 1 to {MAX_WAIT_SECONDS}"),
+        _ => usage!("--timeout takes whole seconds, from 1 to {MAX_WAIT_SECONDS}"),
     }
 }
 
@@ -2406,7 +2534,9 @@ fn read_command(
                 .parse::<u64>()
                 .ok()
                 .filter(|lines| *lines <= 2000)
-                .context("--lines takes a number of history lines, from 0 to 2000")
+                .ok_or_else(|| {
+                    UsageError::new("--lines takes a number of history lines, from 0 to 2000")
+                })
         })
         .transpose()?;
     let terminal = terminal_argument(&options, READ_USAGE)?;
@@ -2440,7 +2570,7 @@ fn send_command(
     let wait = take_flag(&mut options, "--wait")?;
     let timeout = timeout_ms(&mut options)?;
     if timeout.is_some() && !wait {
-        bail!("--timeout works with --wait");
+        usage!("--timeout works with --wait");
     }
     let file = take_option(&mut options, "--file")?;
     let (terminal, text) = match (options.as_slice(), file) {
@@ -2448,10 +2578,10 @@ fn send_command(
         ([terminal], Some(path)) if !terminal.starts_with('-') => {
             (terminal.clone(), read_text_input(&path, input, "message")?)
         }
-        _ => bail!("{SEND_USAGE}"),
+        _ => usage!("{SEND_USAGE}"),
     };
     if text.trim().is_empty() {
-        bail!("the message is empty");
+        usage!("the message is empty");
     }
     let mut operation = json!({"type": "terminal.send", "terminal": terminal, "text": text});
     if force {
@@ -2486,7 +2616,7 @@ fn wait_command(
     let timeout = timeout_ms(&mut options)?;
     let text = take_option(&mut options, "--output")?;
     if text.as_deref().is_some_and(|text| text.is_empty()) {
-        bail!("--output needs the text to wait for");
+        usage!("--output needs the text to wait for");
     }
     let terminal = terminal_argument(&options, WAIT_USAGE)?;
     let mut operation = json!({"type": "terminal.wait", "terminal": terminal});
@@ -2557,9 +2687,9 @@ fn write_wait_result(
     }
     match reason {
         "done" | "idle" | "output" => Ok(()),
-        "blocked" => Err(CliExit(2).into()),
-        "timeout" => Err(CliExit(124).into()),
-        _ => Err(CliExit(1).into()),
+        "blocked" => Err(CliExit(exit::NEEDS_USER).into()),
+        "timeout" => Err(CliExit(exit::TIMEOUT).into()),
+        _ => Err(CliExit(exit::FAILED).into()),
     }
 }
 
@@ -2589,7 +2719,7 @@ fn open_command(
             .first()
             .is_some_and(|option| option.starts_with('-'))
     {
-        bail!("usage: komla open [folder] [--json]");
+        usage!("usage: komla open [folder] [--json]");
     }
     // Komla resolves the folder, so `.` and `..` reach it as they are here.
     let folder = Path::new(&environment.cwd).join(options.first().map_or(".", String::as_str));
@@ -2607,16 +2737,16 @@ fn preview_command(
     api: &mut dyn KomlaApi,
     output: &mut dyn Write,
 ) -> anyhow::Result<()> {
-    let operation = args
-        .first()
-        .context("usage: komla preview open [url] [--open] [--cwd <path>]")?;
+    let operation = args.first().ok_or_else(|| {
+        UsageError::new("usage: komla preview open [url] [--open] [--cwd <path>]")
+    })?;
     let mut options = args[1..].to_vec();
     let json_output = take_flag(&mut options, "--json")?;
     let open = take_flag(&mut options, "--open")?;
     match operation.as_str() {
         "open" => {
             if options.len() > 1 {
-                bail!("usage: komla preview open [url] [--open] [--cwd <path>]");
+                usage!("usage: komla preview open [url] [--open] [--cwd <path>]");
             }
             let mut operation = json!({"type": "preview.open"});
             insert_json_optional(&mut operation, "url", options.pop());
@@ -2626,7 +2756,7 @@ fn preview_command(
             let result = execute_operation(api, environment, operation)?;
             write_operation_result(&result, json_output, output)
         }
-        _ => bail!("preview operation must be open"),
+        _ => usage!("preview operation must be open"),
     }
 }
 
@@ -2641,7 +2771,7 @@ fn secret_command(
     output: &mut dyn Write,
 ) -> anyhow::Result<()> {
     if args.first().map(String::as_str) != Some("ask") {
-        bail!("{SECRET_USAGE}");
+        usage!("{SECRET_USAGE}");
     }
     let mut options = args[1..].to_vec();
     let json_output = take_flag(&mut options, "--json")?;
@@ -2654,7 +2784,7 @@ fn secret_command(
             json!({"type": "secret.ask", "name": name, "file": file})
         }
         (None, Some(file), []) => json!({"type": "secret.ask", "file": file}),
-        _ => bail!("{SECRET_USAGE}"),
+        _ => usage!("{SECRET_USAGE}"),
     };
     insert_json_optional(&mut operation, "reason", reason);
     if let Some(timeout) = timeout {
@@ -2714,7 +2844,7 @@ fn notify_command(
     let icon_color = take_option(&mut options, "--icon-color")?;
     if let Some(icon_color) = &icon_color {
         if !is_status_color(icon_color) {
-            bail!("--icon-color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
+            usage!("--icon-color must be success, warning, error, info, muted, foreground or a hex color such as #e5c07b");
         }
     }
     let explicit_kind = take_option(&mut options, "--kind")?;
@@ -2735,10 +2865,10 @@ fn notify_command(
             let title = title.trim();
             (!title.is_empty()).then(|| truncate_utf16(title, MAX_NOTIFICATION_TITLE_UTF16_UNITS))
         }
-        _ => bail!(NOTIFY_USAGE),
+        _ => usage!(NOTIFY_USAGE),
     };
     if title.is_some() && message_option.is_some() {
-        bail!("use --body, not --message, with a notification title");
+        usage!("use --body, not --message, with a notification title");
     }
     let has_kind_input = explicit_kind.is_some() || positional_kind.is_some() || event.is_some();
     let (mut hook_input, mut hook_input_was_oversized) = if environment.stdin_is_terminal {
@@ -2794,7 +2924,7 @@ fn notify_command(
     }
     if let Some(kind) = explicit_kind.as_deref() {
         if !is_notification_kind(kind) {
-            bail!("unsupported notification kind: {kind}");
+            usage!("unsupported notification kind: {kind}");
         }
     }
     let kind = explicit_kind
@@ -2813,7 +2943,7 @@ fn notify_command(
         .or_else(|| event.filter(|_| kind != "prompt-submit"))
         .unwrap_or_default();
     if !has_kind_input && title.is_none() && message.is_empty() {
-        bail!(NOTIFY_USAGE);
+        usage!(NOTIFY_USAGE);
     }
     check_workspace_target(api, environment)?;
     deliver_notification(
@@ -2855,7 +2985,14 @@ fn check_workspace_target(
         .and_then(Value::as_str)
         != Some(target)
     {
-        bail!("No workspace has the id {target}; `komla workspace list --json` lists them.");
+        return Err(OperationFailure {
+            code: "WORKSPACE_NOT_FOUND".to_owned(),
+            message: format!(
+                "No workspace has the id {target}; `komla workspace list --json` lists them."
+            ),
+            details: None,
+        }
+        .into());
     }
     Ok(())
 }
@@ -2963,7 +3100,7 @@ fn notify_run_arguments(args: &[String]) -> Option<(Option<&str>, &[String])> {
 /// terminal the command just runs, without notifications.
 fn notify_when_done(title: Option<&str>, command: &[String]) -> anyhow::Result<()> {
     if command.is_empty() {
-        bail!(NOTIFY_USAGE);
+        usage!(NOTIFY_USAGE);
     }
     let mut notify = |event: CommandEvent| {
         // Read again for each notification: another device can take a managed session over
@@ -3411,7 +3548,7 @@ fn mcp_command(
     errors: &mut dyn Write,
 ) -> anyhow::Result<()> {
     if !args.is_empty() {
-        bail!("usage: komla mcp");
+        usage!("usage: komla mcp");
     }
     mcp_stdio(api, input, output, errors)
 }
@@ -4117,7 +4254,7 @@ fn option_index(args: &[String], name: &str) -> anyhow::Result<Option<usize>> {
         option_arguments(args).filter_map(|(index, argument)| (argument == name).then_some(index));
     let index = matches.next();
     if matches.next().is_some() {
-        bail!("{name} may only be provided once");
+        usage!("{name} may only be provided once");
     }
     Ok(index)
 }
@@ -4154,7 +4291,7 @@ fn take_option(args: &mut Vec<String>, name: &str) -> anyhow::Result<Option<Stri
         return Ok(None);
     };
     if index + 1 >= args.len() {
-        bail!("{name} requires a value");
+        usage!("{name} requires a value");
     }
     args.remove(index);
     Ok(Some(args.remove(index)))
@@ -4162,7 +4299,7 @@ fn take_option(args: &mut Vec<String>, name: &str) -> anyhow::Result<Option<Stri
 
 fn ensure_no_arguments(args: &[String]) -> anyhow::Result<()> {
     if let Some(argument) = args.first() {
-        bail!("unexpected argument: {argument}");
+        usage!("unexpected argument: {argument}");
     }
     Ok(())
 }
@@ -4173,7 +4310,7 @@ fn read_json_input(file: Option<&str>, input: &mut dyn Read) -> anyhow::Result<V
         None => read_bounded(input, MAX_CLI_RESPONSE_BYTES, "settings input")?,
     };
     if body.is_empty() {
-        bail!("settings apply requires a JSON document on stdin or through --file");
+        usage!("settings apply requires a JSON document on stdin or through --file");
     }
     serde_json::from_slice::<Value>(&body).context("settings input must be valid JSON")?;
     Ok(body)
@@ -5653,9 +5790,129 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         );
         let code = match result {
             Ok(()) => 0,
-            Err(error) => error.downcast_ref::<CliExit>().map_or(-1, |exit| exit.0),
+            Err(error) => exit_code(&error),
         };
         (String::from_utf8(output).unwrap(), code)
+    }
+
+    fn failing(code: &str) -> FakeApi {
+        FakeApi {
+            requests: Vec::new(),
+            target: None,
+            routed: None,
+            responses: VecDeque::from([HttpResponse {
+                status: 409,
+                body: json!({"ok": false, "error": {"code": code, "message": "No."}}).to_string(),
+            }]),
+        }
+    }
+
+    #[test]
+    fn exit_codes_tell_scripts_what_went_wrong_without_parsing_output() {
+        for (args, code) in [
+            (vec!["frobnicate"], exit::USAGE),
+            (vec!["terminals", "extra"], exit::USAGE),
+            (vec!["wait"], exit::USAGE),
+            (vec!["read", "b2", "--lines"], exit::USAGE),
+            (vec!["wait", "b2", "--timeout", "0"], exit::USAGE),
+            (vec!["status", "bogus"], exit::USAGE),
+            (vec!["read", "b2", "--lines", "abc"], exit::USAGE),
+            (vec!["settings"], exit::USAGE),
+            (vec!["settings", "get", "actions"], exit::USAGE),
+            (vec!["skill"], exit::USAGE),
+            (vec!["workspace"], exit::USAGE),
+            (
+                vec!["status", "set", "tests", "--segments", "nope"],
+                exit::USAGE,
+            ),
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            assert_eq!(run_for_exit(&mut api, &args).1, code, "{args:?}");
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+        for (error, code) in [
+            ("TERMINAL_NOT_FOUND", exit::TARGET),
+            ("TERMINAL_AMBIGUOUS", exit::TARGET),
+            ("WORKSPACE_NOT_FOUND", exit::TARGET),
+            ("AGENT_PRESET_AMBIGUOUS", exit::TARGET),
+            ("TERMINAL_BLOCKED", exit::NEEDS_USER),
+            ("SECRET_TIMEOUT", exit::TIMEOUT),
+            ("TERMINAL_NOT_RUNNING", exit::FAILED),
+            ("CAPABILITY_DISABLED", exit::FAILED),
+        ] {
+            let mut api = failing(error);
+            assert_eq!(
+                run_for_exit(&mut api, &["send", "b2", "hi"]).1,
+                code,
+                "{error}"
+            );
+        }
+        assert_eq!(
+            exit_code(&KomlaUnreachable("connection refused".to_owned()).into()),
+            exit::UNREACHABLE
+        );
+        assert_eq!(
+            exit_code(&with_network_hint(
+                KomlaUnreachable("connection refused".to_owned()).into()
+            )),
+            exit::UNREACHABLE
+        );
+        assert_eq!(exit_code(&anyhow::anyhow!("disk full")), exit::FAILED);
+
+        let no_port_file =
+            local_api_url(&std::env::temp_dir().join("komla-never-ran")).unwrap_err();
+        assert!(format!("{no_port_file:#}").starts_with("Komla is not running"));
+        assert_eq!(exit_code(&no_port_file), exit::UNREACHABLE);
+        let bad_port_dir =
+            std::env::temp_dir().join(format!("komla-bad-port-{}", std::process::id()));
+        fs::create_dir_all(&bad_port_dir).unwrap();
+        fs::write(bad_port_dir.join("port"), "not a port").unwrap();
+        let bad_port = local_api_url(&bad_port_dir).unwrap_err();
+        fs::remove_dir_all(&bad_port_dir).unwrap();
+        assert!(format!("{bad_port:#}").starts_with("Komla's port file is invalid"));
+        assert_eq!(exit_code(&bad_port), exit::UNREACHABLE);
+    }
+
+    #[test]
+    fn the_help_index_lists_every_exit_status() {
+        let listed: Vec<&str> = crate::help::EXIT_STATUSES
+            .iter()
+            .map(|(status, _)| *status)
+            .collect();
+        for code in [
+            0,
+            exit::FAILED,
+            exit::USAGE,
+            exit::TARGET,
+            exit::UNREACHABLE,
+            exit::NEEDS_USER,
+            exit::TIMEOUT,
+        ] {
+            assert!(listed.contains(&code.to_string().as_str()), "{code}");
+        }
+        assert_eq!(listed.len(), 7);
+    }
+
+    #[test]
+    fn a_json_failure_prints_its_code_and_still_exits_by_it() {
+        let mut output = Vec::new();
+        let args = ["read".to_owned(), "b2".to_owned(), "--json".to_owned()];
+        let error = report_failure(
+            &args,
+            OperationFailure {
+                code: "TERMINAL_AMBIGUOUS".to_owned(),
+                message: "Several terminals here are named b2.".to_owned(),
+                details: None,
+            }
+            .into(),
+            &mut output,
+        );
+
+        assert!(String::from_utf8(output)
+            .unwrap()
+            .contains("TERMINAL_AMBIGUOUS"));
+        assert_eq!(exit_code(&error), exit::TARGET);
+        assert!(error.downcast_ref::<CliExit>().is_some(), "already printed");
     }
 
     #[test]
@@ -5763,7 +6020,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
                 "blocked",
                 "blocked",
                 "Codex (b2) is waiting for the user; read it with `komla read`: Fixed it.\n",
-                2,
+                5,
             ),
             (
                 "timeout",

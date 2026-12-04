@@ -35,6 +35,19 @@ command's first words show each command they start, such as every `status` comma
 `native/src/help.rs`, wrapped at 80 columns when printed. The agent guides point there for options
 and keep only when and how to use them.
 
+The exit status says what kind of failure it was, so a script needn't parse the output: 0 when it
+worked; 1 when it failed or Komla refused it; 2 for a wrong command line, which sends nothing; 3 for
+a workspace, terminal, project, preset or the like that doesn't exist or that several share (any
+`*_NOT_FOUND` or `*_AMBIGUOUS` code); 4 when no Komla could be found or it refused the connection;
+5 when an agent waits for the user (`wait`'s `blocked`, or `send`'s `TERMINAL_BLOCKED`); and 124
+when a wait or `secret ask` ran out of time. Commands that talk to Komla find it before they check
+the rest of their arguments, so with Komla closed a wrong command line exits 4, not 2; only an
+unknown command exits 2 either way. Other transport failures, such as a reply cut short, exit 1.
+With `--json` an error Komla returned is printed as JSON on stdout, with the same status; errors the
+CLI raises itself, such as a wrong command line, go to stderr as text.
+`cli::exit` in `native/src/cli.rs` defines them, and the index of `komla --help` lists them.
+`notify` run as a hook always exits 0, as [Notifications](#notifications) explains.
+
 `komla preview <url>` offers the user a page, such as a dev server an agent started, without opening
 it. The workspace asks where to open it, in a callout from its globe button: Open in browser opens
 the page in the default browser through a tunnel from an SSH host, and Open in Komla in the
@@ -306,7 +319,7 @@ turn starts within 10 seconds it is `not_started`, so read the terminal. A messa
 to a waiting agent answers it, so the work it lets go on is the message's turn. `send` refuses a message with nothing left to type (`EMPTY_MESSAGE`). The result's `message` is the done's, error's or
 question's text as it was raised, which the terminal stops showing once the user sees it there. The
 CLI exits 0 for `done`,
-`idle` and `output`, 2 for `blocked`, 124 for `timeout` and 1 otherwise. A wait ends when its caller
+`idle` and `output`, 5 for `blocked`, 124 for `timeout` and 1 otherwise. A wait ends when its caller
 disconnects. With `--workspace`, the CLI still names its own terminal (`X-Komla-Caller-Terminal-Id`),
 which `send` and `wait` refuse.
 
