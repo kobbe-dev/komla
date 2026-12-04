@@ -35,7 +35,7 @@ Komla is a free, open-source desktop app for macOS, Windows and Linux that runs 
 - **Previews, automations and remote control:** a browser beside the agent, scheduled agent runs, and your phone over Tailscale (alpha).
 - **And:** a file editor, voice dictation, a Command Center, Quick Commands, splits, multiple windows and themes.
 
-See the [full feature list](docs/FEATURES.md), or compare with [Conductor](https://komla.dev/guides/conductor-vs-komla), [cmux](https://komla.dev/guides/cmux-vs-komla) and [the Codex app](https://komla.dev/guides/codex-app-vs-komla).
+See the [full feature list](docs/FEATURES.md) or the [guides](https://komla.dev/guides).
 
 ## Install
 
