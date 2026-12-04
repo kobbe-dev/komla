@@ -14,6 +14,7 @@
 - A status bar item shows Antigravity CLI's plan usage.
 - The status bar can run along the top of the window: right-click it and choose Move to top.
 - When a localhost link from an SSH workspace opens at another port, Komla says why.
+- `komla` CLI exit codes now say what went wrong, and a tab name several terminals share lists their ids. Scripts that checked `wait` for exit code 2 (blocked) must check for 5.
 
 ### Fixes
 
