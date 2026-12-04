@@ -243,7 +243,7 @@ fn manage(operation: &str, target: Option<&str>) -> anyhow::Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 fn manage(_operation: &str, _target: Option<&str>) -> anyhow::Result<()> {
-    bail!("virtual desktops need Linux; apps run with `komla desktop run` open on this computer's own desktop")
+    anyhow::bail!("virtual desktops need Linux; apps run with `komla desktop run` open on this computer's own desktop")
 }
 
 #[cfg(target_os = "linux")]
