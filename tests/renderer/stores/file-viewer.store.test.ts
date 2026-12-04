@@ -522,9 +522,10 @@ describe('file-viewer.store', () => {
       });
     });
 
-    it('switches the tree to its files with browseTree, but only once the nav lands', () => {
+    it('shows the tree on its files with browseTree, but only once the nav lands', () => {
       const store = useFileViewerStore.getState();
       store.setInlineFileTreeMode('ws-1', 'diff');
+      store.setInlineFileTreeOpen('ws-1', false);
       store.openInlineFilePreview('ws-1', 'diff', '/path/a.ts');
       store.setInlineFilePreviewDirty('ws-1', true);
 
@@ -534,7 +535,10 @@ describe('file-viewer.store', () => {
           browseTree: true,
         });
 
-      expect(useFileViewerStore.getState().inlineFileTreeByWorkspace['ws-1']?.mode).toBe('diff');
+      expect(useFileViewerStore.getState().inlineFileTreeByWorkspace['ws-1']).toMatchObject({
+        open: false,
+        mode: 'diff',
+      });
       expect(pendingInline('ws-1')).toMatchObject({ filePath: '/path/b.ts', browseTree: true });
 
       useFileViewerStore.getState().setInlineFilePreviewDirty('ws-1', false);
@@ -544,10 +548,36 @@ describe('file-viewer.store', () => {
           browseTree: true,
         });
 
-      expect(useFileViewerStore.getState().inlineFileTreeByWorkspace['ws-1']?.mode).toBe('browse');
+      expect(useFileViewerStore.getState().inlineFileTreeByWorkspace['ws-1']).toMatchObject({
+        open: true,
+        mode: 'browse',
+      });
+      // Kept shown, as showing it by hand keeps it.
+      expect(window.api.updateWorkspace).toHaveBeenCalledWith('ws-1', { fileTreeOpen: true });
       expect(useFileViewerStore.getState().inlineFilePreviewByWorkspace['ws-1']?.filePath).toBe(
         '/path/b.ts'
       );
+    });
+
+    it('shows the tree over a sidebar panel shown in its place with browseTree', () => {
+      const store = useFileViewerStore.getState();
+      store.setInlineFileTreeMode('ws-1', 'browse');
+      store.openInlineSidebarPanel('ws-1', 'notes');
+
+      useFileViewerStore
+        .getState()
+        .requestInlineFilePreviewNav('ws-1', 'browse', '/path/b.ts', undefined, {
+          browseTree: true,
+        });
+
+      expect(useFileViewerStore.getState().inlineSidebarPanelByWorkspace['ws-1']).toEqual({
+        id: 'notes',
+        shown: false,
+      });
+      expect(useFileViewerStore.getState().inlineFileTreeByWorkspace['ws-1']).toMatchObject({
+        open: true,
+        mode: 'browse',
+      });
     });
 
     it('navigates directly when dirty but target equals current file', () => {

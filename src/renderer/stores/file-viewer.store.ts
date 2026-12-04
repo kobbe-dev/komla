@@ -217,7 +217,7 @@ interface FileViewerState {
   // Requests a navigation to filePath for the inline preview. If the current
   // preview is dirty and points at a different file, the request is staged
   // (the panel will prompt for confirmation); otherwise it navigates directly.
-  // `browseTree` also switches the tree to its files once the nav lands.
+  // `browseTree` also shows the tree, on its files, once the nav lands.
   requestInlineFilePreviewNav: (
     workspaceId: string,
     mode: FileViewerMode,
@@ -401,9 +401,15 @@ function applyInlineTransition(
   const store = get();
   switch (transition.kind) {
     case 'file':
+      // Shown, as a folder link shows it, so the tree's row marks the file that opened.
+      if (transition.browseTree && !isInlineFileTreeOpen(store, workspaceId)) {
+        store.toggleInlineFileTree(workspaceId);
+      }
+      // In browse mode, and over a sidebar panel shown in its place.
       if (
         (transition.browseTree || transition.htmlPreviewIntent) &&
-        store.inlineFileTreeByWorkspace[workspaceId]?.mode !== 'browse'
+        (get().inlineFileTreeByWorkspace[workspaceId]?.mode !== 'browse' ||
+          (transition.browseTree && get().inlineSidebarPanelByWorkspace[workspaceId]?.shown))
       ) {
         store.setInlineFileTreeMode(workspaceId, 'browse');
       }
