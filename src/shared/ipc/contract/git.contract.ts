@@ -147,6 +147,7 @@ export const gitContract = {
     (boolean | null)[]
   >(),
   [IPC.WORKSPACE_READ_FILE]: invoke(workspaceReadFileArgsSchema).returns<string>(),
+  [IPC.WORKSPACE_IS_GIT_IGNORED]: invoke(workspaceReadFileArgsSchema).returns<boolean>(),
   [IPC.WORKSPACE_SEARCH_CONTENT]: invoke(workspaceSearchContentArgsSchema).returns<
     ContentSearchResult[]
   >(),

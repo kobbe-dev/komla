@@ -102,6 +102,7 @@ export const IPC = {
   WORKSPACE_GET_FILE_DIFF_CONTENT_AGAINST_BRANCH: 'workspace:get-file-diff-content-against-branch',
   WORKSPACE_LIST_FILES: 'workspace:list-files',
   WORKSPACE_READ_FILE: 'workspace:read-file',
+  WORKSPACE_IS_GIT_IGNORED: 'workspace:is-git-ignored',
   WORKSPACE_SEARCH_CONTENT: 'workspace:search-content',
   WORKSPACE_READ_IMAGE_FILE: 'workspace:read-image-file',
   WORKSPACE_WRITE_FILE: 'workspace:write-file',

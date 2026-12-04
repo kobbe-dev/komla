@@ -25,6 +25,13 @@ const revealInFileTree = vi.fn();
 const reserveInlineFilePreviewNav = vi.fn();
 const fetchFileList = vi.fn();
 const getFileList = vi.fn();
+/** A loaded file list with these files. */
+const listing = (...files: string[]) => ({
+  files,
+  gitIgnoredFiles: [],
+  emptyDirs: [],
+  isLoading: false,
+});
 const addToast = vi.fn();
 const refresh = vi.fn();
 const fit = vi.fn();
@@ -775,6 +782,8 @@ describe('TerminalView resize repair', () => {
   it.each(['docs/plan.md', 'report/index.html', 'shots/home.png'])(
     'opens the workspace file %s in the file panel, whatever its type',
     async (filePath) => {
+      // Listed, so git doesn't ignore it, and it opens at once.
+      getFileList.mockReturnValue(listing(filePath));
       render(
         <TerminalView
           terminalId={`term-workspace-link-${filePath}`}
@@ -994,6 +1003,7 @@ describe('TerminalView resize repair', () => {
   );
 
   it('opens an absolute path inside an SSH workspace in the file panel', async () => {
+    getFileList.mockReturnValue(listing('src/main.ts'));
     render(
       <TerminalView
         terminalId="term-ssh-workspace-file-link"

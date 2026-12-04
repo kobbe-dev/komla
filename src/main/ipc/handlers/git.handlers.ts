@@ -345,6 +345,11 @@ export function registerGitHandlers(): void {
     return workspaceFileService.readFile(workspaceId, filePath);
   });
 
+  handleIpc(IPC.WORKSPACE_IS_GIT_IGNORED, async (_, [workspaceId, filePath]): Promise<boolean> => {
+    assertSafeRelativePath('/workspace', filePath, 'filePath');
+    return workspaceFileService.isGitIgnored(workspaceId, filePath);
+  });
+
   handleIpc(
     IPC.WORKSPACE_SEARCH_CONTENT,
     async (_, [workspaceId, query, options]): Promise<ContentSearchResult[]> =>

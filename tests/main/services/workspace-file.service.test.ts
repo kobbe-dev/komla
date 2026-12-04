@@ -424,6 +424,70 @@ describe('workspaceFileService', () => {
   );
 
   itWithPosixShell(
+    'says which SSH workspace files git ignores, of those it does not track',
+    async () => {
+      const { execFileSync } =
+        await vi.importActual<typeof import('child_process')>('child_process');
+      const { folderPath } = await setupRealSshImport();
+      sshWorkspaceServiceMock.run.mockImplementation(async (_host, command: string) =>
+        execFileSync('/bin/sh', ['-c', command], { cwd: folderPath, encoding: 'utf8' })
+      );
+      await mkdir(join(folderPath, 'out'));
+      await writeFile(join(folderPath, '.gitignore'), 'out/\n*.log\n');
+      await writeFile(join(folderPath, 'out', 'render [1].png'), 'png');
+      await writeFile(join(folderPath, 'debug.log'), 'log');
+      await writeFile(join(folderPath, 'notes.md'), 'notes');
+      const { workspaceFileService } =
+        await import('../../../src/main/services/workspace-file.service');
+
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', 'out/render [1].png')).toBe(true);
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', 'debug.log')).toBe(true);
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', 'notes.md')).toBe(false);
+      // A pattern isn't a glob here: `*.log` names no file of its own.
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', '*.log')).toBe(false);
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', 'gone.png')).toBe(false);
+
+      // Nor when the host can't be reached.
+      sshWorkspaceServiceMock.run.mockRejectedValueOnce(new Error('ssh: connect timed out'));
+      expect(await workspaceFileService.isGitIgnored('ws-ssh', 'debug.log')).toBe(false);
+    }
+  );
+
+  it('asks git whether a local workspace file is ignored, and says no when git fails', async () => {
+    workspaceServiceMock.get.mockReturnValue(localWorkspace);
+    const { workspaceFileService } =
+      await import('../../../src/main/services/workspace-file.service');
+    execFileMock.mockImplementationOnce((_file, _args, _options, callback) =>
+      callback(null, { stdout: 'out/render.png\0', stderr: '' })
+    );
+    expect(await workspaceFileService.isGitIgnored('ws-local', 'out/render.png')).toBe(true);
+    expect(execFileMock).toHaveBeenLastCalledWith(
+      'git',
+      [
+        'ls-files',
+        '--others',
+        '--ignored',
+        '--exclude-standard',
+        '-z',
+        '--',
+        ':(literal)out/render.png',
+      ],
+      expect.objectContaining({ cwd: '/repo/worktree' }),
+      expect.any(Function)
+    );
+
+    execFileMock.mockImplementationOnce((_file, _args, _options, callback) =>
+      callback(null, { stdout: '', stderr: '' })
+    );
+    expect(await workspaceFileService.isGitIgnored('ws-local', 'src/main.ts')).toBe(false);
+
+    execFileMock.mockImplementationOnce((_file, _args, _options, callback) =>
+      callback(new Error('not a git repository'))
+    );
+    expect(await workspaceFileService.isGitIgnored('ws-local', 'notes.md')).toBe(false);
+  });
+
+  itWithPosixShell(
     'lists SSH imports without the folder’s own ignore file but with an imported one',
     async () => {
       const { execFileSync } =

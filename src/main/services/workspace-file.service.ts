@@ -35,6 +35,7 @@ import { assertSafeRelativePath } from '../ipc/validation/path-safety';
 import { createLogger } from '../lib/logger';
 import { isWithinRoot } from '../lib/same-path';
 
+import { gitExec } from './git/git-exec';
 import { getImportedFileNameParts } from './git/git-repo';
 import {
   KOMLA_FILES_DIR,
@@ -523,6 +524,37 @@ class WorkspaceFileService {
       emptyDirs: [],
       fileListHash: fileListFingerprint(lists.FILES, lists.DELETED),
     };
+  }
+
+  /**
+   * Whether git ignores a workspace file that it doesn't track, as it does build output and other
+   * files agents write. False outside a repository, and when git can't say.
+   */
+  async isGitIgnored(workspaceId: string, filePath: string): Promise<boolean> {
+    const workspace = this.getWorkspace(workspaceId);
+    // Listed only when ignored and untracked; `:(literal)` so a name with `*` or `?` isn't a glob.
+    const args = ['ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--'];
+    const pathspec = `:(literal)${filePath}`;
+    if (!isSshWorkspace(workspace)) {
+      assertSafeRelativePath(workspace.workingDirectory, filePath, 'filePath');
+      return gitExec
+        .execGitAsync(workspace.workingDirectory, [...args, pathspec])
+        .then((listed) => listed !== '')
+        .catch(() => false);
+    }
+    if (!hasWorkspaceFiles(workspace) || workspace.backend.scratch) return false;
+    const command = ['git', ...args, pathspec].map(shellQuotePosix).join(' ');
+    try {
+      const values = this.parseKeyValueOutput(
+        await this.runSsh(
+          workspace,
+          `if ${command} 2>/dev/null | head -c 1 | grep -q .; then printf 'IGNORED=1\\n'; else printf 'IGNORED=0\\n'; fi`
+        )
+      );
+      return values.get('IGNORED') === '1';
+    } catch {
+      return false;
+    }
   }
 
   async readFile(workspaceId: string, filePath: string): Promise<string> {

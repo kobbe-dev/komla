@@ -7,6 +7,7 @@ import { getDetector, configKeyToEventKey } from '@/lib/double-tap-detector';
 import { hasFileDrop, uploadingLabel } from '@/lib/file-drop';
 import { importFilesAsReferences, refreshFileListAfterImport } from '@/lib/file-imports';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
+import { listedPaths } from '@/lib/listed-paths';
 import { openTerminalUrl } from '@/lib/open-terminal-url';
 import {
   buildTerminalTheme,
@@ -38,6 +39,7 @@ import {
 } from '@/lib/terminal-renderer-runtime';
 import { terminalWindowsPtyOptions } from '@/lib/terminal-windows-pty';
 import { AT_PATH_MIME, consumeTreeDragActive, isTreeDragActive } from '@/lib/tree-drag-token';
+import { isImportedFilePath } from '@/lib/workspace-file-paths';
 import { isWorkspacePlaceholderTerminal } from '@/lib/workspace-layout-hydration';
 import { terminalHyperlinkTarget, type TerminalDetectedLink } from '@/lib/xterm-url-links';
 import { useConfigStore } from '@/stores/config.store';
@@ -63,6 +65,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isNewWorkspaceDialogShortcut } from '../../../shared/constants/shortcut-scopes';
 import { buildTerminalFontFamily } from '../../../shared/constants/terminal';
 import { isBrowserUrl, isLocalPageUrl, isSignInPageUrl } from '../../../shared/lib/browser-tabs';
+import { isInLinkedWorkspaces } from '../../../shared/lib/linked-workspaces';
 import { normalizeLocalDevServerUrl } from '../../../shared/lib/loopback-url';
 import {
   isLocalTerminalExecutionLocation,
@@ -352,10 +355,10 @@ function fileTreeListsFolder(
 }
 
 /**
- * Opens a terminal file link. Workspace files open in the file panel, unless it can't show them,
- * and workspace folders the file tree lists in the file tree. Everything else opens in the file
- * viewer, which reads paths outside the workspace where the terminal runs instead of copying them
- * into the workspace.
+ * Opens a terminal file link. Workspace files open in the file panel, unless it can't show them
+ * or git ignores them and the tree hides them, and workspace folders the file tree lists open in
+ * the file tree. Everything else opens in the file viewer, which reads paths outside the
+ * workspace where the terminal runs instead of copying them into the workspace.
  */
 export function openTerminalFileLink(
   rawPath: string,
@@ -496,9 +499,72 @@ function openResolvedFileLink(
       return;
     }
     if (folder === null && filePanelShows(target.filePath, context.workspaceBackendKind)) {
-      openInFilePanel(workspaceId, target.filePath, lineNumber);
+      const listed = fileListing(workspaceId, context.workingDirectory, target.filePath);
+      if (listed === 'shown') {
+        openInFilePanel(workspaceId, target.filePath, lineNumber);
+      } else if (listed === 'hidden') {
+        useQuickLookStore
+          .getState()
+          .open(
+            workspaceId,
+            terminalLinkViewerItem(rawPath, lineNumber, target, terminalId, context)
+          );
+      } else {
+        void openUnlistedPanelFile(workspaceId, rawPath, lineNumber, target, terminalId, context);
+      }
       return;
     }
+  }
+  useQuickLookStore
+    .getState()
+    .open(workspaceId, terminalLinkViewerItem(rawPath, lineNumber, target, terminalId, context));
+}
+
+/**
+ * Whether the file tree shows a workspace file ('shown'), or the list has it as one git ignores
+ * that the tree hides ('hidden'). Linked workspaces' and imported files, which the panel lists on
+ * their own, count as shown. 'unknown' when the list hasn't the file, or hasn't loaded, as it
+ * doesn't until the file panel first opens: git then says whether it ignores it. The list fetches
+ * ignored files again only when asked, so the tree can lack a new one even while it shows them.
+ */
+function fileListing(
+  workspaceId: string,
+  workingDirectory: string | undefined,
+  filePath: string
+): 'shown' | 'hidden' | 'unknown' {
+  if (isInLinkedWorkspaces(filePath) || isImportedFilePath(filePath)) return 'shown';
+  const list = workingDirectory
+    ? useFileListStore.getState().getFileList(workingDirectory)
+    : undefined;
+  const showsIgnored = !!useFileViewerStore.getState().showGitIgnoredByWorkspace[workspaceId];
+  if (listedPaths(list, showsIgnored)?.has(filePath)) return 'shown';
+  return list?.gitIgnoredFiles.includes(filePath) ? 'hidden' : 'unknown';
+}
+
+/**
+ * Opens a workspace file the file list doesn't have, or hasn't loaded: in quick look when git
+ * ignores it, as it does build output and renders agents write, beside the others in its folder,
+ * which the file tree hides; else in the file panel, as a file the list is behind on. Nothing
+ * opens once another workspace is on screen.
+ */
+async function openUnlistedPanelFile(
+  workspaceId: string,
+  rawPath: string,
+  lineNumber: number | undefined,
+  target: TerminalFileOpenTarget & { type: 'workspace' },
+  terminalId: string,
+  context: TerminalFileLinkContext
+): Promise<void> {
+  let ignored = false;
+  try {
+    ignored = await window.api.isWorkspaceFileGitIgnored(workspaceId, target.filePath);
+  } catch {
+    // Opened in the panel, as before the check.
+  }
+  if (useWorkspacesStore.getState().selectedWorkspaceId !== workspaceId) return;
+  if (!ignored) {
+    openInFilePanel(workspaceId, target.filePath, lineNumber);
+    return;
   }
   useQuickLookStore
     .getState()

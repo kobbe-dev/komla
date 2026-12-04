@@ -981,6 +981,7 @@ describe('openTerminalFileLink for a workspace file the file list does not have'
       "Error invoking remote method 'viewer:read': Error: ENOENT: no such file or directory"
     );
   const requestInlineFilePreviewNav = vi.fn();
+  const isWorkspaceFileGitIgnored = vi.fn();
   const open = (rawPath: string, lineNumber?: number) =>
     openTerminalFileLink(
       rawPath,
@@ -999,10 +1000,13 @@ describe('openTerminalFileLink for a workspace file the file list does not have'
     });
     useWorkspacesStore.setState({ selectedWorkspaceId: 'ws-1' });
     requestInlineFilePreviewNav.mockReset();
+    isWorkspaceFileGitIgnored.mockReset();
+    isWorkspaceFileGitIgnored.mockResolvedValue(false);
     Object.defineProperty(window, 'api', {
       value: {
         platform: 'linux',
         readViewerFile,
+        isWorkspaceFileGitIgnored,
         listViewerFolder: vi.fn(async () => []),
       },
       configurable: true,
@@ -1014,6 +1018,7 @@ describe('openTerminalFileLink for a workspace file the file list does not have'
     useFileViewerStore.setState({
       fileViewerWorkspaceId: null,
       requestInlineFilePreviewNav,
+      showGitIgnoredByWorkspace: {},
     });
     useFileListStore.setState({
       cache: new Map([
@@ -1107,15 +1112,105 @@ describe('openTerminalFileLink for a workspace file the file list does not have'
     expect(toasts()).toEqual([]);
   });
 
-  it('opens a listed file, or one no listed file is named like, at once without a read', () => {
+  it('opens a listed file, or one no listed file is named like, without a read', async () => {
     open('src/main.ts');
-    open('src/brand-new.ts');
+    // At once, as the list has it, so git doesn't ignore it.
+    expect(requestInlineFilePreviewNav.mock.calls.map((call) => call[2])).toEqual(['src/main.ts']);
+    expect(isWorkspaceFileGitIgnored).not.toHaveBeenCalled();
 
-    expect(requestInlineFilePreviewNav.mock.calls.map((call) => call[2])).toEqual([
-      'src/main.ts',
-      'src/brand-new.ts',
-    ]);
+    // Once git says it doesn't ignore it: the list is behind on a file an agent just wrote.
+    open('src/brand-new.ts');
+    await vi.waitFor(() => expect(requestInlineFilePreviewNav).toHaveBeenCalledTimes(2));
+    expect(requestInlineFilePreviewNav.mock.calls[1][2]).toBe('src/brand-new.ts');
+    expect(isWorkspaceFileGitIgnored).toHaveBeenCalledWith('ws-1', 'src/brand-new.ts');
     expect(readViewerFile).not.toHaveBeenCalled();
+    expect(useQuickLookStore.getState().session).toBeNull();
+  });
+
+  it('opens a file git ignores in quick look, beside the others in its folder', async () => {
+    isWorkspaceFileGitIgnored.mockResolvedValue(true);
+    open('out/render.png');
+
+    await vi.waitFor(() =>
+      expect(useQuickLookStore.getState().session).toMatchObject({
+        workspaceId: 'ws-1',
+        item: {
+          path: 'out/render.png',
+          terminalId: 't1',
+          source: { kind: 'workspace', filePath: 'out/render.png' },
+          hostPath: '/repo/out/render.png',
+        },
+      })
+    );
+    expect(requestInlineFilePreviewNav).not.toHaveBeenCalled();
+  });
+
+  it('opens an ignored file the list has at once: in the panel when its tree shows them', async () => {
+    const list = useFileListStore.getState().cache.get('/repo')!;
+    useFileListStore.setState({
+      cache: new Map([['/repo', { ...list, gitIgnoredFiles: ['out/render.png'] }]]),
+    });
+    open('out/render.png');
+    expect(useQuickLookStore.getState().session?.item.source).toEqual({
+      kind: 'workspace',
+      filePath: 'out/render.png',
+    });
+    expect(requestInlineFilePreviewNav).not.toHaveBeenCalled();
+
+    useQuickLookStore.setState({ session: null });
+    useFileViewerStore.setState({ showGitIgnoredByWorkspace: { 'ws-1': true } });
+    open('out/render.png');
+    expect(requestInlineFilePreviewNav.mock.calls.map((call) => call[2])).toEqual([
+      'out/render.png',
+    ]);
+    expect(useQuickLookStore.getState().session).toBeNull();
+
+    expect(isWorkspaceFileGitIgnored).not.toHaveBeenCalled();
+
+    // But one it lacks still asks git, as the tree has no row for it till the list refetches them.
+    isWorkspaceFileGitIgnored.mockResolvedValue(true);
+    open('out/brand-new.png');
+    await vi.waitFor(() =>
+      expect(useQuickLookStore.getState().session?.item.source).toEqual({
+        kind: 'workspace',
+        filePath: 'out/brand-new.png',
+      })
+    );
+    expect(requestInlineFilePreviewNav).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks git before the file list loads, as it does once the file panel opens', async () => {
+    useFileListStore.setState({ cache: new Map() });
+    isWorkspaceFileGitIgnored.mockResolvedValue(true);
+    open('src/main.ts');
+
+    await vi.waitFor(() =>
+      expect(useQuickLookStore.getState().session?.item.source).toEqual({
+        kind: 'workspace',
+        filePath: 'src/main.ts',
+      })
+    );
+    expect(isWorkspaceFileGitIgnored).toHaveBeenCalledWith('ws-1', 'src/main.ts');
+  });
+
+  it("opens an unlisted file in the panel when git can't say whether it ignores it", async () => {
+    isWorkspaceFileGitIgnored.mockRejectedValue(new Error('offline'));
+    open('out/render.png');
+
+    await vi.waitFor(() => expect(requestInlineFilePreviewNav).toHaveBeenCalled());
+    expect(useQuickLookStore.getState().session).toBeNull();
+  });
+
+  it('opens no ignored file once another workspace is on screen', async () => {
+    let answer: (ignored: boolean) => void = () => {};
+    isWorkspaceFileGitIgnored.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    open('out/render.png');
+    useWorkspacesStore.setState({ selectedWorkspaceId: 'ws-2' });
+    answer(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(useQuickLookStore.getState().session).toBeNull();
+    expect(requestInlineFilePreviewNav).not.toHaveBeenCalled();
   });
 
   it('opens it once when clicked again before the read answers', async () => {

@@ -896,6 +896,10 @@ const api = {
   readWorkspaceFile: (workspaceId: string, filePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.WORKSPACE_READ_FILE, workspaceId, filePath),
 
+  /** Whether git ignores a workspace file it doesn't track; false when it can't say. */
+  isWorkspaceFileGitIgnored: (workspaceId: string, filePath: string): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.WORKSPACE_IS_GIT_IGNORED, workspaceId, filePath),
+
   searchWorkspaceContent: (
     workspaceId: string,
     query: string,
