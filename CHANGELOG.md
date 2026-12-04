@@ -13,6 +13,7 @@
 - Agents find out right away when a status bar item or sidebar panel they add fails on an SSH host.
 - A status bar item shows Antigravity CLI's plan usage.
 - The status bar can run along the top of the window: right-click it and choose Move to top.
+- When a localhost link from an SSH workspace opens at another port, Komla says why.
 
 ### Fixes
 
