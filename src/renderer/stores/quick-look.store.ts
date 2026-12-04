@@ -33,6 +33,8 @@ export interface QuickLookItem {
   modifiedMs?: number;
   /** The line the link pointed to, which the viewer shows. */
   lineNumber?: number;
+  /** The path the link printed, when it isn't there and this is the file it surely meant. */
+  correctedFrom?: string;
 }
 
 /** Where in the sidebar a file is: in Recent, or in the folder's section. */

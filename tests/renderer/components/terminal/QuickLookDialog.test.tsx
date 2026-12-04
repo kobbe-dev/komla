@@ -898,42 +898,181 @@ describe('QuickLookDialog', () => {
     expect(await screen.findByRole('img')).toBeInTheDocument();
   });
 
-  it('offers the files in its folder with a name close to that of one that is not there', async () => {
+  it('opens the file in its folder a garbled link surely meant, saying so', async () => {
     api.listViewerFolder.mockResolvedValue(
-      listing('timeline-390x844-r1.png', 'timeline-390x844-r2.png', 'notes.md', 'other.png')
+      listing('timeline-390x844-r1.png', 'timeline-390x844-r2.png', 'notes.md')
     );
+    const garbled = '/tmp/shots/timeline-390x8 44-r1.pn';
     api.readViewerFile.mockImplementation(
       async (_w: string, _t: string, source: QuickLookItem['source']) => {
-        if (
-          source.kind === 'terminal' &&
-          source.fullPath === '/tmp/shots/timeline-390x8 44-r1.pn'
-        ) {
-          throw new Error(
-            "ENOENT: no such file or directory, '/tmp/shots/timeline-390x8 44-r1.pn'"
-          );
+        if (source.kind === 'terminal' && source.fullPath === garbled) {
+          throw new Error(`ENOENT: no such file or directory, '${garbled}'`);
+        }
+        return { data: base64('found'), mimeType: 'image/png' };
+      }
+    );
+    renderViewer();
+    openViewer([{ ...terminalItem(garbled), lineNumber: 3 }]);
+
+    expect(await screen.findByRole('img')).toBeInTheDocument();
+    expect(useQuickLookStore.getState().session?.item).toMatchObject({
+      path: '/tmp/shots/timeline-390x844-r1.png',
+      source: { kind: 'terminal', fullPath: '/tmp/shots/timeline-390x844-r1.png' },
+      lineNumber: 3,
+      correctedFrom: garbled,
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No file at timeline-390x8 44-r1.pn, so showing the closest match'
+    );
+    expect(screen.queryByText(/Couldn't show/)).not.toBeInTheDocument();
+  });
+
+  it("waits for the workspace's list, whose file with the whole path comes before a close name", async () => {
+    useWorkspacesStore.setState({
+      workspaces: [{ id: 'ws-1', workingDirectory: '/repo' }] as never,
+    });
+    const list = (files: string[], isLoading: boolean) =>
+      new Map([['/repo', { files, gitIgnoredFiles: [], emptyDirs: [], isLoading }]]);
+    useFileListStore.setState({ cache: list([], true) });
+    // Beside the missing file, a name one character from its own.
+    api.listViewerFolder.mockResolvedValue(listing('bar2.ts'));
+    api.readViewerFile.mockImplementation(
+      async (_w: string, _t: string, source: QuickLookItem['source']) => {
+        if (source.kind === 'workspace' && source.filePath === 'src/bar.ts') {
+          throw new Error("ENOENT: no such file or directory, '/repo/src/bar.ts'");
+        }
+        return { data: base64('found'), mimeType: 'image/png' };
+      }
+    );
+    renderViewer();
+    openViewer([workspaceItem('src/bar.ts')]);
+    await waitFor(() => expect(api.listViewerFolder).toHaveBeenCalled());
+    await act(async () => {});
+    expect(useQuickLookStore.getState().session?.item.path).toBe('src/bar.ts');
+
+    act(() => useFileListStore.setState({ cache: list(['pkg/src/bar.ts', 'src/bar2.ts'], false) }));
+
+    await waitFor(() =>
+      expect(useQuickLookStore.getState().session?.item).toMatchObject({
+        source: { kind: 'workspace', filePath: 'pkg/src/bar.ts' },
+        correctedFrom: 'src/bar.ts',
+      })
+    );
+  });
+
+  it("opens the close name beside it when the workspace's list takes too long", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      useWorkspacesStore.setState({
+        workspaces: [{ id: 'ws-1', workingDirectory: '/repo' }] as never,
+      });
+      useFileListStore.setState({
+        cache: new Map([
+          ['/repo', { files: [], gitIgnoredFiles: [], emptyDirs: [], isLoading: true }],
+        ]),
+      });
+      api.listViewerFolder.mockResolvedValue(listing('timeline-390x844-r1.png'));
+      api.readViewerFile.mockImplementation(
+        async (_w: string, _t: string, source: QuickLookItem['source']) => {
+          if (source.kind === 'workspace' && source.filePath === 'src/timeline-390x84-r1.png') {
+            throw new Error(
+              "ENOENT: no such file or directory, '/repo/src/timeline-390x84-r1.png'"
+            );
+          }
+          return { data: base64('found'), mimeType: 'image/png' };
+        }
+      );
+      renderViewer();
+      openViewer([workspaceItem('src/timeline-390x84-r1.png')]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+
+      await waitFor(() =>
+        expect(useQuickLookStore.getState().session?.item.correctedFrom).toBe(
+          'src/timeline-390x84-r1.png'
+        )
+      );
+      expect(useQuickLookStore.getState().session?.item.path).toBe('src/timeline-390x844-r1.png');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a garbled file stepped to in Recent, to step past it', async () => {
+    api.listViewerFolder.mockResolvedValue(listing('timeline-390x844-r1.png', 'a.png'));
+    const garbled = '/tmp/shots/timeline-390x8 44-r1.pn';
+    api.readViewerFile.mockImplementation(
+      async (_w: string, _t: string, source: QuickLookItem['source']) => {
+        if (source.kind === 'terminal' && source.fullPath === garbled) {
+          throw new Error(`ENOENT: no such file or directory, '${garbled}'`);
+        }
+        return { data: base64('found'), mimeType: 'image/png' };
+      }
+    );
+    renderViewer();
+    openViewer([terminalItem('/tmp/shots/a.png'), terminalItem(garbled)]);
+    await screen.findByRole('img');
+
+    act(() => useQuickLookStore.getState().step(1, terminalFiles.listed));
+
+    expect(await screen.findByRole('region', { name: 'Did you mean' })).toBeInTheDocument();
+    expect(useQuickLookStore.getState().session?.item.path).toBe(garbled);
+  });
+
+  it('shows a missing file as not there when its folder takes too long to list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.listViewerFolder.mockReturnValue(new Promise(() => {}));
+      api.readViewerFile.mockRejectedValue(
+        new Error("ENOENT: no such file or directory, '/tmp/shots/gone.png'")
+      );
+      renderViewer();
+      openViewer([terminalItem('/tmp/shots/gone.png')]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+
+      expect(await screen.findByText(/Couldn't show gone.png/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers the files in its folder a garbled link may have meant, when none is closest', async () => {
+    api.listViewerFolder.mockResolvedValue(
+      listing('timeline-390x844-r1.png', 'timeline-390x844-r2.png', 'notes.md')
+    );
+    const garbled = '/tmp/shots/timeline-390x844-r.png';
+    api.readViewerFile.mockImplementation(
+      async (_w: string, _t: string, source: QuickLookItem['source']) => {
+        if (source.kind === 'terminal' && source.fullPath === garbled) {
+          throw new Error(`ENOENT: no such file or directory, '${garbled}'`);
         }
         return { data: base64('found'), mimeType: 'image/png' };
       }
     );
     const user = userEvent.setup();
     renderViewer();
-    openViewer([terminalItem('/tmp/shots/timeline-390x8 44-r1.pn')]);
+    openViewer([terminalItem(garbled)]);
 
     const choices = await screen.findByRole('region', { name: 'Did you mean' });
+    expect(screen.getByText(/Couldn't show/)).toBeInTheDocument();
     expect(
       within(choices)
         .getAllByRole('button')
         .map((button) => button.textContent)
     ).toEqual(['/tmp/shots/timeline-390x844-r1.png', '/tmp/shots/timeline-390x844-r2.png']);
     await user.click(
-      within(choices).getByRole('button', { name: '/tmp/shots/timeline-390x844-r1.png' })
+      within(choices).getByRole('button', { name: '/tmp/shots/timeline-390x844-r2.png' })
     );
 
     expect(useQuickLookStore.getState().session?.item.source).toEqual({
       kind: 'terminal',
-      fullPath: '/tmp/shots/timeline-390x844-r1.png',
+      fullPath: '/tmp/shots/timeline-390x844-r2.png',
     });
     expect(await screen.findByRole('img')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('offers no other file for a path outside the workspace, or a read that failed otherwise', async () => {

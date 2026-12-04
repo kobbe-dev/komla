@@ -61,7 +61,7 @@ import { useEditorSurfaceBackground } from '@/lib/palette-runtime';
 import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { isInPromptDraft } from '@/lib/prompt-draft';
 import { claimShortcutEvent } from '@/lib/shortcut-claims';
-import { similarFileNames } from '@/lib/similar-file-names';
+import { closestFileName, similarFileNames } from '@/lib/similar-file-names';
 import { isMissingFileError, workspaceFileSuggestions } from '@/lib/suggest-workspace-files';
 import { focusTerminalRenderer } from '@/lib/terminal-renderer-runtime';
 import { cn } from '@/lib/utils';
@@ -451,6 +451,7 @@ function QuickLookContent({
             color (EditorSurface). */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col px-(--pane-gap) pb-(--pane-gap)">
           <div className="group/body relative flex min-h-0 flex-1 flex-col overflow-clip rounded-(--pane-radius) bg-background">
+            {item.correctedFrom && <CorrectedNotice printed={item.correctedFrom} />}
             {isFolder ? (
               <FolderBody item={item} name={name} />
             ) : (
@@ -1128,16 +1129,25 @@ function ViewerStatus({
   item: QuickLookItem;
   name: string;
 }) {
+  const fromLink = useQuickLookStore((s) => s.session?.from === undefined);
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
       {pending.status === 'error' ? (
-        <>
-          <Callout tone="error" size="sm">
-            Couldn&apos;t show {name}: {pending.message}
-          </Callout>
-          {isMissingFileError(pending.message) && <MissingFileSuggestions item={item} />}
-          <HostFileActions item={item} />
-        </>
+        isMissingFileError(pending.message) ? (
+          // Anew when a link opens the file shown from the sidebar, to correct it then.
+          <MissingFile
+            key={String(fromLink)}
+            message={pending.message}
+            item={item}
+            name={name}
+            fromLink={fromLink}
+          />
+        ) : (
+          <>
+            <ReadError message={pending.message} name={name} />
+            <HostFileActions item={item} />
+          </>
+        )
       ) : (
         <Spinner size="md" className="text-muted-foreground" />
       )}
@@ -1145,15 +1155,109 @@ function ViewerStatus({
   );
 }
 
+/** Says the file on screen is the one a link to a file that isn't there surely meant. */
+function CorrectedNotice({ printed }: { printed: string }) {
+  return (
+    <p
+      role="status"
+      className="shrink-0 truncate border-b border-border px-3 py-1.5 text-ui text-muted-foreground"
+      title={printed}
+    >
+      No file at <span className="text-foreground">{fileName(printed)}</span>, so showing the
+      closest match
+    </p>
+  );
+}
+
+function ReadError({ message, name }: { message: string; name: string }) {
+  return (
+    <Callout tone="error" size="sm">
+      Couldn&apos;t show {name}: {message}
+    </Callout>
+  );
+}
+
 // The most files offered in place of one that isn't there.
 const MAX_SUGGESTED_FILES = 6;
+// How long a file that isn't there waits for the lists that find the file it meant.
+const MAX_CORRECTION_WAIT_MS = 2000;
 
 /**
- * Offers the files a path that isn't there may have meant: the workspace's, for a workspace path
- * printed from a folder inside the workspace or of a file since moved, and those in its folder
- * with a name close to its own, for a name a terminal garbled.
+ * A file that isn't there. The file the link surely meant opens in its place, as a terminal
+ * garbles a name or an agent prints a workspace path from a folder inside it; else the files it
+ * may have meant are offered: the workspace's that end with its path, and those in its folder
+ * with a name close to its own.
  */
-function MissingFileSuggestions({ item }: { item: QuickLookItem }) {
+function MissingFile({
+  message,
+  item,
+  name,
+  fromLink,
+}: {
+  message: string;
+  item: QuickLookItem;
+  name: string;
+  /** Whether it was opened from a link, not chosen in the sidebar or stepped to. */
+  fromLink: boolean;
+}) {
+  const workspaceId = useQuickLookStore((s) => s.session?.workspaceId);
+  const { suggestions, best, deciding } = useMissingFileMatches(item);
+  // Settled once the error shows, so no file replaces it later.
+  const [settled, setSettled] = useState(false);
+  // Whether the lists took too long, after which the best match so far is the one.
+  const [timedOut, setTimedOut] = useState(false);
+  // Only a link is corrected, not a file chosen in the sidebar or stepped to, which stays there
+  // to step past; and only once, so a file it meant that has gone too shows as not there.
+  const canCorrect = fromLink && !item.correctedFrom && !settled && !!workspaceId;
+  // Once both lists are in, as the workspace's match comes before a close name here.
+  const correct = canCorrect && (!deciding || timedOut) ? best : undefined;
+  const waiting = canCorrect && (correct !== undefined || (deciding && !timedOut));
+  useEffect(() => {
+    if (!waiting) {
+      setSettled(true);
+      return;
+    }
+    const timer = setTimeout(() => setTimedOut(true), MAX_CORRECTION_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  useEffect(() => {
+    if (!correct || !workspaceId) return;
+    useQuickLookStore.getState().open(workspaceId, { ...correct, correctedFrom: item.path });
+  }, [correct, workspaceId, item.path]);
+  if (waiting) return <Spinner size="md" className="text-muted-foreground" />;
+
+  return (
+    <>
+      <ReadError message={message} name={name} />
+      {workspaceId && suggestions.length > 0 && (
+        <section aria-label="Did you mean" className="flex flex-col items-center gap-2">
+          <div className="text-xs text-muted-foreground">Did you mean</div>
+          {suggestions.map((suggestion) => (
+            <Button
+              key={quickLookItemKey(suggestion)}
+              variant="outline"
+              size="sm"
+              onClick={() => useQuickLookStore.getState().open(workspaceId, suggestion)}
+            >
+              {suggestion.path}
+            </Button>
+          ))}
+        </section>
+      )}
+      <HostFileActions item={item} />
+    </>
+  );
+}
+
+/**
+ * The files a path that isn't there may have meant, the one it surely meant when there is one, and
+ * whether its folder is still being listed to find them.
+ */
+function useMissingFileMatches(item: QuickLookItem): {
+  suggestions: QuickLookItem[];
+  best: QuickLookItem | undefined;
+  deciding: boolean;
+} {
   const workspaceId = useQuickLookStore((s) => s.session?.workspaceId);
   const folder = useQuickLookStore((s) => s.folder);
   const workingDirectory = useWorkspacesStore(
@@ -1174,30 +1278,34 @@ function MissingFileSuggestions({ item }: { item: QuickLookItem }) {
     filePath !== null && item.hostPath?.endsWith(`/${filePath}`)
       ? item.hostPath.slice(0, -filePath.length)
       : undefined;
-  const suggestions = useMemo(() => {
+  // The folder listed is the missing file's own, while it is the one on screen. A folder's
+  // listing is of what is in it, not beside it, so a folder has no siblings to match.
+  const siblingsStatus = isQuickLookFolder(item) ? 'none' : folder?.status;
+  // Until a list is in: one being refreshed, as agents write files, still has the file.
+  const listLoading =
+    filePath !== null &&
+    !!workingDirectory &&
+    (!list || (list.isLoading && list.files.length === 0));
+  return useMemo(() => {
     const line = item.lineNumber !== undefined ? { lineNumber: item.lineNumber } : {};
-    const inWorkspace: QuickLookItem[] =
-      filePath === null
-        ? []
-        : (workspaceFileSuggestions(list, filePath)?.paths ?? []).map((path) => ({
-            path,
-            terminalId: item.terminalId,
-            source: { kind: 'workspace', filePath: path },
-            ...(hostRoot ? { hostPath: `${hostRoot}${path}` } : {}),
-            ...line,
-          }));
-    // The folder listed is the missing file's own, while it is the one on screen.
+    const fromWorkspace = filePath === null ? null : workspaceFileSuggestions(list, filePath);
+    const inWorkspace: QuickLookItem[] = (fromWorkspace?.paths ?? []).map((path) => ({
+      path,
+      terminalId: item.terminalId,
+      source: { kind: 'workspace', filePath: path },
+      ...(hostRoot ? { hostPath: `${hostRoot}${path}` } : {}),
+      ...line,
+    }));
     const siblings =
-      folder?.status === 'loaded' && !isQuickLookFolder(item)
+      siblingsStatus === 'loaded' && folder
         ? folder.items.filter((entry) => !isQuickLookFolder(entry))
         : [];
     const byName = new Map(siblings.map((entry) => [fileName(entry.path), entry]));
-    const similar = similarFileNames(fileName(item.path), [...byName.keys()]).map((name) => ({
-      ...byName.get(name)!,
-      ...line,
-    }));
+    const wanted = fileName(item.path);
+    const sibling = (entryName: string): QuickLookItem => ({ ...byName.get(entryName)!, ...line });
+    const similar = similarFileNames(wanted, [...byName.keys()]).map(sibling);
     const seen = new Set<string>();
-    return [...inWorkspace, ...similar]
+    const suggestions = [...inWorkspace, ...similar]
       .filter((suggestion) => {
         const key = quickLookItemKey(suggestion);
         if (seen.has(key)) return false;
@@ -1205,24 +1313,17 @@ function MissingFileSuggestions({ item }: { item: QuickLookItem }) {
         return true;
       })
       .slice(0, MAX_SUGGESTED_FILES);
-  }, [filePath, list, folder, item, hostRoot]);
-  if (!workspaceId || suggestions.length === 0) return null;
-
-  return (
-    <section aria-label="Did you mean" className="flex flex-col items-center gap-2">
-      <div className="text-xs text-muted-foreground">Did you mean</div>
-      {suggestions.map((suggestion) => (
-        <Button
-          key={quickLookItemKey(suggestion)}
-          variant="outline"
-          size="sm"
-          onClick={() => useQuickLookStore.getState().open(workspaceId, suggestion)}
-        >
-          {suggestion.path}
-        </Button>
-      ))}
-    </section>
-  );
+    // The workspace's one file that ends with the whole path, else the one closest name here.
+    const closest = closestFileName(wanted, [...byName.keys()]);
+    const best =
+      fromWorkspace?.whole && inWorkspace.length === 1
+        ? inWorkspace[0]
+        : closest
+          ? sibling(closest)
+          : undefined;
+    // The workspace's match, when there is one, comes before a close name here.
+    return { suggestions, best, deciding: siblingsStatus === 'loading' || listLoading };
+  }, [filePath, list, folder, siblingsStatus, listLoading, item, hostRoot]);
 }
 
 /** Hands a file on this computer to the system, for types the viewer can't show. */

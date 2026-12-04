@@ -66,11 +66,15 @@ function nameDistance(wanted: string, candidate: string): number | undefined {
   return distance <= max ? distance : undefined;
 }
 
-/**
- * The names of `candidates` that `wanted` may have meant, the closest first, and of those the
- * ones of its type first. The name itself, when there, is no suggestion.
- */
-export function similarFileNames(wanted: string, candidates: readonly string[]): string[] {
+interface ScoredName {
+  name: string;
+  distance: number;
+  otherType: number;
+  index: number;
+}
+
+/** The names close enough to `wanted`, the closest first, and of those the ones of its type. */
+function scoredNames(wanted: string, candidates: readonly string[]): ScoredName[] {
   const wantedExtension = extension(wanted).toLowerCase();
   return candidates
     .filter((name) => name !== wanted)
@@ -80,6 +84,34 @@ export function similarFileNames(wanted: string, candidates: readonly string[]):
       const otherType = extension(name).toLowerCase() === wantedExtension ? 0 : 1;
       return [{ name, distance, otherType, index }];
     })
-    .sort((a, b) => a.distance - b.distance || a.otherType - b.otherType || a.index - b.index)
-    .map(({ name }) => name);
+    .sort((a, b) => a.distance - b.distance || a.otherType - b.otherType || a.index - b.index);
+}
+
+/**
+ * The names of `candidates` that `wanted` may have meant, the closest first, and of those the
+ * ones of its type first. The name itself, when there, is no suggestion.
+ */
+export function similarFileNames(wanted: string, candidates: readonly string[]): string[] {
+  return scoredNames(wanted, candidates).map(({ name }) => name);
+}
+
+/**
+ * Whether `candidate` differs from `wanted` only by characters dropped or added, as a terminal
+ * garbles a name, and not by one changed or swapped, as two real files' names do: v1 and v2.
+ */
+function onlyDroppedOrAdded(wanted: string, candidate: string, distance: number): boolean {
+  // An ellipsis fits with no edit, whatever it cut out.
+  if (distance === 0) return true;
+  return Math.abs(normalize(wanted).length - normalize(candidate).length) === distance;
+}
+
+/**
+ * The one name of `candidates` that `wanted` surely meant: closer than any other, and differing
+ * from it only by characters a terminal dropped or added, or the only one an ellipsis fits.
+ * Undefined when none is, or two are as close.
+ */
+export function closestFileName(wanted: string, candidates: readonly string[]): string | undefined {
+  const [first, second] = scoredNames(wanted, candidates);
+  if (!first || second?.distance === first.distance) return undefined;
+  return onlyDroppedOrAdded(wanted, first.name, first.distance) ? first.name : undefined;
 }
