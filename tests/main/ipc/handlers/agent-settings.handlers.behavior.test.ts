@@ -17,7 +17,9 @@ vi.mock('../../../../src/main/lib/logger', () => ({
 const mockClaudeSettingsService = {
   getClaudeVersion: vi.fn(async () => '2.1.296' as string | undefined),
   hasNotificationHooks: vi.fn(() => true),
-  getNotificationUpdate: vi.fn(() => undefined as { files: { path: string; description: string }[] } | undefined),
+  getNotificationUpdate: vi.fn(
+    () => undefined as { files: { path: string; description: string }[] } | undefined
+  ),
   enableNotificationHook: vi.fn(),
   disableNotificationHook: vi.fn(),
   getHookCommand: vi.fn(() => 'curl -s http://localhost:52863/api/v1/notify'),
@@ -39,7 +41,9 @@ const mockClaudeSettingsService = {
   isMcpServerInConfig: vi.fn(() => false),
 };
 const mockCodexSettingsService = {
-  getNotificationUpdate: vi.fn(() => undefined as { files: { path: string; description: string }[] } | undefined),
+  getNotificationUpdate: vi.fn(
+    () => undefined as { files: { path: string; description: string }[] } | undefined
+  ),
   enableNotificationHook: vi.fn(),
   disableNotificationHook: vi.fn(),
   enableNotificationHookForce: vi.fn(() => ({ success: true })),
@@ -64,7 +68,9 @@ const mockCodexSettingsService = {
   disableMcpServer: vi.fn(),
 };
 const mockAntigravitySettingsService = {
-  getNotificationUpdate: vi.fn(() => undefined as { files: { path: string; description: string }[] } | undefined),
+  getNotificationUpdate: vi.fn(
+    () => undefined as { files: { path: string; description: string }[] } | undefined
+  ),
   enableNotificationHook: vi.fn(),
   disableNotificationHook: vi.fn(),
   getMcpStatus: vi.fn(() => ({ isConfigured: false })),
@@ -79,7 +85,9 @@ const mockAntigravitySettingsService = {
   disableMcpServer: vi.fn(),
 };
 const mockOpencodeSettingsService = {
-  getNotificationUpdate: vi.fn(() => undefined as { files: { path: string; description: string }[] } | undefined),
+  getNotificationUpdate: vi.fn(
+    () => undefined as { files: { path: string; description: string }[] } | undefined
+  ),
   enableNotificationPlugin: vi.fn(),
   disableNotificationPlugin: vi.fn(),
   getPluginContent: vi.fn(() => 'plugin content here'),
@@ -126,9 +134,17 @@ vi.mock('../../../../src/main/services/ssh-workspace.service', () => ({
 
 describe('agent-settings IPC behavior', () => {
   it('returns an update preview without enabling notifications', async () => {
-    const update = { files: [{ path: '/mock/home/.codex/config.toml', description: 'Enable hooks and remove the legacy Komla block.' }] };
+    const update = {
+      files: [
+        {
+          path: '/mock/home/.codex/config.toml',
+          description: 'Enable hooks and remove the legacy Komla block.',
+        },
+      ],
+    };
     mockCodexSettingsService.getNotificationUpdate.mockReturnValueOnce(update);
-    const { registerAgentSettingsHandlers } = await import('../../../../src/main/ipc/handlers/agent-settings.handlers');
+    const { registerAgentSettingsHandlers } =
+      await import('../../../../src/main/ipc/handlers/agent-settings.handlers');
     const { ipcMain } = await import('electron');
     registerAgentSettingsHandlers();
     const result = await (ipcMain as any)._invoke('codex-notifications:get-hook-details');
@@ -576,9 +592,7 @@ describe('agent-settings IPC behavior', () => {
       };
     };
 
-    expect(result.generic.integrationPrompt).toContain(
-      'komla skill self-integration'
-    );
+    expect(result.generic.integrationPrompt).toContain('komla skill self-integration');
     expect(result.generic.integrationPrompt).not.toContain('127.0.0.1');
     expect(result.generic.integrationPrompt).not.toContain('Authorization');
     expect(result.generic.notifyCommand).toBe('komla notify --source my-agent --event Stop');

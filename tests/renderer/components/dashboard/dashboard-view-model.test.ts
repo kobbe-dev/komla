@@ -364,9 +364,7 @@ describe('dashboard-view-model', () => {
       workspaces: [createWorkspace({ id: 'ws-own', windowId: 'window-1', tag: 'Mine' })],
       tags: [],
     });
-    expect(overview.tagFilters).toEqual([
-      { key: 'mine', name: 'Mine', tone: 'neutral', count: 1 },
-    ]);
+    expect(overview.tagFilters).toEqual([{ key: 'mine', name: 'Mine', tone: 'neutral', count: 1 }]);
   });
 
   it('shows only pinned workspaces when asked', () => {

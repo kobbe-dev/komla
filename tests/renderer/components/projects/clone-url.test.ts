@@ -26,7 +26,10 @@ describe('cloneUrlFor', () => {
   it.each([
     ['git@github.com:acme/widgets.git', 'https://github.com/acme/widgets.git'],
     ['https://github.com/acme/widgets/pull/12', 'https://github.com/acme/widgets.git'],
-    ['https://devuser@bitbucket.org/acme/widgets.git', 'https://devuser@bitbucket.org/acme/widgets.git'],
+    [
+      'https://devuser@bitbucket.org/acme/widgets.git',
+      'https://devuser@bitbucket.org/acme/widgets.git',
+    ],
     ['git@gitlab.com:group/sub/widgets.git', 'https://gitlab.com/group/sub/widgets.git'],
   ])('clones %s over HTTPS as %s', (input, expected) => {
     expect(cloneUrlFor(input, 'https')).toBe(expected);

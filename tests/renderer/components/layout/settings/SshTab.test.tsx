@@ -705,7 +705,9 @@ describe('SshTab', () => {
         await screen.findByText(/any other process on the machine use every key/)
       ).toBeVisible();
       expect(
-        screen.getByText(/Set up a dedicated SSH key on the machine with access to your Git repositories instead/)
+        screen.getByText(
+          /Set up a dedicated SSH key on the machine with access to your Git repositories instead/
+        )
       ).toBeVisible();
       await user.keyboard('{Escape}');
       expect(within(dialog).getByRole('heading', { name: 'Add SSH host' })).toBeInTheDocument();

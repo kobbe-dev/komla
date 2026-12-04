@@ -74,7 +74,9 @@ describe('normalizeSavedLayout', () => {
 
   it('keeps nothing without a browser or a note to open again', () => {
     expect(
-      normalizeSavedLayout({ tabs: [leaf({ kind: 'agent' }), leaf({ kind: 'setup-step', stepId: 'a' })] })
+      normalizeSavedLayout({
+        tabs: [leaf({ kind: 'agent' }), leaf({ kind: 'setup-step', stepId: 'a' })],
+      })
     ).toBeUndefined();
     expect(normalizeSavedLayout({ tabs: [] })).toBeUndefined();
     expect(normalizeSavedLayout('junk')).toBeUndefined();
@@ -95,7 +97,12 @@ describe('normalizeSavedLayout', () => {
   it('stops at a layout nested deeper than it could hold panes', () => {
     let node: Record<string, unknown> = browser('');
     for (let depth = 0; depth < 100; depth += 1) {
-      node = { type: 'split', direction: 'vertical', sizes: [50, 50], children: [browser(''), node] };
+      node = {
+        type: 'split',
+        direction: 'vertical',
+        sizes: [50, 50],
+        children: [browser(''), node],
+      };
     }
     expect(() => normalizeSavedLayout({ tabs: [node] })).not.toThrow();
   });

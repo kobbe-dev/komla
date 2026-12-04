@@ -1,14 +1,18 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  discardPath,
-  emptyDiscardDir,
-  removePathInChild,
-} from '../../../src/main/lib/remove-path';
+import { discardPath, emptyDiscardDir, removePathInChild } from '../../../src/main/lib/remove-path';
 
 describe('removePathInChild', () => {
   let root: string;

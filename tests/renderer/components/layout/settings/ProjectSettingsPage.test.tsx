@@ -280,7 +280,10 @@ describe('ProjectSettingsPage', () => {
   // A host deleted while the page has edits clears the project's choice; saving keeps it cleared.
   it("saves other changes without writing back where agents start the project's workspaces", async () => {
     const user = userEvent.setup();
-    useSshHostsStore.setState({ hasLoaded: true, hosts: [{ id: 'web', name: 'Web box' }] as never });
+    useSshHostsStore.setState({
+      hasLoaded: true,
+      hosts: [{ id: 'web', name: 'Web box' }] as never,
+    });
     renderPage({ ...project, agentLaunchEnvironment: { kind: 'ssh', hostId: 'web' } });
 
     await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
@@ -294,7 +297,10 @@ describe('ProjectSettingsPage', () => {
   it('says a pinned host still being set up is unavailable, not where agents start', () => {
     useSshHostsStore.setState({
       hasLoaded: true,
-      hosts: [{ id: 'new', name: 'New box', setupPending: true }, { id: 'web', name: 'Web box' }] as never,
+      hosts: [
+        { id: 'new', name: 'New box', setupPending: true },
+        { id: 'web', name: 'Web box' },
+      ] as never,
     });
     useConfigStore.setState({ config: { agentLaunchDefaultSshHostId: 'new' } as never });
     renderPage();
@@ -304,9 +310,12 @@ describe('ProjectSettingsPage', () => {
     ).toHaveTextContent('Settings (Unavailable)');
   });
 
-  it('goes back to following Settings, clearing the project\'s own choice', async () => {
+  it("goes back to following Settings, clearing the project's own choice", async () => {
     const user = userEvent.setup();
-    useSshHostsStore.setState({ hasLoaded: true, hosts: [{ id: 'web', name: 'Web box' }] as never });
+    useSshHostsStore.setState({
+      hasLoaded: true,
+      hosts: [{ id: 'web', name: 'Web box' }] as never,
+    });
     renderPage({ ...project, agentLaunchEnvironment: { kind: 'local' } });
 
     const picker = screen.getByRole('button', { name: 'Where agents here start workspaces' });

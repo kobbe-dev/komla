@@ -16,7 +16,7 @@ const pr: WorkspaceMarker = { key: 'pr', label: 'PR #12', tone: 'info' };
 const ci: WorkspaceMarker = { key: 'ci', label: 'CI running', tone: 'info', spinner: true };
 
 describe('withWorkspaceMarker', () => {
-  it("replaces the marker of its key in its place, and else adds it after the rest", () => {
+  it('replaces the marker of its key in its place, and else adds it after the rest', () => {
     const deploy: WorkspaceMarker = { key: 'deploy', label: 'Staging', tone: 'neutral' };
     const approved: WorkspaceMarker = { ...pr, label: 'PR #12 approved' };
     expect(withWorkspaceMarker(undefined, pr)).toEqual([pr]);
@@ -55,7 +55,13 @@ describe('normalizePersistedWorkspaceMarkers', () => {
   it('scrubs a hand-edited file: bad keys and labels, repeats, spinners and too many', () => {
     expect(
       normalizePersistedWorkspaceMarkers([
-        { key: 'pr', label: '  PR   #12 ', tone: 'purple', tooltip: 'x'.repeat(600), spinner: true },
+        {
+          key: 'pr',
+          label: '  PR   #12 ',
+          tone: 'purple',
+          tooltip: 'x'.repeat(600),
+          spinner: true,
+        },
         { key: 'pr', label: 'Again' },
         { key: 'has space', label: 'Bad key' },
         { key: 'progress', label: 'CI running', spinner: true },

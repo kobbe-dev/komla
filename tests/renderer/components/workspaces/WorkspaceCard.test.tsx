@@ -1379,9 +1379,9 @@ describe('WorkspaceCard', () => {
     expect(workspacesState.toggleWorkspaceSelection).toHaveBeenCalledWith(workspace.id);
     expect(openLinkExternally).not.toHaveBeenCalled();
     // So its tooltip doesn't say a click opens the page.
-    expect(
-      screen.getAllByTestId('tooltip-content').map((tip) => tip.textContent)
-    ).toContain('PR #12');
+    expect(screen.getAllByTestId('tooltip-content').map((tip) => tip.textContent)).toContain(
+      'PR #12'
+    );
   });
 
   it('shows the tag in its place again once the markers are gone', () => {

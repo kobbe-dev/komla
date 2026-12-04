@@ -111,9 +111,7 @@ describe('ProjectIconPromptDialog', () => {
       })
     );
     await user.click(
-      within(await screen.findByRole('group', { name: 'Project color' })).getAllByRole(
-        'button'
-      )[2]
+      within(await screen.findByRole('group', { name: 'Project color' })).getAllByRole('button')[2]
     );
     await user.click(screen.getByRole('button', { name: 'Use icon' }));
     expect(api.updateProject).toHaveBeenLastCalledWith('other', { icon: favicon.dataUrl });
@@ -140,9 +138,7 @@ describe('ProjectIconPromptDialog', () => {
     addWorkspaces(createWorkspace({ windowId: 'window-1', id: 'new', projectId: 'cloned' }));
     const colors = await screen.findByRole('group', { name: 'Project color' });
 
-    act(() =>
-      useProjectsStore.setState({ projects: [{ ...cloned, color: PROJECT_COLORS[7] }] })
-    );
+    act(() => useProjectsStore.setState({ projects: [{ ...cloned, color: PROJECT_COLORS[7] }] }));
     const current = within(colors).getAllByRole('button')[1];
     expect(current).toHaveStyle({ backgroundColor: PROJECT_COLORS[7] });
     await user.click(current);
@@ -195,7 +191,9 @@ describe('ProjectIconPromptDialog', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<ProjectIconPromptDialog />);
     const armFor = (id: string) => {
-      act(() => useProjectsStore.setState({ projects: [{ ...cloned, iconPromptWorkspaceId: id }] }));
+      act(() =>
+        useProjectsStore.setState({ projects: [{ ...cloned, iconPromptWorkspaceId: id }] })
+      );
       addWorkspaces(createWorkspace({ windowId: 'window-1', id, projectId: 'cloned' }));
     };
 

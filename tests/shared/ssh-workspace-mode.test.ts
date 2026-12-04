@@ -8,9 +8,7 @@ describe('resolveSshWorkspaceMode', () => {
   });
 
   it('uses the global mode when the project inherits', () => {
-    expect(resolveSshWorkspaceMode('local-copy-actions', undefined)).toBe(
-      'local-copy-actions'
-    );
+    expect(resolveSshWorkspaceMode('local-copy-actions', undefined)).toBe('local-copy-actions');
   });
 
   it('lets the project override the global mode', () => {

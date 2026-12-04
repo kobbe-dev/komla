@@ -220,9 +220,7 @@ describe('RemoteAgentIntegrationsPanel', () => {
     await screen.findAllByRole('button', { name: 'Enable' });
     expect(onLaunchIntegrationChange).toHaveBeenCalledOnce();
 
-    await user.click(
-      within(screen.getByRole('group', { name: 'MCP' })).getAllByRole('button')[0]
-    );
+    await user.click(within(screen.getByRole('group', { name: 'MCP' })).getAllByRole('button')[0]);
     status.claude = { notifications: false, mcp: false };
     await user.click(
       within(await row('MCP', 'Claude Code')).getByRole('button', { name: 'Remove' })

@@ -34,7 +34,7 @@ describe('toast overlay IPC schemas', () => {
     expect(toastOverlayShowArgsSchema.parse([deleting])).toEqual([deleting]);
   });
 
-  it('keeps the labels of both of a toast\'s actions', () => {
+  it("keeps the labels of both of a toast's actions", () => {
     const offer = {
       ...state,
       toasts: [

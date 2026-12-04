@@ -307,7 +307,9 @@ describe('MarkdownFindBar', () => {
       const decorations = search.decorations.find();
       expect(decorations.map(({ from, to }) => ({ from, to }))).toEqual(search.matches);
       const current = decorations.filter((decoration) => decoration.spec.current);
-      expect(current.map(({ from, to }) => ({ from, to }))).toEqual([search.matches[search.current]]);
+      expect(current.map(({ from, to }) => ({ from, to }))).toEqual([
+        search.matches[search.current],
+      ]);
     };
     const edits: Array<() => void> = [
       // Typing into a match, then completing a new one.

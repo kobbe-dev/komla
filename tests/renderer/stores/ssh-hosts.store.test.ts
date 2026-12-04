@@ -98,7 +98,9 @@ describe('ssh-hosts.store', () => {
   });
 
   it('clears first-host setup that finishes saving after settings closes', async () => {
-    let resolveInitialSave: ((savedHost: typeof host & { setupPending: boolean }) => void) | undefined;
+    let resolveInitialSave:
+      | ((savedHost: typeof host & { setupPending: boolean }) => void)
+      | undefined;
     const initialSave = new Promise<typeof host & { setupPending: boolean }>((resolve) => {
       resolveInitialSave = resolve;
     });

@@ -123,8 +123,7 @@ vi.mock('../../../../src/renderer/stores/git-status.store', () => ({
     }),
 }));
 vi.mock('../../../../src/renderer/stores/toast.store', () => ({
-  useToastStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ addToast }),
+  useToastStore: (selector: (state: Record<string, unknown>) => unknown) => selector({ addToast }),
 }));
 vi.mock('../../../../src/renderer/stores/config.store', () => ({
   useConfigStore: (selector: (state: Record<string, unknown>) => unknown) =>

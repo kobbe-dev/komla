@@ -100,7 +100,10 @@ describe('fillActionText', () => {
   });
 
   it("leaves a Terminal Command's workspace values to its terminal, unless it's pasted", () => {
-    const command = { type: 'command' as const, content: 'git log {{target_branch}}..{{branchName}}' };
+    const command = {
+      type: 'command' as const,
+      content: 'git log {{target_branch}}..{{branchName}}',
+    };
     expect(fill(command)).toBe('git log main..{{branchName}}');
     expect(fill(command, { pasted: true })).toBe('git log main..feature/x');
   });

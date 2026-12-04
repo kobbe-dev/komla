@@ -50,9 +50,9 @@ describe('verify', () => {
     expect(check('resources/skills/komla-appearance-instructions.md').run).toEqual(['npm test']);
   });
 
-  it('runs npm test for root tooling and tests', () => {
+  it('runs npm test for root tooling, and checks the formatting of tests too', () => {
     expect(check('scripts/test.sh').run).toEqual(['npm test']);
-    expect(check('tests/main/quit.test.ts').run).toEqual(['npm test']);
+    expect(check('tests/main/quit.test.ts').run).toEqual(['npm run format:check', 'npm test']);
   });
 
   it('leaves the end-to-end suite to run by hand', () => {

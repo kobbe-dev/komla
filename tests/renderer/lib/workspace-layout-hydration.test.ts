@@ -64,7 +64,13 @@ describe('buildWorkspaceLayoutHydration', () => {
         createTerminal({ id: 'server', layoutHint: 'tab' }),
       ],
       setupPanes: [
-        { id: 'surface:browser:app', kind: 'browser', url: '', layoutHint: 'split-right', afterTerminals: 1 },
+        {
+          id: 'surface:browser:app',
+          kind: 'browser',
+          url: '',
+          layoutHint: 'split-right',
+          afterTerminals: 1,
+        },
         { id: 'surface:note:n', kind: 'note', layoutHint: 'split-bottom', afterTerminals: 2 },
       ],
       primaryTerminalId: 'agent',
@@ -106,7 +112,12 @@ describe('buildWorkspaceLayoutHydration', () => {
         createWorkspace({
           terminals: [],
           setupPanes: [
-            { id: 'surface:browser:app', kind: 'browser', layoutHint: 'split-right', afterTerminals: 1 },
+            {
+              id: 'surface:browser:app',
+              kind: 'browser',
+              layoutHint: 'split-right',
+              afterTerminals: 1,
+            },
           ],
         })
       )

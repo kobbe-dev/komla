@@ -1,7 +1,7 @@
 #!/bin/sh
-# Rejects a commit whose staged src/ or native/ files aren't formatted, as CI
-# would. Lint and tests stay in CI and AGENTS.md: they are too slow for every
-# commit. It checks the staged contents, not the files on disk, and
+# Rejects a commit whose staged src/, tests/ or native/ files aren't formatted,
+# as CI would. Lint and tests stay in CI and `npm run verify`: they are too slow
+# for every commit. It checks the staged contents, not the files on disk, and
 # `git commit --no-verify` skips it. scripts/install-git-hooks.cjs turns it on
 # during `npm install`.
 
@@ -12,7 +12,7 @@ trap 'exit 1' INT TERM HUP
 status=0
 
 git diff --cached --name-only --diff-filter=ACMR -z -- \
-  'src/*.ts' 'src/*.tsx' 'src/*.css' 'src/*.json' >"$staged/.files" || exit 1
+  'src/*.ts' 'src/*.tsx' 'src/*.css' 'src/*.json' 'tests/*.ts' 'tests/*.tsx' >"$staged/.files" || exit 1
 oxfmt="$root/node_modules/.bin/oxfmt"
 if [ ! -s "$staged/.files" ]; then
   :
@@ -22,7 +22,7 @@ else
   # Without line-ending conversion, the copies match the blobs CI checks.
   git -c core.autocrlf=false -c core.eol=lf checkout-index -z --stdin --prefix="$staged/" \
     <"$staged/.files" || exit 1
-  if ! (cd "$staged" && "$oxfmt" --check -c "$root/.oxfmtrc.json" src); then
+  if ! (cd "$staged" && "$oxfmt" --check -c "$root/.oxfmtrc.json" .); then
     echo 'pre-commit: these staged files are not formatted. Run `npm run format`, stage the result, and commit again.' >&2
     status=1
   fi

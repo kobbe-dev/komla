@@ -518,14 +518,11 @@ describe('xterm file links', () => {
     'eta /2.5s',
     'aspect 1.5:1',
     '96k/1.0M:3',
-  ])(
-    'does not link a number as a file name: %s',
-    (line) => {
-      const { terminal } = terminalFromLines([new MockLine(line)]);
+  ])('does not link a number as a file name: %s', (line) => {
+    const { terminal } = terminalFromLines([new MockLine(line)]);
 
-      expect(computeWrappedFileLinks(terminal, 0, vi.fn())).toEqual([]);
-    }
-  );
+    expect(computeWrappedFileLinks(terminal, 0, vi.fn())).toEqual([]);
+  });
 
   it.each([
     'releases/1.0.0.tgz',
@@ -544,16 +541,11 @@ describe('xterm file links', () => {
     'archive/backup.7z',
     'man/man1/ls.1',
     'src/main.ts:12',
-  ])(
-    'still links a file named with numbers: %s',
-    (path) => {
-      const { terminal } = terminalFromLines([new MockLine(path)]);
+  ])('still links a file named with numbers: %s', (path) => {
+    const { terminal } = terminalFromLines([new MockLine(path)]);
 
-      expect(computeWrappedFileLinks(terminal, 0, vi.fn()).map((link) => link.text)).toEqual([
-        path,
-      ]);
-    }
-  );
+    expect(computeWrappedFileLinks(terminal, 0, vi.fn()).map((link) => link.text)).toEqual([path]);
+  });
 
   it('still links bare filenames with a line number', () => {
     const { terminal } = terminalFromLines([new MockLine('at package.json:12')]);

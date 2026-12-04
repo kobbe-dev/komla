@@ -8,12 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionEditorDialog } from '../../../../src/renderer/components/actions/ActionEditorDialog';
 import { useSshHostsStore } from '../../../../src/renderer/stores/ssh-hosts.store';
 
-import type {
-  Action,
-  AgentPreset,
-  CommandShell,
-  Project,
-} from '../../../../src/shared/types';
+import type { Action, AgentPreset, CommandShell, Project } from '../../../../src/shared/types';
 
 const commandShell = vi.hoisted(() => ({
   current: { kind: 'posix', name: 'zsh' } as CommandShell | undefined,
@@ -65,7 +60,9 @@ describe('ActionEditorDialog', () => {
 
   it('says which shell runs a Terminal Command, and what Windows PowerShell lacks', () => {
     commandShell.current = { kind: 'windows-powershell', name: 'Windows PowerShell 5.1' };
-    renderEditor({ action: { id: 'a1', title: 'Copy env', content: 'cp -n a b', type: 'command' } });
+    renderEditor({
+      action: { id: 'a1', title: 'Copy env', content: 'cp -n a b', type: 'command' },
+    });
 
     expect(
       screen.getByText(
@@ -82,11 +79,13 @@ describe('ActionEditorDialog', () => {
     renderEditor({ action: { id: 'a1', title: 'Test', content: 'npm test', type: 'command' } });
 
     expect(
-      screen.getByText("Runs in zsh on this computer, and in the SSH host's shell in SSH workspaces.")
+      screen.getByText(
+        "Runs in zsh on this computer, and in the SSH host's shell in SSH workspaces."
+      )
     ).toBeInTheDocument();
   });
 
-  it('names only this computer\'s shell for a command set to run in the Local copy', () => {
+  it("names only this computer's shell for a command set to run in the Local copy", () => {
     useSshHostsStore.setState({
       hosts: [{ id: 'ssh-dev', name: 'Devbox', hostname: 'dev.example.com' }],
       hasLoaded: true,

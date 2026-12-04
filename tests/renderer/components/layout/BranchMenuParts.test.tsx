@@ -68,7 +68,7 @@ describe('BranchFilterInput', () => {
     expect(develop).toHaveFocus();
   });
 
-  it("keeps the key it moves into the filter from the item, whose own move would follow", () => {
+  it('keeps the key it moves into the filter from the item, whose own move would follow', () => {
     const onItemKeyDown = vi.fn();
     render(<Menu onItemKeyDown={onItemKeyDown} />);
     const main = screen.getByRole('menuitem', { name: 'main' });

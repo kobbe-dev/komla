@@ -61,18 +61,21 @@ describe('user config files', () => {
   });
 
   // Creating symlinks on Windows needs elevated privileges.
-  it.skipIf(process.platform === 'win32')('writes through symlinks and keeps file permissions', () => {
-    const target = join(dir, 'real.json');
-    const link = join(dir, 'link.json');
-    writeFileSync(target, '{}', { mode: 0o600 });
-    symlinkSync(target, link);
+  it.skipIf(process.platform === 'win32')(
+    'writes through symlinks and keeps file permissions',
+    () => {
+      const target = join(dir, 'real.json');
+      const link = join(dir, 'link.json');
+      writeFileSync(target, '{}', { mode: 0o600 });
+      symlinkSync(target, link);
 
-    writeUserConfigFile(link, '{"a":1}');
+      writeUserConfigFile(link, '{"a":1}');
 
-    expect(readFileSync(target, 'utf-8')).toBe('{"a":1}');
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(statSync(target).mode & 0o777).toBe(0o600);
-  });
+      expect(readFileSync(target, 'utf-8')).toBe('{"a":1}');
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+    }
+  );
 
   it.skipIf(process.platform === 'win32')('creates the target of a dangling symlink', () => {
     const target = join(dir, 'missing.json');

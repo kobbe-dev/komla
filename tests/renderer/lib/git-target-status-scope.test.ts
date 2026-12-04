@@ -43,8 +43,9 @@ describe('getGitTargetStatusScope', () => {
   });
 
   it('gives no scope to a directory workspace, a scratch SSH one or one without a project', () => {
-    expect(getGitTargetStatusScope(createWorkspace({ isWorktree: false, projectId: 'p' }), 'main'))
-      .toBeUndefined();
+    expect(
+      getGitTargetStatusScope(createWorkspace({ isWorktree: false, projectId: 'p' }), 'main')
+    ).toBeUndefined();
     expect(getGitTargetStatusScope(createWorkspace({ projectId: null }), 'main')).toBeUndefined();
     expect(
       getGitTargetStatusScope(

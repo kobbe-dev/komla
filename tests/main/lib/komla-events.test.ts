@@ -36,7 +36,12 @@ describe('Komla events', () => {
     publishHookEvent({ event: 'agent.done', workspaceId: 'ws-1' });
     stopListening();
     expect(seen).toEqual([
-      { type: 'agent.needs-input', workspaceId: 'ws-1', agent: 'claude-code', message: 'May I run rm?' },
+      {
+        type: 'agent.needs-input',
+        workspaceId: 'ws-1',
+        agent: 'claude-code',
+        message: 'May I run rm?',
+      },
     ]);
     expect(pageEvent(seen[0])).toEqual({
       type: 'agent.needs-input',

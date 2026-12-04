@@ -30,10 +30,8 @@ export function checksFor(files, workspaces) {
   const code = files.filter((file) => !isProse(file));
   const touches = (prefix) => code.some((file) => file.startsWith(prefix));
 
-  if (touches('src/')) {
-    add('npm run format:check');
-    add('npm run lint');
-  }
+  if (touches('src/') || touches('tests/')) add('npm run format:check');
+  if (touches('src/')) add('npm run lint');
   if (touches('native/')) {
     add('npm run format:native:check');
     add('npm run lint:native');

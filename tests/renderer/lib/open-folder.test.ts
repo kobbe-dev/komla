@@ -177,7 +177,12 @@ describe('openFolder', () => {
     mockPicker('/notes', { project: project({ id: 'dir', kind: 'directory' }) });
     useWorkspacesStore.setState({
       workspaces: [
-        workspaceFixture({ id: 'used-last', projectId: 'dir', windowId: 'there', lastActivityAt: 9 }),
+        workspaceFixture({
+          id: 'used-last',
+          projectId: 'dir',
+          windowId: 'there',
+          lastActivityAt: 9,
+        }),
         workspaceFixture({ id: 'older', projectId: 'dir', windowId: 'here', lastActivityAt: 2 }),
         workspaceFixture({ id: 'newer', projectId: 'dir', windowId: 'here', lastActivityAt: 5 }),
       ],

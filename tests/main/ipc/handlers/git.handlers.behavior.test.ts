@@ -231,10 +231,7 @@ describe('git IPC behavior', () => {
     await expect(
       ipcMain._invoke('workspace:delete-path', 'ws-ssh', 'src/generated')
     ).resolves.toBeUndefined();
-    expect(mockWorkspaceFileService.deletePath).toHaveBeenCalledWith(
-      'ws-ssh',
-      'src/generated'
-    );
+    expect(mockWorkspaceFileService.deletePath).toHaveBeenCalledWith('ws-ssh', 'src/generated');
   });
 
   it.each([

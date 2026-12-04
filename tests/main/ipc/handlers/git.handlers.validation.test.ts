@@ -245,11 +245,7 @@ describe('git IPC validation', () => {
     await expect(
       ipcMain._invoke('workspace:delete-path', 'ws-ssh', 'C:\\report')
     ).resolves.toBeUndefined();
-    expect(mockWorkspaceFileService.deletePath).toHaveBeenNthCalledWith(
-      1,
-      'ws-ssh',
-      '..\\report'
-    );
+    expect(mockWorkspaceFileService.deletePath).toHaveBeenNthCalledWith(1, 'ws-ssh', '..\\report');
     expect(mockWorkspaceFileService.deletePath).toHaveBeenNthCalledWith(2, 'ws-ssh', 'C:\\report');
   });
 
@@ -320,7 +316,11 @@ describe('git IPC validation', () => {
     await expect(
       ipcMain._invoke('workspace:write-file', 'ws-ssh', ' report ', 'content')
     ).resolves.toBeUndefined();
-    expect(mockWorkspaceFileService.writeFile).toHaveBeenCalledWith('ws-ssh', ' report ', 'content');
+    expect(mockWorkspaceFileService.writeFile).toHaveBeenCalledWith(
+      'ws-ssh',
+      ' report ',
+      'content'
+    );
   });
 
   it('rejects invalid workspace import execution locations', async () => {
@@ -535,9 +535,9 @@ describe('git IPC validation', () => {
     registerGitHandlers();
     mockPullRequestStatusService.get.mockResolvedValue({ kind: 'none' });
 
-    await expect(
-      ipcMain._invoke('workspace:get-pull-request-status', 42)
-    ).rejects.toMatchObject({ code: 'IPC_VALIDATION_ERROR' });
+    await expect(ipcMain._invoke('workspace:get-pull-request-status', 42)).rejects.toMatchObject({
+      code: 'IPC_VALIDATION_ERROR',
+    });
     expect(mockPullRequestStatusService.get).not.toHaveBeenCalled();
     await expect(ipcMain._invoke('workspace:get-pull-request-status', 'ws-1')).resolves.toEqual({
       kind: 'none',

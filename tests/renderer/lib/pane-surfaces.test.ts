@@ -630,8 +630,18 @@ describe('saved layouts', () => {
         ],
         savedLayout: {
           tabs: [
-            split('vertical', [70, 30], leaf({ kind: 'agent' }), leaf(browserPane('https://a.test/', 'https://b.test/'))),
-            split('horizontal', [40, 60], leaf({ kind: 'setup-step', stepId: 'dev' }), leaf({ kind: 'note', name: 'plan.md' })),
+            split(
+              'vertical',
+              [70, 30],
+              leaf({ kind: 'agent' }),
+              leaf(browserPane('https://a.test/', 'https://b.test/'))
+            ),
+            split(
+              'horizontal',
+              [40, 60],
+              leaf({ kind: 'setup-step', stepId: 'dev' }),
+              leaf({ kind: 'note', name: 'plan.md' })
+            ),
           ],
           activeTab: 1,
         },
@@ -670,7 +680,12 @@ describe('saved layouts', () => {
         ],
         savedLayout: {
           tabs: [
-            split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf({ kind: 'setup-step', stepId: 'gone' })),
+            split(
+              'vertical',
+              [50, 50],
+              leaf({ kind: 'agent' }),
+              leaf({ kind: 'setup-step', stepId: 'gone' })
+            ),
             leaf(browserPane('https://a.test/')),
           ],
         },
@@ -759,11 +774,18 @@ describe('saved layouts', () => {
     expect(updateWorkspace).toHaveBeenLastCalledWith(WS, {
       savedLayout: {
         tabs: [
-          split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf({
-            kind: 'browser',
-            browserTabs: [{ id: expect.not.stringContaining('surface:'), url: 'https://a.test/' }],
-            activeBrowserTabId: expect.not.stringContaining('surface:'),
-          })),
+          split(
+            'vertical',
+            [50, 50],
+            leaf({ kind: 'agent' }),
+            leaf({
+              kind: 'browser',
+              browserTabs: [
+                { id: expect.not.stringContaining('surface:'), url: 'https://a.test/' },
+              ],
+              activeBrowserTabId: expect.not.stringContaining('surface:'),
+            })
+          ),
           leaf({ kind: 'setup-step', stepId: 'dev' }),
         ],
         activeTab: 0,
@@ -810,9 +832,15 @@ describe('saved layouts', () => {
     updatePaneBrowserTabs(id, (tabs) => addBrowserTab(tabs, `https://a.test/${'x'.repeat(2048)}`));
     vi.runAllTimers();
 
-    const [[, { savedLayout }]] = updateWorkspace.mock.calls as [[string, { savedLayout: WorkspaceSavedLayout }]];
+    const [[, { savedLayout }]] = updateWorkspace.mock.calls as [
+      [string, { savedLayout: WorkspaceSavedLayout }],
+    ];
     expect(savedLayout.tabs[1]).toMatchObject(
-      leaf(expect.objectContaining({ browserTabs: [expect.objectContaining({ url: 'https://a.test/' })] }))
+      leaf(
+        expect.objectContaining({
+          browserTabs: [expect.objectContaining({ url: 'https://a.test/' })],
+        })
+      )
     );
   });
 
@@ -832,8 +860,16 @@ describe('saved layouts', () => {
       savedLayout: {
         tabs: [
           leaf({ kind: 'agent' }),
-          leaf(expect.objectContaining({ browserTabs: [expect.objectContaining({ url: 'https://b.test/' })] })),
-          leaf(expect.objectContaining({ browserTabs: [expect.objectContaining({ url: 'https://a.test/' })] })),
+          leaf(
+            expect.objectContaining({
+              browserTabs: [expect.objectContaining({ url: 'https://b.test/' })],
+            })
+          ),
+          leaf(
+            expect.objectContaining({
+              browserTabs: [expect.objectContaining({ url: 'https://a.test/' })],
+            })
+          ),
         ],
         activeTab: 1,
       },
@@ -886,7 +922,11 @@ describe('saved layouts', () => {
     updatePaneBrowserTabs(id, (tabs) => addBrowserTab(tabs, 'https://typed.test/'));
 
     useLayoutStore.getState().clearWorkspaceLayout(WS);
-    const restarted = { ...useWorkspacesStore.getState().workspaces[0], terminals: [createTerminal({ id: 'term-2' })], primaryTerminalId: 'term-2' };
+    const restarted = {
+      ...useWorkspacesStore.getState().workspaces[0],
+      terminals: [createTerminal({ id: 'term-2' })],
+      primaryTerminalId: 'term-2',
+    };
     start(restarted);
 
     const browser = surfaceIdOf('browser', WS);
@@ -942,7 +982,12 @@ describe('saved layouts', () => {
         terminals: [createTerminal({ id: 'agent' })],
         savedLayout: {
           tabs: [
-            split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf({ kind: 'note', name: 'kept.md' })),
+            split(
+              'vertical',
+              [50, 50],
+              leaf({ kind: 'agent' }),
+              leaf({ kind: 'note', name: 'kept.md' })
+            ),
             leaf({ kind: 'note', name: 'trashed.md' }),
           ],
         },
@@ -1005,7 +1050,14 @@ describe('saved layouts', () => {
       id: 'ws-2',
       terminals: [createTerminal({ id: 'term-9' })],
       savedLayout: {
-        tabs: [split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf(browserPane('http://localhost:4321/')))],
+        tabs: [
+          split(
+            'vertical',
+            [50, 50],
+            leaf({ kind: 'agent' }),
+            leaf(browserPane('http://localhost:4321/'))
+          ),
+        ],
       },
     });
     useWorkspacesStore.setState({ workspaces: [workspace] });
@@ -1042,7 +1094,14 @@ describe('saved layouts', () => {
           id: 'ws-2',
           terminals: [createTerminal({ id: 'term-9' })],
           savedLayout: {
-            tabs: [split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf(browserPane('https://a.test/')))],
+            tabs: [
+              split(
+                'vertical',
+                [50, 50],
+                leaf({ kind: 'agent' }),
+                leaf(browserPane('https://a.test/'))
+              ),
+            ],
           },
         }),
       ],
@@ -1148,7 +1207,12 @@ describe('saved layouts', () => {
           terminals: [],
           savedLayout: {
             tabs: [
-              split('vertical', [50, 50], leaf({ kind: 'agent' }), leaf(browserPane('https://a.test/'))),
+              split(
+                'vertical',
+                [50, 50],
+                leaf({ kind: 'agent' }),
+                leaf(browserPane('https://a.test/'))
+              ),
               leaf(browserPane('https://c.test/')),
             ],
           },
@@ -1908,5 +1972,4 @@ describe('addSetupPaneSurfaces notes', () => {
     expect(leafIds('term-1')).toEqual(['term-1', 'surface:note:n']);
     expect(useToastStore.getState().toasts).toEqual([]);
   });
-
 });

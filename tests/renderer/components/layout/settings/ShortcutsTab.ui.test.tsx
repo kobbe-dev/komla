@@ -189,7 +189,9 @@ describe('ShortcutsTab', () => {
     it('records the key pressed with Option, not the character it types', () => {
       renderTab();
 
-      fireEvent.click(screen.getByRole('button', { name: new RegExp(`Change shortcut for ${label}`) }));
+      fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(`Change shortcut for ${label}`) })
+      );
       expect(screen.getByText('Press keys...')).toBeInTheDocument();
       fireEvent.keyDown(document, { key: '˚', code: 'KeyK', metaKey: true, altKey: true });
 

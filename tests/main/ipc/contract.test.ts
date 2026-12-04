@@ -81,7 +81,11 @@ describe('IPC contract', () => {
   it('gives every channel a caller in the preload', () => {
     const preload = readFileSync(join(SRC_DIR, 'preload/index.ts'), 'utf8');
     const called = new Set(
-      channelsPassedTo(preload, ['ipcRenderer\\.invoke', 'ipcRenderer\\.send', 'ipcRenderer\\.sendSync'])
+      channelsPassedTo(preload, [
+        'ipcRenderer\\.invoke',
+        'ipcRenderer\\.send',
+        'ipcRenderer\\.sendSync',
+      ])
     );
 
     expect(contractChannels('invoke', 'send', 'sync').filter((c) => !called.has(c))).toEqual([]);

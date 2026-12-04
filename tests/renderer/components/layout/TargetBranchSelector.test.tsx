@@ -106,7 +106,9 @@ vi.mock('../../../../src/renderer/stores/git-status.store', () => ({
     }),
 }));
 const projectSync = vi.hoisted(() => ({
-  status: undefined as { aheadRemote: number; behindRemote: number; hasRemote: boolean } | undefined,
+  status: undefined as
+    | { aheadRemote: number; behindRemote: number; hasRemote: boolean }
+    | undefined,
 }));
 vi.mock('../../../../src/renderer/stores/project-sync-status.store', () => ({
   useProjectSyncStatusStore: (selector: (state: Record<string, unknown>) => unknown) =>
@@ -369,7 +371,7 @@ describe('TargetBranchSelector', () => {
     expect(addToast).toHaveBeenCalledWith('Published main to origin', 'success');
   });
 
-  it("leaves publishing to Publish repo when origin has neither the branch nor its target", async () => {
+  it('leaves publishing to Publish repo when origin has neither the branch nor its target', async () => {
     gitStatus.overrides = { hasRemote: false, targetBranchHasRemote: false };
     await openMenu();
 

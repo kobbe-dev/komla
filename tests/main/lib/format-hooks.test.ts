@@ -151,9 +151,21 @@ describe('pre-commit hook', () => {
     expect(runPreCommit().status).toBe(0);
   });
 
-  it('ignores files outside src/ and types the formatter does not check', () => {
+  it('rejects a staged tests/ file that is not formatted', () => {
     linkOxfmt();
-    write('tests/a.ts', UNFORMATTED);
+    write('tests/a.test.ts', UNFORMATTED);
+    git('add', 'tests/a.test.ts');
+
+    const { status, output } = runPreCommit();
+
+    expect(status).toBe(1);
+    expect(output).toContain('tests/a.test.ts');
+  });
+
+  it('ignores other folders and types the formatter does not check', () => {
+    linkOxfmt();
+    write('e2e/a.ts', UNFORMATTED);
+    write('tests/fixture.json', '{"not":   "formatted"}\n');
     write('src/notes.md', 'not   formatted\n');
     git('add', '.');
 

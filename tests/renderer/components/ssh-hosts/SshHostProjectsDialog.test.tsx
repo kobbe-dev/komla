@@ -56,13 +56,14 @@ describe('SshHostProjectsDialog', () => {
     vi.clearAllMocks();
     (window as unknown as { api: unknown }).api = {
       listSshHostProjects: vi.fn().mockResolvedValue(PROJECTS),
-      importSshHostProjects: vi.fn(async (_hostId: string, imports: Array<{ manifestId: string }>) =>
-        imports.map(({ manifestId }) => ({
-          manifestId,
-          ok: true,
-          projectId: manifestId === API ? 'project-api' : 'project-web',
-          added: manifestId !== API,
-        }))
+      importSshHostProjects: vi.fn(
+        async (_hostId: string, imports: Array<{ manifestId: string }>) =>
+          imports.map(({ manifestId }) => ({
+            manifestId,
+            ok: true,
+            projectId: manifestId === API ? 'project-api' : 'project-web',
+            added: manifestId !== API,
+          }))
       ),
     };
   });

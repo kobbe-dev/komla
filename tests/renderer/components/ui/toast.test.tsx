@@ -310,23 +310,23 @@ describe('ToastContainer next to a native browser preview', () => {
       configurable: true,
       value: 1200,
     });
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: HTMLElement) {
-        const box = this.dataset.nativeView
-          ? previewRect
-          : this.classList.contains('left-4')
-            ? leftStackBox
-            : this.classList.contains('right-4')
-              ? { left: 900, right: 1184, top: 740, bottom: 784 }
-              : { left: 0, right: 0, top: 0, bottom: 0 };
-        return DOMRect.fromRect({
-          x: box.left,
-          y: box.top,
-          width: box.right - box.left,
-          height: box.bottom - box.top,
-        });
-      }
-    );
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const box = this.dataset.nativeView
+        ? previewRect
+        : this.classList.contains('left-4')
+          ? leftStackBox
+          : this.classList.contains('right-4')
+            ? { left: 900, right: 1184, top: 740, bottom: 784 }
+            : { left: 0, right: 0, top: 0, bottom: 0 };
+      return DOMRect.fromRect({
+        x: box.left,
+        y: box.top,
+        width: box.right - box.left,
+        height: box.bottom - box.top,
+      });
+    });
     leftStackBox = { left: 16, right: 300, top: 740, bottom: 784 };
     document.body.appendChild(previewHost);
     act(() => {
@@ -535,12 +535,10 @@ describe('ToastContainer next to a native browser preview', () => {
     const onClick = vi.fn();
     const onLater = vi.fn();
     act(() => {
-      useToastStore
-        .getState()
-        .addToast('Update ready', 'info', {
-          action: { label: 'Restart', onClick },
-          secondaryAction: { label: 'Later', onClick: onLater },
-        });
+      useToastStore.getState().addToast('Update ready', 'info', {
+        action: { label: 'Restart', onClick },
+        secondaryAction: { label: 'Later', onClick: onLater },
+      });
     });
     render(<ToastContainer />);
     const onOverlayEvent = vi.mocked(window.api.onToastOverlayEvent).mock.calls[0][0];

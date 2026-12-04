@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutCommitGraph } from '../../../../src/renderer/components/commit-graph/commit-graph-layout';
 
-import type {
-  CommitGraphCommit,
-  CommitGraphRef,
-} from '../../../../src/shared/types/commit-graph';
+import type { CommitGraphCommit, CommitGraphRef } from '../../../../src/shared/types/commit-graph';
 
 function commit(hash: string, parentHashes: string[], refs: CommitGraphRef[] = []) {
   return {

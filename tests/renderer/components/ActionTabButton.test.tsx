@@ -333,7 +333,9 @@ describe('ActionTabButton', () => {
 
     beforeEach(() => {
       const isLabelHidden = () =>
-        document.querySelector('[data-action-label]')?.parentElement?.classList.contains('sr-only') ?? false;
+        document
+          .querySelector('[data-action-label]')
+          ?.parentElement?.classList.contains('sr-only') ?? false;
       const isSetupLabelHidden = () =>
         document.querySelector('[data-activity-label]')?.classList.contains('sr-only') ?? false;
       const setupWidth = () => (setupShown ? (isSetupLabelHidden() ? 14 : 40) : 0);

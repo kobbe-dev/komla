@@ -274,7 +274,11 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-1');
     state.addTab('ws-1', 'term-9');
     const term9Pane = getAllLeaves(useLayoutStore.getState().layoutsByTab['ws-1']['term-9'])[0];
-    state.splitPane('vertical', 'term-2', { workspaceId: 'ws-1', tabId: 'term-9', paneId: term9Pane.id });
+    state.splitPane('vertical', 'term-2', {
+      workspaceId: 'ws-1',
+      tabId: 'term-9',
+      paneId: term9Pane.id,
+    });
 
     const before = useLayoutStore.getState();
     const targetPane = getAllLeaves(before.layoutsByTab['ws-1']['term-1'])[0];
@@ -482,7 +486,9 @@ describe('layout.store', () => {
       const paneId = state.getFocusedPaneId();
       return {
         tab: state.getActiveTabId(),
-        terminal: layout ? getAllLeaves(layout).find((l) => l.id === paneId)?.terminalId : undefined,
+        terminal: layout
+          ? getAllLeaves(layout).find((l) => l.id === paneId)?.terminalId
+          : undefined,
       };
     }
 

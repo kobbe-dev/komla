@@ -245,7 +245,9 @@ describe.runIf(process.platform === 'linux' && hasCommand('ss') && hasCommand('c
       await new Promise<void>((resolve, reject) => {
         shell!.stdout!.once('data', () => resolve());
         shell!.once('error', reject);
-        shell!.once('exit', (code) => reject(new Error(`exited with ${code} before naming itself`)));
+        shell!.once('exit', (code) =>
+          reject(new Error(`exited with ${code} before naming itself`))
+        );
       });
 
       const snapshot = await collectRemoteListeningPorts(runInShell);

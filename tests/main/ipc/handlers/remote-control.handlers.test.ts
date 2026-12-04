@@ -878,9 +878,7 @@ describe('registerRemoteControlHandlers', () => {
       });
       mockServeStatus(route(443, 'http://localhost:3000'));
 
-      await expect(getStatus()).resolves.toEqual(
-        expect.objectContaining({ httpsPortTaken: true })
-      );
+      await expect(getStatus()).resolves.toEqual(expect.objectContaining({ httpsPortTaken: true }));
       const { registerRemoteControlHandlers, ipcMain } = await setup();
       registerRemoteControlHandlers();
       await expect(

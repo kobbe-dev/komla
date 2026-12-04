@@ -52,9 +52,9 @@ describe('toGitBranchQuickStatus', () => {
       targetBranchBehindRemote: 0,
     };
 
-    expect(toGitBranchQuickStatus({ ...branch, defaultBranch: 'trunk' }, 'main').defaultBranch).toBe(
-      'trunk'
-    );
+    expect(
+      toGitBranchQuickStatus({ ...branch, defaultBranch: 'trunk' }, 'main').defaultBranch
+    ).toBe('trunk');
     expect(toGitBranchQuickStatus(branch).defaultBranch).toBe('release');
   });
 

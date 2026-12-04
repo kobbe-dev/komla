@@ -236,11 +236,7 @@ describe('DiffPane', () => {
 
   it('keeps the binary placeholder when working-tree media previews are disabled', () => {
     render(
-      <DiffPane
-        {...baseProps}
-        allowWorkingTreeMediaPreview={false}
-        fileContent={binaryDiff()}
-      />
+      <DiffPane {...baseProps} allowWorkingTreeMediaPreview={false} fileContent={binaryDiff()} />
     );
 
     expect(screen.getByText('Binary file changed')).toBeInTheDocument();
@@ -294,7 +290,7 @@ describe('DiffPane', () => {
     expect(diffEditorProps.options.at(-1)).not.toBe(first);
   });
 
-  it('never shares a diff\'s models with another pane after showing a binary file', async () => {
+  it("never shares a diff's models with another pane after showing a binary file", async () => {
     diffEditorProps.mountEditors = true;
     try {
       const props = { ...baseProps, selectedFile: 'demo.ts' };

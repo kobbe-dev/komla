@@ -236,7 +236,9 @@ describe('SettingsApprovalDialog', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Allow this message?' })).toBeInTheDocument();
-    expect(screen.getByText('An agent wants to type this into Codex and press Enter.')).toBeVisible();
+    expect(
+      screen.getByText('An agent wants to type this into Codex and press Enter.')
+    ).toBeVisible();
     expect(screen.getByText(/This message answers it/)).toBeVisible();
     expect(screen.getByText('yes')).toBeVisible();
     expect(screen.getByText('Send', { selector: 'span' })).toBeVisible();
@@ -430,7 +432,9 @@ describe('SettingsApprovalDialog', () => {
       })
     );
 
-    expect(screen.queryByRole('button', { name: /Show (terminal|workspace)/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Show (terminal|workspace)/ })
+    ).not.toBeInTheDocument();
   });
 
   it('names who is waiting in the card to screen readers too', async () => {
@@ -456,7 +460,9 @@ describe('SettingsApprovalDialog', () => {
 
     const waiting = screen.getByRole('region', { name: 'Settings changes waiting' });
     expect(
-      within(waiting).getByRole('button', { name: /Show terminal.*Fix login redirect.*Claude Code/ })
+      within(waiting).getByRole('button', {
+        name: /Show terminal.*Fix login redirect.*Claude Code/,
+      })
     ).toBeInTheDocument();
   });
 
@@ -558,7 +564,12 @@ describe('SettingsApprovalDialog', () => {
     render(<SettingsApprovalDialog />);
     act(() => {
       onRequested?.({ ...appearancePrompt, id: 'approval-17', preview: undefined });
-      onRequested?.({ ...appearancePrompt, id: 'approval-18', target: 'Agents', preview: undefined });
+      onRequested?.({
+        ...appearancePrompt,
+        id: 'approval-18',
+        target: 'Agents',
+        preview: undefined,
+      });
     });
     screen.getByRole('button', { name: 'Apply changes' }).focus();
 

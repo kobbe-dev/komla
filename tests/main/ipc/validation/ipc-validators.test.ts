@@ -110,11 +110,9 @@ describe('IPC registration from the contract', () => {
 
       expect(logger.warn).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledOnce();
-      expect(errorReporting.report).toHaveBeenCalledExactlyOnceWith(
-        failure,
-        'uncaughtException',
-        { channel: 'test:send' }
-      );
+      expect(errorReporting.report).toHaveBeenCalledExactlyOnceWith(failure, 'uncaughtException', {
+        channel: 'test:send',
+      });
     });
 
     it('reports a schema that throws, rather than blaming the payload', () => {
@@ -207,11 +205,9 @@ describe('IPC registration from the contract', () => {
       expect(() => registeredListener()(event, 'hi')).not.toThrow();
 
       expect(event.returnValue).toBe(true);
-      expect(errorReporting.report).toHaveBeenCalledExactlyOnceWith(
-        failure,
-        'uncaughtException',
-        { channel: 'test:sync' }
-      );
+      expect(errorReporting.report).toHaveBeenCalledExactlyOnceWith(failure, 'uncaughtException', {
+        channel: 'test:sync',
+      });
     });
   });
 });

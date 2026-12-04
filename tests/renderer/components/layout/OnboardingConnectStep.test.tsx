@@ -231,9 +231,7 @@ describe('OnboardingConnectStep', () => {
 
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: 'What changes?' })).toBeNull();
-    expect(
-      screen.getByText(/install the Komla skill from Tips later/)
-    ).toBeVisible();
+    expect(screen.getByText(/install the Komla skill from Tips later/)).toBeVisible();
   });
 
   it('shows what turning hooks on changes on the agent’s row', () => {

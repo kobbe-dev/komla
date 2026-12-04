@@ -23,12 +23,10 @@ describe('toast.store', () => {
   });
 
   it('keeps an informational progress toast until it is explicitly removed', () => {
-    const id = useToastStore
-      .getState()
-      .addToast('Deleting remote workspace...', 'info', {
-        dismissOnTimeout: false,
-        progress: true,
-      });
+    const id = useToastStore.getState().addToast('Deleting remote workspace...', 'info', {
+      dismissOnTimeout: false,
+      progress: true,
+    });
 
     vi.advanceTimersByTime(60_000);
     expect(useToastStore.getState().toasts).toEqual([

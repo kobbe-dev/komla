@@ -89,12 +89,13 @@ describe('Codex MCP config mutation', () => {
         "'''",
       ].join('\n');
 
-    const updated = mutate(config, null);
+      const updated = mutate(config, null);
 
-    expect(updated).toContain(multilineValue);
-    expect(updated).toContain('[projects."/worktree"]');
-    expect(updated).not.toContain('http://localhost:11111/api/v1/mcp');
-  });
+      expect(updated).toContain(multilineValue);
+      expect(updated).toContain('[projects."/worktree"]');
+      expect(updated).not.toContain('http://localhost:11111/api/v1/mcp');
+    }
+  );
 
   it.each([['host mutator', setCodexMcpServer]])(
     'recognizes table boundaries containing a quoted closing bracket (%s)',
@@ -108,11 +109,12 @@ describe('Codex MCP config mutation', () => {
         '',
       ].join('\n');
 
-    const updated = mutate(config, null);
+      const updated = mutate(config, null);
 
-    expect(updated).toContain('[projects."repo]name"]');
-    expect(updated).toContain('trust_level = "trusted"');
-  });
+      expect(updated).toContain('[projects."repo]name"]');
+      expect(updated).toContain('trust_level = "trusted"');
+    }
+  );
 
   it.each([['host mutator', setCodexMcpServer]])(
     'preserves consecutive blank lines inside multiline strings (%s)',
@@ -133,10 +135,11 @@ describe('Codex MCP config mutation', () => {
         '',
       ].join('\n');
 
-    const updated = mutate(config, 'http://localhost:22222/api/v1/mcp');
+      const updated = mutate(config, 'http://localhost:22222/api/v1/mcp');
 
-    expect(updated).toContain(instructions);
-  });
+      expect(updated).toContain(instructions);
+    }
+  );
 
   it.each([['host mutator', setCodexMcpServer]])(
     'recognizes escaped basic quoted Komla table keys (%s)',
@@ -150,11 +153,12 @@ describe('Codex MCP config mutation', () => {
         '',
       ].join('\n');
 
-    const updated = mutate(config, 'http://localhost:22222/api/v1/mcp');
+      const updated = mutate(config, 'http://localhost:22222/api/v1/mcp');
 
-    expect(updated).not.toContain('["mcp_\\u0073ervers"."ko\\u006dla"]');
-    expect(updated).not.toContain('11111');
-    expect(updated.match(/\[mcp_servers\.komla\]/g)).toHaveLength(1);
-    expect(updated).toContain('[tui]\nstatus_line = ["model-name"]');
-  });
+      expect(updated).not.toContain('["mcp_\\u0073ervers"."ko\\u006dla"]');
+      expect(updated).not.toContain('11111');
+      expect(updated.match(/\[mcp_servers\.komla\]/g)).toHaveLength(1);
+      expect(updated).toContain('[tui]\nstatus_line = ["model-name"]');
+    }
+  );
 });

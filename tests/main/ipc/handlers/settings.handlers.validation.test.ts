@@ -39,9 +39,7 @@ describe('settings approval IPC validation', () => {
     registerSettingsHandlers();
     const handler = electronMock.ipcMain._getHandler('settings:approval-resolve');
 
-    await expect(
-      handler?.({ sender: { id: 42 } }, 'approval-1', 'apply')
-    ).resolves.toBe(true);
+    await expect(handler?.({ sender: { id: 42 } }, 'approval-1', 'apply')).resolves.toBe(true);
     expect(mockResolveSettingsApproval).toHaveBeenCalledWith('approval-1', 'apply', 42);
   });
 

@@ -91,12 +91,7 @@ describe('shouldNavigateAfterDeletion', () => {
     const currentViewer = () => ({ mode: 'browse' as FileViewerMode, workspaceId: 'workspace-a' });
 
     expect(
-      shouldNavigateAfterDeletion(
-        currentViewer,
-        'workspace-a',
-        'src/deleted.ts',
-        'src/deleted.ts'
-      )
+      shouldNavigateAfterDeletion(currentViewer, 'workspace-a', 'src/deleted.ts', 'src/deleted.ts')
     ).toBe(true);
     expect(
       shouldNavigateAfterDeletion(currentViewer, 'workspace-a', 'generated/output.ts', 'generated')
@@ -109,21 +104,16 @@ describe('shouldNavigateAfterDeletion', () => {
         'src/deleted.ts'
       )
     ).toBe(false);
-    expect(
-      shouldNavigateAfterDeletion(currentViewer, 'workspace-a', null, 'src/deleted.ts')
-    ).toBe(false);
+    expect(shouldNavigateAfterDeletion(currentViewer, 'workspace-a', null, 'src/deleted.ts')).toBe(
+      false
+    );
   });
 
   it('keeps the diff viewer open when a background browse editor was deleted', () => {
     const currentViewer = () => ({ mode: 'diff' as FileViewerMode, workspaceId: 'workspace-a' });
 
     expect(
-      shouldNavigateAfterDeletion(
-        currentViewer,
-        'workspace-a',
-        'src/deleted.ts',
-        'src/deleted.ts'
-      )
+      shouldNavigateAfterDeletion(currentViewer, 'workspace-a', 'src/deleted.ts', 'src/deleted.ts')
     ).toBe(false);
     expect(
       shouldNavigateAfterDeletion(currentViewer, 'workspace-a', 'generated/output.ts', 'generated')
@@ -136,12 +126,7 @@ describe('shouldNavigateAfterDeletion', () => {
     mode = 'diff';
 
     expect(
-      shouldNavigateAfterDeletion(
-        currentViewer,
-        'workspace-a',
-        'src/deleted.ts',
-        'src/deleted.ts'
-      )
+      shouldNavigateAfterDeletion(currentViewer, 'workspace-a', 'src/deleted.ts', 'src/deleted.ts')
     ).toBe(false);
   });
 

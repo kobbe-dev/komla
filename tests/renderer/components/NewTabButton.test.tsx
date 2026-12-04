@@ -58,8 +58,7 @@ vi.mock('../../../src/renderer/stores/agent-presets.store', () => ({
 }));
 
 vi.mock('../../../src/renderer/stores/actions.store', () => ({
-  useActionsStore: (selector: any) =>
-    selector({ actions: actionsState, loadActions }),
+  useActionsStore: (selector: any) => selector({ actions: actionsState, loadActions }),
 }));
 
 vi.mock('../../../src/renderer/lib/action-launch', () => ({

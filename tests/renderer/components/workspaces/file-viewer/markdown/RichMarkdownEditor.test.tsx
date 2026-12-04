@@ -378,7 +378,12 @@ describe('RichMarkdownEditor', () => {
     it('takes it to close the slash menu', async () => {
       const { dom, editor } = renderEditor();
       act(() => {
-        editor.chain().setTextSelection(endOfBlock(editor, 1)).splitBlock().insertContent('/').run();
+        editor
+          .chain()
+          .setTextSelection(endOfBlock(editor, 1))
+          .splitBlock()
+          .insertContent('/')
+          .run();
       });
       const menu = await screen.findByRole('listbox', { name: 'Insert block' });
 
@@ -390,7 +395,12 @@ describe('RichMarkdownEditor', () => {
     it('leaves a slash command nothing matches, and passes the key on', async () => {
       const { dom, editor } = renderEditor();
       act(() => {
-        editor.chain().setTextSelection(endOfBlock(editor, 1)).splitBlock().insertContent('/hzz').run();
+        editor
+          .chain()
+          .setTextSelection(endOfBlock(editor, 1))
+          .splitBlock()
+          .insertContent('/hzz')
+          .run();
       });
       expect(fireEvent.keyDown(dom, { key: 'Escape', keyCode: 27 })).toBe(true);
 
