@@ -77,7 +77,7 @@ export function createLocalExecution(
 
   const buildCommand: AttachedExecutionLocation['buildCommand'] = (
     rawCommand,
-    { commandKind = 'agent', setupStep = false } = {}
+    { commandKind = 'agent', setupStep = false, keepOutOfHistory = false } = {}
   ) => {
     // An agent's prompt keeps the workspace's values as typed; only commands get them quoted.
     const command = resolveLaunchVariables(
@@ -88,8 +88,9 @@ export function createLocalExecution(
     );
     if (commandKind === 'host-shell' && root.kind !== 'local-copy') return { command: null };
     // A Terminal Command the user launches stands in for one they'd type, so up arrow brings it
-    // back. An agent's launch command and a setup step aren't ones to run again by hand.
-    return commandKind === 'host' && command && !setupStep
+    // back. An agent's launch command, a setup step and a command an agent asked Komla to run
+    // aren't ones the user typed.
+    return commandKind === 'host' && command && !setupStep && !keepOutOfHistory
       ? { command, addToHistory: true }
       : { command };
   };

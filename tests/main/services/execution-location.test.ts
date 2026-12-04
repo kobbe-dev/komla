@@ -547,6 +547,12 @@ describe('execution locations', () => {
       });
     });
 
+    it("keeps a command the user didn't type out of the shell history", () => {
+      expect(
+        build('komla notify -- npm test', { commandKind: 'host', keepOutOfHistory: true })
+      ).toEqual({ command: 'komla notify -- npm test' });
+    });
+
     it('opens an empty shell for host-shell', () => {
       expect(build('npm test', { commandKind: 'host-shell' })).toEqual({ command: null });
     });

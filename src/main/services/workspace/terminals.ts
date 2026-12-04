@@ -165,7 +165,8 @@ export class WorkspaceTerminals {
     commandKind: CommandKind = 'agent',
     executionLocation: TerminalExecutionLocation = 'workspace',
     prepareBeforeLaunch?: () => Promise<void>,
-    setupStepId?: string
+    setupStepId?: string,
+    { keepOutOfHistory = false }: { keepOutOfHistory?: boolean } = {}
   ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) {
@@ -185,6 +186,7 @@ export class WorkspaceTerminals {
       commandKind,
       terminalId,
       setupStep: setupStepId !== undefined,
+      keepOutOfHistory,
     });
 
     // Auto-activate dormant workspaces when starting
@@ -461,7 +463,18 @@ export class WorkspaceTerminals {
         ].join(' ');
     const layoutHint =
       split === 'right' ? 'split-right' : split === 'below' ? 'split-bottom' : undefined;
-    return this.addTerminal(workspaceId, name, line, layoutHint, 'host');
+    // The agent ran it, not the user, so up arrow in their shells doesn't bring back the wrapper.
+    return this.addTerminal(
+      workspaceId,
+      name,
+      line,
+      layoutHint,
+      'host',
+      'workspace',
+      undefined,
+      undefined,
+      { keepOutOfHistory: true }
+    );
   }
 
   // Remove a terminal from a workspace

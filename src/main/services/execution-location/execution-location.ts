@@ -14,6 +14,8 @@ export interface LaunchCommandOptions {
   terminalId?: string;
   /** A Workspace Setup step, which runs on its own each time a workspace starts. */
   setupStep?: boolean;
+  /** A command the user didn't type, such as one an agent runs with `komla run`. */
+  keepOutOfHistory?: boolean;
 }
 
 export interface LaunchCommand {

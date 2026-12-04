@@ -9270,11 +9270,8 @@ describe('WorkspaceService', () => {
         );
 
         expect(terminal).toMatchObject({ name: 'npm run', layoutHint: 'split-bottom' });
-        expect(mockPtyService.spawn.mock.lastCall?.slice(0, 3)).toEqual([
-          terminal.id,
-          '/ws1',
-          line,
-        ]);
+        // The agent ran it, so the user's shell history doesn't get the wrapper.
+        expect(mockPtyService.spawn.mock.lastCall).toEqual([terminal.id, '/ws1', line]);
       }
     );
 

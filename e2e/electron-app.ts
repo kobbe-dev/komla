@@ -24,6 +24,15 @@ export function e2eSandboxDir(name: string): string {
 }
 
 export const SANDBOX_DIR = e2eSandboxDir('komla-e2e');
+/**
+ * Points the app's shells' history into the sandbox, so what a test types into a terminal stays
+ * out of the user's own. A startup file that sets HISTFILE itself still wins: many a .zshrc, and
+ * macOS's /etc/zshrc for zsh, unless ZDOTDIR points into the sandbox as the video fixtures do.
+ */
+export function sandboxShellHistory(dataDir: string): { HISTFILE: string } {
+  return { HISTFILE: path.join(dataDir, 'shell-history') };
+}
+
 export const ELECTRON_ENTRY = path.join(__dirname, '..', 'out', 'main', 'index.js');
 /** Launch arguments with an Electron profile of this checkout's own, which runs would otherwise
  *  share with every unpackaged Electron app on the machine. */
@@ -141,6 +150,7 @@ export async function launchElectronApp(
 ): Promise<ElectronApplication> {
   const merged: Record<string, string | undefined> = {
     ...process.env,
+    ...sandboxShellHistory(dataDir),
     ...env,
     KOMLA_DATA_DIR: dataDir,
     NODE_ENV: 'test',

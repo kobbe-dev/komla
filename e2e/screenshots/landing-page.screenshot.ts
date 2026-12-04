@@ -13,7 +13,7 @@ import {
 } from '@playwright/test';
 
 import { AGENT, AGENT_SUFFIX, buildPresetsJson } from '../agent-profiles';
-import { firstRendererWindow } from '../electron-app';
+import { firstRendererWindow, sandboxShellHistory } from '../electron-app';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX_DIR = '/tmp/komla-screenshots';
@@ -193,6 +193,7 @@ function launchApp() {
     args: [path.join(__dirname, '..', '..', 'out', 'main', 'index.js')],
     env: {
       ...cleanEnv,
+      ...sandboxShellHistory(SANDBOX_DIR),
       KOMLA_DATA_DIR: SANDBOX_DIR,
       KOMLA_API_URL: 'https://test.komla.dev',
       NODE_ENV: 'test',
