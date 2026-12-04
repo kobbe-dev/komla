@@ -2947,6 +2947,9 @@ async function startDirectCompanion(
     [
       'set -eu',
       `rm -f ${shellQuote(recordPath)}`,
+      // Every fixture's companion reads this one mailbox, so a hook an earlier test's companion
+      // left there would reach this test's.
+      `rm -rf ${shellQuote(inbox)}`,
       `mkdir -p ${shellQuote(inbox)}`,
       'tmux -L komla-v1 new-session -d -s komla-direct-keep || true',
       `python3 - <<'PY' >/tmp/companion-http-${suffix}.log 2>&1 &`,
