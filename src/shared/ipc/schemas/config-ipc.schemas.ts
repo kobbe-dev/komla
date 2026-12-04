@@ -80,6 +80,7 @@ export const sshHostSchema = z
       .optional(),
     forwardAgent: z.boolean().optional(),
     isolated: z.boolean().optional(),
+    launchesElsewhere: z.boolean().optional(),
     extraSshArgs: z.array(z.string()).optional(),
     portForwards: z
       .array(

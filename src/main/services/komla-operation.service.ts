@@ -7,6 +7,7 @@ import { createLogger } from '../lib/logger';
 import { agentPresetService } from './agent-preset.service';
 import { configService } from './config.service';
 import { gitService } from './git.service';
+import { approveHostLaunch } from './host-launch-approval';
 import { watchAgentTurnEnd } from './komla-operation/agent-turn-end';
 import {
   KomlaOperationError,
@@ -138,6 +139,7 @@ const productionDependencies: KomlaOperationDependencies = {
   createWorkspace: (params) => workspaceService.create(params),
   addAgentTab: (...args) => workspaceService.addAgentTab(...args),
   addCommandTerminal: (...args) => workspaceService.addCommandTerminal(...args),
+  addAgentCommandTab: (...args) => workspaceService.addAgentCommandTab(...args),
   updateWorkspace: (id, updates) => workspaceService.update(id, updates),
   linkWorkspaces: (originId, targetIds) => workspaceLinksService.link(originId, targetIds),
   unlinkWorkspace: (originId, targetId) => workspaceLinksService.unlink(originId, targetId),
@@ -221,6 +223,36 @@ const productionDependencies: KomlaOperationDependencies = {
   readTerminalText: (terminalId, history) => ptyService.readText(terminalId, history),
   submitToTerminal: (terminalId, text, bracketed) => ptyService.submit(terminalId, text, bracketed),
   approveTerminalSend,
+  approveHostLaunch,
+  allowHostLaunchesElsewhere: (hostId) => {
+    const host = sshHostService.get(hostId);
+    if (!host || host.launchesElsewhere) return;
+    // The user allowed this launch either way, so a setting that can't be saved doesn't stop it.
+    try {
+      sshHostService.save({ ...host, launchesElsewhere: true });
+    } catch (error) {
+      logger.warn('Could not save that an SSH host may start workspaces elsewhere', {
+        hostId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    const hosts = sshHostService.list();
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(IPC.SSH_HOSTS_CHANGED, hosts);
+    }
+  },
+  openAddSshHost: (address) => {
+    // The main window opens it, brought forward since the call comes from a terminal.
+    const windowId = windowService.getMainWindowId();
+    const window = windowId ? windowService.getWindow(windowId) : undefined;
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+    }
+    windowService.sendToWindowOrNext(windowId, IPC.SSH_OPEN_ADD_HOST, address);
+  },
   askForSecret: (ask, signal) => secretRequestService.ask(ask, signal),
   // A PTY still starting runs, as far as a wait is concerned.
   isTerminalRunning: (terminalId) => {

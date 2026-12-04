@@ -1,10 +1,17 @@
 import type { KomlaOperation } from './operation';
 import type { AgentCapabilityId } from '../../../shared/constants/agent-capabilities';
 
-/** A capability, or one for each value of a request field. */
+/**
+ * A capability, or one for each value of a request field, which may need another as well while a
+ * request field is set (`also`).
+ */
 export type KomlaOperationCapability =
   | AgentCapabilityId
-  | { by: 'destination'; capabilities: Record<'tab' | 'workspace', AgentCapabilityId> }
+  | {
+      by: 'destination';
+      capabilities: Record<'tab' | 'workspace', AgentCapabilityId>;
+      also?: { command: AgentCapabilityId };
+    }
   | null;
 
 /**
@@ -24,6 +31,8 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'agent.launch': {
     by: 'destination',
     capabilities: { tab: 'agent.launch.tab', workspace: 'agent.launch.workspace' },
+    // A command runs whatever it names, as `komla run` does, so turning that off stops it too.
+    also: { command: 'terminal.run' },
   },
   'workspace.list': null,
   'tag.list': null,
@@ -52,14 +61,17 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'secret.ask': 'secret.ask',
 } as const satisfies Record<KomlaOperation['type'], KomlaOperationCapability>;
 
-/** The capability an operation needs, if any. */
-export function komlaOperationCapability(operation: KomlaOperation): AgentCapabilityId | undefined {
+/** The capabilities an operation needs, none or more, the one its type or destination names first. */
+export function komlaOperationCapabilities(operation: KomlaOperation): AgentCapabilityId[] {
   const capability: KomlaOperationCapability = KOMLA_OPERATION_CAPABILITIES[operation.type];
-  if (capability === null) return undefined;
-  if (typeof capability === 'string') return capability;
+  if (capability === null) return [];
+  if (typeof capability === 'string') return [capability];
   // The schema allows only the values the table names, so each has a capability.
-  const value = (operation as Partial<Record<typeof capability.by, 'tab' | 'workspace'>>)[
-    capability.by
-  ];
-  return value === undefined ? undefined : capability.capabilities[value];
+  const fields = operation as Partial<Record<string, unknown>>;
+  const value = fields[capability.by] as 'tab' | 'workspace' | undefined;
+  const needed = value === undefined ? [] : [capability.capabilities[value]];
+  for (const [field, also] of Object.entries(capability.also ?? {})) {
+    if (fields[field] !== undefined && !needed.includes(also)) needed.push(also);
+  }
+  return needed;
 }

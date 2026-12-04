@@ -1289,6 +1289,7 @@ fn option_arguments(args: &[String]) -> impl Iterator<Item = (usize, &str)> {
                     | "--to"
                     | "--reason"
                     | "--split"
+                    | "--host"
             );
             Some((index, argument.as_str()))
         })
@@ -2335,6 +2336,17 @@ fn agent_command(
         }
         Some("launch") => {
             let mut options = args[1..].to_vec();
+            // A command after `--` starts the agent in place of a preset, its words as typed.
+            let command = match options.iter().position(|argument| argument == "--") {
+                Some(separator) => {
+                    let words = options.split_off(separator)[1..].to_vec();
+                    if words.first().is_none_or(|program| program.is_empty()) {
+                        usage!("{LAUNCH_USAGE}");
+                    }
+                    Some(words)
+                }
+                None => None,
+            };
             let new_workspace = take_flag(&mut options, "--new-workspace")?;
             let destination = if new_workspace { "workspace" } else { "tab" };
             let json_output = take_flag(&mut options, "--json")?;
@@ -2356,6 +2368,10 @@ fn agent_command(
             let from_current_branch = take_flag(&mut options, "--from-current-branch")?;
             let project = take_option(&mut options, "--project")?;
             let draft = take_flag(&mut options, "--draft")?;
+            let host = take_option(&mut options, "--host")?;
+            if host.is_some() && (destination == "tab" || draft) {
+                usage!("--host names where a new workspace starts now; leave it out of a tab or a draft");
+            }
             if destination == "tab"
                 && (project.is_some()
                     || name.is_some()
@@ -2377,12 +2393,24 @@ require --new-workspace"
 leave out --name, --description, --branch and --effort"
                 );
             }
+            if command.is_some()
+                && (prompt_option.is_some()
+                    || prompt_file.is_some()
+                    || preset.is_some()
+                    || mode.is_some()
+                    || effort.is_some()
+                    || draft
+                    || !options.is_empty())
+            {
+                usage!(
+                    "a launch from a command starts the agent it names as typed; put its options and \
+prompt in the command, and leave out the prompt, --prompt, --prompt-file, --preset, --mode, --effort and --draft"
+                );
+            }
             let positional_prompt = match options.as_slice() {
                 [] => None,
                 [prompt] if !prompt.starts_with('-') => Some(prompt.clone()),
-                _ => usage!(
-                    "usage: komla agent launch [prompt] [--new-workspace] [--preset <name-or-id>]"
-                ),
+                _ => usage!("{LAUNCH_USAGE}"),
             };
             if positional_prompt.is_some() && (prompt_option.is_some() || prompt_file.is_some()) {
                 usage!("provide the prompt positionally or with --prompt/--prompt-file, not both");
@@ -2401,8 +2429,12 @@ leave out --name, --description, --branch and --effort"
                 from_current_branch,
                 cwd: None,
             };
-            let offline_unsupported =
-                preset.is_some() || mode.is_some() || effort.is_some() || project.is_some();
+            let offline_unsupported = preset.is_some()
+                || mode.is_some()
+                || effort.is_some()
+                || project.is_some()
+                || host.is_some()
+                || command.is_some();
             let mut operation = json!({
                 "type": "agent.launch",
                 "destination": destination
@@ -2415,6 +2447,10 @@ leave out --name, --description, --branch and --effort"
             insert_json_optional(&mut operation, "name", name);
             insert_json_optional(&mut operation, "description", description);
             insert_json_optional(&mut operation, "branch", branch);
+            insert_json_optional(&mut operation, "host", host);
+            if let Some(command) = command {
+                operation["command"] = json!(command);
+            }
             if from_current_branch {
                 operation["fromCurrentBranch"] = json!(true);
             }
@@ -2434,8 +2470,8 @@ then try again."
                     }
                     if offline_unsupported {
                         bail!(
-                            "Komla isn't connected, so --preset, --mode, --effort, and --project are unavailable. \
-Leave them out to start this workspace's agent in a new workspace on this host."
+                            "Komla isn't connected, so --preset, --mode, --effort, --project, --host, and a command \
+are unavailable. Leave them out to start this workspace's agent in a new workspace on this host."
                         );
                     }
                     let created = api.create_workspace_offline(&offline_request)?;
@@ -2454,6 +2490,7 @@ Leave them out to start this workspace's agent in a new workspace on this host."
     }
 }
 
+const LAUNCH_USAGE: &str = "usage: komla launch [prompt] [--here] [--project <name>] [--host <local|ssh-host>] [--preset <name-or-id>] [-- <command> [arguments]]";
 const READ_USAGE: &str = "usage: komla read <terminal> [--lines <n>] [--json]";
 const SEND_USAGE: &str =
     "usage: komla send <terminal> <text> [--file <path|->] [--force] [--wait] [--timeout <seconds>] [--json]";
@@ -4041,7 +4078,10 @@ fn write_operation_result(
                 output,
                 "{preset} {state} in {destination}, as terminal {terminal}."
             )?,
-            None => writeln!(output, "{preset} {state} in {destination}.")?,
+            None => match result.pointer("/destination/host").and_then(Value::as_str) {
+                Some(host) => writeln!(output, "{preset} {state} in {destination} on {host}.")?,
+                None => writeln!(output, "{preset} {state} in {destination}.")?,
+            },
         }
         return Ok(());
     }
@@ -5597,6 +5637,121 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             assert_eq!(body["type"], "agent.launch");
             assert_eq!(body["destination"], destination);
             assert_eq!(body["prompt"], prompt);
+        }
+    }
+
+    #[test]
+    fn launch_sends_the_command_after_its_separator_as_typed() {
+        for (args, expected) in [
+            (
+                vec![
+                    "launch",
+                    "--here",
+                    "--",
+                    "claude",
+                    "--model",
+                    "opus",
+                    "fix {{branchName}}",
+                ],
+                json!({
+                    "type": "agent.launch", "destination": "tab",
+                    "command": ["claude", "--model", "opus", "fix {{branchName}}"],
+                }),
+            ),
+            (
+                vec![
+                    "launch",
+                    "--project",
+                    "api",
+                    "--host",
+                    "build-box",
+                    "--name",
+                    "SDK",
+                    "--",
+                    "codex",
+                    "exec",
+                    "--here",
+                    "--host",
+                    "x",
+                    "--",
+                    "-v",
+                ],
+                json!({
+                    "type": "agent.launch", "destination": "workspace", "project": "api",
+                    "host": "build-box", "name": "SDK",
+                    "command": ["codex", "exec", "--here", "--host", "x", "--", "-v"],
+                }),
+            ),
+            (
+                vec!["agent", "launch", "--", "aider"],
+                json!({"type": "agent.launch", "destination": "tab", "command": ["aider"]}),
+            ),
+            (
+                vec!["launch", "--host", "local", "Fix it"],
+                json!({
+                    "type": "agent.launch", "destination": "workspace", "host": "local",
+                    "prompt": "Fix it",
+                }),
+            ),
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            run_with(&mut api, &args, "").unwrap_or_else(|error| panic!("{args:?}: {error}"));
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, expected, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn launch_refuses_a_command_with_what_picks_or_prompts_a_preset() {
+        for args in [
+            vec!["launch", "--"],
+            vec!["launch", "--", ""],
+            vec!["launch", "Fix it", "--", "claude"],
+            vec!["launch", "--prompt", "Fix it", "--", "claude"],
+            vec!["launch", "--prompt-file", "-", "--", "claude"],
+            vec!["launch", "--preset", "Codex", "--", "claude"],
+            vec!["launch", "--effort", "high", "--", "claude"],
+            vec!["launch", "--draft", "--", "claude"],
+            vec!["launch", "--here", "--host", "local", "--", "claude"],
+            vec!["launch", "--draft", "--host", "local", "Fix it"],
+            vec!["agent", "launch", "--host", "local", "Fix it"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            assert_eq!(run_for_exit(&mut api, &args).1, exit::USAGE, "{args:?}");
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn launch_names_the_host_a_workspace_started_on() {
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {
+            "state": "started",
+            "destination": {"kind": "workspace", "workspaceId": "w2", "host": "build-box"},
+            "agent": {"preset": {"id": "codex", "name": "Codex"}},
+        }}));
+        assert_eq!(
+            run_with(
+                &mut api,
+                &["launch", "--host", "build-box", "--", "codex"],
+                ""
+            )
+            .unwrap(),
+            "Codex started in workspace on build-box.\n"
+        );
+    }
+
+    #[test]
+    fn launch_offline_refuses_a_command_or_a_host() {
+        for args in [
+            vec!["launch", "--", "claude"],
+            vec!["launch", "x", "--host", "local"],
+        ] {
+            let (api, result) = run_disconnected(&args);
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("--host, and a command"));
+            assert!(api.offline_requests.is_empty());
         }
     }
 

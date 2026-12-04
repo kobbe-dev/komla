@@ -12,6 +12,8 @@ export type SshHostDialogRequest =
       source: SshHostAddedSource;
       /** Called once the host is set up, e.g. to pick it for the workspace being created. */
       onAdded?: (hostId: string) => void;
+      /** The host's address to fill in, as user@host[:port]. */
+      address?: string;
     }
   | { kind: 'edit'; hostId: string }
   /** The agent integrations step of a host whose first-time setup was interrupted. */
@@ -22,7 +24,10 @@ interface SshHostDialogState {
   request: SshHostDialogRequest | null;
   /** Counts requests, so each one starts the dialog afresh. */
   requestId: number;
-  openAdd: (source: SshHostAddedSource, options?: { onAdded?: (hostId: string) => void }) => void;
+  openAdd: (
+    source: SshHostAddedSource,
+    options?: { onAdded?: (hostId: string) => void; address?: string }
+  ) => void;
   openEdit: (hostId: string) => void;
   openReady: (hostId: string) => void;
   close: () => void;
@@ -37,7 +42,13 @@ export const useSshHostDialogStore = create<SshHostDialogState>((set) => {
     open: false,
     request: null,
     requestId: 0,
-    openAdd: (source, options) => show({ kind: 'add', source, onAdded: options?.onAdded }),
+    openAdd: (source, options) =>
+      show({
+        kind: 'add',
+        source,
+        onAdded: options?.onAdded,
+        ...(options?.address ? { address: options.address } : {}),
+      }),
     openEdit: (hostId) => show({ kind: 'edit', hostId }),
     openReady: (hostId) => show({ kind: 'ready', hostId }),
     close: () => {

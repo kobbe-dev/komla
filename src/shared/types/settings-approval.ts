@@ -1,6 +1,6 @@
 import type { AppearanceSettings } from './customization';
 
-export type SettingsApprovalOperation = 'add' | 'edit' | 'delete' | 'change' | 'send';
+export type SettingsApprovalOperation = 'add' | 'edit' | 'delete' | 'change' | 'send' | 'start';
 
 export type SettingsApprovalChangeKind =
   | 'action'
@@ -20,7 +20,8 @@ export type SettingsApprovalChangeKind =
   | 'agent-preset'
   | 'automation'
   | 'project-setting'
-  | 'terminal-message';
+  | 'terminal-message'
+  | 'workspace-launch';
 
 export interface SettingsApprovalDetail {
   label: string;
@@ -65,6 +66,8 @@ export interface SettingsApprovalPrompt {
     | 'project-settings'
     /** Not settings: a message `komla send` would type into a terminal. */
     | 'terminal-send'
+    /** Not settings: a workspace an agent on an SSH host would start on another machine. */
+    | 'host-launch'
     | SettingsFileResource;
   target: string;
   /** Who proposes the change and why, in place of saying an agent wants it. */
@@ -75,6 +78,9 @@ export interface SettingsApprovalPrompt {
   preview?: AppearanceSettings;
   /** The workspace the request came from, and its terminal when a managed one sent it. */
   source?: { workspaceId: string; terminalId?: string };
+  /** A third button, which applies it and allows the like from now on (`always`). */
+  alwaysLabel?: string;
 }
 
-export type SettingsApprovalDecision = 'apply' | 'cancel';
+/** `always` only answers a prompt with an `alwaysLabel`. */
+export type SettingsApprovalDecision = 'apply' | 'always' | 'cancel';

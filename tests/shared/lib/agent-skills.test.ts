@@ -4,6 +4,7 @@ import {
   filterSkills,
   findSkillQuery,
   insertSkill,
+  presetForCommand,
   startPromptWithSkill,
   skillFamilyForPreset,
 } from '../../../src/shared/lib/agent-skills';
@@ -152,5 +153,41 @@ describe('startPromptWithSkill', () => {
     expect(startPromptWithSkill('/plan fix it', 'codex', 'deploy').text).toBe(
       '$deploy /plan fix it'
     );
+  });
+});
+
+describe('presetForCommand', () => {
+  const preset = (id: string, openCommand: string) => ({
+    id,
+    openCommand,
+    promptCommand: '',
+  });
+  const presets = [
+    preset('claude', 'claude'),
+    preset('claude-plan', 'claude --permission-mode plan'),
+    preset('codex', 'CODEX_HOME=/x "/opt/my tools/codex"'),
+  ];
+
+  it('finds the preset that starts the same program, by its name', () => {
+    expect(presetForCommand(presets, ['claude', '--model', 'opus'])?.id).toBe('claude');
+    expect(presetForCommand(presets, ['/usr/bin/codex', 'exec'])?.id).toBe('codex');
+    expect(presetForCommand(presets, ['C:\\tools\\Codex.exe'])?.id).toBe('codex');
+    expect(presetForCommand(presets, ['aider'])).toBeUndefined();
+    expect(presetForCommand(presets, [''])).toBeUndefined();
+  });
+
+  it('matches a launcher such as npx by the package it runs too', () => {
+    const launched = [preset('gemini', 'npx -y @google/gemini-cli'), ...presets];
+    expect(presetForCommand(launched, ['npx', '@google/gemini-cli', 'fix it'])?.id).toBe('gemini');
+    expect(presetForCommand(launched, ['npx', 'codex', 'fix it'])?.id).toBe('codex');
+    expect(presetForCommand(launched, ['npx', 'aider'])).toBeUndefined();
+    expect(presetForCommand(launched, ['env', 'FOO=1', 'claude'])?.id).toBe('claude');
+    expect(presetForCommand(launched, ['uv', 'run', 'codex'])?.id).toBe('codex');
+    expect(presetForCommand(launched, ['npx'])).toBeUndefined();
+  });
+
+  it('prefers the first of the presets it is told to', () => {
+    expect(presetForCommand(presets, ['claude'], [null, 'claude-plan'])?.id).toBe('claude-plan');
+    expect(presetForCommand(presets, ['claude'], ['codex'])?.id).toBe('claude');
   });
 });

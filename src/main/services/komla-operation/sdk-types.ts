@@ -176,7 +176,13 @@ export function renderKomlaSdkTypes(): string {
             capability.capabilities
           )
             .map(([value, id]) => `${value}: ${literal(id)}`)
-            .join(', ')} } }`;
+            .join(', ')} }${
+            'also' in capability
+              ? `, also: { ${Object.entries(capability.also)
+                  .map(([field, id]) => `${field}: ${literal(id)}`)
+                  .join(', ')} }`
+              : ''
+          } }`;
     return `  ${literal(type)}: ${rendered},`;
   });
 
@@ -210,7 +216,7 @@ export function renderKomlaSdkTypes(): string {
     '',
     '/**',
     ' * The capability each operation needs, which Komla checks before it runs one: none, one, or one',
-    ' * for each value of a request field.',
+    ' * for each value of a request field, and another (`also`) while a request field is set.',
     ' */',
     'export const KOMLA_OPERATION_CAPABILITIES = {',
     ...operationCapabilities,

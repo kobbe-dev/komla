@@ -5,12 +5,15 @@ import {
   buildProjectSetupPrompt,
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
-import { promptSkillFamily } from '../../../shared/lib/agent-skills';
+import { presetForCommand, promptSkillFamily } from '../../../shared/lib/agent-skills';
 import { isSshWorkspace } from '../../../shared/types/workspace';
 import { publishHookEvent } from '../../lib/hook-events';
 import { templateExecutable } from '../agent-detection.service';
 import { agentPresetService } from '../agent-preset.service';
+import { executionLocations } from '../execution-location';
 import { workspaceFileService } from '../workspace-file.service';
+
+import { typedCommandLine } from './command-line';
 
 import type { AgentPreset, CreateWorkspaceParams, Workspace } from '../../../shared/types';
 
@@ -24,6 +27,32 @@ export function resolvePreset(presetId?: string | null, workspace?: Workspace) {
     if (preset) return preset;
   }
   return agentPresetService.getFirstActive?.() ?? agentPresetService.getActive();
+}
+
+/**
+ * The preset a new workspace's first agent starts with: none for a launch from a command no
+ * preset runs (`agentCommand` without `presetId`), else `presetId`'s or the first active one.
+ */
+export function resolveLaunchPreset(params: CreateWorkspaceParams, workspace?: Workspace) {
+  if (params.agentCommand && !params.presetId) return null;
+  return resolvePreset(params.presetId, workspace);
+}
+
+/** The active agent preset that runs the same program as `command`, the workspace's first. */
+export function activePresetForCommand(
+  command: readonly string[],
+  workspace?: Workspace
+): AgentPreset | undefined {
+  const activeIds = new Set(
+    (agentPresetService.getActivePresets?.() ?? []).map((entry) => entry.presetId)
+  );
+  const presets = (agentPresetService.list?.() ?? []).filter((preset) => activeIds.has(preset.id));
+  return presetForCommand(presets, command, [workspace?.presetId]);
+}
+
+/** The command line that starts an agent from a program and its arguments, as typed. */
+export function agentCommandLine(command: readonly string[], workspace: Workspace): string {
+  return typedCommandLine(command, executionLocations.resolve(workspace, 'workspace').shellFamily);
 }
 
 export function resolveLaunchModeId(
@@ -125,6 +154,7 @@ export function resolveInitialCommand(
   attachmentRefs: string[] = []
 ): string | null {
   if (params.initialCommand) return params.initialCommand;
+  if (params.agentCommand) return agentCommandLine(params.agentCommand, workspace);
   if (!activePreset) return null;
   const prompt =
     isSshWorkspace(workspace) && isProjectSetupPrompt(params.initialPrompt)
@@ -156,7 +186,11 @@ export function startsWorkingOnPrompt(
   activePreset: AgentPreset | null | undefined
 ): boolean {
   // Files pasted without words are a prompt of their own.
-  if (params.initialCommand || (!params.initialPrompt?.trim() && !params.attachments?.length)) {
+  if (
+    params.initialCommand ||
+    params.agentCommand ||
+    (!params.initialPrompt?.trim() && !params.attachments?.length)
+  ) {
     return false;
   }
   const family = promptSkillFamily(activePreset);

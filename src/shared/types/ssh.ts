@@ -1,7 +1,14 @@
 import type { RemoteNotificationIntegrationUpdate } from './notification-integration';
 
 /** Where adding an SSH host started; reported with `ssh_host_added`. */
-export const SSH_HOST_ADDED_SOURCES = ['tips', 'new_workspace', 'settings', 'onboarding'] as const;
+export const SSH_HOST_ADDED_SOURCES = [
+  'tips',
+  'new_workspace',
+  'settings',
+  'onboarding',
+  // `komla launch --host` named a host Komla didn't know.
+  'cli',
+] as const;
 export type SshHostAddedSource = (typeof SSH_HOST_ADDED_SOURCES)[number];
 
 export interface SshHost {
@@ -19,6 +26,11 @@ export interface SshHost {
   forwardAgent?: boolean;
   /** The user treats the host as a sandbox, so agents may start modes there that skip prompts. */
   isolated?: boolean;
+  /**
+   * The user lets agents on this host start workspaces on this computer and other SSH hosts
+   * (`komla launch --host`) without asking each time.
+   */
+  launchesElsewhere?: boolean;
   extraSshArgs?: string[];
   portForwards?: SshPortForward[];
   setupPending?: boolean;

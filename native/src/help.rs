@@ -231,11 +231,15 @@ const COMMANDS: &[Command] = &[
         group: Group::Agents,
         name: "launch",
         index: "[prompt]",
-        usages: &["[prompt] [options]"],
+        usages: &["[prompt] [options]", "[options] -- <command> [arguments]"],
         summary: "Start an agent in a new workspace or a tab",
-        description: &["Starts an agent in a new isolated workspace, or in a new tab of this one with --here, with the prompt as its first message."],
+        description: &[
+            "Starts an agent in a new isolated workspace, or in a new tab of this one with --here, with the prompt as its first message.",
+            "After --, it starts the agent from that command instead of a preset, its words as typed, with the agent's own options and prompt in it. Komla treats it as an agent: its turns show in the tab, and `komla wait` and `send --wait` follow them. It takes no prompt, --preset, --mode, --effort or --draft. A restart resumes it as the preset that starts the same program, or runs the command again.",
+        ],
         options: &[
             ("--here", "Open a tab in the current workspace instead."),
+            ("--host <local|name>", "The machine the new workspace starts on: local for this computer, or an SSH host by its name or user@hostname, over where the project starts agents. From an SSH host's shell, any machine but that host needs the user's say-so. A host Komla doesn't know isn't connected to; from this computer, Komla opens Add SSH Host with it filled in."),
             ("--preset <name-or-id>", "The agent to start, from `komla agent presets`."),
             ("--mode <id>", "One of that agent's launch modes."),
             ("--effort <id-or-name>", "One of that agent's effort levels, or without --preset those of the agent the launch starts, such as this workspace's; without it, the agent's default. A level marked isolated SSH host starts only on an SSH host the user marked isolated."),
@@ -253,6 +257,8 @@ const COMMANDS: &[Command] = &[
             "komla launch --here --preset codex \"Review the diff\"",
             "komla launch --draft \"Fix the flaky login test\"",
             "komla launch --branch feature/login \"Continue the login work\"",
+            "komla launch --here -- claude --model opus \"Fix the flaky test\"",
+            "komla launch --project api --host build-box -- codex exec \"Upgrade the SDK\"",
         ],
     },
     Command {
@@ -577,16 +583,6 @@ const COMMANDS: &[Command] = &[
         summary: "Print this CLI's version as JSON",
         description: &["Prints this CLI's version and protocol version as JSON."],
         options: &[],
-        examples: &[],
-    },
-    Command {
-        group: Group::Komla,
-        name: "agent launch",
-        index: "[prompt]",
-        usages: &["[prompt] [--new-workspace] [options]"],
-        summary: "launch's older form, which opens a tab",
-        description: &["The older form of komla launch, which opens a tab in the current workspace unless --new-workspace is given. It takes launch's other options."],
-        options: &[("--new-workspace", "Start the agent in a new workspace.")],
         examples: &[],
     },
     Command {

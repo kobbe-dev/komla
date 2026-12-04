@@ -4,6 +4,7 @@ import {
   createKomlaClient,
   KOMLA_OPERATION_TYPES,
   KomlaError,
+  requiredCapabilities,
   requiredCapability,
   type KomlaCallOptions,
   type KomlaOperationRequest,
@@ -114,6 +115,24 @@ describe('createKomlaClient', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('sends an agent launch from a command only with terminal.run declared too', async () => {
+    const { transport, sent } = recordingTransport();
+    const launcher = createKomlaClient({ transport, capabilities: ['agent.launch.tab'] });
+    const untyped = launcher.agent.launch as (input: object) => Promise<unknown>;
+    await expect(untyped({ destination: 'tab', command: ['claude'] })).rejects.toMatchObject({
+      code: 'CAPABILITY_NOT_DECLARED',
+      details: { capability: 'terminal.run' },
+    });
+    expect(sent).toHaveLength(0);
+
+    const runner = createKomlaClient({
+      transport,
+      capabilities: ['agent.launch.tab', 'terminal.run'],
+    });
+    await runner.agent.launch({ destination: 'tab', command: ['claude', 'fix it'] });
+    expect(sent).toHaveLength(1);
+  });
+
   it('refuses capabilities Komla does not have', () => {
     expect(() =>
       createKomlaClient({
@@ -147,6 +166,20 @@ describe('requiredCapability', () => {
       'agent.launch.workspace'
     );
   });
+
+  it('adds what a request field needs as well', () => {
+    expect(requiredCapabilities({ type: 'agent.launch', destination: 'tab' })).toEqual([
+      'agent.launch.tab',
+    ]);
+    expect(
+      requiredCapabilities({
+        type: 'agent.launch',
+        destination: 'workspace',
+        command: ['codex'],
+      })
+    ).toEqual(['agent.launch.workspace', 'terminal.run']);
+    expect(requiredCapabilities({ type: 'workspace.list' })).toEqual([]);
+  });
 });
 
 describe('client types', () => {
@@ -177,6 +210,16 @@ describe('client types', () => {
     expectTypeOf<LaunchInput['destination']>().toEqualTypeOf<'tab'>();
     // @ts-expect-error A workspace launch needs agent.launch.workspace.
     void (() => komla.agent.launch({ destination: 'workspace' }));
+    // @ts-expect-error A launch from a command needs terminal.run as well.
+    void (() => komla.agent.launch({ destination: 'tab', command: ['claude'] }));
+
+    const runner = createKomlaClient({
+      transport: recordingTransport().transport,
+      capabilities: ['agent.launch.tab', 'terminal.run'],
+    });
+    expectTypeOf<Parameters<typeof runner.agent.launch>[0]>()
+      .toHaveProperty('command')
+      .toEqualTypeOf<string[] | undefined>();
   });
 
   it('type results by operation', () => {

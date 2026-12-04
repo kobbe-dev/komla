@@ -44,6 +44,7 @@ const operationLabels = {
   delete: 'Delete',
   change: 'Change',
   send: 'Send',
+  start: 'Start',
 } as const;
 
 const operationTones: Record<keyof typeof operationLabels, BadgeTone> = {
@@ -52,10 +53,19 @@ const operationTones: Record<keyof typeof operationLabels, BadgeTone> = {
   delete: 'error',
   change: 'info',
   send: 'info',
+  start: 'info',
 };
 
 /** What a prompt calls itself and its buttons: settings changes, or a message into a terminal. */
 function promptCopy(prompt: SettingsApprovalPrompt) {
+  if (prompt.resource === 'host-launch') {
+    return {
+      waiting: 'Workspace waiting',
+      title: 'Allow this workspace?',
+      confirm: 'Start workspace',
+      confirming: 'Starting…',
+    };
+  }
   return prompt.resource === 'terminal-send'
     ? {
         waiting: 'Message waiting',
@@ -653,6 +663,15 @@ export function SettingsApprovalDialog() {
                 >
                   {submitting === 'cancel' ? 'Cancelling…' : 'Cancel'}
                 </Button>
+                {active.alwaysLabel && (
+                  <Button
+                    variant="outline"
+                    disabled={submitting !== null}
+                    onClick={() => void decide('always')}
+                  >
+                    {submitting === 'always' ? promptCopy(active).confirming : active.alwaysLabel}
+                  </Button>
+                )}
                 <Button disabled={submitting !== null} onClick={() => void decide('apply')}>
                   {submitting === 'apply'
                     ? promptCopy(active).confirming

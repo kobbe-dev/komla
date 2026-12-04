@@ -4,7 +4,6 @@ import {
   buildProjectSetupPrompt,
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
-import { shellQuotePosix, shellQuotePowerShell } from '../../../shared/lib/shell-quote';
 import { resolveSshWorkspaceMode } from '../../../shared/lib/ssh-workspace-mode';
 import { encodeTerminalExecution } from '../../../shared/lib/terminal-execution-state';
 import {
@@ -13,11 +12,6 @@ import {
   type RestartTerminalOptions,
 } from '../../../shared/types/workspace';
 import { createLogger } from '../../lib/logger';
-import {
-  escapeNativeArgument,
-  withLegacyNativeArguments,
-} from '../../lib/powershell-native-arguments';
-import { usesPowerShell } from '../../lib/workspace-launch-variables';
 import { agentPresetService } from '../agent-preset.service';
 import { configService } from '../config.service';
 import { executionLocations } from '../execution-location';
@@ -29,11 +23,14 @@ import { sshWorkspaceService } from '../ssh-workspace.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
 import {
+  activePresetForCommand,
+  agentCommandLine,
   resolveAgentCommand,
   resolveContinueCommand,
   resolveLaunchModeId,
   resolvePreset,
 } from './agent-launch';
+import { typedCommandLine } from './command-line';
 import { forgetProgramResume } from './program-resumes';
 import { moveFolderIntoProject } from './projects';
 import { workspaceStore } from './store';
@@ -434,6 +431,28 @@ export class WorkspaceTerminals {
   }
 
   /**
+   * Adds an agent tab that starts from `command`, a program and its arguments, as typed, in place
+   * of a preset. The tab keeps the command, so a restart can start that agent again.
+   */
+  addAgentCommandTab(
+    workspaceId: string,
+    command: readonly string[],
+    name?: string
+  ): Terminal | Promise<Terminal> {
+    const workspace = workspaceStore.workspaces.get(workspaceId);
+    if (!workspace) throw new Error(`Workspace ${workspaceId} not found`);
+    const { shellFamily } = executionLocations.resolve(workspace, 'workspace');
+    const keep = (terminal: Terminal): Terminal => {
+      terminal.agentCommand = [...command];
+      workspaceStore.saveWorkspaces();
+      metricsCollectorService.increment('agentTabsCreated');
+      return terminal;
+    };
+    const terminal = this.addTerminal(workspaceId, name, typedCommandLine(command, shellFamily));
+    return terminal instanceof Promise ? terminal.then(keep) : keep(terminal);
+  }
+
+  /**
    * Adds a terminal that runs `command`, a program and its arguments, through `komla notify --`,
    * which shows its tab working until the command ends and reports how it ended. The shell stays
    * open after it, as for a Terminal Command.
@@ -447,29 +466,12 @@ export class WorkspaceTerminals {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) throw new Error(`Workspace ${workspaceId} not found`);
     const { shellFamily } = executionLocations.resolve(workspace, 'workspace');
-    const words = ['notify', '--', ...command];
-    // A Terminal Command's {{branchName}} and the like are filled in, but these words go as typed,
-    // so each {{ is split across two quoted strings the shell joins again.
-    const line = usesPowerShell(shellFamily)
-      ? // PowerShell reads a quoted program as a string. Windows PowerShell 5.1 passes a native
-        // program's arguments its own legacy way, which drops '' and mangles ".
-        withLegacyNativeArguments(
-          [
-            'komla',
-            ...words.map((word) => {
-              // Legacy passing drops '', but passes "" on as an empty argument.
-              if (word === '') return `'""'`;
-              const quoted = shellQuotePowerShell(escapeNativeArgument(word));
-              return quoted.includes('{{') ? `(${quoted.replace(/\{(?=\{)/g, "{'+'")})` : quoted;
-            }),
-          ].join(' ')
-        )
-      : // A login profile, such as Debian's, can set PATH again without Komla's folder, but
-        // KOMLA_CLI stays.
-        [
-          '"${KOMLA_CLI:-komla}"',
-          ...words.map((word) => shellQuotePosix(word).replace(/\{(?=\{)/g, "{''")),
-        ].join(' ');
+    const line = typedCommandLine(['notify', '--', ...command], shellFamily, {
+      powerShell: 'komla',
+      // A login profile, such as Debian's, can set PATH again without Komla's folder, but
+      // KOMLA_CLI stays.
+      posix: '"${KOMLA_CLI:-komla}"',
+    });
     const layoutHint =
       split === 'right' ? 'split-right' : split === 'below' ? 'split-bottom' : undefined;
     // The agent ran it, not the user, so up arrow in their shells doesn't bring back the wrapper.
@@ -597,6 +599,10 @@ export class WorkspaceTerminals {
     }
     const location = executionLocations.resolve(workspace, terminal.executionLocation);
 
+    const restart = this.launchedCommandRestart(workspace, terminal, presetId, options);
+    ({ presetId, options } = restart);
+    const { keepWorkspaceAgent } = restart;
+
     const activePreset = options.plainShell
       ? null
       : options.command !== undefined && !presetId
@@ -622,6 +628,7 @@ export class WorkspaceTerminals {
       terminal.startupError = undefined;
     }
     const completeRestart = (): Terminal => {
+      if (keepWorkspaceAgent) return terminal;
       let persistChanges = false;
       if (activePreset && workspace.presetId !== activePreset.id) {
         workspace.presetId = activePreset.id;
@@ -699,6 +706,42 @@ export class WorkspaceTerminals {
     return launch instanceof Promise
       ? launch.then(finishManagedRestart)
       : finishManagedRestart(launch);
+  }
+
+  /**
+   * How a restart starts an agent a launch started from a command, when the restart names no
+   * other: as the preset that runs the same program, which leaves the workspace's agent as it
+   * was, else from the command again.
+   */
+  private launchedCommandRestart<Options extends Partial<RestartTerminalOptions>>(
+    workspace: Workspace,
+    terminal: Terminal,
+    presetId: string | undefined,
+    options: Options & { plainShell?: boolean }
+  ): { presetId: string | undefined; options: Options; keepWorkspaceAgent: boolean } {
+    const unchanged = { presetId, options, keepWorkspaceAgent: false };
+    // An agent or command the user starts in its place replaces the launch's command for good.
+    if (options.command !== undefined || presetId) {
+      terminal.agentCommand = undefined;
+      if (terminal.id === workspace.primaryTerminalId) workspace.agentCommand = undefined;
+      return unchanged;
+    }
+    // A shell, such as a reconnect's, leaves it for the next restart.
+    if (options.plainShell) return unchanged;
+    const command =
+      terminal.agentCommand ??
+      (terminal.id === workspace.primaryTerminalId && !workspace.presetId
+        ? workspace.agentCommand
+        : undefined);
+    if (!command) return unchanged;
+    const preset = activePresetForCommand(command, workspace);
+    return preset
+      ? { presetId: preset.id, options, keepWorkspaceAgent: true }
+      : {
+          presetId,
+          options: { ...options, command: agentCommandLine(command, workspace) },
+          keepWorkspaceAgent: false,
+        };
   }
 
   /** Replaces a Terminal's remote session with a plain shell in the workspace's Local copy. */

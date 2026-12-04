@@ -13,6 +13,8 @@ to approve running it again with network access.
 ```sh
 komla launch "Fix the flaky login test"   # an agent in a new isolated workspace; --here opens a tab
 komla launch --draft "Fix the login test" # fills in New Workspace for the user to start, starting nothing
+komla launch --here -- claude --model opus "Fix it"  # starts the agent from that command, as typed
+komla launch --host build-box "Fix it"    # picks the machine a new workspace starts on; local is this computer
 komla preview http://localhost:3000       # offers the user the page; --open only if they asked for Komla's browser
 komla secret ask API_KEY --to .env --reason "Run the webhook tests"  # the user gives a key in Komla, which writes it
 komla tags                                # the user's tags, to reuse one before making another

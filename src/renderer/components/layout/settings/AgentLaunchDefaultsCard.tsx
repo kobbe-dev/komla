@@ -26,7 +26,7 @@ export function AgentLaunchDefaultsCard() {
   return (
     <SettingsCard
       title="Komla CLI launch defaults"
-      description="What agents start with komla agent launch or Komla's MCP tools."
+      description="What agents start with komla launch or Komla's MCP tools."
     >
       <AgentLaunchDefaultsFields />
     </SettingsCard>

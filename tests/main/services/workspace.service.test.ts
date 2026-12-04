@@ -4829,6 +4829,27 @@ describe('WorkspaceService', () => {
         );
       });
 
+      it('starts the first agent from a command, keeping it when no preset runs it', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        const workspace = await workspaceService.create({
+          mode: 'directory',
+          directoryPath: '/some/path',
+          agentCommand: ['aider', '--message', 'fix {{it}}'],
+        });
+
+        expect(mockPtyService.spawn).toHaveBeenCalledWith(
+          expect.any(String),
+          '/some/path',
+          `aider '--message' 'fix {''{it}}'`
+        );
+        // Not the first active preset, which a restart would start in its place.
+        expect(workspace.presetId).toBeNull();
+        expect(workspace.agentCommand).toEqual(['aider', '--message', 'fix {{it}}']);
+      });
+
       it('should run creation-only setup steps on workspace creation', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
         const projectWithSteps = createProject({
@@ -9278,6 +9299,50 @@ describe('WorkspaceService', () => {
       }
     );
 
+    it.each([
+      ['linux', `claude '--model' 'opus' 'fix {''{branchName}}' ''`],
+      [
+        'win32',
+        `& { $PSNativeCommandArgumentPassing = 'Legacy'; & 'claude' '--model' 'opus' ('fix {'+'{branchName}}') '""' }`,
+      ],
+    ] as const)(
+      'starts an agent tab from a command, each word quoted for the shell as typed (%s)',
+      async (platform, line) => {
+        pinPlatform(platform);
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              id: 'ws-1',
+              name: 'Workspace',
+              workingDirectory: '/ws1',
+              isWorktree: false,
+              projectId: null,
+              presetId: mockPlanPreset.id,
+              windowId: null,
+              categoryId: null,
+              createdAt: 1000,
+              lastActivityAt: 1000,
+              order: 0,
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const command = ['claude', '--model', 'opus', 'fix {{branchName}}', ''];
+
+        const terminal = await workspaceService.addAgentCommandTab('ws-1', command);
+
+        expect(mockPtyService.spawn.mock.lastCall?.slice(0, 3)).toEqual([
+          terminal.id,
+          '/ws1',
+          line,
+        ]);
+        expect(terminal.agentCommand).toEqual(command);
+        // The workspace's own agent stays the user's pick.
+        expect(workspaceService.get('ws-1')?.presetId).toBe(mockPlanPreset.id);
+      }
+    );
+
     it('starts an agent tab at the reasoning level asked for', async () => {
       vfs.setFile(
         '/mock/home/.komla/workspaces.json',
@@ -12229,6 +12294,129 @@ describe('WorkspaceService', () => {
       );
     });
 
+    it('restarts an agent a command started by running the command again', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const terminal = await workspaceService.addAgentCommandTab('ws-1', ['aider', '--yes']);
+      mockPtyService.restart.mockClear();
+
+      workspaceService.restartTerminal(terminal.id);
+
+      expect(mockPtyService.restart.mock.lastCall?.slice(0, 3)).toEqual([
+        terminal.id,
+        '/ws1',
+        `aider '--yes'`,
+      ]);
+    });
+
+    it('forgets the command once the user starts something else in its place', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const terminal = await workspaceService.addAgentCommandTab('ws-1', ['aider', '--yes']);
+
+      workspaceService.restartTerminal(terminal.id, undefined, undefined, 80, 24, {
+        command: 'npm test',
+        commandKind: 'command',
+      });
+      expect(terminal.agentCommand).toBeUndefined();
+      mockPtyService.restart.mockClear();
+
+      // A later restart that names nothing, such as a retry, no longer brings the command back.
+      workspaceService.restartTerminal(terminal.id);
+      expect(mockPtyService.restart.mock.lastCall?.[2]).not.toContain('aider');
+    });
+
+    it('resumes an agent a command started as the preset that starts the same program', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            presetId: mockArgumentPreset.id,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const codex = createClaudePreset({
+        id: 'codex',
+        name: 'Codex',
+        openCommand: 'codex',
+        continueCommand: 'codex resume --last',
+        promptCommand: 'codex {{prompt}}',
+      });
+      const presets = mockAgentPresetService as unknown as Record<string, unknown>;
+      const { list } = presets;
+      presets.list = () => [mockClaudePreset, codex];
+      presets.getActivePresets = () => [
+        { presetId: mockClaudePreset.id, lastUsedAt: 2 },
+        { presetId: 'codex', lastUsedAt: 1 },
+      ];
+      mockAgentPresetService.get.mockImplementation((id: string) =>
+        id === 'codex' ? codex : id === mockArgumentPreset.id ? mockArgumentPreset : undefined
+      );
+      try {
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const terminal = await workspaceService.addAgentCommandTab('ws-1', [
+          '/opt/bin/codex',
+          '--model',
+          'o3',
+          'Upgrade it',
+        ]);
+        mockPtyService.restart.mockClear();
+
+        workspaceService.restartTerminal(terminal.id, undefined, undefined, undefined, undefined, {
+          resumeAgent: true,
+        });
+
+        expect(mockPtyService.restart.mock.lastCall?.[2]).toBe('codex resume --last');
+        // It was a tab of its own, so the workspace's agent stays as it was.
+        expect(workspaceService.get('ws-1')?.presetId).toBe(mockArgumentPreset.id);
+      } finally {
+        presets.list = list;
+        delete presets.getActivePresets;
+      }
+    });
+
     it('uses the active preset when the workspace preset no longer exists', async () => {
       vfs.setFile(
         '/mock/home/.komla/workspaces.json',
@@ -13796,6 +13984,37 @@ describe('WorkspaceService', () => {
 
         expect(workspaceService.get('ws-1')!.programResumes).toBeUndefined();
       });
+    });
+
+    it('starts a workspace a command launched with that command again when no preset runs it', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            presetId: null,
+            agentCommand: ['aider', 'fix {{it}}'],
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+      const terminal = workspaceService.restart('ws-1');
+
+      expect(mockPtyService.spawn).toHaveBeenLastCalledWith(
+        (terminal as { id: string }).id,
+        '/ws1',
+        `aider 'fix {''{it}}'`
+      );
     });
 
     it('applies the workspace launch mode arguments to the continue command', async () => {

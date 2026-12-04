@@ -4,7 +4,7 @@ import { IPC } from '../../../shared/constants/ipc-channels';
 import { pageEvent } from '../../../shared/types/komla-events';
 import { onKomlaEvent } from '../../lib/komla-events';
 import { htmlPreviewService } from '../../services/html-preview.service';
-import { komlaOperationCapability } from '../../services/komla-operation/capabilities';
+import { komlaOperationCapabilities } from '../../services/komla-operation/capabilities';
 import { parseKomlaOperation } from '../../services/komla-operation/schema';
 import { komlaOperationService } from '../../services/komla-operation.service';
 import { pluginHostService } from '../../services/plugin-host';
@@ -157,7 +157,7 @@ export function registerSidebarPanelsHandlers(): void {
         {
           findPanel: (workspace, id) => sidebarPanelsService.find(workspace, id),
           parse: parseKomlaOperation,
-          capabilityOf: komlaOperationCapability,
+          capabilitiesOf: komlaOperationCapabilities,
           execute: (context, operation) => komlaOperationService.execute(context, operation),
           confirm: (question) => confirmInWindow(event.sender, question),
         },

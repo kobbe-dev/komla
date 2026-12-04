@@ -13,6 +13,7 @@ import {
   type DesiredWorkspaceEnvironment,
 } from '../../../shared/lib/agent-environment';
 import { canStartWithPrompt } from '../../../shared/lib/agent-preset-prompt';
+import { presetForCommand } from '../../../shared/lib/agent-skills';
 import { isBrowserUrl } from '../../../shared/lib/browser-tabs';
 import {
   agentsMayLaunch,
@@ -23,6 +24,7 @@ import {
 } from '../../../shared/lib/launch-mode-permissions';
 import { levelPickerOf, shownReasoningLevels } from '../../../shared/lib/level-picker';
 import { secretNameProblem } from '../../../shared/lib/secret-request';
+import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import {
   findWorkspaceMarker,
   markerShows,
@@ -63,7 +65,7 @@ import {
 } from '../secret-requests/secret-request-service';
 import { parseSnoozeUntil, wokenMarks } from '../workspace-snooze';
 
-import { komlaOperationCapability } from './capabilities';
+import { komlaOperationCapabilities } from './capabilities';
 import {
   terminalAgentState,
   waitForTerminal,
@@ -120,6 +122,8 @@ export const TERMINAL_WAIT_DEFAULT_MS = 180_000;
 export const TERMINAL_SEND_START_MS = 10_000;
 /** How long `komla send` waits for the user to allow a message before it gives up. */
 export const TERMINAL_SEND_APPROVAL_MS = 120_000;
+/** How long an agent on an SSH host waits for the user to allow a workspace elsewhere. */
+export const HOST_LAUNCH_APPROVAL_MS = 120_000;
 /** A terminal this new may still be starting its agent, whose first turn `komla wait` waits for. */
 export const TERMINAL_STARTUP_MS = 60_000;
 /** History lines `komla read` shows above the screen by default. */
@@ -179,6 +183,13 @@ function attentionText(
 
 function callerTerminal(context: KomlaOperationContext): string | undefined {
   return context.callerTerminalId ?? context.terminalId;
+}
+
+/** A command's words as the user reads them, each one that a space or symbol could split quoted. */
+function shownCommand(words: readonly string[]): string {
+  return words
+    .map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : shellQuotePosix(word)))
+    .join(' ');
 }
 
 /** The longest name a command's tab gets from the command itself. */
@@ -404,6 +415,25 @@ export interface KomlaOperationProject {
   agentLaunchEnvironment?: DesiredWorkspaceEnvironment;
 }
 
+/** What the user is asked to allow before an agent on an SSH host starts a workspace elsewhere. */
+export interface HostLaunchApprovalRequest {
+  /** The SSH host the request came from. */
+  fromHost: { id: string; name: string };
+  /** Where the workspace would start: "this computer" or an SSH host's name. */
+  target: string;
+  callerWorkspaceId?: string;
+  callerTerminalId?: string;
+  project?: string;
+  /** The new workspace's name, if the launch gives one. */
+  name?: string;
+  branch?: string;
+  /** The agent it starts, by its preset's name. */
+  agent?: string;
+  prompt?: string;
+  /** The command it starts the agent from, as one line. */
+  command?: string;
+}
+
 /** What the user is asked to allow before `komla send` types into a terminal. */
 export interface TerminalSendApprovalRequest {
   /** The workspace the message goes to. */
@@ -459,7 +489,9 @@ export interface KomlaOperationDependencies {
     error?: string;
   };
   isSshHostReady(hostId: string): boolean;
-  listSshHosts(): ReadonlyArray<Pick<SshHost, 'id' | 'name' | 'isolated'>>;
+  listSshHosts(): ReadonlyArray<
+    Pick<SshHost, 'id' | 'name' | 'isolated' | 'hostname' | 'user' | 'port' | 'launchesElsewhere'>
+  >;
   /** The branch checked out in a workspace; undefined or "HEAD" when its HEAD is detached. */
   getCheckedOutBranch(workspace: KomlaOperationWorkspace): Promise<string | undefined>;
   /** Whether origin has the branch with every local commit on it. */
@@ -471,6 +503,12 @@ export interface KomlaOperationDependencies {
     launchModeId?: string,
     presetId?: string,
     options?: AddAgentTabOptions
+  ): { id: string } | Promise<{ id: string }>;
+  /** Adds an agent tab named `name` that starts from `command`, a program and its arguments, as typed. */
+  addAgentCommandTab(
+    workspaceId: string,
+    command: readonly string[],
+    name: string
   ): { id: string } | Promise<{ id: string }>;
   /**
    * Adds a terminal named `name` to the workspace that runs `command`, a program and its
@@ -542,6 +580,19 @@ export interface KomlaOperationDependencies {
     signal: AbortSignal
   ): Promise<'apply' | 'cancel' | 'unanswered'>;
   /**
+   * Asks the user in a Komla window to let an agent on an SSH host start a workspace on another
+   * machine: `always` allows that host from now on. `unanswered` when the prompt ended without
+   * their choice, as when `signal` aborts or no window could show it.
+   */
+  approveHostLaunch(
+    request: HostLaunchApprovalRequest,
+    signal: AbortSignal
+  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  /** Lets agents on the SSH host start workspaces elsewhere without asking, as the user chose. */
+  allowHostLaunchesElsewhere(hostId: string): void;
+  /** Opens Add SSH Host with `address`, such as user@host:2222, filled in. */
+  openAddSshHost(address: string): void;
+  /**
    * Shows a Secret request in the workspace and resolves with what the user did, or `ended` once
    * `signal` aborts. Rejects with a `SecretAskError` for a file outside the workspace.
    */
@@ -612,6 +663,10 @@ export type KomlaOperation =
       fromCurrentBranch?: boolean;
       /** Opens New Workspace with the launch filled in, for the user to start, in place of it. */
       draft?: true;
+      /** A program and its arguments the agent starts from, as typed, in place of a preset. */
+      command?: string[];
+      /** The machine a new workspace starts on: `local`, or an SSH host by name, id or user@hostname. */
+      host?: string;
     }
   | { type: 'workspace.list'; includeTrashed?: boolean }
   /** The projects a workspace launch can name. */
@@ -846,6 +901,104 @@ function sshHostsOnlyMessage(project: KomlaOperationProject | undefined): string
   return `Agents start new workspaces on this computer, and this caller may start workspaces only on SSH hosts. Pick an SSH host under Where agents here start workspaces in ${where}.`;
 }
 
+/**
+ * A launch from a command names its own agent and carries its prompt, so it takes none of the
+ * options that pick or start an agent preset.
+ */
+function refuseCommandLaunchOptions(operation: AgentLaunchOperation): void {
+  if (!operation.command) return;
+  const named = (['preset', 'mode', 'effort', 'prompt', 'draft'] as const).filter(
+    (option) => operation[option] !== undefined
+  );
+  if (named.length === 0) return;
+  throw new KomlaOperationError(
+    'INVALID_AGENT_COMMAND_OPTIONS',
+    `A launch from a command starts the agent it names with the arguments it gives, so it takes no ${named.join(', ')}. Put the agent's options and prompt in the command.`,
+    400
+  );
+}
+
+/**
+ * Asks the user with `ask`, giving up once `caller` aborts or `ms` pass, and closes the prompt
+ * if `ask` left it open.
+ */
+async function askUntil<T>(
+  caller: AbortSignal | undefined,
+  ms: number,
+  ask: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const prompt = new AbortController();
+  const giveUp = (): void => prompt.abort();
+  if (caller?.aborted) giveUp();
+  caller?.addEventListener('abort', giveUp, { once: true });
+  const timer = setTimeout(giveUp, ms);
+  try {
+    return await ask(prompt.signal);
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', giveUp);
+    prompt.abort();
+  }
+}
+
+/** The calling workspace a new one shares a repository with: none on another machine than `host`. */
+function sharedSource(
+  caller: KomlaOperationWorkspace | undefined,
+  host: DesiredWorkspaceEnvironment | undefined
+): KomlaOperationWorkspace | undefined {
+  if (!caller || !host) return caller;
+  return sameMachine(host, machineOf(caller)) ? caller : undefined;
+}
+
+/** The machine a workspace runs on. */
+function machineOf(workspace: KomlaOperationWorkspace): DesiredWorkspaceEnvironment {
+  return workspace.backend?.kind === 'ssh'
+    ? { kind: 'ssh', hostId: workspace.backend.hostId }
+    : { kind: 'local' };
+}
+
+function sameMachine(a: DesiredWorkspaceEnvironment, b: DesiredWorkspaceEnvironment): boolean {
+  return a.kind === 'local' ? b.kind === 'local' : b.kind === 'ssh' && a.hostId === b.hostId;
+}
+
+interface HostAddress {
+  user?: string;
+  hostname: string;
+  port?: number;
+}
+
+/** user@hostname[:port], or ssh://user@hostname[:port], as `--host` may name an SSH host. */
+export function parseHostAddress(text: string): HostAddress | undefined {
+  const match =
+    /^(?:ssh:\/\/)?(?:([^@\s/:]+)@)?(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?\/?$/.exec(
+      text.trim()
+    );
+  if (!match) return undefined;
+  const [, user, host, port] = match;
+  const hostname = host.replace(/^\[|\]$/g, '');
+  // A bare word is a name; only a dotted name, an address or a user@ form is an address.
+  if (!user && !port && !/[.:]/.test(hostname)) return undefined;
+  const portNumber = port ? Number(port) : undefined;
+  if (portNumber !== undefined && (portNumber < 1 || portNumber > 65535)) return undefined;
+  return {
+    ...(user ? { user } : {}),
+    hostname,
+    ...(portNumber ? { port: portNumber } : {}),
+  };
+}
+
+function matchesHostAddress(
+  host: Pick<SshHost, 'hostname' | 'user' | 'port'>,
+  address: HostAddress
+): boolean {
+  return (
+    host.hostname.toLowerCase() === address.hostname.toLowerCase() &&
+    // A saved host with no user logs in as ~/.ssh/config or the local account says, so any user.
+    (address.user === undefined || host.user === undefined || host.user === address.user) &&
+    (address.port === undefined || (host.port ?? 22) === address.port)
+  );
+}
+
 export class KomlaOperationService {
   /** The terminals ('' for none) whose agents asked to trash each workspace, by its id. */
   private readonly pendingTrashes = new Map<string, Set<string>>();
@@ -879,7 +1032,9 @@ export class KomlaOperationService {
     context: KomlaOperationContext,
     operation: KomlaOperation
   ): Promise<KomlaOperationResults[KomlaOperation['type']]> {
-    this.requireCapability(komlaOperationCapability(operation));
+    for (const capability of komlaOperationCapabilities(operation)) {
+      this.requireCapability(capability);
+    }
     switch (operation.type) {
       case 'context.get':
         return this.getContext(context);
@@ -1939,6 +2094,14 @@ export class KomlaOperationService {
         400
       );
     }
+    refuseCommandLaunchOptions(operation);
+    if (operation.host !== undefined && (operation.destination === 'tab' || operation.draft)) {
+      throw new KomlaOperationError(
+        'INVALID_AGENT_DESTINATION_OPTIONS',
+        'A host names where a new workspace starts, so it works only for a workspace launch that starts now, not a tab or a draft.',
+        400
+      );
+    }
     const workspace = this.resolveWorkspace(context);
     if (operation.draft) return this.draftWorkspaceLaunch(context, workspace, operation);
     if (operation.destination === 'tab' && !workspace) {
@@ -1947,6 +2110,7 @@ export class KomlaOperationService {
     if (operation.destination === 'workspace') {
       return this.launchAgentInWorkspace(context, workspace, operation);
     }
+    if (operation.command) return this.launchCommandTab(workspace!, operation.command);
     const selection = this.resolveAgentSelection(
       workspace,
       operation,
@@ -1996,25 +2160,28 @@ export class KomlaOperationService {
       target.project,
       target.workspace,
       operation,
-      context.sshHostId
+      context.sshHostId,
+      this.resolveLaunchHost(operation.host, context)
     );
     // An agent launch always names where it starts, never New Workspace's last pick.
     const plannedEnvironment = requestedWorkspaceEnvironment(placement) ?? { kind: 'local' };
     if (context.sshOnly && plannedEnvironment.kind !== 'ssh') {
       throw new KomlaOperationError('SSH_HOSTS_ONLY', sshHostsOnlyMessage(target.project), 403);
     }
-    const selection = this.resolveAgentSelection(
-      target.workspace,
-      operation,
-      plannedEnvironment,
-      operation.prompt
-    );
+    const selection = this.launchSelection(target.workspace, operation, plannedEnvironment);
     const params: CreateWorkspaceParams = {
       ...placement,
       presetId: selection.preset?.id,
       launchModeId: selection.mode?.id,
       ...(selection.effort ? { reasoningLevelId: selection.effort.id } : {}),
+      ...(operation.command ? { agentCommand: [...operation.command] } : {}),
     };
+    // Before Komla checks anything about the project on another machine for the caller.
+    await this.requireHostLaunchApproval(context, plannedEnvironment, {
+      operation,
+      project: target.project,
+      selection,
+    });
     if (operation.fromCurrentBranch) {
       params.baseBranch = await this.currentBranchStartPoint(
         target.project,
@@ -2022,16 +2189,8 @@ export class KomlaOperationService {
         params
       );
     }
-    // Workspace creation would also refuse, but with an error the CLI and MCP can't show.
-    if (context.sshHostId && params.environment?.kind === 'ssh' && target.project) {
-      const remoteUrl = await this.dependencies.getProjectRemoteUrl(target.project.id);
-      if (!remoteUrl) {
-        throw new KomlaOperationError(
-          'SSH_HOST_PROJECT_NEEDS_REMOTE',
-          `Add a Git remote to ${target.project.name} to start it on an SSH host.`,
-          400
-        );
-      }
+    if (context.sshHostId || operation.host) {
+      await this.requireRemoteForHost(target.project, params.environment);
     }
     const created = await this.dependencies.createWorkspace(params);
     this.dependencies.publish(IPC.WORKSPACE_CREATED, created);
@@ -2042,6 +2201,7 @@ export class KomlaOperationService {
         workspaceId: created.id,
         ...settledBranch(created, params),
         ...(params.baseBranch ? { branchedFrom: params.baseBranch } : {}),
+        ...this.workspaceHost(created),
       },
       ...(selection.preset ? { agent: this.agentResult(selection) } : {}),
     };
@@ -2241,19 +2401,25 @@ export class KomlaOperationService {
     );
   }
 
+  /**
+   * `host` is the machine the launch named, over every default: a source workspace there shares
+   * its repository, one elsewhere only names the project.
+   */
   private workspaceLaunchParams(
     project: KomlaOperationProject | undefined,
     workspace: KomlaOperationWorkspace | undefined,
     operation: AgentLaunchOperation,
-    sshHostId?: string
+    sshHostId?: string,
+    host?: DesiredWorkspaceEnvironment
   ): CreateWorkspaceParams {
     const config = this.dependencies.getConfig();
-    const sourceWorkspace = this.launchSourceWorkspace(project, workspace);
+    const caller = this.launchSourceWorkspace(project, workspace);
+    const sourceWorkspace = sharedSource(caller, host);
     const mode = project?.kind === 'directory' ? 'directory' : 'worktree';
     // Under a tunnel every resolved workspace is on that host. Without one to
     // copy, the new workspace still goes on the host, never wherever the launch
     // defaults point.
-    const tunnelHostId = sourceWorkspace ? undefined : sshHostId;
+    const tunnelHostId = sourceWorkspace || host ? undefined : sshHostId;
     if (tunnelHostId && mode === 'directory') {
       throw new KomlaOperationError(
         'SSH_HOST_PROJECT_UNSUPPORTED',
@@ -2269,9 +2435,11 @@ export class KomlaOperationService {
       initialPrompt: operation.prompt,
       branchName: project?.kind === 'directory' ? undefined : operation.branch,
       windowId: workspace?.windowId ?? this.dependencies.getMainWindowId() ?? undefined,
-      ...(tunnelHostId
-        ? { environment: { kind: 'ssh' as const, hostId: tunnelHostId } }
-        : this.localLaunchPlacement(config, project, sourceWorkspace)),
+      ...(host
+        ? this.hostPlacement(host, project, caller, sourceWorkspace, sshHostId !== undefined)
+        : tunnelHostId
+          ? { environment: { kind: 'ssh' as const, hostId: tunnelHostId } }
+          : this.localLaunchPlacement(config, project, sourceWorkspace)),
       deferBranchNaming: true,
       skipRecordUsage: true,
       ...(sourceWorkspace?.backend?.kind === 'ssh' && !sourceWorkspace.backend.scratch
@@ -2286,6 +2454,268 @@ export class KomlaOperationService {
           }
         : {}),
     });
+  }
+
+  /**
+   * Where a launch that names its machine puts the workspace: beside a source workspace there,
+   * which shares its clone, else from the project, or a host workspace's Git URL without one.
+   */
+  private hostPlacement(
+    host: DesiredWorkspaceEnvironment,
+    project: KomlaOperationProject | undefined,
+    caller: KomlaOperationWorkspace | undefined,
+    sourceWorkspace: KomlaOperationWorkspace | undefined,
+    fromSshHost: boolean
+  ): Pick<CreateWorkspaceParams, 'environment' | 'location'> {
+    this.requireLaunchableHost(host, project, caller, fromSshHost);
+    if (sourceWorkspace?.backend?.kind === 'ssh') return {};
+    if (host.kind === 'ssh' && !project && caller?.backend?.kind === 'ssh') {
+      const { gitUrl } = caller.backend;
+      return { environment: host, location: { kind: 'ssh', hostId: host.hostId, gitUrl } };
+    }
+    return { environment: host };
+  }
+
+  /**
+   * The machine `komla launch --host` names: `local`, or an SSH host by id, name or
+   * user@hostname[:port]. One Komla doesn't know fails; for a caller on this computer, Komla
+   * opens Add SSH Host with it filled in, and never connects to it unasked.
+   */
+  private resolveLaunchHost(
+    selector: string | undefined,
+    context: KomlaOperationContext
+  ): DesiredWorkspaceEnvironment | undefined {
+    if (selector === undefined) return undefined;
+    const wanted = selector.trim();
+    if (wanted.toLowerCase() === 'local') return { kind: 'local' };
+    const hosts = this.dependencies.listSshHosts();
+    const byName = hosts.filter(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+    const address = parseHostAddress(wanted);
+    const byAddress = address ? hosts.filter((host) => matchesHostAddress(host, address)) : [];
+    const matches = hosts.some(({ id }) => id === wanted)
+      ? hosts.filter(({ id }) => id === wanted)
+      : byName.length > 0
+        ? byName
+        : byAddress;
+    const onThisComputer = !context.sshHostId && !context.sshOnly && !context.allowedProjectIds;
+    // A caller on an SSH host doesn't learn the names of the user's other hosts.
+    const known = onThisComputer
+      ? ` SSH hosts: ${hosts.map(({ name }) => name).join(', ') || 'none'}.`
+      : '';
+    if (matches.length > 1) {
+      throw new KomlaOperationError(
+        'SSH_HOST_AMBIGUOUS',
+        `More than one SSH host goes by ${wanted}. Name it by its name in Settings → SSH Hosts.${known}`,
+        409
+      );
+    }
+    const [host] = matches;
+    if (host) return { kind: 'ssh', hostId: host.id };
+    if (onThisComputer && address) {
+      this.dependencies.openAddSshHost(wanted);
+      throw new KomlaOperationError(
+        'SSH_HOST_NOT_FOUND',
+        `Komla has no SSH host ${wanted}, so it opened Add SSH Host with it filled in. Once the user adds it, launch again.${known}`,
+        404
+      );
+    }
+    throw new KomlaOperationError(
+      'SSH_HOST_NOT_FOUND',
+      onThisComputer
+        ? `Komla has no SSH host ${wanted}. Name one in Settings → SSH Hosts, or local for this computer.${known}`
+        : // As for a host not set up, so the answer tells which hosts the user has no more than that.
+          'Komla has no SSH host ready by that name. Name one in Settings → SSH Hosts, or local for this computer.',
+      404
+    );
+  }
+
+  /** Refuses a machine the launch names that can't hold this workspace. */
+  private requireLaunchableHost(
+    host: DesiredWorkspaceEnvironment,
+    project: KomlaOperationProject | undefined,
+    caller: KomlaOperationWorkspace | undefined,
+    fromSshHost: boolean
+  ): void {
+    if (host.kind === 'local') {
+      if (!project) {
+        throw new KomlaOperationError(
+          'PROJECT_NOT_ON_THIS_COMPUTER',
+          `This workspace's repository is only on ${this.sshHostName(caller?.backend?.kind === 'ssh' ? caller.backend.hostId : '') ?? 'its SSH host'}, with no project on this computer to start it from. Add the project in Komla, then launch with --project.`,
+          400
+        );
+      }
+      // A folder project runs in the user's own folder, not a worktree, which the host's tunnel
+      // never reaches either.
+      if (fromSshHost && project.kind === 'directory') {
+        throw new KomlaOperationError(
+          'SSH_HOST_PROJECT_UNSUPPORTED',
+          "An agent on an SSH host can't start a folder project, which runs in its folder on this computer.",
+          400
+        );
+      }
+      return;
+    }
+    if (project?.kind === 'directory') {
+      throw new KomlaOperationError(
+        'SSH_HOST_PROJECT_UNSUPPORTED',
+        "Folder projects can't run on an SSH host.",
+        400
+      );
+    }
+    if (!this.dependencies.isSshHostReady(host.hostId)) {
+      // A caller on an SSH host learns neither the names of the user's other hosts nor which
+      // ones there are, so a host not set up answers as one Komla doesn't have.
+      if (fromSshHost) {
+        throw new KomlaOperationError(
+          'SSH_HOST_NOT_FOUND',
+          'Komla has no SSH host ready by that name. Name one in Settings → SSH Hosts, or local for this computer.',
+          404
+        );
+      }
+      throw new KomlaOperationError(
+        'SSH_HOST_NOT_READY',
+        `${this.sshHostName(host.hostId) ?? host.hostId} isn't set up yet. Finish setting it up in Settings → SSH Hosts, then launch again.`,
+        409
+      );
+    }
+  }
+
+  /** The SSH host a new workspace runs on, by name, as a launch's result says it. */
+  private workspaceHost(workspace: KomlaOperationWorkspace): { host?: string } {
+    const name =
+      workspace.backend?.kind === 'ssh' ? this.sshHostName(workspace.backend.hostId) : undefined;
+    return name ? { host: name } : {};
+  }
+
+  private sshHostName(hostId: string): string | undefined {
+    return this.dependencies.listSshHosts().find(({ id }) => id === hostId)?.name;
+  }
+
+  /** Workspace creation would also refuse, but with an error the CLI and MCP can't show. */
+  private async requireRemoteForHost(
+    project: KomlaOperationProject | undefined,
+    environment: CreateWorkspaceParams['environment']
+  ): Promise<void> {
+    if (environment?.kind !== 'ssh' || !project) return;
+    if (await this.dependencies.getProjectRemoteUrl(project.id)) return;
+    throw new KomlaOperationError(
+      'SSH_HOST_PROJECT_NEEDS_REMOTE',
+      `Add a Git remote to ${project.name} to start it on an SSH host.`,
+      400
+    );
+  }
+
+  /** A tab in `workspace` that starts the agent from `command`, as typed. */
+  private async launchCommandTab(
+    workspace: KomlaOperationWorkspace,
+    command: string[]
+  ): Promise<AgentLaunchResult> {
+    // Named as the agent the command runs, else as the command, as `komla run` names its tab.
+    const preset = this.presetForCommand(command, workspace);
+    const terminal = await this.dependencies.addAgentCommandTab(
+      workspace.id,
+      command,
+      preset?.name ?? commandTabName(command)
+    );
+    this.dependencies.publish(IPC.WORKSPACE_AGENT_TAB_ADDED, {
+      workspaceId: workspace.id,
+      terminalId: terminal.id,
+    });
+    return {
+      state: 'started',
+      destination: { kind: 'tab', workspaceId: workspace.id, terminalId: terminal.id },
+      ...(preset ? { agent: this.agentResult({ preset }) } : {}),
+    };
+  }
+
+  /**
+   * A command names its own agent, which runs as the preset that starts the same program;
+   * otherwise the agent, mode and effort the launch names, as agents may start them there.
+   */
+  private launchSelection(
+    workspace: KomlaOperationWorkspace | undefined,
+    operation: AgentLaunchOperation,
+    environment: DesiredWorkspaceEnvironment
+  ): AgentSelection {
+    if (!operation.command) {
+      return this.resolveAgentSelection(workspace, operation, environment, operation.prompt);
+    }
+    const preset = this.presetForCommand(operation.command, workspace);
+    return preset ? { preset } : {};
+  }
+
+  /**
+   * An agent on an SSH host acts only there, so this asks the user to let it start a workspace on
+   * `target` when that's another machine, unless they let that host do it without asking.
+   */
+  private async requireHostLaunchApproval(
+    context: KomlaOperationContext,
+    target: DesiredWorkspaceEnvironment,
+    {
+      operation,
+      project,
+      selection,
+    }: {
+      operation: AgentLaunchOperation;
+      project: KomlaOperationProject | undefined;
+      selection: AgentSelection;
+    }
+  ): Promise<void> {
+    const hostId = context.sshHostId;
+    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return;
+    const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
+    // A command runs whatever it names, past the launch-mode limits, so it always asks.
+    if (fromHost?.launchesElsewhere && !operation.command) return;
+    const targetName =
+      target.kind === 'local'
+        ? 'this computer'
+        : (this.sshHostName(target.hostId) ?? target.hostId);
+    const launch = {
+      project: project?.name,
+      name: operation.name,
+      branch: operation.branch,
+      agent: selection.preset?.name,
+      prompt: operation.prompt,
+      command: operation.command && shownCommand(operation.command),
+    };
+    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
+      this.dependencies.approveHostLaunch(
+        {
+          fromHost: { id: hostId, name: fromHost?.name ?? hostId },
+          target: targetName,
+          ...(context.workspaceId && !context.targeted
+            ? { callerWorkspaceId: context.workspaceId }
+            : {}),
+          ...(callerTerminal(context) ? { callerTerminalId: callerTerminal(context) } : {}),
+          ...Object.fromEntries(Object.entries(launch).filter(([, value]) => value !== undefined)),
+        },
+        signal
+      )
+    );
+    if (decision === 'always') this.dependencies.allowHostLaunchesElsewhere(hostId);
+    if (decision === 'apply' || decision === 'always') return;
+    throw decision === 'cancel'
+      ? new KomlaOperationError(
+          'HOST_LAUNCH_DECLINED',
+          `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} start a workspace on ${targetName}. Ask them before trying again.`,
+          403
+        )
+      : new KomlaOperationError(
+          'HOST_LAUNCH_UNAPPROVED',
+          `The user didn't answer Komla's request to start a workspace on ${targetName}, or no Komla window could show it. Nothing started.`,
+          403
+        );
+  }
+
+  /** The active agent preset that starts the same program as `command`, if any. */
+  private presetForCommand(
+    command: readonly string[],
+    workspace: KomlaOperationWorkspace | undefined
+  ): AgentPreset | undefined {
+    return presetForCommand(this.activePresets(), command, [
+      pinnedAgentLaunch(this.dependencies.getConfig()).presetId,
+      workspace?.presetId,
+    ]);
   }
 
   /** The calling workspace a new workspace shares a repository with, if any. */
@@ -2312,13 +2742,20 @@ export class KomlaOperationService {
   ): Promise<string> {
     if (!source || params.mode !== 'worktree') throw currentBranchUnavailable();
     const branch = await this.checkedOutBranch(source);
-    // A source on an SSH host shares its clone (`location`), but any other SSH host only
+    // A source on an SSH host shares its clone (`location`), but any other machine only
     // sees commits on origin.
-    if (
-      params.environment?.kind === 'ssh' &&
-      project &&
-      !(await this.dependencies.isBranchOnOrigin(project.id, branch))
-    ) {
+    const target = requestedWorkspaceEnvironment(params) ?? { kind: 'local' };
+    if (sameMachine(target, machineOf(source))) return branch;
+    // Komla checks a branch against origin in the project's repository on this computer, which
+    // says nothing about the commits a workspace on an SSH host has.
+    if (source.backend?.kind === 'ssh') {
+      throw new KomlaOperationError(
+        'CURRENT_BRANCH_ON_ANOTHER_MACHINE',
+        `--from-current-branch starts only on the SSH host the calling workspace is on, where its commits are. Leave out --host to start there, or push ${branch} and start from it in a workspace on the other machine.`,
+        400
+      );
+    }
+    if (project && !(await this.dependencies.isBranchOnOrigin(project.id, branch))) {
       throw new KomlaOperationError(
         'CURRENT_BRANCH_NOT_PUSHED',
         `Komla couldn't confirm that origin has every commit on ${branch}, and the new workspace starts on an SSH host, which only sees commits on origin. Push the branch, or check that origin is reachable.`,

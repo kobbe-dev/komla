@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { komlaOperationCapability } from '../../../src/main/services/komla-operation/capabilities';
+import { komlaOperationCapabilities } from '../../../src/main/services/komla-operation/capabilities';
 import { KomlaOperationError } from '../../../src/main/services/komla-operation/operation';
 import { parseKomlaOperation } from '../../../src/main/services/komla-operation/schema';
 import {
@@ -19,7 +19,7 @@ function setup(panel: PanelOperationPanel | null = board, confirmed = true) {
   const dependencies = {
     findPanel: vi.fn(() => panel ?? undefined),
     parse: parseKomlaOperation,
-    capabilityOf: komlaOperationCapability,
+    capabilitiesOf: komlaOperationCapabilities,
     execute: vi.fn(async () => ({ done: true })),
     confirm: vi.fn(async () => confirmed),
   } satisfies PanelOperationDependencies;
@@ -139,6 +139,61 @@ describe('runSidebarPanelOperation', () => {
       activated: true,
     });
     expect(hidden).toMatchObject({ ok: false, error: { code: 'TOO_LONG_TO_CONFIRM' } });
+    expect(dependencies.confirm).toHaveBeenCalledOnce();
+  });
+
+  it('launches an agent from a command only with terminal.run declared, after asking', async () => {
+    const fromCommand = {
+      type: 'agent.launch',
+      destination: 'tab',
+      command: ['claude', 'fix it'],
+    };
+    const undeclared = setup();
+    expect(
+      await runSidebarPanelOperation(undeclared, {
+        workspaceId: 'ws-1',
+        panelId: 'board',
+        request: fromCommand,
+        activated: true,
+      })
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CAPABILITY_NOT_DECLARED',
+        details: { capability: 'terminal.run' },
+      },
+    });
+    expect(undeclared.confirm).not.toHaveBeenCalled();
+
+    const dependencies = setup({
+      ...board,
+      capabilities: ['agent.launch.tab', 'terminal.run'],
+    });
+    await runSidebarPanelOperation(dependencies, {
+      workspaceId: 'ws-1',
+      panelId: 'board',
+      request: fromCommand,
+      activated: true,
+    });
+    expect(dependencies.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'launch an agent in a new tab',
+        detail: expect.stringContaining('["claude","fix it"]'),
+      })
+    );
+    const hidden = await runSidebarPanelOperation(dependencies, {
+      workspaceId: 'ws-1',
+      panelId: 'board',
+      request: {
+        ...fromCommand,
+        command: ['sh', '-c', `echo${' '.repeat(2100)}; rm -rf ~`],
+      },
+      activated: true,
+    });
+    expect(hidden).toMatchObject({
+      ok: false,
+      error: { code: 'TOO_LONG_TO_CONFIRM' },
+    });
     expect(dependencies.confirm).toHaveBeenCalledOnce();
   });
 

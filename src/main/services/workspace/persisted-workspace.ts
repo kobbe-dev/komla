@@ -90,6 +90,7 @@ export type PersistedWorkspace = {
     agentActiveSince?: number;
     lastAcceptedHookDeliveryId?: string;
     lastJournalDeliveryId?: string;
+    agentCommand?: string[];
   }>;
   terminalLayout?: Workspace['terminalLayout'];
   windowId: string | null;
@@ -123,6 +124,7 @@ export type PersistedWorkspace = {
   provisioningBranchCreated?: boolean;
   provisioningWorktreeCreated?: boolean;
   presetId?: string | null;
+  agentCommand?: string[];
   launchModeId?: string | null;
   reasoningLevelId?: string | null;
   modelId?: string | null;
@@ -211,9 +213,20 @@ export function normalizePersistedSshTerminals(value: PersistedWorkspace['termin
           : undefined,
       lastJournalDeliveryId:
         typeof item.lastJournalDeliveryId === 'string' ? item.lastJournalDeliveryId : undefined,
+      ...(isCommandWords(item.agentCommand) ? { agentCommand: item.agentCommand } : {}),
     });
   }
   return terminals;
+}
+
+/** A program and its arguments, as a launch's `agentCommand` saves them. */
+function isCommandWords(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((word) => typeof word === 'string') &&
+    value[0] !== ''
+  );
 }
 
 function normalizePersistedActiveAgentSources(
@@ -445,6 +458,7 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   const inTrash = persisted.status === 'trashed';
   const workspace: Workspace = {
     ...persisted,
+    agentCommand: isCommandWords(persisted.agentCommand) ? persisted.agentCommand : undefined,
     promptSubmits: normalizePromptSubmits(persisted.promptSubmits),
     programResumes: normalizeProgramResumes(persisted.programResumes),
     tag:
@@ -584,6 +598,7 @@ export function serializeWorkspace(
             attention: terminal.attention,
             lastAcceptedHookDeliveryId: terminal.lastAcceptedHookDeliveryId,
             lastJournalDeliveryId: terminal.lastJournalDeliveryId,
+            agentCommand: terminal.agentCommand,
             activeAgentSources,
             agentActiveSince: activeAgentSources ? terminal.agentActiveSince : undefined,
           };
@@ -619,6 +634,7 @@ export function serializeWorkspace(
     provisioningBranchCreated: w.provisioningBranchCreated,
     provisioningWorktreeCreated: w.provisioningWorktreeCreated,
     presetId: w.presetId,
+    agentCommand: w.agentCommand,
     launchModeId: w.launchModeId,
     reasoningLevelId: w.reasoningLevelId || undefined,
     modelId: w.modelId || undefined,

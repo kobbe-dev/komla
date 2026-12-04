@@ -15,6 +15,7 @@ export interface HostDraft {
   identityFile: string;
   forwardAgent: boolean;
   isolated: boolean;
+  launchesElsewhere: boolean;
   extraSshArgs: string;
   portForwards: PortForwardDraft[];
 }
@@ -37,6 +38,7 @@ export const EMPTY_DRAFT: HostDraft = {
   identityFile: '',
   forwardAgent: true,
   isolated: true,
+  launchesElsewhere: false,
   extraSshArgs: '',
   portForwards: [],
 };
@@ -165,6 +167,7 @@ export function hostToDraft(host: SshHost): HostDraft {
     identityFile: host.identityFile ?? '',
     forwardAgent: host.forwardAgent ?? false,
     isolated: host.isolated ?? false,
+    launchesElsewhere: host.launchesElsewhere ?? false,
     extraSshArgs: formatExtraSshArgs(host.extraSshArgs),
     portForwards:
       host.portForwards?.map((forward) => ({
@@ -187,6 +190,7 @@ export function draftToHost(draft: HostDraft, newHostId?: string): SshHost {
     identityFile: draft.identityFile.trim() || undefined,
     forwardAgent: draft.forwardAgent,
     isolated: draft.isolated,
+    launchesElsewhere: draft.launchesElsewhere || undefined,
     extraSshArgs: parseExtraSshArgs(draft.extraSshArgs),
     portForwards:
       draft.portForwards.length > 0

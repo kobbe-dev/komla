@@ -31,6 +31,11 @@ export interface Terminal {
   setupStepId?: string;
   /** The terminal of the saved layout whose place it takes, as a restart started it. Not saved. */
   restoredFrom?: string;
+  /**
+   * The program and arguments a launch started its agent from, as typed, in place of a preset.
+   * A restart resumes it as the agent preset that runs the same program, else runs it again.
+   */
+  agentCommand?: string[];
   /** Where this terminal executes. Undefined means the workspace's normal location. */
   executionLocation?: TerminalExecutionLocation;
   /** Startup failure shown in the terminal pane when no PTY could be created. */

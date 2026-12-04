@@ -423,6 +423,11 @@ export interface Workspace {
 
   // Agent preset used for this workspace
   presetId?: string | null;
+  /**
+   * The program and arguments a launch started its first agent from, as typed, when no agent
+   * preset runs that program; restarting the workspace runs it again.
+   */
+  agentCommand?: string[];
   // Launch mode selected for this workspace (null = preset default)
   launchModeId?: string | null;
   // Reasoning level selected for this workspace (null = agent default)
@@ -574,6 +579,9 @@ export interface CreateWorkspaceParams {
   presetId?: string;
   // Initial command (runs command then returns to shell)
   initialCommand?: string;
+  // Internal: the first agent starts from this program and its arguments, as typed, in place of
+  // a preset; presetId names the preset that runs the same program, if any
+  agentCommand?: string[];
   // The Action the workspace starts with, when one launches it (defaults to the last used)
   defaultActionId?: string;
   // Override base branch for worktree creation

@@ -189,8 +189,9 @@ takes no `--workspace` and works the same through an SSH host's tunnel.
 
 `komla launch [prompt]` starts agents: it creates a workspace and launches exactly one agent there.
 `--here` opens a tab in the calling workspace instead, and refuses the options that only a new
-workspace takes (`--project`, `--name`, `--description`, `--branch`, `--from-current-branch`).
-`komla agent launch` is its older form, which opens a tab unless `--new-workspace` is given. Use
+workspace takes (`--project`, `--name`, `--description`, `--branch`, `--from-current-branch`,
+`--host`). `komla agent launch`, its older form that opens a tab unless `--new-workspace` is given,
+still works for scripts that use it, but help and the guides no longer name it. Use
 `--prompt-file` for longer instructions or stdin, and `--preset` with an optional `--mode` and
 `--effort` after discovering canonical IDs through `komla agent presets --json`. `--effort`
 without `--preset` picks the level on the agent the launch would start anyway: the pinned one, else
@@ -255,6 +256,43 @@ workspace there has it open, a number goes on its end, such as `fix-login-2`, si
 that out only after the launch answered; `komla workspace list` and the MCP `workspace_status` tool
 show the branch the workspace got. Open an existing branch there from New Workspace, with Open on
 the branch in its branch picker.
+
+`komla launch [options] -- <command> [arguments]` starts the agent from that command instead of a
+preset, as `komla launch --here -- claude --model opus "fix the flaky test"` or `komla launch
+--project api -- codex exec "…"`. The words after `--` go to the terminal's shell quoted, as
+typed: Komla fills in no `{{branchName}}` or other variable in them. Everything else a launch does
+still applies: a new workspace or tab, its branch and setup, and the tab is an agent, whose turns
+show from its hooks, so `komla wait` and `send --wait` follow it. The command names its own agent
+and carries its prompt, so a prompt, `--prompt-file`, `--preset`, `--mode`, `--effort` and
+`--draft` are refused beside it (`INVALID_AGENT_COMMAND_OPTIONS`). An agent the command runs is the
+active preset that starts the same program, by name (`claude` for Claude Code's), and the result's
+`agent` names it; a restart resumes that preset's session. A program no preset starts leaves the
+new workspace with no agent preset, and a restart runs the command again. Since the command runs
+whatever it names, as `komla run` does, it needs `terminal.run` on as well as the launch's own
+capability (`CAPABILITY_DISABLED`), and an SDK client or sidebar panel declares both; a panel shows
+the whole command in its confirmation, and one too long to show is refused
+(`TOO_LONG_TO_CONFIRM`). The launch-mode limits above judge a preset's modes, not a command's own
+arguments. With Komla away, a command has no offline fallback.
+
+`komla launch --host <local|name>` picks the machine a new workspace starts on, over everything
+above that would choose it: `local` for this computer, or an SSH host by its name, its id, or
+`user@hostname[:port]`. A Git project starts on any host that is set up (`SSH_HOST_NOT_READY`) if
+it has a remote (`SSH_HOST_PROJECT_NEEDS_REMOTE`); a folder project only here
+(`SSH_HOST_PROJECT_UNSUPPORTED`), and never for an agent on an SSH host. From an SSH workspace,
+the same host shares its clone, and another machine starts the project afresh, so
+`--from-current-branch` starts only on that host (`CURRENT_BRANCH_ON_ANOTHER_MACHINE`); from this
+computer, it needs the branch on origin to start on a host (`CURRENT_BRANCH_NOT_PUSHED`). A workspace on a host with no project of its own can't move here
+(`PROJECT_NOT_ON_THIS_COMPUTER`). A command run on an SSH host acts only on that host, so from
+there `--host` naming this computer or another host asks the user first, showing what would start,
+and starts nothing if they decline (`HOST_LAUNCH_DECLINED`) or don't answer within two minutes
+(`HOST_LAUNCH_UNAPPROVED`). Always allow in that question, or Let agents here start workspaces
+elsewhere in the host's settings, lets that host's agents do it without asking, except a launch
+from a command, which runs whatever it names and so always asks. Remote control's
+callers that may not use this computer still can't (`SSH_HOSTS_ONLY`). A host Komla doesn't know is
+never connected to (`SSH_HOST_NOT_FOUND`): from this computer, an address such as
+`dev@new-box` opens Add SSH Host with it filled in, for the user to add before launching again.
+The result's `destination.host` names the SSH host the workspace runs on. `--host` doesn't apply
+to `--here` or `--draft`, and has no offline fallback.
 
 `komla launch --draft` starts nothing: it opens New Workspace in the window showing the calling
 workspace, brought forward, with the prompt, project, agent (`--preset`), mode (`--mode`) and, with

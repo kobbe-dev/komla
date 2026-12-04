@@ -40,7 +40,8 @@ export interface PanelOperationDependencies {
   findPanel(workspaceId: string, id: string): PanelOperationPanel | undefined;
   /** Reads a request as the CLI's are read, or throws a KomlaOperationError. */
   parse(raw: unknown): KomlaOperation;
-  capabilityOf(operation: KomlaOperation): AgentCapabilityId | undefined;
+  /** The capabilities the operation needs, the one that names what it does first. */
+  capabilitiesOf(operation: KomlaOperation): readonly AgentCapabilityId[];
   execute(context: KomlaOperationContext, operation: KomlaOperation): Promise<unknown>;
   /** Asks the user whether the page may do it; true once they agree. */
   confirm(question: PanelOperationQuestion): Promise<boolean>;
@@ -106,15 +107,18 @@ export async function runSidebarPanelOperation(
   let userConfirmed = false;
   try {
     const operation = dependencies.parse(request);
-    const capability = dependencies.capabilityOf(operation);
-    if (capability && !panel.capabilities?.includes(capability)) {
+    const capabilities = dependencies.capabilitiesOf(operation);
+    const undeclared = capabilities.find((needed) => !panel.capabilities?.includes(needed));
+    if (undeclared) {
       return failure(
         'CAPABILITY_NOT_DECLARED',
-        `${operation.type} needs the ${capability} capability, which the panel ${panel.title} doesn't declare in ${source}.`,
-        { capability }
+        `${operation.type} needs the ${undeclared} capability, which the panel ${panel.title} doesn't declare in ${source}.`,
+        { capability: undeclared }
       );
     }
-    if (capability && RISKY_PANEL_CAPABILITIES.includes(capability)) {
+    // The capability that names what it does, as launching an agent with a command does.
+    const capability = capabilities.find((needed) => RISKY_PANEL_CAPABILITIES.includes(needed));
+    if (capability) {
       if (!activated) {
         return failure(
           'NEEDS_USER_ACTION',
@@ -123,10 +127,7 @@ export async function runSidebarPanelOperation(
         );
       }
       // Past the cut, a page could hide what runs behind harmless words the user reads.
-      if (
-        operation.type === 'terminal.run' &&
-        requestText(operation, targetWorkspaceId).length > MAX_DETAIL
-      ) {
+      if ('command' in operation && requestText(operation, targetWorkspaceId).length > MAX_DETAIL) {
         return failure(
           'TOO_LONG_TO_CONFIRM',
           `The command is too long to show the user in full, so Komla doesn't ask; run a shorter one, such as a script.`,

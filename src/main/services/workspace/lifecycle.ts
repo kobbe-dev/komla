@@ -31,6 +31,7 @@ import { workspaceStatusService } from '../workspace-status.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
 import {
+  agentCommandLine,
   agentPresetExecutables,
   resolveAgentCommand,
   resolveContinueCommand,
@@ -100,6 +101,10 @@ function presetAgentCommand(
   resumes: RestartResumes,
   host: ResumeHost
 ): string | null {
+  // A launch from a command that no preset runs starts that command again.
+  if (workspace.agentCommand && !workspace.presetId) {
+    return agentCommandLine(workspace.agentCommand, workspace);
+  }
   const preset = resolvePreset(null, workspace);
   const executable = templateExecutable(preset?.openCommand ?? '');
   const sameAgentResumes =

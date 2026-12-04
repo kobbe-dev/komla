@@ -1,0 +1,582 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  HOST_LAUNCH_APPROVAL_MS,
+  KomlaOperationService,
+  parseHostAddress,
+  type KomlaOperationDependencies,
+  type KomlaOperationWorkspace,
+} from '../../../src/main/services/komla-operation/operation';
+import { komlaOperationResultSchemas } from '../../../src/main/services/komla-operation/result-schema';
+import { parseKomlaOperation } from '../../../src/main/services/komla-operation/schema';
+import { IPC } from '../../../src/shared/constants/ipc-channels';
+import { DEFAULT_WORKSPACE_TAGS } from '../../../src/shared/lib/workspace-tags';
+
+import type { AgentPreset } from '../../../src/shared/types/agent-preset';
+import type { SshHost } from '../../../src/shared/types/ssh';
+
+// `komla launch -- <command>` starts an agent from the caller's command, and `--host` picks the
+// machine a new workspace starts on, which an agent on an SSH host may cross only with the user's
+// say-so.
+
+const claude: AgentPreset = {
+  id: 'claude',
+  name: 'Claude Code',
+  openCommand: 'claude',
+  continueCommand: 'claude --continue',
+  promptCommand: 'claude {{prompt}}',
+  launchModes: [],
+  isBuiltin: true,
+};
+const codex: AgentPreset = {
+  id: 'codex',
+  name: 'Codex',
+  openCommand: 'codex',
+  continueCommand: 'codex resume --last',
+  promptCommand: 'codex {{prompt}}',
+  launchModes: [],
+  isBuiltin: true,
+};
+
+type Host = Pick<
+  SshHost,
+  'id' | 'name' | 'isolated' | 'hostname' | 'user' | 'port' | 'launchesElsewhere'
+>;
+const hosts: Host[] = [
+  { id: 'box', name: 'Build box', hostname: 'box.example.com', user: 'dev' },
+  { id: 'gpu', name: 'gpu', hostname: '10.0.0.7', port: 2222 },
+];
+
+const local: KomlaOperationWorkspace = {
+  id: 'w-local',
+  projectId: 'api',
+  presetId: 'codex',
+  branchName: 'feature',
+  backend: { kind: 'local' },
+  terminals: [{ id: 't-local' }],
+};
+const onBox: KomlaOperationWorkspace = {
+  id: 'w-box',
+  projectId: 'api',
+  branchName: 'feature',
+  backend: { kind: 'ssh', hostId: 'box', gitUrl: 'git@example/api.git' },
+  terminals: [{ id: 't-box' }],
+};
+
+function createDependencies(
+  overrides: Partial<KomlaOperationDependencies> = {}
+): KomlaOperationDependencies {
+  const workspaces = [local, onBox];
+  return {
+    getConfig: () => ({}),
+    listPresets: () => [claude, codex],
+    getActivePresets: () => [
+      { presetId: 'codex', lastUsedAt: 2 },
+      { presetId: 'claude', lastUsedAt: 1 },
+    ],
+    listProjects: () => [
+      { id: 'api', name: 'API', kind: 'git' },
+      { id: 'notes', name: 'Notes', kind: 'directory' },
+    ],
+    getWorkspace: (id) => workspaces.find((workspace) => workspace.id === id),
+    listWorkspaces: () => workspaces,
+    workspaceTags: () => DEFAULT_WORKSPACE_TAGS,
+    saveWorkspaceTags: () => {},
+    findWorkspaceByTerminalId: (id) =>
+      workspaces.find((workspace) => workspace.terminals?.some((terminal) => terminal.id === id)),
+    getProject: (id) =>
+      id === 'api'
+        ? { id: 'api', name: 'API', kind: 'git' }
+        : id === 'notes'
+          ? { id: 'notes', name: 'Notes', kind: 'directory' }
+          : undefined,
+    getProjectRemoteUrl: async () => 'git@example/api.git',
+    resolveWorkspaceByCwd: () => ({}),
+    resolveProjectByCwd: () => ({}),
+    isSshHostReady: () => true,
+    listSshHosts: () => hosts,
+    getCheckedOutBranch: async (workspace) => workspace.branchName,
+    isBranchOnOrigin: async () => true,
+    createWorkspace: vi.fn(async (params) => ({
+      id: 'w-new',
+      ...(params.environment?.kind === 'ssh'
+        ? {
+            backend: {
+              kind: 'ssh' as const,
+              hostId: params.environment.hostId,
+            },
+          }
+        : params.location?.kind === 'ssh'
+          ? {
+              backend: { kind: 'ssh' as const, hostId: params.location.hostId },
+            }
+          : { backend: { kind: 'local' as const } }),
+    })),
+    addAgentTab: vi.fn(async () => ({ id: 't-preset' })),
+    addAgentCommandTab: vi.fn(async () => ({ id: 't-command' })),
+    addCommandTerminal: vi.fn(async () => ({ id: 't-run' })),
+    updateWorkspace: vi.fn(),
+    setStatusItem: vi.fn(() => true),
+    clearStatusItems: vi.fn(() => 0),
+    refreshStatusCommand: vi.fn(async () => undefined),
+    publish: vi.fn(),
+    getMainWindowId: () => undefined,
+    getVncAppName: () => '',
+    isWorkspaceShown: () => true,
+    isAgentTurnActive: () => false,
+    watchAgentTurnEnd: vi.fn(() => () => {}),
+    requestTrash: vi.fn(),
+    requestOpenFolder: vi.fn(() => true),
+    openInVncApp: vi.fn(),
+    linkWorkspaces: vi.fn(async () => {}),
+    unlinkWorkspace: vi.fn(async () => {}),
+    readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
+    submitToTerminal: vi.fn(async () => {}),
+    approveTerminalSend: vi.fn(async () => 'apply' as const),
+    approveHostLaunch: vi.fn(async () => 'apply' as const),
+    allowHostLaunchesElsewhere: vi.fn(),
+    openAddSshHost: vi.fn(),
+    askForSecret: vi.fn(async () => ({
+      outcome: 'saved' as const,
+      kept: false,
+    })),
+    isTerminalRunning: () => true,
+    onWorkspaceUpdated: () => () => {},
+    onAttentionRaised: () => () => {},
+    onPromptSubmitted: () => () => {},
+    onTerminalOutput: () => () => {},
+    onTerminalExit: () => () => {},
+    onTerminalReset: () => () => {},
+    notify: vi.fn(async () => {}),
+    ...overrides,
+  };
+}
+
+/** Runs the request as Komla parses it, and checks the result against its schema. */
+async function launch(
+  service: KomlaOperationService,
+  context: Parameters<KomlaOperationService['execute']>[0],
+  request: Record<string, unknown>
+) {
+  const operation = parseKomlaOperation({ type: 'agent.launch', ...request });
+  const result = await service.execute(context, operation);
+  expect(komlaOperationResultSchemas['agent.launch'].safeParse(result).success).toBe(true);
+  return result;
+}
+
+describe('agent.launch from a command', () => {
+  it('opens an agent tab from the command, as the preset that starts the same program', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+    const command = ['claude', '--model', 'opus', 'fix {{branchName}}'];
+
+    const result = await launch(
+      service,
+      { workspaceId: 'w-local' },
+      { destination: 'tab', command }
+    );
+
+    expect(dependencies.addAgentCommandTab).toHaveBeenCalledWith('w-local', command, 'Claude Code');
+    expect(dependencies.addAgentTab).not.toHaveBeenCalled();
+    expect(dependencies.publish).toHaveBeenCalledWith(IPC.WORKSPACE_AGENT_TAB_ADDED, {
+      workspaceId: 'w-local',
+      terminalId: 't-command',
+    });
+    expect(result).toEqual({
+      state: 'started',
+      destination: {
+        kind: 'tab',
+        workspaceId: 'w-local',
+        terminalId: 't-command',
+      },
+      agent: { preset: { id: 'claude', name: 'Claude Code' } },
+    });
+  });
+
+  it('starts a new workspace from the command, naming no preset when none runs it', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    const matched = await launch(
+      service,
+      { workspaceId: 'w-local' },
+      {
+        destination: 'workspace',
+        command: ['/usr/local/bin/codex', 'exec', 'Upgrade'],
+      }
+    );
+    expect(dependencies.createWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        presetId: 'codex',
+        agentCommand: ['/usr/local/bin/codex', 'exec', 'Upgrade'],
+      })
+    );
+    expect(matched.agent).toEqual({ preset: { id: 'codex', name: 'Codex' } });
+
+    const unmatched = await launch(
+      service,
+      { workspaceId: 'w-local' },
+      { destination: 'workspace', command: ['aider', '--yes'] }
+    );
+    const params = vi.mocked(dependencies.createWorkspace).mock.lastCall![0];
+    expect(params).toMatchObject({
+      agentCommand: ['aider', '--yes'],
+      presetId: undefined,
+    });
+    expect(params.initialPrompt).toBeUndefined();
+    expect(unmatched).not.toHaveProperty('agent');
+  });
+
+  it('refuses the options that pick or prompt a preset beside a command', async () => {
+    const service = new KomlaOperationService(createDependencies());
+    for (const extra of [
+      { preset: 'Codex' },
+      { mode: 'plan' },
+      { effort: 'high' },
+      { prompt: 'Fix it' },
+      { draft: true },
+    ]) {
+      await expect(
+        launch(
+          service,
+          { workspaceId: 'w-local' },
+          { destination: 'workspace', command: ['claude'], ...extra }
+        )
+      ).rejects.toMatchObject({ code: 'INVALID_AGENT_COMMAND_OPTIONS' });
+    }
+  });
+
+  it('needs terminal.run on as well as the launch capability', async () => {
+    const dependencies = createDependencies({
+      getConfig: () => ({ agentDisabledCapabilities: ['terminal.run'] }),
+    });
+    const service = new KomlaOperationService(dependencies);
+
+    await expect(
+      launch(service, { workspaceId: 'w-local' }, { destination: 'tab', command: ['claude'] })
+    ).rejects.toMatchObject({
+      code: 'CAPABILITY_DISABLED',
+      details: { capability: 'terminal.run' },
+    });
+    // A preset launch doesn't run a command of the caller's.
+    await launch(service, { workspaceId: 'w-local' }, { destination: 'tab' });
+    expect(dependencies.addAgentTab).toHaveBeenCalled();
+  });
+});
+
+describe('agent.launch --host', () => {
+  it('reads local, and an SSH host by id, name or address', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+    for (const [host, environment] of [
+      ['local', { kind: 'local' }],
+      ['LOCAL', { kind: 'local' }],
+      ['box', { kind: 'ssh', hostId: 'box' }],
+      ['build box', { kind: 'ssh', hostId: 'box' }],
+      ['dev@box.example.com', { kind: 'ssh', hostId: 'box' }],
+      ['ssh://10.0.0.7:2222', { kind: 'ssh', hostId: 'gpu' }],
+      // gpu sets no user, so it logs in as whoever ~/.ssh/config says.
+      ['root@10.0.0.7:2222', { kind: 'ssh', hostId: 'gpu' }],
+    ] as const) {
+      await launch(service, {}, { destination: 'workspace', project: 'API', host });
+      expect(dependencies.createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({ environment })
+      );
+    }
+  });
+
+  it('starts a sibling of an SSH workspace on this computer, from the project rather than its clone', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    await launch(service, { workspaceId: 'w-box' }, { destination: 'workspace', host: 'local' });
+
+    const params = vi.mocked(dependencies.createWorkspace).mock.lastCall![0];
+    expect(params).toMatchObject({
+      projectId: 'api',
+      environment: { kind: 'local' },
+    });
+    expect(params).not.toHaveProperty('location');
+    expect(params).not.toHaveProperty('sourceWorkspaceId');
+  });
+
+  it('shares the source workspace’s clone when the host is the one it runs on', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    const result = await launch(
+      service,
+      { workspaceId: 'w-box' },
+      { destination: 'workspace', host: 'box' }
+    );
+
+    expect(dependencies.createWorkspace).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sourceWorkspaceId: 'w-box',
+        location: expect.objectContaining({ kind: 'ssh', hostId: 'box' }),
+      })
+    );
+    expect(result.destination).toMatchObject({
+      kind: 'workspace',
+      host: 'Build box',
+    });
+  });
+
+  it('needs the current branch on origin to start it on another machine', async () => {
+    const isBranchOnOrigin = vi.fn(async () => false);
+    const service = new KomlaOperationService(createDependencies({ isBranchOnOrigin }));
+
+    await expect(
+      launch(
+        service,
+        { workspaceId: 'w-local' },
+        { destination: 'workspace', host: 'box', fromCurrentBranch: true }
+      )
+    ).rejects.toMatchObject({ code: 'CURRENT_BRANCH_NOT_PUSHED' });
+    expect(isBranchOnOrigin).toHaveBeenCalledWith('api', 'feature');
+  });
+
+  it('starts from an SSH workspace’s current branch only on its host', async () => {
+    // This computer's repository can't tell which of the host's commits origin has.
+    const isBranchOnOrigin = vi.fn(async () => true);
+    const dependencies = createDependencies({ isBranchOnOrigin });
+    const service = new KomlaOperationService(dependencies);
+
+    await expect(
+      launch(
+        service,
+        { workspaceId: 'w-box' },
+        { destination: 'workspace', host: 'local', fromCurrentBranch: true }
+      )
+    ).rejects.toMatchObject({ code: 'CURRENT_BRANCH_ON_ANOTHER_MACHINE' });
+    expect(isBranchOnOrigin).not.toHaveBeenCalled();
+    expect(dependencies.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tab, a draft, a folder project on a host, and a host not set up', async () => {
+    const service = new KomlaOperationService(
+      createDependencies({ isSshHostReady: (id) => id !== 'gpu' })
+    );
+    await expect(
+      launch(service, { workspaceId: 'w-local' }, { destination: 'tab', host: 'local' })
+    ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+    await expect(
+      launch(service, {}, { destination: 'workspace', project: 'API', draft: true, host: 'box' })
+    ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+    await expect(
+      launch(service, {}, { destination: 'workspace', project: 'Notes', host: 'box' })
+    ).rejects.toMatchObject({ code: 'SSH_HOST_PROJECT_UNSUPPORTED' });
+    await expect(
+      launch(service, {}, { destination: 'workspace', project: 'API', host: 'gpu' })
+    ).rejects.toMatchObject({ code: 'SSH_HOST_NOT_READY' });
+  });
+
+  it('opens Add SSH Host for an unknown address from this computer, and never connects to it', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    await expect(
+      launch(service, {}, { destination: 'workspace', project: 'API', host: 'me@new-box.lan' })
+    ).rejects.toMatchObject({
+      code: 'SSH_HOST_NOT_FOUND',
+      message: expect.stringContaining('opened Add SSH Host'),
+    });
+    expect(dependencies.openAddSshHost).toHaveBeenCalledWith('me@new-box.lan');
+    expect(dependencies.createWorkspace).not.toHaveBeenCalled();
+
+    // A bare name is no address to fill in.
+    await expect(
+      launch(service, {}, { destination: 'workspace', project: 'API', host: 'nowhere' })
+    ).rejects.toMatchObject({ code: 'SSH_HOST_NOT_FOUND' });
+    expect(dependencies.openAddSshHost).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an SSH host’s agent neither a dialog nor the names of the other hosts', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    const failure = launch(
+      service,
+      { workspaceId: 'w-box', sshHostId: 'box' },
+      { destination: 'workspace', host: 'me@new-box.lan' }
+    );
+
+    await expect(failure).rejects.toMatchObject({ code: 'SSH_HOST_NOT_FOUND' });
+    await expect(failure).rejects.not.toMatchObject({
+      message: expect.stringContaining('gpu'),
+    });
+    expect(dependencies.openAddSshHost).not.toHaveBeenCalled();
+  });
+
+  it('keeps remote control’s SSH-only callers off this computer', async () => {
+    const service = new KomlaOperationService(createDependencies());
+    await expect(
+      launch(
+        service,
+        { sshOnly: true },
+        { destination: 'workspace', project: 'API', host: 'local' }
+      )
+    ).rejects.toMatchObject({ code: 'SSH_HOSTS_ONLY' });
+  });
+});
+
+describe('agent.launch --host from an SSH host', () => {
+  const fromBox = {
+    workspaceId: 'w-box',
+    terminalId: 't-box',
+    sshHostId: 'box',
+  };
+
+  it('starts on its own host without asking', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    await launch(service, fromBox, { destination: 'workspace', host: 'box' });
+
+    expect(dependencies.approveHostLaunch).not.toHaveBeenCalled();
+    expect(dependencies.createWorkspace).toHaveBeenCalled();
+  });
+
+  it('asks the user before starting on another machine, showing what would start', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    await launch(service, fromBox, {
+      destination: 'workspace',
+      host: 'local',
+      name: 'Hotfix',
+      command: ['claude', 'fix it'],
+    });
+
+    expect(dependencies.approveHostLaunch).toHaveBeenCalledWith(
+      {
+        fromHost: { id: 'box', name: 'Build box' },
+        target: 'this computer',
+        callerWorkspaceId: 'w-box',
+        callerTerminalId: 't-box',
+        project: 'API',
+        name: 'Hotfix',
+        agent: 'Claude Code',
+        command: "claude 'fix it'",
+      },
+      expect.any(AbortSignal)
+    );
+    expect(dependencies.createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: { kind: 'local' } })
+    );
+    expect(dependencies.allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+  });
+
+  it('remembers “always” for the host, and then doesn’t ask', async () => {
+    let allowed = false;
+    const dependencies = createDependencies({
+      listSshHosts: () =>
+        hosts.map((host) => (host.id === 'box' ? { ...host, launchesElsewhere: allowed } : host)),
+      approveHostLaunch: vi.fn(async () => 'always' as const),
+      allowHostLaunchesElsewhere: vi.fn(() => {
+        allowed = true;
+      }),
+    });
+    const service = new KomlaOperationService(dependencies);
+
+    await launch(service, fromBox, { destination: 'workspace', host: 'gpu' });
+    await launch(service, fromBox, { destination: 'workspace', host: 'local' });
+
+    expect(dependencies.allowHostLaunchesElsewhere).toHaveBeenCalledWith('box');
+    expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(1);
+    expect(dependencies.createWorkspace).toHaveBeenCalledTimes(2);
+
+    // A command runs whatever it names, so it still asks.
+    await launch(service, fromBox, { destination: 'workspace', host: 'local', command: ['sh'] });
+    expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps its agents out of this computer’s folder projects, and other hosts’ names', async () => {
+    const dependencies = createDependencies({ isSshHostReady: (id) => id !== 'gpu' });
+    const service = new KomlaOperationService(dependencies);
+
+    await expect(
+      launch(service, fromBox, { destination: 'workspace', project: 'Notes', host: 'local' })
+    ).rejects.toMatchObject({ code: 'SSH_HOST_PROJECT_UNSUPPORTED' });
+    const notReady = launch(service, fromBox, { destination: 'workspace', host: '10.0.0.7:2222' });
+    // As for a host Komla doesn't have, so the answer doesn't tell which hosts there are.
+    const unknown = launch(service, fromBox, { destination: 'workspace', host: '10.9.9.9' });
+    await expect(notReady).rejects.toMatchObject({ code: 'SSH_HOST_NOT_FOUND' });
+    const [notReadyError, unknownError] = await Promise.all([
+      notReady.catch((error: Error) => error.message),
+      unknown.catch((error: Error) => error.message),
+    ]);
+    expect(notReadyError).toBe(unknownError);
+    expect(dependencies.approveHostLaunch).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the user declines or doesn’t answer', async () => {
+    for (const [decision, code] of [
+      ['cancel', 'HOST_LAUNCH_DECLINED'],
+      ['unanswered', 'HOST_LAUNCH_UNAPPROVED'],
+    ] as const) {
+      const dependencies = createDependencies({
+        approveHostLaunch: vi.fn(async () => decision),
+      });
+      const service = new KomlaOperationService(dependencies);
+
+      await expect(
+        launch(service, fromBox, { destination: 'workspace', host: 'local' })
+      ).rejects.toMatchObject({ code });
+      expect(dependencies.createWorkspace).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stops asking once the wait runs out', async () => {
+    vi.useFakeTimers();
+    try {
+      let aborted = false;
+      const dependencies = createDependencies({
+        approveHostLaunch: vi.fn(
+          (_request, signal: AbortSignal) =>
+            new Promise<'unanswered'>((resolve) => {
+              signal.addEventListener('abort', () => {
+                aborted = true;
+                resolve('unanswered');
+              });
+            })
+        ),
+      });
+      const service = new KomlaOperationService(dependencies);
+
+      const result = launch(service, fromBox, {
+        destination: 'workspace',
+        host: 'local',
+      });
+      const failure = expect(result).rejects.toMatchObject({
+        code: 'HOST_LAUNCH_UNAPPROVED',
+      });
+      await vi.advanceTimersByTimeAsync(HOST_LAUNCH_APPROVAL_MS);
+      await failure;
+      expect(aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('parseHostAddress', () => {
+  it('reads user@host[:port] and ssh:// forms, but not a bare name', () => {
+    expect(parseHostAddress('dev@box')).toEqual({
+      user: 'dev',
+      hostname: 'box',
+    });
+    expect(parseHostAddress('box.example.com:2200')).toEqual({
+      hostname: 'box.example.com',
+      port: 2200,
+    });
+    expect(parseHostAddress('ssh://dev@[::1]:22')).toEqual({
+      user: 'dev',
+      hostname: '::1',
+      port: 22,
+    });
+    expect(parseHostAddress('build-box')).toBeUndefined();
+    expect(parseHostAddress('box:99999')).toBeUndefined();
+    expect(parseHostAddress('a b')).toBeUndefined();
+  });
+});

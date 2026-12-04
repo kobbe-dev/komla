@@ -206,8 +206,8 @@ scripts run:
 - `komla.workspace.list()`, `komla.agent.launch({ destination: "workspace", prompt })` and one such
   method for each Komla Operation, as `komla` commands have them, send it to Komla, with `{
 workspace }` as a second argument to act on another workspace. `komla.call(request)` sends one as
-  it is. Reading and notifying need nothing; anything else needs its capability in `capabilities`.
-  Before it launches an agent, types into a terminal, runs a command, moves a workspace to the
+  it is. Reading and notifying need nothing; anything else needs its capability in `capabilities`,
+  and an agent launch from a `command` needs `terminal.run` as well. Before it launches an agent, types into a terminal, runs a command, moves a workspace to the
   Trash, links workspaces or opens a folder, Komla asks the user, and only from a click in the
   page; a command too long to show in full is refused, so run a script instead. Add `draft: true`
   to a workspace launch to open New Workspace with the prompt, project, agent and mode filled in

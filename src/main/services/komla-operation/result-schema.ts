@@ -205,6 +205,10 @@ export const komlaOperationResultSchemas = {
               .string()
               .optional()
               .describe("The calling workspace's branch, for a launch from the current branch."),
+            host: z
+              .string()
+              .optional()
+              .describe('The SSH host it runs on, by its name; none on this computer.'),
           })
           .strict(),
       ]),

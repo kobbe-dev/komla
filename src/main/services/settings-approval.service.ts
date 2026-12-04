@@ -48,6 +48,8 @@ function settingsApprovalTarget(request: SettingsApprovalRequest): string {
       return `${project} settings`;
     case 'terminal-send':
       return 'Terminal message';
+    case 'host-launch':
+      return 'New workspace';
     default:
       return request.project ? `${request.project.name} Quick Commands` : 'Global Quick Commands';
   }
@@ -85,6 +87,23 @@ class SettingsApprovalService {
   async decide(
     request: SettingsApprovalRequest,
     signal?: AbortSignal
+  ): Promise<'apply' | 'cancel' | 'unanswered'> {
+    // Only a request with an `alwaysLabel` can be answered `always`.
+    const decision = await this.ask({ ...request, alwaysLabel: undefined }, signal);
+    return decision === 'always' ? 'apply' : decision;
+  }
+
+  /** As `decide`, with a third button, `alwaysLabel`, which answers `always`. */
+  async decideOrAlways(
+    request: SettingsApprovalRequest & { alwaysLabel: string },
+    signal?: AbortSignal
+  ): Promise<SettingsApprovalDecision | 'unanswered'> {
+    return this.ask(request, signal);
+  }
+
+  private async ask(
+    request: SettingsApprovalRequest,
+    signal?: AbortSignal
   ): Promise<SettingsApprovalDecision | 'unanswered'> {
     const window = this.selectWindow(request);
     if (!window) {
@@ -104,6 +123,7 @@ class SettingsApprovalService {
         : {}),
       ...(request.preview ? { preview: request.preview } : {}),
       ...(request.description ? { description: request.description } : {}),
+      ...(request.alwaysLabel ? { alwaysLabel: request.alwaysLabel } : {}),
       ...(request.workspace && {
         source: {
           workspaceId: request.workspace.id,
@@ -179,6 +199,8 @@ class SettingsApprovalService {
   resolve(id: string, decision: SettingsApprovalDecision, senderId: number): boolean {
     const pending = this.pending.get(id);
     if (!pending || pending.senderId !== senderId) return false;
+    // Only a prompt that offers it can be answered for good.
+    if (decision === 'always' && !pending.prompt.alwaysLabel) return false;
     pending.finish(decision);
     return true;
   }

@@ -219,6 +219,19 @@ export interface AgentLaunchRequest {
   fromCurrentBranch?: boolean;
   /** Opens New Workspace with the prompt, project, agent, mode and starting branch filled in, for the user to change and start; nothing starts until they do. Only for a workspace launch, without name, description, branch or effort. */
   draft?: true;
+  /**
+   * Starts the agent from this program and its arguments, as typed, in place of an agent `agent.presets` lists; the prompt goes in it. Not with preset, mode, effort, prompt or draft. Needs the terminal.run capability as well.
+   * @minItems 1
+   * @maxItems 1024
+   * @items.maxLength 65536
+   */
+  command?: string[];
+  /**
+   * The machine a new workspace starts on: `local` for this computer, or an SSH host by name, id or user@hostname. A caller on an SSH host needs the user's say-so for any other machine.
+   * @minLength 1
+   * @maxLength 320
+   */
+  host?: string;
 }
 
 /** Sets the title and description shown for the workspace. */
@@ -797,6 +810,8 @@ export interface AgentLaunchResult {
     branch?: string;
     /** The calling workspace's branch, for a launch from the current branch. */
     branchedFrom?: string;
+    /** The SSH host it runs on, by its name; none on this computer. */
+    host?: string;
   };
   agent?: {
     preset: {
@@ -1114,7 +1129,7 @@ export interface KomlaOperationResults {
 
 /**
  * The capability each operation needs, which Komla checks before it runs one: none, one, or one
- * for each value of a request field.
+ * for each value of a request field, and another (`also`) while a request field is set.
  */
 export const KOMLA_OPERATION_CAPABILITIES = {
   'terminal.list': 'terminal.read',
@@ -1124,7 +1139,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'terminal.run': 'terminal.run',
   'context.get': null,
   'agent.presets': null,
-  'agent.launch': { by: 'destination', capabilities: { tab: 'agent.launch.tab', workspace: 'agent.launch.workspace' } },
+  'agent.launch': { by: 'destination', capabilities: { tab: 'agent.launch.tab', workspace: 'agent.launch.workspace' }, also: { command: 'terminal.run' } },
   'workspace.title': 'workspace.title',
   'workspace.snooze': 'workspace.snooze',
   'workspace.wake': null,

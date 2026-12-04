@@ -18,7 +18,7 @@ export function skipsPermissionPrompts(mode: Pick<LaunchMode, 'arguments'>): boo
 }
 
 /**
- * Where an agent may start this mode itself, through `komla agent launch` or the
+ * Where an agent may start this mode itself, through `komla launch` or the
  * MCP spawn tools. The user's choice on the mode decides; without one, agents may
  * start modes that still ask before acting anywhere, and the others only isolated.
  */

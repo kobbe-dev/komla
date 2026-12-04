@@ -98,7 +98,17 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
   const [initialDraft] = useState<HostDraft>(() => {
     const host =
       request.kind === 'edit' ? hosts.find((candidate) => candidate.id === request.hostId) : null;
-    return host ? hostToDraft(host) : EMPTY_DRAFT;
+    if (host) return hostToDraft(host);
+    return request.kind === 'add' && request.address
+      ? // An agent named this host, so it gets neither the user's SSH keys nor skip-permission
+        // modes until the user turns them on.
+        applySshHostInput({
+          ...EMPTY_DRAFT,
+          forwardAgent: false,
+          isolated: false,
+          hostname: request.address,
+        })
+      : EMPTY_DRAFT;
   });
   const [draft, setDraft] = useState(initialDraft);
   const [view, setView] = useState<View>(() => (request.kind === 'ready' ? 'ready' : 'form'));
@@ -366,6 +376,10 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
                 <IsolatedHostRow
                   checked={draft.isolated}
                   onCheckedChange={(checked) => updateDraft('isolated', checked)}
+                />
+                <LaunchesElsewhereRow
+                  checked={draft.launchesElsewhere}
+                  onCheckedChange={(checked) => updateDraft('launchesElsewhere', checked)}
                 />
                 <AdvancedOptions
                   draft={draft}
@@ -974,6 +988,36 @@ function IsolatedHostRow({
         <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
           Agents may start other agents here that skip permission prompts. Turn off for a machine
           you&apos;d mind them changing.
+        </p>
+      </div>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-description`}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        className="mt-0.5"
+      />
+    </div>
+  );
+}
+
+function LaunchesElsewhereRow({
+  checked,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0 text-xs leading-relaxed">
+        <label htmlFor={id} className="cursor-pointer text-sm font-medium">
+          Let agents here start workspaces elsewhere
+        </label>
+        <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
+          Agents on this host may start workspaces on this computer and your other SSH hosts without
+          asking you each time. Running a command of their own there still asks.
         </p>
       </div>
       <Switch

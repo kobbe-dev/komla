@@ -57,11 +57,18 @@ type DeclaredRequest<
         ? [DeclaredValues<Capabilities, C>] extends [never]
           ? never
           : Simplify<
-              Omit<RequestOf<T>, Field> & {
+              Omit<RequestOf<T>, Field | UndeclaredFields<Capability, C>> & {
                 [K in Field]: DeclaredValues<Capabilities, C> & RequestOf<T>[K];
               }
             >
         : never
+  : never;
+
+/** The request fields that need a capability of their own (`also`) the client didn't declare. */
+type UndeclaredFields<Capability, C> = Capability extends {
+  also: infer Also extends Record<string, KomlaCapability>;
+}
+  ? { [F in keyof Also]: Also[F] extends C ? never : F }[keyof Also]
   : never;
 
 /** Every request a client that declared C may send. */
@@ -99,8 +106,11 @@ export type KomlaClient<C extends KomlaCapability = never> = KomlaOperationMetho
   execute<R extends KomlaDeclaredRequest<C>>(
     request: R,
     options?: KomlaCallOptions
-  ): Promise<KomlaOperationResults[R['type']]>;
+  ): Promise<KomlaOperationResults[TypeOf<R>]>;
 };
+
+/** A request's `type`, which a field omitted for want of its capability never is. */
+type TypeOf<R> = R extends { type: infer T extends KomlaOperationType } ? T : never;
 
 export interface KomlaClientOptions<C extends KomlaCapability> {
   transport: KomlaTransport;
@@ -112,14 +122,32 @@ export interface KomlaClientOptions<C extends KomlaCapability> {
   capabilities?: readonly C[];
 }
 
-/** The capability a request needs, if any, as Komla decides it. */
+/** The capability a request needs, if any, as Komla decides it: the one that names what it does. */
 export function requiredCapability(request: KomlaOperationRequest): KomlaCapability | undefined {
-  const capability = KOMLA_OPERATION_CAPABILITIES[request.type];
-  if (capability === null || typeof capability === 'string') return capability ?? undefined;
-  const value = (request as unknown as Record<string, unknown>)[capability.by];
-  return typeof value === 'string' && Object.hasOwn(capability.capabilities, value)
-    ? capability.capabilities[value as keyof typeof capability.capabilities]
-    : undefined;
+  return requiredCapabilities(request)[0];
+}
+
+/**
+ * Every capability a request needs, as Komla decides it: the one that names what it does, then
+ * any a field it sets needs as well, as an agent launch's `command` needs terminal.run.
+ */
+export function requiredCapabilities(request: KomlaOperationRequest): KomlaCapability[] {
+  const capability: unknown = KOMLA_OPERATION_CAPABILITIES[request.type];
+  if (capability === null) return [];
+  if (typeof capability === 'string') return [capability as KomlaCapability];
+  const { by, capabilities, also } = capability as {
+    by: string;
+    capabilities: Record<string, KomlaCapability>;
+    also?: Record<string, KomlaCapability>;
+  };
+  const fields = request as unknown as Record<string, unknown>;
+  const value = fields[by];
+  const needed =
+    typeof value === 'string' && Object.hasOwn(capabilities, value) ? [capabilities[value]!] : [];
+  for (const [field, extra] of Object.entries(also ?? {})) {
+    if (fields[field] !== undefined && !needed.includes(extra)) needed.push(extra);
+  }
+  return needed;
 }
 
 const KNOWN_CAPABILITIES = new Set<string>(KOMLA_CAPABILITIES.map(({ id }) => id));
@@ -139,8 +167,8 @@ export function createKomlaClient<const C extends KomlaCapability = never>(
   const { transport } = options;
 
   const execute = async (request: KomlaOperationRequest, callOptions: KomlaCallOptions = {}) => {
-    const capability = requiredCapability(request);
-    if (capability && !declared.has(capability)) {
+    const capability = requiredCapabilities(request).find((needed) => !declared.has(needed));
+    if (capability) {
       throw new KomlaError(
         'CAPABILITY_NOT_DECLARED',
         `${request.type} needs the ${capability} capability, which this client didn't declare.`,

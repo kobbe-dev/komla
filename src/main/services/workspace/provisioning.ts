@@ -29,7 +29,7 @@ import {
   resolveInitialCommand,
   startsWorkingOnPrompt,
   resolveLaunchModeId,
-  resolvePreset,
+  resolveLaunchPreset,
   resolveReasoningLevelId,
   resolveModelId,
 } from './agent-launch';
@@ -674,8 +674,9 @@ export class WorkspaceProvisioning {
     params: CreateWorkspaceParams,
     aiTitle: string | undefined
   ): Promise<void> {
-    const activePreset = resolvePreset(params.presetId, workspace);
+    const activePreset = resolveLaunchPreset(params, workspace);
     workspace.presetId = activePreset?.id ?? null;
+    if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
     workspace.launchModeId = resolveLaunchModeId(activePreset, params.launchModeId);
     workspace.reasoningLevelId = resolveReasoningLevelId(activePreset, params.reasoningLevelId);
     workspace.modelId = resolveModelId(activePreset, params.modelId);

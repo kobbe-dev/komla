@@ -72,6 +72,15 @@ const AGENT_EXECUTABLES = new Map<string, AgentSkillFamily>([
 export function skillFamilyForPreset(
   preset: Pick<AgentPreset, 'openCommand' | 'promptCommand'> | null | undefined
 ): AgentSkillFamily | null {
+  const name = presetExecutable(preset);
+  if (!name) return null;
+  return AGENT_EXECUTABLES.get(name) ?? 'agents';
+}
+
+/** The program a preset's command starts, by its name in lower case, without folder or `.exe`. */
+export function presetExecutable(
+  preset: Pick<AgentPreset, 'openCommand' | 'promptCommand'> | null | undefined
+): string {
   const command = (preset?.promptCommand || preset?.openCommand || '').trim();
   // The first word, or a quoted path with spaces, after any `NAME=value` settings
   const executable =
@@ -79,12 +88,89 @@ export function skillFamilyForPreset(
       .exec(command)
       ?.slice(1)
       .find((part) => part !== undefined) ?? '';
-  const name = (executable.split(/[\\/]/).pop() ?? '')
-    .replace(/^["']|["']$/g, '')
-    .replace(/\.(exe|cmd|ps1)$/i, '')
-    .toLowerCase();
-  if (!name) return null;
-  return AGENT_EXECUTABLES.get(name) ?? 'agents';
+  return executableName(executable.replace(/^["']|["']$/g, ''));
+}
+
+/** A program's name in lower case, without its folder or `.exe`, as presets are matched by. */
+export function executableName(program: string): string {
+  return (program.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|ps1)$/i, '').toLowerCase();
+}
+
+/** Programs that run another one, named by the first argument that isn't an option. */
+const PROGRAM_LAUNCHERS = new Set([
+  'npx',
+  'pnpx',
+  'bunx',
+  'uvx',
+  'pipx',
+  'npm',
+  'pnpm',
+  'yarn',
+  'bun',
+  'deno',
+  'node',
+  'python',
+  'python3',
+  'uv',
+  'env',
+]);
+
+/** What a launcher's subcommand says before the program it runs, as `uv run` or `pnpm dlx`. */
+const LAUNCHER_SUBCOMMANDS = new Set(['run', 'x', 'exec', 'dlx', 'tool']);
+
+/** The program a launcher runs: its first argument that is no option, setting or subcommand. */
+function isNotOption(word: string): boolean {
+  return (
+    word !== '' &&
+    !word.startsWith('-') &&
+    !/^[A-Za-z_]\w*=/.test(word) &&
+    !LAUNCHER_SUBCOMMANDS.has(word)
+  );
+}
+
+/** What a preset's launcher runs, such as `@google/gemini-cli` for `npx @google/gemini-cli`. */
+function presetLaunchedProgram(
+  preset: Pick<AgentPreset, 'openCommand' | 'promptCommand'>
+): string | undefined {
+  const command = (preset.promptCommand || preset.openCommand || '').trim();
+  const words = command
+    .replace(/^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*/, '')
+    .split(/\s+/)
+    .map((word) => word.replace(/^["']|["']$/g, ''));
+  return words.slice(1).find(isNotOption);
+}
+
+/**
+ * The agent preset that starts the same program a command does, such as Claude Code's for
+ * `claude --model opus`: the first of `preferred` that does, else the first of `presets`.
+ */
+export function presetForCommand<
+  T extends Pick<AgentPreset, 'id' | 'openCommand' | 'promptCommand'>,
+>(
+  presets: readonly T[],
+  command: readonly string[],
+  preferred: ReadonlyArray<string | null | undefined> = []
+): T | undefined {
+  const program = executableName(command[0] ?? '');
+  if (!program) return undefined;
+  // A launcher such as npx or env starts whichever program follows it: a preset that runs it the
+  // same way, or one that runs that program itself.
+  const launched = PROGRAM_LAUNCHERS.has(program) ? command.slice(1).find(isNotOption) : undefined;
+  const runs = (preset: T): boolean => {
+    const executable = presetExecutable(preset);
+    if (!PROGRAM_LAUNCHERS.has(program)) return executable === program;
+    if (!launched) return false;
+    return (
+      executable === executableName(launched) ||
+      (executable === program && presetLaunchedProgram(preset) === launched)
+    );
+  };
+  const matching = presets.filter(runs);
+  return (
+    preferred
+      .map((id) => matching.find((preset) => preset.id === id))
+      .find((preset) => preset !== undefined) ?? matching[0]
+  );
 }
 
 /** The agent whose skills a preset's prompt can invoke, or null when it opens without a prompt. */

@@ -46,6 +46,8 @@ export const MAX_COLOR_LEN = 256;
 export const MAX_TERMINAL_WAIT_MS = 60 * 60 * 1000;
 /** The most words a command `terminal.run` runs may have. */
 export const MAX_RUN_ARGUMENTS = 1024;
+/** The longest `--host` an agent launch takes: an SSH host's name or user@hostname. */
+export const MAX_HOST_SELECTOR_LEN = 320;
 export const MAX_NOTIFICATION_SOURCE_LEN = 64;
 // Room for a short label on the sidebar pill; the title carries the rest.
 export const MAX_NOTIFICATION_BADGE_LEN = 64;
@@ -125,6 +127,26 @@ export const statusItemSegmentsSchema = z
   );
 
 const terminalSelectorSchema = z.string().trim().min(1).max(MAX_NAME_LEN);
+/** A program and its arguments, as `komla run` and a launch's `--` take them. */
+const commandWordsSchema = z
+  .array(z.string().max(MAX_PROMPT_LEN))
+  .min(1)
+  .max(MAX_RUN_ARGUMENTS)
+  // Zod still runs these after an element or the length fails, so they check types first.
+  .refine(
+    (words) => typeof words[0] === 'string' && words[0].trim() !== '',
+    'The command needs a program to run.'
+  )
+  .refine(
+    (words) => words.every((word) => typeof word !== 'string' || !word.includes('\0')),
+    'A command can’t hold a NUL character.'
+  )
+  .refine(
+    (words) =>
+      words.reduce((length, word) => length + String(word).length + 1, 0) <= MAX_PROMPT_LEN,
+    'The command is too long.'
+  );
+
 const terminalWaitTimeoutSchema = z.number().int().min(1).max(MAX_TERMINAL_WAIT_MS);
 
 export const komlaOperationSchema = z.discriminatedUnion('type', [
@@ -189,25 +211,7 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('terminal.run'),
-      command: z
-        .array(z.string().max(MAX_PROMPT_LEN))
-        .min(1)
-        .max(MAX_RUN_ARGUMENTS)
-        // Zod still runs these after an element or the length fails, so they check types first.
-        .refine(
-          (words) => typeof words[0] === 'string' && words[0].trim() !== '',
-          'The command needs a program to run.'
-        )
-        .refine(
-          (words) => words.every((word) => typeof word !== 'string' || !word.includes('\0')),
-          'A command can’t hold a NUL character.'
-        )
-        .refine(
-          (words) =>
-            words.reduce((length, word) => length + String(word).length + 1, 0) <= MAX_PROMPT_LEN,
-          'The command is too long.'
-        )
-        .describe('The program and its arguments, run without a shell.'),
+      command: commandWordsSchema.describe('The program and its arguments, run without a shell.'),
       name: z
         .string()
         .trim()
@@ -303,6 +307,20 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
         .optional()
         .describe(
           'Opens New Workspace with the prompt, project, agent, mode and starting branch filled in, for the user to change and start; nothing starts until they do. Only for a workspace launch, without name, description, branch or effort.'
+        ),
+      command: commandWordsSchema
+        .optional()
+        .describe(
+          'Starts the agent from this program and its arguments, as typed, in place of an agent `agent.presets` lists; the prompt goes in it. Not with preset, mode, effort, prompt or draft. Needs the terminal.run capability as well.'
+        ),
+      host: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_HOST_SELECTOR_LEN)
+        .optional()
+        .describe(
+          "The machine a new workspace starts on: `local` for this computer, or an SSH host by name, id or user@hostname. A caller on an SSH host needs the user's say-so for any other machine."
         ),
     })
     .strict()

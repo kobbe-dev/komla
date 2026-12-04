@@ -49,7 +49,7 @@ import {
   resolveInitialCommand,
   startsWorkingOnPrompt,
   resolveLaunchModeId,
-  resolvePreset,
+  resolveLaunchPreset,
   resolveReasoningLevelId,
   resolveModelId,
 } from './agent-launch';
@@ -450,8 +450,9 @@ export class WorkspaceCreation {
       backend,
     });
 
-    const activePreset = resolvePreset(params.presetId);
+    const activePreset = resolveLaunchPreset(params);
     workspace.presetId = activePreset?.id ?? null;
+    if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
     workspace.launchModeId = resolveLaunchModeId(activePreset, params.launchModeId);
     workspace.reasoningLevelId = resolveReasoningLevelId(activePreset, params.reasoningLevelId);
     workspace.modelId = resolveModelId(activePreset, params.modelId);
@@ -616,7 +617,7 @@ export class WorkspaceCreation {
     // Resolve the preset once so the placeholder and the later
     // finishProvisioning pass resolve to the same preset, even if the
     // preset changes during async provisioning.
-    const placeholderPreset = resolvePreset(params.presetId);
+    const placeholderPreset = resolveLaunchPreset(params);
 
     const placeholderBranchedFrom = computeBranchedFrom(params, project);
     const workspace: Workspace = {
@@ -752,7 +753,7 @@ export class WorkspaceCreation {
       ? placeholderSuffix
       : withBranchPrefix(placeholderSuffix, branchPrefix(project));
 
-    const placeholderPreset = resolvePreset(params.presetId);
+    const placeholderPreset = resolveLaunchPreset(params);
     const sshLocation = params.location?.kind === 'ssh' ? params.location : undefined;
     if (!sshLocation) throw new Error('SSH workspace location is required');
     const workspaceStartPoint = normalizeSshStartPoint(params.baseBranch);

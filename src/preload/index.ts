@@ -1678,6 +1678,15 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.NEW_WORKSPACE_DRAFT, handler);
   },
 
+  /** `komla launch --host` named an SSH host Komla doesn't know, as user@host[:port]. */
+  onOpenAddSshHost: (callback: (address: string) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, address: string): void => {
+      callback(address);
+    };
+    ipcRenderer.on(IPC.SSH_OPEN_ADD_HOST, handler);
+    return () => ipcRenderer.removeListener(IPC.SSH_OPEN_ADD_HOST, handler);
+  },
+
   /** An agent ran `komla trash` and its turn ended. */
   onWorkspaceTrashRequested: (callback: (request: WorkspaceTrashRequest) => void): (() => void) => {
     const handler = (_: Electron.IpcRendererEvent, request: WorkspaceTrashRequest): void => {

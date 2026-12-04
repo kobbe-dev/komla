@@ -67,6 +67,7 @@ import { useProjectsStore } from '@/stores/projects.store';
 import { followSecretRequests } from '@/stores/secret-requests.store';
 import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { formatShortcutForDisplay, useShortcutsStore } from '@/stores/shortcuts.store';
+import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useUpdateStore } from '@/stores/update.store';
@@ -555,6 +556,12 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
       }),
 
       window.api.onNewWorkspaceDraft(openNewWorkspaceDraft),
+
+      window.api.onOpenAddSshHost((address) => {
+        // An agent's request never replaces a host the user is adding or editing.
+        const dialog = useSshHostDialogStore.getState();
+        if (!dialog.open) dialog.openAdd('cli', { address });
+      }),
 
       window.api.onVirtualDesktopStarted(({ workspaceId, desktop, opensIn }) => {
         offerVirtualDesktop(workspaceId, desktop, opensIn);

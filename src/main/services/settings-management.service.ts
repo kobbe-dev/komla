@@ -221,6 +221,8 @@ export interface SettingsApprovalRequest {
   description?: string;
   /** Nobody is waiting on it, so it waits in the window rather than bringing Komla forward. */
   background?: boolean;
+  /** Offers a third button, which allows the like from now on. */
+  alwaysLabel?: string;
 }
 
 type StorageRevisionState =
