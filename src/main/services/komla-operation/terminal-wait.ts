@@ -14,7 +14,7 @@ export type TerminalAgentState = 'working' | 'blocked' | 'error' | 'done' | 'idl
 
 export type TerminalWaitAttention = Pick<
   WorkspaceAttention,
-  'kind' | 'updatedAt' | 'title' | 'body' | 'message'
+  'kind' | 'updatedAt' | 'title' | 'body' | 'message' | 'exitCode'
 >;
 
 export interface TerminalWaitSnapshot {
@@ -90,6 +90,8 @@ export interface TerminalWaitOptions {
   answering?: boolean;
   /** Ends the wait as `timeout` once aborted, as when its caller goes. */
   signal?: AbortSignal;
+  /** Counts what the terminal raised from this time, rather than from when the wait starts. */
+  since?: number;
   now?: () => number;
 }
 
@@ -106,7 +108,7 @@ export function waitForTerminal(
   options: TerminalWaitOptions
 ): Promise<TerminalWaitResult> {
   const now = options.now ?? Date.now;
-  const startedAt = now();
+  const startedAt = options.since ?? now();
   return new Promise((resolve) => {
     const cleanups: Array<() => void> = [];
     let settle: ReturnType<typeof setTimeout> | undefined;

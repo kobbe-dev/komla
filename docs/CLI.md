@@ -40,7 +40,8 @@ worked; 1 when it failed or Komla refused it; 2 for a wrong command line, which 
 a workspace, terminal, project, preset or the like that doesn't exist or that several share (any
 `*_NOT_FOUND` or `*_AMBIGUOUS` code); 4 when no Komla could be found or it refused the connection;
 5 when an agent waits for the user (`wait`'s `blocked`, or `send`'s `TERMINAL_BLOCKED`); and 124
-when a wait or `secret ask` ran out of time. Commands that talk to Komla find it before they check
+when a wait or `secret ask` ran out of time. `run --wait`, and `wait` on the terminal `run` opened,
+exit with the command's own code once it ended, which may coincide with these. Commands that talk to Komla find it before they check
 the rest of their arguments, so with Komla closed a wrong command line exits 4, not 2; only an
 unknown command exits 2 either way. Other transport failures, such as a reply cut short, exit 1.
 With `--json` an error Komla returned is printed as JSON on stdout, with the same status; errors the
@@ -295,6 +296,22 @@ komla read b2 --lines 100              # its screen, below 100 lines of history
 komla send --wait b2 "Recheck the error path"
 komla wait server --output "ready in" && komla preview http://localhost:5173
 ```
+
+`komla run [--name <name>] [--split right|below] [--wait] -- <command> [arguments]` opens a terminal
+in the calling workspace that runs a command where the user can watch it, such as tests or a dev
+server (`terminal.run`, behind the `terminal.run` capability). The words after `--` are a program
+and its arguments: Komla quotes each for the terminal's shell (POSIX, or PowerShell on Windows
+outside WSL) and starts `komla notify -- <command>` there as a Terminal Command, so the tab shows
+working, then Done or Failed with the exit code, and the shell stays open after it. `notify --`
+puts the code in its done's or error's hook input (`exit_code`), which the terminal's Attention
+keeps as `exitCode` for a `command` source only, and a wait's result returns. The tab is named
+`--name`, or after the command, cut to 40 characters. With `--split`, the windows split the pane
+showing the calling terminal, keeping that pane focused, and open a tab when no window shows it;
+without it, they open and select a tab as for `launch --here`. With `--wait` it then waits as
+`wait` does, giving the command's start the minute a new terminal gets, and exits with the
+command's code, 1 when it stopped without one (as after Ctrl-C), or 124 on a timeout with it still
+running. `--` ends the options of every command, so a command's own flags such as `--cwd` stay its
+own.
 
 `read` parses the terminal's retained output (the last 50,000 characters) into a fresh headless
 xterm at the terminal's size and prints its text, so it shows what the pane shows. `send` types the

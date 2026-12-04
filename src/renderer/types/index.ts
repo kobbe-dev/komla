@@ -78,6 +78,7 @@ export type {
   AddAgentTabOptions,
   CreateWorkspaceParams,
   WorkspaceAttention,
+  TerminalOpenedEvent,
   WorkspaceAttentionEvent,
   WorkspaceAttentionKind,
   WorkspaceAttentionSource,

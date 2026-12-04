@@ -26,6 +26,7 @@ export type {
   WorkspaceCreateResult,
   WorkspaceCreateBatchResult,
   WorkspaceAttention,
+  TerminalOpenedEvent,
   WorkspaceAttentionEvent,
   WorkspaceAttentionKind,
   WorkspaceAttentionSource,

@@ -93,6 +93,51 @@ describe('layout.store', () => {
     ).toEqual(['term-origin', 'term-new']);
   });
 
+  it('splits beside the pane of a terminal in another tab, keeping that pane focused', () => {
+    const state = useLayoutStore.getState();
+    state.setCurrentWorkspace('ws-1', 'lead');
+    const leadPaneId = state.getFocusedPaneId()!;
+    state.addTab('ws-1', 'other');
+    state.setActiveTab('other');
+
+    expect(state.splitBesideTerminal('ws-1', 'lead', 'horizontal', 'tests')).toBe(true);
+    expect(state.splitBesideTerminal('ws-1', 'missing', 'horizontal', 'more')).toBe(false);
+    // Already placed, as a reload places it from its layout hint: not split in twice.
+    expect(state.splitBesideTerminal('ws-1', 'lead', 'horizontal', 'tests')).toBe(true);
+
+    const current = useLayoutStore.getState();
+    const lead = current.layoutsByTab['ws-1']['lead'];
+    expect(lead).toMatchObject({ type: 'split', direction: 'horizontal' });
+    expect(getAllLeaves(lead).map((leaf) => leaf.terminalId)).toEqual(['lead', 'tests']);
+    expect(current.focusedPaneByTab['ws-1']['lead']).toBe(leadPaneId);
+    expect(current.activeTabByWorkspace['ws-1']).toBe('other');
+  });
+
+  it('moves a terminal a reload placed in another tab to beside the one it was for', () => {
+    const state = useLayoutStore.getState();
+    state.setCurrentWorkspace('ws-1', 'lead');
+    state.addTab('ws-1', 'other');
+    state.setActiveTab('other');
+    state.splitPane('vertical', 'tests');
+
+    expect(state.splitBesideTerminal('ws-1', 'lead', 'horizontal', 'tests')).toBe(true);
+
+    const current = useLayoutStore.getState();
+    expect(
+      getAllLeaves(current.layoutsByTab['ws-1']['lead']).map((leaf) => leaf.terminalId)
+    ).toEqual(['lead', 'tests']);
+    expect(
+      getAllLeaves(current.layoutsByTab['ws-1']['other']).map((leaf) => leaf.terminalId)
+    ).toEqual(['other']);
+    expect(current.activeTabByWorkspace['ws-1']).toBe('other');
+
+    // Placed as a tab of its own that the user was shown, it brings them along.
+    state.addTab('ws-1', 'build');
+    state.setActiveTab('build');
+    expect(state.splitBesideTerminal('ws-1', 'lead', 'horizontal', 'build')).toBe(true);
+    expect(useLayoutStore.getState().activeTabByWorkspace['ws-1']).toBe('lead');
+  });
+
   it('falls back to adjacent tabs correctly when removing active tabs', () => {
     const state = useLayoutStore.getState();
     state.setCurrentWorkspace('ws-1', 'tab-a');

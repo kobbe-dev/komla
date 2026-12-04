@@ -18,6 +18,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'terminal.send': 'terminal.send',
   // It only follows what a terminal shows.
   'terminal.wait': 'terminal.read',
+  'terminal.run': 'terminal.run',
   'context.get': null,
   'agent.presets': null,
   'agent.launch': {

@@ -62,6 +62,11 @@ const terminalWait = {
     'not_started',
   ]),
   message: z.string().optional().describe("The done's, error's or question's text as raised."),
+  exitCode: z
+    .number()
+    .int()
+    .optional()
+    .describe('How a command `komla run` started ended, with its done or error.'),
   terminal,
 };
 
@@ -82,9 +87,19 @@ export const komlaOperationResultSchemas = {
       terminal,
       reason: terminalWait.reason.optional().describe('With `wait`, why the wait returned.'),
       message: terminalWait.message,
+      exitCode: terminalWait.exitCode,
     })
     .strict(),
   'terminal.wait': z.object(terminalWait).strict(),
+  'terminal.run': z
+    .object({
+      workspaceId: z.string(),
+      terminal,
+      reason: terminalWait.reason.optional().describe('With `wait`, why the wait returned.'),
+      message: terminalWait.message,
+      exitCode: terminalWait.exitCode,
+    })
+    .strict(),
   'context.get': z
     .object({
       context: z

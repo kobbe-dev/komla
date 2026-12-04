@@ -44,6 +44,8 @@ export const MAX_ID_LEN = 128;
 export const MAX_COLOR_LEN = 256;
 /** The longest `komla wait` waits before it checks in. */
 export const MAX_TERMINAL_WAIT_MS = 60 * 60 * 1000;
+/** The most words a command `terminal.run` runs may have. */
+export const MAX_RUN_ARGUMENTS = 1024;
 export const MAX_NOTIFICATION_SOURCE_LEN = 64;
 // Room for a short label on the sidebar pill; the title carries the rest.
 export const MAX_NOTIFICATION_BADGE_LEN = 64;
@@ -184,6 +186,51 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     })
     .strict()
     .describe('Waits until the agent in a terminal ends its turn, needs the user, or exits.'),
+  z
+    .object({
+      type: z.literal('terminal.run'),
+      command: z
+        .array(z.string().max(MAX_PROMPT_LEN))
+        .min(1)
+        .max(MAX_RUN_ARGUMENTS)
+        // Zod still runs these after an element or the length fails, so they check types first.
+        .refine(
+          (words) => typeof words[0] === 'string' && words[0].trim() !== '',
+          'The command needs a program to run.'
+        )
+        .refine(
+          (words) => words.every((word) => typeof word !== 'string' || !word.includes('\0')),
+          'A command can’t hold a NUL character.'
+        )
+        .refine(
+          (words) =>
+            words.reduce((length, word) => length + String(word).length + 1, 0) <= MAX_PROMPT_LEN,
+          'The command is too long.'
+        )
+        .describe('The program and its arguments, run without a shell.'),
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_NAME_LEN)
+        .optional()
+        .describe("The tab's name, which terminal operations also take; the command by default."),
+      split: z
+        .enum(['right', 'below'])
+        .optional()
+        .describe("Opens it in a pane beside the caller's terminal, in place of a new tab."),
+      wait: z
+        .boolean()
+        .optional()
+        .describe('Waits for the command to end, and returns its exit code.'),
+      timeoutMs: terminalWaitTimeoutSchema
+        .optional()
+        .describe('How long to wait, in milliseconds.'),
+    })
+    .strict()
+    .describe(
+      'Runs a command in a new terminal of the workspace the user can watch, showing it working until it ends.'
+    ),
   z
     .object({ type: z.literal('context.get') })
     .strict()

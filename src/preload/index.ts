@@ -53,6 +53,7 @@ import type {
   ContentSearchOptions,
   CommitDiff,
   BlameHunk,
+  TerminalOpenedEvent,
   WorkspaceAttentionEvent,
   RemoteControlDirectPairingOffer,
   RemoteControlDirectServerInfo,
@@ -1640,13 +1641,8 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE, handler);
   },
 
-  onAgentTabAdded: (
-    callback: (event: { workspaceId: string; terminalId: string }) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      event: { workspaceId: string; terminalId: string }
-    ): void => {
+  onAgentTabAdded: (callback: (event: TerminalOpenedEvent) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, event: TerminalOpenedEvent): void => {
       callback(event);
     };
     ipcRenderer.on(IPC.WORKSPACE_AGENT_TAB_ADDED, handler);

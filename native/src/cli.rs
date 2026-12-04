@@ -1059,6 +1059,7 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
                 | "read"
                 | "send"
                 | "wait"
+                | "run"
         )
     ) {
         usage!(UNKNOWN_COMMAND);
@@ -1229,13 +1230,20 @@ fn git_command(args: &[String], output: &mut dyn Write) -> anyhow::Result<()> {
 }
 
 // Yield arguments with their original indices, excluding values consumed by options.
+/// The arguments that may be options, with their indexes: those before a `--`, which ends them so
+/// a command after it keeps its own, but not an option's value.
 fn option_arguments(args: &[String]) -> impl Iterator<Item = (usize, &str)> {
     let mut skip_value = false;
+    let mut ended = false;
     args.iter()
         .enumerate()
         .filter_map(move |(index, argument)| {
             if skip_value {
                 skip_value = false;
+                return None;
+            }
+            if ended || argument == "--" {
+                ended = true;
                 return None;
             }
             skip_value = matches!(
@@ -1280,6 +1288,7 @@ fn option_arguments(args: &[String]) -> impl Iterator<Item = (usize, &str)> {
                     | "--timeout"
                     | "--to"
                     | "--reason"
+                    | "--split"
             );
             Some((index, argument.as_str()))
         })
@@ -1423,6 +1432,7 @@ cannot be used with --here"
         Some("read") => read_command(&args[1..], &environment, api, output),
         Some("send") => send_command(&args[1..], &environment, api, input, output),
         Some("wait") => wait_command(&args[1..], &environment, api, output),
+        Some("run") => terminal_run_command(&args[1..], &environment, api, output),
         Some("notify") => notify_command(&args[1..], &environment, api, input, output, hook_input),
         Some("mcp") => mcp_command(&args[1..], api, input, output, errors),
         _ => usage!(UNKNOWN_COMMAND),
@@ -2449,6 +2459,7 @@ const SEND_USAGE: &str =
     "usage: komla send <terminal> <text> [--file <path|->] [--force] [--wait] [--timeout <seconds>] [--json]";
 const WAIT_USAGE: &str =
     "usage: komla wait <terminal> [--output <text>] [--timeout <seconds>] [--json]";
+const RUN_USAGE: &str = "usage: komla run [--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--json] -- <command> [arguments]";
 /// The longest `komla wait` waits before checking in, as Komla allows.
 const MAX_WAIT_SECONDS: u64 = 3600;
 
@@ -2628,6 +2639,55 @@ fn wait_command(
     write_wait_result(&result, json_output, output)
 }
 
+/// `komla run`'s options, and the command after its `--`.
+fn terminal_run_command(
+    args: &[String],
+    environment: &CliEnvironment,
+    api: &mut dyn KomlaApi,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let Some(separator) = args.iter().position(|argument| argument == "--") else {
+        usage!("{RUN_USAGE}");
+    };
+    let command = &args[separator + 1..];
+    if command.is_empty() || command[0].is_empty() {
+        usage!("{RUN_USAGE}");
+    }
+    let mut options = args[..separator].to_vec();
+    let json_output = take_flag(&mut options, "--json")?;
+    let wait = take_flag(&mut options, "--wait")?;
+    let timeout = timeout_ms(&mut options)?;
+    if timeout.is_some() && !wait {
+        usage!("--timeout works with --wait");
+    }
+    let name = take_option(&mut options, "--name")?;
+    let split = match take_option(&mut options, "--split")?.as_deref() {
+        None => None,
+        Some(side @ ("right" | "below")) => Some(side.to_owned()),
+        Some(_) => usage!("--split takes right or below"),
+    };
+    ensure_no_arguments(&options)?;
+    let mut operation = json!({"type": "terminal.run", "command": command});
+    insert_json_optional(&mut operation, "name", name);
+    insert_json_optional(&mut operation, "split", split);
+    if wait {
+        operation["wait"] = true.into();
+    }
+    if let Some(timeout) = timeout {
+        operation["timeoutMs"] = timeout.into();
+    }
+    let result = execute_operation(api, environment, operation)?;
+    if wait {
+        return write_wait_outcome(&result, json_output, true, output);
+    }
+    if json_output {
+        writeln!(output, "{result}")?;
+    } else {
+        writeln!(output, "Running in {}.", terminal_name(&result))?;
+    }
+    Ok(())
+}
+
 fn terminal_name(result: &Value) -> String {
     let id = result
         .pointer("/terminal/id")
@@ -2640,13 +2700,29 @@ fn terminal_name(result: &Value) -> String {
 }
 
 /// Prints why a wait returned and exits as scripts can tell apart: 0 when the turn ended or the
-/// output came, 2 when the agent waits for the user, 124 on a timeout, 1 otherwise.
+/// output came, 5 when the agent waits for the user, 124 on a timeout, 1 otherwise. A command
+/// `komla run` started exits by its own code instead, once it ended.
 fn write_wait_result(
     result: &Value,
     json_output: bool,
     output: &mut dyn Write,
 ) -> anyhow::Result<()> {
+    write_wait_outcome(result, json_output, false, output)
+}
+
+/// As `write_wait_result`, for the wait `ran_command` started with `komla run --wait`, which can
+/// only end with its command.
+fn write_wait_outcome(
+    result: &Value,
+    json_output: bool,
+    ran_command: bool,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
     let reason = result.get("reason").and_then(Value::as_str).unwrap_or("");
+    let exit_code = result
+        .get("exitCode")
+        .and_then(Value::as_i64)
+        .and_then(|code| i32::try_from(code).ok());
     let name = terminal_name(result);
     // The wait's own text outlasts the terminal's, which the user may have seen and dismissed.
     let message = result
@@ -2664,13 +2740,22 @@ fn write_wait_result(
     } else {
         let line = match reason {
             "done" => with_message(format!("{name} is done")),
+            "idle" if ran_command => format!("{name} stopped before its command finished."),
             "idle" => format!("{name} stopped working."),
+            // The message says it failed, with the code.
+            "error" if exit_code.is_some() => match &message {
+                Some(message) => format!("{name}: {message}"),
+                None => format!("{name} failed."),
+            },
             "error" => with_message(format!("{name} ended its turn with an error")),
             "blocked" => with_message(format!(
                 "{name} is waiting for the user; read it with `komla read`"
             )),
             "exited" => format!("{name} exited."),
             "output" => format!("{name} printed it."),
+            "not_started" if ran_command => {
+                format!("{name} didn't start its command; read it with `komla read`.")
+            }
             "not_started" => format!(
                 "{name} hasn't started a turn; read it with `komla read` before sending again."
             ),
@@ -2685,10 +2770,13 @@ fn write_wait_result(
         };
         writeln!(output, "{line}")?;
     }
-    match reason {
-        "done" | "idle" | "output" => Ok(()),
-        "blocked" => Err(CliExit(exit::NEEDS_USER).into()),
-        "timeout" => Err(CliExit(exit::TIMEOUT).into()),
+    match (reason, exit_code) {
+        ("done" | "error", Some(0)) => Ok(()),
+        ("done" | "error", Some(code)) => Err(CliExit(code).into()),
+        ("idle", _) if ran_command => Err(CliExit(exit::FAILED).into()),
+        ("done" | "idle" | "output", _) => Ok(()),
+        ("blocked", _) => Err(CliExit(exit::NEEDS_USER).into()),
+        ("timeout", _) => Err(CliExit(exit::TIMEOUT).into()),
         _ => Err(CliExit(exit::FAILED).into()),
     }
 }
@@ -3151,7 +3239,10 @@ fn notify_command_event(
         source: "command".to_owned(),
         // A prompt-submit's message would name the workspace after the command.
         message: String::new(),
-        hook_input: json!({ "hook_event_name": event.event }),
+        hook_input: match event.exit_code {
+            Some(code) => json!({ "hook_event_name": event.event, "exit_code": code }),
+            None => json!({ "hook_event_name": event.event }),
+        },
         presentation: NotificationPresentation {
             title: event.title,
             body: event.body,
@@ -3189,15 +3280,27 @@ fn run_notifying(
         Ok(child) => child,
         Err(error) => {
             note_command_interrupts(false);
-            writeln!(errors, "komla: could not run {}: {error}", command[0])?;
-            return Ok(CommandExit {
-                code: if error.kind() == std::io::ErrorKind::NotFound {
-                    127
-                } else {
-                    126
-                },
-                signal: None,
+            let code = if error.kind() == std::io::ErrorKind::NotFound {
+                127
+            } else {
+                126
+            };
+            // So the tab shows it failed, and `komla run --wait` ends now rather than at its timeout.
+            notify(CommandEvent {
+                event: "StopFailure",
+                kind: "error",
+                title: Some(truncate_utf16(
+                    title.unwrap_or("Failed"),
+                    MAX_NOTIFICATION_TITLE_UTF16_UNITS,
+                )),
+                body: Some(truncate_utf16(
+                    &format!("could not run {}: {error}", command[0]),
+                    MAX_NOTIFICATION_BODY_UTF16_UNITS,
+                )),
+                exit_code: Some(code),
             });
+            writeln!(errors, "komla: could not run {}: {error}", command[0])?;
+            return Ok(CommandExit { code, signal: None });
         }
     };
     forward_command_termination(child.id());
@@ -3206,6 +3309,7 @@ fn run_notifying(
         kind: "prompt-submit",
         title: None,
         body: None,
+        exit_code: None,
     });
     let status = child.wait();
     // Ctrl-C can stop a slow notification again once the command is gone.
@@ -3215,6 +3319,7 @@ fn run_notifying(
     notify(command_end(
         title,
         &display_command(command),
+        code,
         failure.as_deref(),
         // Whatever code a program exits with on Ctrl-C, as pytest exits with 2.
         interrupted.load(Ordering::SeqCst) && !status.success(),
@@ -3234,11 +3339,14 @@ struct CommandEvent {
     kind: &'static str,
     title: Option<String>,
     body: Option<String>,
+    /// How the command ended, which `komla run --wait` exits with.
+    exit_code: Option<i32>,
 }
 
 fn command_end(
     title: Option<&str>,
     command: &str,
+    code: i32,
     failure: Option<&str>,
     interrupted: bool,
     elapsed: Duration,
@@ -3250,6 +3358,7 @@ fn command_end(
             kind: "interrupted",
             title: None,
             body: None,
+            exit_code: None,
         };
     }
     let elapsed = format_elapsed(elapsed);
@@ -3276,6 +3385,7 @@ fn command_end(
             MAX_NOTIFICATION_TITLE_UTF16_UNITS,
         )),
         body: Some(truncate_utf16(&body, MAX_NOTIFICATION_BODY_UTF16_UNITS)),
+        exit_code: Some(code),
     }
 }
 
@@ -6040,6 +6150,130 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
+    fn run_sends_the_command_after_its_separator_untouched() {
+        for (args, expected) in [
+            (
+                vec!["run", "--", "npm", "test"],
+                json!({"type": "terminal.run", "command": ["npm", "test"]}),
+            ),
+            (
+                vec![
+                    "run",
+                    "--name",
+                    "tests",
+                    "--split",
+                    "below",
+                    "--wait",
+                    "--timeout",
+                    "30",
+                    "--",
+                    "npm",
+                    "test",
+                    "--json",
+                    "--cwd",
+                    "x",
+                    "--",
+                    "-v",
+                ],
+                json!({
+                    "type": "terminal.run",
+                    "command": ["npm", "test", "--json", "--cwd", "x", "--", "-v"],
+                    "name": "tests", "split": "below", "wait": true, "timeoutMs": 30000
+                }),
+            ),
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {
+                "workspaceId": "w1", "reason": "done", "exitCode": 0,
+                "terminal": {"id": "r1", "name": "tests", "state": "done"},
+            }}));
+            let (_, code) = run_for_exit(&mut api, &args);
+            assert_eq!(code, 0, "{args:?}");
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, expected, "{args:?}");
+            assert!(api.requests[0].allow_long_running, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn run_rejects_bad_arguments_before_asking_komla() {
+        for args in [
+            vec!["run"],
+            vec!["run", "npm", "test"],
+            vec!["run", "--"],
+            vec!["run", "--", ""],
+            vec!["run", "extra", "--", "make"],
+            vec!["run", "--split", "left", "--", "make"],
+            vec!["run", "--timeout", "30", "--", "make"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            assert_eq!(run_for_exit(&mut api, &args).1, exit::USAGE, "{args:?}");
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn run_names_its_terminal_or_exits_as_its_command_did() {
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {
+            "workspaceId": "w1",
+            "terminal": {"id": "r1", "name": "tests", "state": "idle"},
+        }}));
+        assert_eq!(
+            run_for_exit(&mut api, &["run", "--", "npm", "test"]),
+            ("Running in tests (r1).\n".to_owned(), 0)
+        );
+        let message = "npm test failed with exit code 2 after 4s";
+        for (reason, exit_code, printed, code) in [
+            (
+                "done",
+                Some(0),
+                "tests (r1) is done: npm test failed with exit code 2 after 4s\n",
+                0,
+            ),
+            (
+                "error",
+                Some(2),
+                "tests (r1): npm test failed with exit code 2 after 4s\n",
+                2,
+            ),
+            (
+                "idle",
+                None,
+                "tests (r1) stopped before its command finished.\n",
+                1,
+            ),
+            (
+                "not_started",
+                None,
+                "tests (r1) didn't start its command; read it with `komla read`.\n",
+                1,
+            ),
+            (
+                "timeout",
+                None,
+                "tests (r1) is still working; wait again.\n",
+                124,
+            ),
+        ] {
+            let mut result = json!({
+                "workspaceId": "w1", "reason": reason, "message": message,
+                "terminal": {"id": "r1", "name": "tests", "state": "working"},
+            });
+            if let Some(exit_code) = exit_code {
+                result["exitCode"] = exit_code.into();
+            }
+            let mut api = FakeApi::responding(json!({"ok": true, "result": result}));
+            let (output, exit) = run_for_exit(&mut api, &["run", "--wait", "--", "npm", "test"]);
+            assert_eq!((output.as_str(), exit), (printed, code), "{reason}");
+        }
+        // `komla wait` on its terminal exits as the command did too.
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {
+            "reason": "error", "exitCode": 3, "message": message,
+            "terminal": {"id": "r1", "name": "tests", "state": "error"},
+        }}));
+        assert_eq!(run_for_exit(&mut api, &["wait", "tests"]).1, 3);
+    }
+
+    #[test]
     fn a_tab_launch_names_the_terminal_it_started() {
         let mut api = FakeApi::responding(json!({"ok": true, "result": {
             "state": "started",
@@ -8219,34 +8453,44 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     fn a_finished_command_notifies_how_it_ended() {
         let elapsed = Duration::from_secs(192);
         assert_eq!(
-            command_end(None, "npm run build", None, false, elapsed),
+            command_end(None, "npm run build", 0, None, false, elapsed),
             CommandEvent {
                 event: "Stop",
                 kind: "turn-complete",
                 title: Some("Done".to_owned()),
                 body: Some("npm run build finished in 3m 12s".to_owned()),
+                exit_code: Some(0),
             }
         );
         assert_eq!(
-            command_end(Some("Build"), "make", Some("exit code 2"), false, elapsed),
+            command_end(
+                Some("Build"),
+                "make",
+                2,
+                Some("exit code 2"),
+                false,
+                elapsed
+            ),
             CommandEvent {
                 event: "StopFailure",
                 kind: "error",
                 title: Some("Build".to_owned()),
                 body: Some("make failed with exit code 2 after 3m 12s".to_owned()),
+                exit_code: Some(2),
             }
         );
         let long = "t".repeat(300);
-        let title = command_end(Some(&long), "make", None, false, elapsed).title;
+        let title = command_end(Some(&long), "make", 0, None, false, elapsed).title;
         assert_eq!(title.unwrap().encode_utf16().count(), 256);
         for failure in [None, Some("signal 2")] {
             assert_eq!(
-                command_end(None, "make", failure, true, elapsed),
+                command_end(None, "make", 130, failure, true, elapsed),
                 CommandEvent {
                     event: "Interrupt",
                     kind: "interrupted",
                     title: None,
                     body: None,
+                    exit_code: None,
                 }
             );
         }
@@ -8329,7 +8573,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         assert_eq!(bodies[1]["source"], "command");
         assert_eq!(
             bodies[1]["hookInput"],
-            json!({"hook_event_name": "StopFailure"})
+            json!({"hook_event_name": "StopFailure", "exit_code": 3})
         );
         assert_eq!(bodies[1]["title"], "Failed");
         assert_eq!(
@@ -8381,12 +8625,20 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
-    fn a_command_that_cannot_start_sends_nothing() {
+    fn a_command_that_cannot_start_reports_it_failed() {
         let (exit, bodies, warnings) =
-            run_with_komla(None, &["komla-test-command-that-does-not-exist"], false, 0);
+            run_with_komla(None, &["komla-test-command-that-does-not-exist"], false, 1);
 
         assert_eq!(exit.code, 127);
-        assert!(bodies.is_empty());
+        assert_eq!(bodies.len(), 1);
+        assert_eq!(bodies[0]["kind"], "error");
+        assert_eq!(
+            bodies[0]["hookInput"],
+            json!({"hook_event_name": "StopFailure", "exit_code": 127})
+        );
+        assert!(bodies[0]["body"]
+            .as_str()
+            .is_some_and(|body| body.starts_with("could not run komla-test-command")));
         assert!(
             warnings.starts_with("komla: could not run komla-test-command-that-does-not-exist:")
         );

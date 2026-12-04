@@ -207,11 +207,13 @@ scripts run:
   method for each Komla Operation, as `komla` commands have them, send it to Komla, with `{
 workspace }` as a second argument to act on another workspace. `komla.call(request)` sends one as
   it is. Reading and notifying need nothing; anything else needs its capability in `capabilities`.
-  Before it launches an agent, moves a workspace to the Trash, links workspaces or opens a folder,
-  Komla asks the user, and only from a click in the page. Add `draft: true` to a workspace launch
-  to open New Workspace with the prompt, project, agent and mode filled in instead: the user reads
-  the prompt there, changes it and starts it, so Komla doesn't ask first. Prefer a draft for a
-  button that hands an agent a task from what the page shows, such as "Fix this check".
+  Before it launches an agent, types into a terminal, runs a command, moves a workspace to the
+  Trash, links workspaces or opens a folder, Komla asks the user, and only from a click in the
+  page; a command too long to show in full is refused, so run a script instead. Add `draft: true`
+  to a workspace launch to open New Workspace with the prompt, project, agent and mode filled in
+  instead: the user reads the prompt there, changes it and starts it, so Komla doesn't ask first.
+  Prefer a draft for a button that hands an agent a task from what the page shows, such as "Fix
+  this check".
 - `komla.on("agent.done", event => …)` follows what happens in the workspace, as `refreshOn` names
   it below; `"*"` follows every event.
 - The theme's colors are CSS variables, such as `var(--success)`, which change with the user's

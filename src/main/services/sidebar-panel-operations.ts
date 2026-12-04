@@ -60,6 +60,7 @@ const ACTIONS: Partial<Record<AgentCapabilityId, string>> = {
   'agent.launch.tab': 'launch an agent in a new tab',
   'agent.launch.workspace': 'launch an agent in a new workspace',
   'terminal.send': 'type into another terminal',
+  'terminal.run': 'run a command in a new terminal',
   'workspace.trash': 'move a workspace to the Trash',
   'workspace.link': 'link or unlink workspaces',
   'folder.open': 'open a folder in Komla',
@@ -76,13 +77,17 @@ function failure(
 }
 
 function describeRequest(operation: KomlaOperation, targetWorkspaceId?: string): string {
+  const detail = requestText(operation, targetWorkspaceId);
+  return detail.length > MAX_DETAIL ? `${detail.slice(0, MAX_DETAIL)}…` : detail;
+}
+
+function requestText(operation: KomlaOperation, targetWorkspaceId?: string): string {
   const { type: _type, ...fields } = operation;
   const lines = Object.entries(fields).map(
     ([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`
   );
   if (targetWorkspaceId) lines.push(`workspace: ${targetWorkspaceId}`);
-  const detail = lines.join('\n');
-  return detail.length > MAX_DETAIL ? `${detail.slice(0, MAX_DETAIL)}…` : detail;
+  return lines.join('\n');
 }
 
 export async function runSidebarPanelOperation(
@@ -114,6 +119,17 @@ export async function runSidebarPanelOperation(
         return failure(
           'NEEDS_USER_ACTION',
           `${operation.type} works only from a click or a key press in the panel.`,
+          { capability }
+        );
+      }
+      // Past the cut, a page could hide what runs behind harmless words the user reads.
+      if (
+        operation.type === 'terminal.run' &&
+        requestText(operation, targetWorkspaceId).length > MAX_DETAIL
+      ) {
+        return failure(
+          'TOO_LONG_TO_CONFIRM',
+          `The command is too long to show the user in full, so Komla doesn't ask; run a shorter one, such as a script.`,
           { capability }
         );
       }

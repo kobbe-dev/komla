@@ -191,6 +191,17 @@ export interface WorkspaceAttention {
    * when the user sees it on one.
    */
   deliveryId?: string;
+  /** How the command `komla notify --` ran ended, on its done or error. */
+  exitCode?: number;
+}
+
+/** A terminal Komla opened in a workspace for a caller, as `komla launch --here` or `komla run`. */
+export interface TerminalOpenedEvent {
+  workspaceId: string;
+  terminalId: string;
+  /** Opens it in a pane beside `besideTerminalId`'s, in place of a new tab. */
+  split?: 'right' | 'below';
+  besideTerminalId?: string;
 }
 
 export interface WorkspaceAttentionEvent {

@@ -14,6 +14,7 @@ export const KOMLA_CAPABILITIES = [
   { id: 'status.set', description: 'Show a short status, such as test results or a pull request link, in the status bar while the current workspace is open.' },
   { id: 'terminal.read', description: 'List the terminals in the current workspace, read what one shows, and wait for its agent to finish or need you (komla terminals, read and wait).' },
   { id: 'terminal.send', description: 'Type a message into another terminal in the current workspace and submit it, as to steer an agent another agent started. Komla asks you first, the first time a sender messages a terminal and for every message that answers an agent waiting for you.' },
+  { id: 'terminal.run', description: 'Run a command, such as tests or a dev server, in a new tab or pane of the current workspace that you can watch.' },
   { id: 'preview.open', description: 'Offer the user a page, such as a dev server, or open it in the workspace\'s browser.' },
   { id: 'secret.ask', description: 'Ask you for a value, such as an API key, in the workspace, and write it to a file there, so it never passes through the agent or its chat.' },
 ] as const;
@@ -26,6 +27,7 @@ export const KOMLA_OPERATION_TYPES = [
   'terminal.read',
   'terminal.send',
   'terminal.wait',
+  'terminal.run',
   'context.get',
   'agent.presets',
   'agent.launch',
@@ -117,6 +119,34 @@ export interface TerminalWaitRequest {
    * @maxLength 256
    */
   output?: string;
+  /**
+   * How long to wait, in milliseconds.
+   * @minimum 1
+   * @maximum 3600000
+   */
+  timeoutMs?: number;
+}
+
+/** Runs a command in a new terminal of the workspace the user can watch, showing it working until it ends. */
+export interface TerminalRunRequest {
+  type: 'terminal.run';
+  /**
+   * The program and its arguments, run without a shell.
+   * @minItems 1
+   * @maxItems 1024
+   * @items.maxLength 65536
+   */
+  command: string[];
+  /**
+   * The tab's name, which terminal operations also take; the command by default.
+   * @minLength 1
+   * @maxLength 256
+   */
+  name?: string;
+  /** Opens it in a pane beside the caller's terminal, in place of a new tab. */
+  split?: 'right' | 'below';
+  /** Waits for the command to end, and returns its exit code. */
+  wait?: boolean;
   /**
    * How long to wait, in milliseconds.
    * @minimum 1
@@ -553,6 +583,7 @@ export type KomlaOperationRequest =
   | TerminalReadRequest
   | TerminalSendRequest
   | TerminalWaitRequest
+  | TerminalRunRequest
   | ContextGetRequest
   | AgentPresetsRequest
   | AgentLaunchRequest
@@ -619,6 +650,12 @@ export interface TerminalSendResult {
   reason?: 'done' | 'error' | 'idle' | 'blocked' | 'exited' | 'output' | 'timeout' | 'not_started';
   /** The done's, error's or question's text as raised. */
   message?: string;
+  /**
+   * How a command `komla run` started ended, with its done or error.
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  exitCode?: number;
 }
 
 /** What `terminal.wait` resolves to. */
@@ -626,6 +663,12 @@ export interface TerminalWaitResult {
   reason: 'done' | 'error' | 'idle' | 'blocked' | 'exited' | 'output' | 'timeout' | 'not_started';
   /** The done's, error's or question's text as raised. */
   message?: string;
+  /**
+   * How a command `komla run` started ended, with its done or error.
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  exitCode?: number;
   terminal: {
     id: string;
     name?: string;
@@ -634,6 +677,29 @@ export interface TerminalWaitResult {
     /** A done's, error's or question's text. */
     message?: string;
   };
+}
+
+/** What `terminal.run` resolves to. */
+export interface TerminalRunResult {
+  workspaceId: string;
+  terminal: {
+    id: string;
+    name?: string;
+    /** From the terminal's Attention; `exited` once its program isn't running here. */
+    state: 'working' | 'blocked' | 'error' | 'done' | 'idle' | 'exited';
+    /** A done's, error's or question's text. */
+    message?: string;
+  };
+  /** With `wait`, why the wait returned. */
+  reason?: 'done' | 'error' | 'idle' | 'blocked' | 'exited' | 'output' | 'timeout' | 'not_started';
+  /** The done's, error's or question's text as raised. */
+  message?: string;
+  /**
+   * How a command `komla run` started ended, with its done or error.
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  exitCode?: number;
 }
 
 /** What `context.get` resolves to. */
@@ -1020,6 +1086,7 @@ export interface KomlaOperationResults {
   'terminal.read': TerminalReadResult;
   'terminal.send': TerminalSendResult;
   'terminal.wait': TerminalWaitResult;
+  'terminal.run': TerminalRunResult;
   'context.get': ContextGetResult;
   'agent.presets': AgentPresetsResult;
   'agent.launch': AgentLaunchResult;
@@ -1054,6 +1121,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'terminal.read': 'terminal.read',
   'terminal.send': 'terminal.send',
   'terminal.wait': 'terminal.read',
+  'terminal.run': 'terminal.run',
   'context.get': null,
   'agent.presets': null,
   'agent.launch': { by: 'destination', capabilities: { tab: 'agent.launch.tab', workspace: 'agent.launch.workspace' } },

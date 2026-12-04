@@ -67,6 +67,12 @@ export const AGENT_CAPABILITIES = [
       'Type a message into another terminal in the current workspace and submit it, as to steer an agent another agent started. Komla asks you first, the first time a sender messages a terminal and for every message that answers an agent waiting for you.',
   },
   {
+    id: 'terminal.run',
+    command: 'komla run',
+    description:
+      'Run a command, such as tests or a dev server, in a new tab or pane of the current workspace that you can watch.',
+  },
+  {
     id: 'preview.open',
     command: 'komla preview',
     mcpTool: 'open_browser_preview',

@@ -1164,6 +1164,10 @@ class WorkspaceService {
     return this.terminals.addAgentTab(...args);
   }
 
+  addCommandTerminal(...args: Parameters<WorkspaceTerminals['addCommandTerminal']>) {
+    return this.terminals.addCommandTerminal(...args);
+  }
+
   removeTerminal(...args: Parameters<WorkspaceTerminals['removeTerminal']>) {
     return this.terminals.removeTerminal(...args);
   }

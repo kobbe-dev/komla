@@ -30,6 +30,8 @@ import {
   type WorkspaceTagDefinition,
 } from '../../../src/shared/lib/workspace-tags';
 
+import type { WorkspaceAttention } from '../../../src/shared/types/workspace';
+
 /** The progress the workspace shows, as `komla progress` set it. */
 function progressOf(workspace: KomlaOperationWorkspace) {
   const marker = workspaceProgress(workspace);
@@ -5410,6 +5412,181 @@ describe('KomlaOperationService terminals', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('running a command', () => {
+    function runService(overrides: Partial<KomlaOperationDependencies> = {}) {
+      const workspace = workspaceWith([{ id: 'lead', name: 'Claude' }]);
+      const addCommandTerminal = vi.fn((_workspaceId: string, _command: readonly string[]) => {
+        const terminal = { id: 'run-1', name: 'npm test', createdAt: Date.now() };
+        workspace.terminals.push(terminal);
+        return terminal;
+      });
+      const publish = vi.fn();
+      const service = serviceFor(workspace, { addCommandTerminal, publish, ...overrides });
+      return { service, workspace, addCommandTerminal, publish };
+    }
+
+    it('opens a pane beside the caller’s that runs it, named after it', async () => {
+      const { service, addCommandTerminal, publish } = runService();
+
+      await expect(
+        service.execute(
+          { terminalId: 'lead' },
+          { type: 'terminal.run', command: ['npm', 'test'], split: 'below' }
+        )
+      ).resolves.toEqual({
+        workspaceId: 'workspace-1',
+        terminal: { id: 'run-1', name: 'npm test', state: 'idle' },
+      });
+      expect(addCommandTerminal).toHaveBeenCalledWith(
+        'workspace-1',
+        ['npm', 'test'],
+        'npm test',
+        'below'
+      );
+      expect(publish).toHaveBeenCalledWith(IPC.WORKSPACE_AGENT_TAB_ADDED, {
+        workspaceId: 'workspace-1',
+        terminalId: 'run-1',
+        split: 'below',
+        besideTerminalId: 'lead',
+      });
+    });
+
+    it('refuses a command line it can’t run as a request error', () => {
+      for (const command of [[], [null], ['  '], ['sh', 'a\0b'], ['sh', 1]]) {
+        expect(
+          () => parseKomlaOperation({ type: 'terminal.run', command }),
+          String(command)
+        ).toThrow(expect.objectContaining({ code: 'INVALID_OPERATION' }));
+      }
+    });
+
+    it('opens a tab with the name given, or one cut from a long command', async () => {
+      const { service, addCommandTerminal, publish } = runService();
+
+      await service.execute(
+        { terminalId: 'lead' },
+        { type: 'terminal.run', command: ['make'], name: 'build' }
+      );
+      await service.execute(
+        { terminalId: 'lead' },
+        { type: 'terminal.run', command: ['sh', '-c', `echo ${'x'.repeat(60)}`] }
+      );
+      // Cut by character, not in the middle of an emoji.
+      await service.execute(
+        { terminalId: 'lead' },
+        { type: 'terminal.run', command: ['echo', `${'x'.repeat(33)}👨‍👩‍👧${'x'.repeat(10)}`] }
+      );
+
+      expect(addCommandTerminal.mock.calls.map((call) => call[2])).toEqual([
+        'build',
+        `sh -c echo ${'x'.repeat(28)}…`,
+        `echo ${'x'.repeat(33)}👨‍👩‍👧…`,
+      ]);
+      expect(publish).toHaveBeenCalledWith(IPC.WORKSPACE_AGENT_TAB_ADDED, {
+        workspaceId: 'workspace-1',
+        terminalId: 'run-1',
+      });
+    });
+
+    it('waits for the command to end, with its exit code', async () => {
+      vi.useFakeTimers({ now: 10_000 });
+      try {
+        const attention = new Set<(attention: WorkspaceAttention) => void>();
+        const { service } = runService({
+          onAttentionRaised: (listener) => {
+            attention.add(listener);
+            return () => attention.delete(listener);
+          },
+        });
+
+        const result = service.execute(
+          { terminalId: 'lead' },
+          { type: 'terminal.run', command: ['npm', 'test'], wait: true }
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+        for (const listener of attention) {
+          listener({
+            kind: 'error',
+            source: 'command',
+            updatedAt: Date.now(),
+            terminalId: 'run-1',
+            title: 'Failed',
+            body: 'npm test failed with exit code 2 after 5s',
+            message: '',
+            exitCode: 2,
+          });
+        }
+
+        await expect(result).resolves.toMatchObject({
+          workspaceId: 'workspace-1',
+          reason: 'error',
+          exitCode: 2,
+          message: 'npm test failed with exit code 2 after 5s',
+          terminal: { id: 'run-1' },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('counts a failure the command raised before the wait began', async () => {
+      vi.useFakeTimers({ now: 10_000 });
+      try {
+        const workspace = workspaceWith([{ id: 'lead', name: 'Claude' }]);
+        const service = serviceFor(workspace, {
+          publish: vi.fn(),
+          // As a program that isn't there fails while Komla still opens the terminal.
+          addCommandTerminal: vi.fn(async () => {
+            const terminal = {
+              id: 'run-1',
+              name: 'npmm test',
+              createdAt: Date.now(),
+              attention: {
+                kind: 'error' as const,
+                source: 'command',
+                updatedAt: Date.now(),
+                terminalId: 'run-1',
+                body: 'could not run npmm: No such file or directory',
+                message: '',
+                exitCode: 127,
+              },
+            };
+            workspace.terminals.push(terminal);
+            vi.setSystemTime(Date.now() + 1_000);
+            return terminal;
+          }),
+        });
+
+        await expect(
+          service.execute(
+            { terminalId: 'lead' },
+            { type: 'terminal.run', command: ['npmm', 'test'], wait: true }
+          )
+        ).resolves.toMatchObject({ reason: 'error', exitCode: 127 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('follows the user’s switch, and refuses a command with no program', async () => {
+      const { service, addCommandTerminal } = runService({
+        getConfig: () => ({ agentDisabledCapabilities: ['terminal.run'] }),
+      });
+
+      await expect(
+        service.execute({ terminalId: 'lead' }, { type: 'terminal.run', command: ['make'] })
+      ).rejects.toMatchObject({ code: 'CAPABILITY_DISABLED', statusCode: 403 });
+      expect(addCommandTerminal).not.toHaveBeenCalled();
+      for (const command of [[], [''], ['make', 'a\0b']]) {
+        expect(() => parseKomlaOperation({ type: 'terminal.run', command })).toThrow();
+      }
+      expect(parseKomlaOperation({ type: 'terminal.run', command: ['make', ''] })).toEqual({
+        type: 'terminal.run',
+        command: ['make', ''],
+      });
+    });
   });
 });
 

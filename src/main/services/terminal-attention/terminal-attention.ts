@@ -2836,7 +2836,16 @@ function buildAttention(hook: AgentHook, terminalId: string | undefined): Worksp
     message: hook.message,
     ...(terminalId ? { terminalId } : {}),
     ...(hook.deliveryId ? { deliveryId: hook.deliveryId } : {}),
+    ...commandExitCode(hook),
   };
+}
+
+/** The exit code `komla notify -- <command>` reports with its command's done or error. */
+function commandExitCode(hook: AgentHook): { exitCode?: number } {
+  const exitCode = hook.hookInput?.exit_code;
+  return hook.source === 'command' && Number.isSafeInteger(exitCode)
+    ? { exitCode: exitCode as number }
+    : {};
 }
 
 function attentionKind(hook: AgentHook): WorkspaceAttentionKind {

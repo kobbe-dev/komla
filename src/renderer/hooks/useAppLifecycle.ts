@@ -524,9 +524,17 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
         });
       }),
 
-      window.api.onAgentTabAdded(({ workspaceId, terminalId }) => {
+      window.api.onAgentTabAdded(({ workspaceId, terminalId, split, besideTerminalId }) => {
         void reloadWorkspaces().then(() => {
-          const { addTab, activeTabByWorkspace } = useLayoutStore.getState();
+          const { addTab, activeTabByWorkspace, splitBesideTerminal } = useLayoutStore.getState();
+          const direction = split === 'right' ? 'vertical' : 'horizontal';
+          if (
+            split &&
+            besideTerminalId &&
+            splitBesideTerminal(workspaceId, besideTerminalId, direction, terminalId)
+          ) {
+            return;
+          }
           addTab(workspaceId, terminalId);
           // Activate the new tab within its workspace. We update activeTabByWorkspace
           // directly because setActiveTab/showTabInFullPane only operate on the

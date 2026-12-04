@@ -137,6 +137,7 @@ const productionDependencies: KomlaOperationDependencies = {
   },
   createWorkspace: (params) => workspaceService.create(params),
   addAgentTab: (...args) => workspaceService.addAgentTab(...args),
+  addCommandTerminal: (...args) => workspaceService.addCommandTerminal(...args),
   updateWorkspace: (id, updates) => workspaceService.update(id, updates),
   linkWorkspaces: (originId, targetIds) => workspaceLinksService.link(originId, targetIds),
   unlinkWorkspace: (originId, targetId) => workspaceLinksService.unlink(originId, targetId),

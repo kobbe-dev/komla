@@ -91,7 +91,7 @@ command, which a prompt injected into the text would ask for. So:
   something (`workspace.notify`, `status.set`, `workspace.tag`, `workspace.title`, snooze,
   `preview.open`) changes only what Komla shows. Launching an agent (`agent.launch.tab`,
   `agent.launch.workspace`) runs code with a prompt the caller wrote, as typing into another
-  agent's terminal (`terminal.send`) does, and moving a workspace to the Trash, linking workspaces
+  agent's terminal (`terminal.send`) and running a command in a new one (`terminal.run`) do, and moving a workspace to the Trash, linking workspaces
   and opening folders reach past what's on screen. These are the risky capabilities. Reading a
   terminal (`terminal.read`) is reading, though what it shows may be private.
 - **Where declarations are enforced.** The boundary that matters is the process. A local script

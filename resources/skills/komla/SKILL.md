@@ -28,6 +28,7 @@ komla terminals                           # this workspace's terminals, and what
 komla read <terminal>                     # what another terminal shows
 komla send <terminal> "Recheck the fix"   # types it in and submits it once the user allows it; --wait waits for its turn
 komla wait <terminal>                     # until its turn ends or it needs the user; never sleep
+komla run --split below -- npm test       # runs it in a pane the user can watch; --wait exits as it did
 komla desktop run -- <app command>        # on an SSH host, shows the app on a virtual desktop
 ```
 

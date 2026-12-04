@@ -341,6 +341,29 @@ const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        group: Group::Agents,
+        name: "run",
+        index: "-- <command>",
+        usages: &["[--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--json] -- <command> [arguments]"],
+        summary: "Run a command in a new tab or pane the user can watch",
+        description: &[
+            "Opens a terminal in the current workspace that runs the command, in a new tab, or with --split in a pane beside the one this runs in, and prints its id. Its tab shows working while the command runs, then Done or Failed with the exit code, as `komla notify --` does, and stays open with a shell. Use it for tests, builds and dev servers the user should see, rather than running them unseen in your own terminal.",
+            "The words after -- are the command and its arguments, run without a shell: for pipes, && or variables, run one, as in -- sh -c '<script>'.",
+            "With --wait it then waits for the command to end, and exits with its exit code, or 124 on a timeout, with the command still running: wait again with `komla wait <id>`, which also exits with the command's code. read and send work on its terminal as on any other.",
+        ],
+        options: &[
+            ("--name <name>", "The tab's name, which read, send and wait also take; the command by default."),
+            ("--split <side>", "Open it in a pane to the right of, or below, this terminal's."),
+            ("--wait", "Wait for the command to end, and exit as it did."),
+            ("--timeout <seconds>", "With --wait, how long before checking in, up to 3600; 180 by default."),
+            JSON,
+        ],
+        examples: &[
+            "komla run --name tests --split below --wait -- npm test",
+            "komla run --name server -- npm run dev",
+        ],
+    },
+    Command {
         group: Group::Status,
         name: "notify",
         index: "<title>",

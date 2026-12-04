@@ -173,11 +173,29 @@ function typedText(text: string): string {
 function attentionText(
   attention: Pick<WorkspaceAttention, 'message' | 'body' | 'title'> | undefined
 ): string | undefined {
-  return attention?.message ?? attention?.body ?? attention?.title;
+  // `komla notify --` sends an empty message, and its body says how the command ended.
+  return attention?.message || attention?.body || attention?.title;
 }
 
 function callerTerminal(context: KomlaOperationContext): string | undefined {
   return context.callerTerminalId ?? context.terminalId;
+}
+
+/** The longest name a command's tab gets from the command itself. */
+const COMMAND_TAB_NAME_LENGTH = 40;
+
+/** A command's tab's name when the caller gave none: the command, as far as it fits. */
+function commandTabName(command: readonly string[]): string {
+  // By what shows as one character, so an emoji at the cut isn't split in half.
+  const typed = Array.from(
+    new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
+      command.join(' ').replace(/\s+/g, ' ').trim()
+    ),
+    ({ segment }) => segment
+  );
+  return typed.length > COMMAND_TAB_NAME_LENGTH
+    ? `${typed.slice(0, COMMAND_TAB_NAME_LENGTH - 1).join('')}…`
+    : typed.join('');
 }
 
 /** How a message names a terminal: by its tab's name, else its id. */
@@ -454,6 +472,17 @@ export interface KomlaOperationDependencies {
     presetId?: string,
     options?: AddAgentTabOptions
   ): { id: string } | Promise<{ id: string }>;
+  /**
+   * Adds a terminal named `name` to the workspace that runs `command`, a program and its
+   * arguments, through `komla notify --`, and keeps a shell open after it. `split` is where the
+   * layout puts it before a window places it.
+   */
+  addCommandTerminal(
+    workspaceId: string,
+    command: readonly string[],
+    name: string,
+    split?: 'right' | 'below'
+  ): { id: string } | Promise<{ id: string }>;
   updateWorkspace(
     id: string,
     updates: Record<string, unknown>
@@ -694,6 +723,19 @@ export type KomlaOperation =
       timeoutMs?: number;
     }
   /**
+   * Opens a terminal running `command`, a program and its arguments, through `komla notify --`,
+   * so its tab shows working until the command ends. In a new tab, or with `split` in a pane
+   * beside the caller's. With `wait`, then waits for it to end as `terminal.wait` does.
+   */
+  | {
+      type: 'terminal.run';
+      command: string[];
+      name?: string;
+      split?: 'right' | 'below';
+      wait?: boolean;
+      timeoutMs?: number;
+    }
+  /**
    * Asks the user for a value in the workspace, and writes it to `file` there: as `name`'s value in
    * that dotenv file, or as the whole file without `name`.
    */
@@ -893,6 +935,8 @@ export class KomlaOperationService {
         return this.sendToTerminal(context, operation);
       case 'terminal.wait':
         return this.waitForTerminal(context, operation);
+      case 'terminal.run':
+        return this.runInTerminal(context, operation);
       case 'secret.ask':
         return this.askForSecret(context, operation);
     }
@@ -3069,6 +3113,47 @@ export class KomlaOperationService {
     return this.waitResult(workspace.id, terminal, result);
   }
 
+  private async runInTerminal(
+    context: KomlaOperationContext,
+    operation: Extract<KomlaOperation, { type: 'terminal.run' }>
+  ): Promise<KomlaOperationResults['terminal.run']> {
+    const workspace = this.requireWorkspace(context);
+    const name = operation.name ?? commandTabName(operation.command);
+    const caller = callerTerminal(context);
+    // Everything the new terminal raises is its command's, however soon it comes.
+    const since = Date.now();
+    const beside =
+      operation.split && workspace.terminals?.some((terminal) => terminal.id === caller)
+        ? caller
+        : undefined;
+    const { id } = await this.dependencies.addCommandTerminal(
+      workspace.id,
+      operation.command,
+      name,
+      operation.split
+    );
+    this.dependencies.publish(IPC.WORKSPACE_AGENT_TAB_ADDED, {
+      workspaceId: workspace.id,
+      terminalId: id,
+      ...(operation.split ? { split: operation.split } : {}),
+      ...(beside ? { besideTerminalId: beside } : {}),
+    });
+    const terminal: OperationTerminal = this.dependencies
+      .getWorkspace(workspace.id)
+      ?.terminals?.find((candidate) => candidate.id === id) ?? { id, name };
+    if (!operation.wait) {
+      return { workspaceId: workspace.id, terminal: this.describeTerminal(terminal) };
+    }
+    const result = await this.watchTerminal(workspace.id, id, {
+      timeoutMs: operation.timeoutMs ?? TERMINAL_WAIT_DEFAULT_MS,
+      // The command's start waits on the terminal's shell.
+      startTimeoutMs: TERMINAL_STARTUP_MS,
+      since,
+      signal: context.signal,
+    });
+    return { workspaceId: workspace.id, ...this.waitResult(workspace.id, terminal, result) };
+  }
+
   /**
    * Why the wait returned, with the done's, error's or question's text, which the terminal may no
    * longer show once the user saw it.
@@ -3080,6 +3165,7 @@ export class KomlaOperationService {
   ): {
     reason: TerminalWaitReason;
     message?: string;
+    exitCode?: number;
     terminal: ReturnType<KomlaOperationService['describeTerminal']>;
   } {
     const current =
@@ -3090,6 +3176,7 @@ export class KomlaOperationService {
     return {
       reason,
       ...(message ? { message } : {}),
+      ...(attention?.exitCode !== undefined ? { exitCode: attention.exitCode } : {}),
       terminal: this.describeTerminal(current),
     };
   }

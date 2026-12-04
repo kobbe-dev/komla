@@ -84,6 +84,8 @@ export const RISKY_PANEL_CAPABILITIES: readonly AgentCapabilityId[] = [
   'agent.launch.workspace',
   // Types a prompt into another agent, as launching one starts it with a prompt.
   'terminal.send',
+  // Runs any command the page names.
+  'terminal.run',
   'workspace.trash',
   'workspace.link',
   'folder.open',

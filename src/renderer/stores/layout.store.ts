@@ -104,6 +104,16 @@ interface LayoutState {
     // A null tabId falls back to the workspace's active tab.
     target?: { workspaceId: string; tabId: string | null; paneId: PaneId }
   ) => void;
+  /**
+   * Splits the pane showing `besideTerminalId` to add `newTerminalId`, keeping that pane focused.
+   * False when no tab of the workspace shows that terminal.
+   */
+  splitBesideTerminal: (
+    workspaceId: string,
+    besideTerminalId: string,
+    direction: SplitDirection,
+    newTerminalId: string
+  ) => boolean;
   closePane: (paneId: PaneId) => void;
   removeTerminalPane: (workspaceId: string, terminalId: string) => void;
   swapPanes: (paneIdA: PaneId, paneIdB: PaneId) => void;
@@ -348,6 +358,41 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
         },
       },
     });
+  },
+
+  splitBesideTerminal: (workspaceId, besideTerminalId, direction, newTerminalId) => {
+    const placed = (terminalId: string) =>
+      Object.entries(get().layoutsByTab[workspaceId] ?? {}).find(([, layout]) =>
+        findPaneByTerminalId(layout, terminalId)
+      )?.[0];
+    // A reload may have placed it already from its layout hint, beside whichever pane had focus.
+    const placedIn = placed(newTerminalId);
+    let wasShown = false;
+    if (placedIn !== undefined) {
+      if (placedIn === placed(besideTerminalId)) return true;
+      const shownTab = get().activeTabByWorkspace[workspaceId];
+      get().removeTerminalPane(workspaceId, newTerminalId);
+      // Shown as a tab of its own, which moving it closed: the user follows it.
+      wasShown = shownTab === placedIn && !get().layoutsByTab[workspaceId]?.[placedIn];
+    }
+    const tabs = Object.entries(get().layoutsByTab[workspaceId] ?? {});
+    for (const [tabId, layout] of tabs) {
+      const pane = findPaneByTerminalId(layout, besideTerminalId);
+      if (!pane) continue;
+      get().splitPane(direction, newTerminalId, { workspaceId, tabId, paneId: pane.id });
+      const { focusedPaneByTab } = get();
+      set({
+        focusedPaneByTab: {
+          ...focusedPaneByTab,
+          [workspaceId]: { ...focusedPaneByTab[workspaceId], [tabId]: pane.id },
+        },
+        ...(wasShown
+          ? { activeTabByWorkspace: { ...get().activeTabByWorkspace, [workspaceId]: tabId } }
+          : {}),
+      });
+      return true;
+    }
+    return false;
   },
 
   closePane: (paneId) => {

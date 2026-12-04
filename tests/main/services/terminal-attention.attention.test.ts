@@ -1044,6 +1044,26 @@ describe('agent replies', () => {
     expect(harness.agentReplied).not.toHaveBeenCalled();
   });
 
+  it('keeps the exit code a command reports, and only a command’s', async () => {
+    const harness = createAttentionHarness([
+      workspaceWith([createTerminal({ id: 'term-1' }), createTerminal({ id: 'term-2' })]),
+    ]);
+
+    await harness.attention.hook(harness.toTerminal('term-1'), {
+      kind: 'error',
+      source: 'command',
+      hookInput: { hook_event_name: 'StopFailure', exit_code: 2 },
+    });
+    await harness.attention.hook(harness.toTerminal('term-2'), {
+      kind: 'error',
+      source: 'claude-code',
+      hookInput: { hook_event_name: 'StopFailure', exit_code: 2 },
+    });
+
+    expect(harness.terminal('term-1').attention).toMatchObject({ kind: 'error', exitCode: 2 });
+    expect(harness.terminal('term-2').attention).not.toHaveProperty('exitCode');
+  });
+
   it('leaves a copied done to the attached installation', async () => {
     const harness = createAttentionHarness([workspaceWith([createTerminal({ id: 'term-1' })])]);
 

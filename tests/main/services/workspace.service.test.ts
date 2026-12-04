@@ -19,6 +19,7 @@ import {
   createSplitStep,
   resetIdCounter,
 } from '../../factories';
+import { pinPlatform } from '../../helpers/platform';
 import { resetModulesKeepingShared } from '../../helpers/reset-modules';
 import { mockElectron } from '../../mocks/electron';
 import { createVirtualFs, VirtualFilesystem } from '../../mocks/fs';
@@ -9228,6 +9229,54 @@ describe('WorkspaceService', () => {
       );
       expect(mockPtyService.spawn).toHaveBeenCalledWith(terminal.id, '/ws1', expectedCommand);
     });
+
+    it.each([
+      [
+        'linux',
+        `"\${KOMLA_CLI:-komla}" 'notify' '--' 'npm' 'run' 'it'"'"'s' '{''{branchName}}' '"a b"' ''`,
+      ],
+      [
+        'win32',
+        `& { $PSNativeCommandArgumentPassing = 'Legacy'; komla 'notify' '--' 'npm' 'run' 'it''s' ('{'+'{branchName}}') ' \\"a b\\"' '""' }`,
+      ],
+    ] as const)(
+      'runs a command through komla notify, each word quoted for the shell as typed (%s)',
+      async (platform, line) => {
+        pinPlatform(platform);
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              id: 'ws-1',
+              name: 'Workspace',
+              workingDirectory: '/ws1',
+              isWorktree: false,
+              projectId: null,
+              windowId: null,
+              categoryId: null,
+              createdAt: 1000,
+              lastActivityAt: 1000,
+              order: 0,
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        const terminal = await workspaceService.addCommandTerminal(
+          'ws-1',
+          ['npm', 'run', "it's", '{{branchName}}', '"a b"', ''],
+          'npm run',
+          'below'
+        );
+
+        expect(terminal).toMatchObject({ name: 'npm run', layoutHint: 'split-bottom' });
+        expect(mockPtyService.spawn.mock.lastCall?.slice(0, 3)).toEqual([
+          terminal.id,
+          '/ws1',
+          line,
+        ]);
+      }
+    );
 
     it('starts an agent tab at the reasoning level asked for', async () => {
       vfs.setFile(

@@ -4,6 +4,7 @@ import {
   buildProjectSetupPrompt,
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
+import { shellQuotePosix, shellQuotePowerShell } from '../../../shared/lib/shell-quote';
 import { resolveSshWorkspaceMode } from '../../../shared/lib/ssh-workspace-mode';
 import { encodeTerminalExecution } from '../../../shared/lib/terminal-execution-state';
 import {
@@ -12,6 +13,11 @@ import {
   type RestartTerminalOptions,
 } from '../../../shared/types/workspace';
 import { createLogger } from '../../lib/logger';
+import {
+  escapeNativeArgument,
+  withLegacyNativeArguments,
+} from '../../lib/powershell-native-arguments';
+import { usesPowerShell } from '../../lib/workspace-launch-variables';
 import { agentPresetService } from '../agent-preset.service';
 import { configService } from '../config.service';
 import { executionLocations } from '../execution-location';
@@ -414,6 +420,48 @@ export class WorkspaceTerminals {
     } catch (err) {
       return rollback(err);
     }
+  }
+
+  /**
+   * Adds a terminal that runs `command`, a program and its arguments, through `komla notify --`,
+   * which shows its tab working until the command ends and reports how it ended. The shell stays
+   * open after it, as for a Terminal Command.
+   */
+  addCommandTerminal(
+    workspaceId: string,
+    command: readonly string[],
+    name: string,
+    split?: 'right' | 'below'
+  ): Terminal | Promise<Terminal> {
+    const workspace = workspaceStore.workspaces.get(workspaceId);
+    if (!workspace) throw new Error(`Workspace ${workspaceId} not found`);
+    const { shellFamily } = executionLocations.resolve(workspace, 'workspace');
+    const words = ['notify', '--', ...command];
+    // A Terminal Command's {{branchName}} and the like are filled in, but these words go as typed,
+    // so each {{ is split across two quoted strings the shell joins again.
+    const line = usesPowerShell(shellFamily)
+      ? // PowerShell reads a quoted program as a string. Windows PowerShell 5.1 passes a native
+        // program's arguments its own legacy way, which drops '' and mangles ".
+        withLegacyNativeArguments(
+          [
+            'komla',
+            ...words.map((word) => {
+              // Legacy passing drops '', but passes "" on as an empty argument.
+              if (word === '') return `'""'`;
+              const quoted = shellQuotePowerShell(escapeNativeArgument(word));
+              return quoted.includes('{{') ? `(${quoted.replace(/\{(?=\{)/g, "{'+'")})` : quoted;
+            }),
+          ].join(' ')
+        )
+      : // A login profile, such as Debian's, can set PATH again without Komla's folder, but
+        // KOMLA_CLI stays.
+        [
+          '"${KOMLA_CLI:-komla}"',
+          ...words.map((word) => shellQuotePosix(word).replace(/\{(?=\{)/g, "{''")),
+        ].join(' ');
+    const layoutHint =
+      split === 'right' ? 'split-right' : split === 'below' ? 'split-bottom' : undefined;
+    return this.addTerminal(workspaceId, name, line, layoutHint, 'host');
   }
 
   // Remove a terminal from a workspace
