@@ -274,7 +274,7 @@ const COMMANDS: &[Command] = &[
         usages: &["[--json]"],
         summary: "List this workspace's terminals and what their agents do",
         description: &[
-            "Lists the current workspace's terminals by id and tab name, with what each one's agent is doing: working, blocked (waiting for the user), done, error, idle, or exited. read, send and wait take either the id or a tab name only one terminal has.",
+            "Lists the current workspace's terminals by id and tab name, with what each one's agent is doing: working, blocked (waiting for the user), done, error, idle, or exited. read, send and wait take either the id or a tab name only one terminal has; a name several share lists their ids and changes nothing.",
         ],
         options: &[JSON],
         examples: &[],

@@ -4696,7 +4696,11 @@ describe('KomlaOperationService terminals', () => {
     expect(readTerminalText).toHaveBeenCalledWith('review', 50);
     await expect(
       service.execute({ terminalId: 'lead' }, { type: 'terminal.read', terminal: 'Shell' })
-    ).rejects.toMatchObject({ code: 'TERMINAL_AMBIGUOUS' });
+    ).rejects.toMatchObject({
+      code: 'TERMINAL_AMBIGUOUS',
+      message: expect.stringContaining('(a, b)'),
+      details: { candidates: ['a', 'b'] },
+    });
     await expect(
       service.execute({ terminalId: 'lead' }, { type: 'terminal.read', terminal: 'elsewhere' })
     ).rejects.toMatchObject({ code: 'TERMINAL_NOT_FOUND', statusCode: 404 });

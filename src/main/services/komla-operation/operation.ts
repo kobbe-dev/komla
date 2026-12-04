@@ -3172,7 +3172,10 @@ export class KomlaOperationService {
     };
   }
 
-  /** The terminal `selector` names in the calling workspace: its id, or its tab's name. */
+  /**
+   * The terminal `selector` names in the calling workspace: its id, or its tab's name. A name
+   * several tabs share names none of them, and the refusal lists their ids to pick from.
+   */
   private resolveTerminal(
     context: KomlaOperationContext,
     selector: string
@@ -3185,10 +3188,12 @@ export class KomlaOperationService {
     const named = terminals.filter((terminal) => terminal.name?.trim().toLowerCase() === wanted);
     if (named.length === 1) return { workspace, terminal: named[0] };
     if (named.length > 1) {
+      const candidates = named.map((terminal) => terminal.id);
       throw new KomlaOperationError(
         'TERMINAL_AMBIGUOUS',
-        `Several terminals here are named ${selector}; name one by its id, as \`komla terminals\` lists them.`,
-        409
+        `Several terminals here are named ${selector} (${candidates.join(', ')}); name one by its id.`,
+        409,
+        { candidates }
       );
     }
     throw new KomlaOperationError(

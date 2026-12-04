@@ -269,7 +269,9 @@ public CLI command and should not be added to agent instructions or invoked manu
 `komla terminals`, `read`, `send` and `wait` let an agent steer one it started with `komla launch
 --here`, and collect its result, without sleeping and polling. They act on the calling workspace's
 terminals, or `--workspace`'s, named by id (`launch --here` prints it) or by a tab name only one
-terminal has (`TERMINAL_AMBIGUOUS`, `TERMINAL_NOT_FOUND`). Each terminal's `state` comes from its
+terminal has. A name several tabs share changes nothing and lists their ids to pick from
+(`TERMINAL_AMBIGUOUS`, with them as `details.candidates`); `TERMINAL_NOT_FOUND` when nothing
+matches. Each terminal's `state` comes from its
 Attention: `working`, `blocked` (input-required), `done`, `error`, `idle`, or `exited` once its
 program isn't running on this computer, and `message` carries a done's, error's or question's text.
 
