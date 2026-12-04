@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -61,12 +61,15 @@ describe('PassphraseDialog remember option', () => {
 });
 
 describe('PassphraseDialog deadline', () => {
-  it('counts down to the deadline from Komla and cancels when it passes', async () => {
+  it('counts down to the deadline from Komla and cancels when it passes', () => {
+    vi.useFakeTimers();
     const { onResponse } = renderDialog(keyRequest({ expiresAt: Date.now() + 1500 }));
 
     expect(screen.getByText('Timeout in 0:02')).toBeInTheDocument();
-    await waitFor(() => expect(onResponse).toHaveBeenCalledWith('req-1', null), {
-      timeout: 3000,
-    });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('Timeout in 0:01')).toBeInTheDocument();
+    expect(onResponse).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(onResponse).toHaveBeenCalledWith('req-1', null);
   });
 });

@@ -13,6 +13,7 @@ import {
   utimes,
   writeFile,
 } from 'fs/promises';
+import { writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { promisify } from 'util';
@@ -1797,7 +1798,8 @@ describe('workspaceFileService', () => {
         { length: 20_005 },
         (_, index) => `${String(index).padStart(6, '0')}${'x'.repeat(230)}`
       );
-      for (const name of names) await writeFile(join(folder, name), '');
+      // Written synchronously: awaiting each of 20,000 writes took seconds longer.
+      for (const name of names) writeFileSync(join(folder, name), '');
       workspaceServiceMock.get.mockReturnValue({
         ...sshWorkspace,
         workingDirectory: `ssh://ssh-dev${folder}`,
