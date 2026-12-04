@@ -261,8 +261,12 @@ describe('QuickLookDialog', () => {
       ['a.png', '1m'],
       ['notes.md', '2m'],
     ]);
-    expect(within(sidebarList('shots')).getByRole('button', { name: 'a.png' })).not.toHaveAttribute(
-      'aria-current'
+    const folderRow = within(sidebarList('shots')).getByRole('button', { name: 'a.png' });
+    expect(folderRow).not.toHaveAttribute('aria-current');
+    // Still marked as the file on screen, so it can be found in its folder.
+    expect(folderRow).toHaveAttribute('data-same-file', 'true');
+    expect(within(sidebarList('shots')).getByRole('button', { name: 'c.png' })).not.toHaveAttribute(
+      'data-same-file'
     );
   });
 
@@ -890,6 +894,44 @@ describe('QuickLookDialog', () => {
       source: { kind: 'workspace', filePath: 'packages/web/out/b.png' },
       hostPath: '/repo/packages/web/out/b.png',
       lineNumber: 4,
+    });
+    expect(await screen.findByRole('img')).toBeInTheDocument();
+  });
+
+  it('offers the files in its folder with a name close to that of one that is not there', async () => {
+    api.listViewerFolder.mockResolvedValue(
+      listing('timeline-390x844-r1.png', 'timeline-390x844-r2.png', 'notes.md', 'other.png')
+    );
+    api.readViewerFile.mockImplementation(
+      async (_w: string, _t: string, source: QuickLookItem['source']) => {
+        if (
+          source.kind === 'terminal' &&
+          source.fullPath === '/tmp/shots/timeline-390x8 44-r1.pn'
+        ) {
+          throw new Error(
+            "ENOENT: no such file or directory, '/tmp/shots/timeline-390x8 44-r1.pn'"
+          );
+        }
+        return { data: base64('found'), mimeType: 'image/png' };
+      }
+    );
+    const user = userEvent.setup();
+    renderViewer();
+    openViewer([terminalItem('/tmp/shots/timeline-390x8 44-r1.pn')]);
+
+    const choices = await screen.findByRole('region', { name: 'Did you mean' });
+    expect(
+      within(choices)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['/tmp/shots/timeline-390x844-r1.png', '/tmp/shots/timeline-390x844-r2.png']);
+    await user.click(
+      within(choices).getByRole('button', { name: '/tmp/shots/timeline-390x844-r1.png' })
+    );
+
+    expect(useQuickLookStore.getState().session?.item.source).toEqual({
+      kind: 'terminal',
+      fullPath: '/tmp/shots/timeline-390x844-r1.png',
     });
     expect(await screen.findByRole('img')).toBeInTheDocument();
   });

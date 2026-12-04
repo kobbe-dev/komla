@@ -61,6 +61,7 @@ import { useEditorSurfaceBackground } from '@/lib/palette-runtime';
 import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { isInPromptDraft } from '@/lib/prompt-draft';
 import { claimShortcutEvent } from '@/lib/shortcut-claims';
+import { similarFileNames } from '@/lib/similar-file-names';
 import { isMissingFileError, workspaceFileSuggestions } from '@/lib/suggest-workspace-files';
 import { focusTerminalRenderer } from '@/lib/terminal-renderer-runtime';
 import { cn } from '@/lib/utils';
@@ -632,12 +633,14 @@ function QuickLookSidebar({
           title="Recent"
           items={sections.recent}
           onScreen={sections.current === 'recent' ? onScreen : null}
+          sameFile={sections.current === 'recent' ? null : onScreen}
         />
       )}
       <FolderSection
         key={sections.folder.key}
         section={sections.folder}
         onScreen={sections.current === 'folder' ? onScreen : null}
+        sameFile={sections.current === 'folder' ? null : onScreen}
         separated={sections.recent.length > 0}
       />
     </nav>
@@ -684,16 +687,25 @@ function TerminalSection({
   title,
   items,
   onScreen,
+  sameFile,
 }: {
   title: string;
   items: QuickLookItem[];
   /** The file on screen, when its row is in this section. */
   onScreen: string | null;
+  /** The file on screen, when its row is in the other section and this one lists it too. */
+  sameFile: string | null;
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-0.5">
       <h3 className="px-2 pb-0.5 text-ui font-medium text-muted-foreground-60">{title}</h3>
-      <SidebarRows items={items} section="recent" onScreen={onScreen} folderHints />
+      <SidebarRows
+        items={items}
+        section="recent"
+        onScreen={onScreen}
+        sameFile={sameFile}
+        folderHints
+      />
     </section>
   );
 }
@@ -706,11 +718,14 @@ function TerminalSection({
 function FolderSection({
   section,
   onScreen,
+  sameFile,
   separated,
 }: {
   section: QuickLookFolderSection;
   /** The file or folder on screen, when its row is in this section. */
   onScreen: string | null;
+  /** The file on screen, when its row is in Recent and this section lists it too. */
+  sameFile: string | null;
   /** Whether sections above it, which it is set apart from. */
   separated: boolean;
 }) {
@@ -765,7 +780,7 @@ function FolderSection({
       {/* Indented under the folder, along a guide line, as a file tree nests them. */}
       {files.length + folders.length > 0 && (
         <div className="ml-[15px] flex flex-col gap-0.5 border-l border-border pl-1.5">
-          <SidebarRows items={files} section="folder" onScreen={onScreen} />
+          <SidebarRows items={files} section="folder" onScreen={onScreen} sameFile={sameFile} />
           <SidebarRows items={folders} section="folder" onScreen={onScreen} noun="folders" />
         </div>
       )}
@@ -782,6 +797,7 @@ function SidebarRows({
   items,
   section,
   onScreen,
+  sameFile = null,
   folderHints = false,
   noun,
 }: {
@@ -790,6 +806,8 @@ function SidebarRows({
   section: QuickLookSection;
   /** The file on screen, when its row is in this section. */
   onScreen: string | null;
+  /** The file on screen, when its row is in the other section, to mark its row here too. */
+  sameFile?: string | null;
   /** Whether each row names the folder its file is in, for files listed away from their folder. */
   folderHints?: boolean;
   noun?: string;
@@ -807,6 +825,7 @@ function SidebarRows({
               item={item}
               section={section}
               isCurrent={key === onScreen}
+              isSameFile={key === sameFile}
               folderHint={folderHints ? parentPath(item.path) : undefined}
             />
           );
@@ -910,11 +929,14 @@ function SidebarFile({
   item,
   section,
   isCurrent,
+  isSameFile,
   folderHint,
 }: {
   item: QuickLookItem;
   section: QuickLookSection;
   isCurrent: boolean;
+  /** Whether it is the file on screen, shown from its row in the other section. */
+  isSameFile: boolean;
   /** The folder the file is in, for a file listed away from its folder. */
   folderHint?: string;
 }) {
@@ -943,13 +965,16 @@ function SidebarFile({
           type="button"
           title={title}
           aria-current={isCurrent || undefined}
+          data-same-file={isSameFile || undefined}
           onMouseDown={focusViewer}
           onClick={() => show(item, section)}
           className={cn(
             'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden',
             isCurrent
               ? 'bg-accent text-foreground'
-              : 'text-muted-foreground-70 hover:bg-accent/40 hover:text-foreground'
+              : isSameFile
+                ? 'bg-accent/50 text-foreground'
+                : 'text-muted-foreground-70 hover:bg-accent/40 hover:text-foreground'
           )}
         >
           <EntryIcon item={item} className="size-3.5" />
@@ -1124,11 +1149,13 @@ function ViewerStatus({
 const MAX_SUGGESTED_FILES = 6;
 
 /**
- * Offers the workspace's files that a workspace path that isn't there may have meant, as an
- * agent prints a path from a folder inside the workspace, or of a file since moved.
+ * Offers the files a path that isn't there may have meant: the workspace's, for a workspace path
+ * printed from a folder inside the workspace or of a file since moved, and those in its folder
+ * with a name close to its own, for a name a terminal garbled.
  */
 function MissingFileSuggestions({ item }: { item: QuickLookItem }) {
   const workspaceId = useQuickLookStore((s) => s.session?.workspaceId);
+  const folder = useQuickLookStore((s) => s.folder);
   const workingDirectory = useWorkspacesStore(
     (s) => s.workspaces.find((w) => w.id === workspaceId)?.workingDirectory
   );
@@ -1143,37 +1170,55 @@ function MissingFileSuggestions({ item }: { item: QuickLookItem }) {
       .fetchFileListIfNeeded(workingDirectory, workspaceId)
       .catch(() => {});
   }, [filePath, workingDirectory, workspaceId]);
-  const paths = useMemo(
-    () =>
+  const hostRoot =
+    filePath !== null && item.hostPath?.endsWith(`/${filePath}`)
+      ? item.hostPath.slice(0, -filePath.length)
+      : undefined;
+  const suggestions = useMemo(() => {
+    const line = item.lineNumber !== undefined ? { lineNumber: item.lineNumber } : {};
+    const inWorkspace: QuickLookItem[] =
       filePath === null
         ? []
-        : (workspaceFileSuggestions(list, filePath)?.paths.slice(0, MAX_SUGGESTED_FILES) ?? []),
-    [filePath, list]
-  );
-  if (filePath === null || !workspaceId || paths.length === 0) return null;
+        : (workspaceFileSuggestions(list, filePath)?.paths ?? []).map((path) => ({
+            path,
+            terminalId: item.terminalId,
+            source: { kind: 'workspace', filePath: path },
+            ...(hostRoot ? { hostPath: `${hostRoot}${path}` } : {}),
+            ...line,
+          }));
+    // The folder listed is the missing file's own, while it is the one on screen.
+    const siblings =
+      folder?.status === 'loaded' && !isQuickLookFolder(item)
+        ? folder.items.filter((entry) => !isQuickLookFolder(entry))
+        : [];
+    const byName = new Map(siblings.map((entry) => [fileName(entry.path), entry]));
+    const similar = similarFileNames(fileName(item.path), [...byName.keys()]).map((name) => ({
+      ...byName.get(name)!,
+      ...line,
+    }));
+    const seen = new Set<string>();
+    return [...inWorkspace, ...similar]
+      .filter((suggestion) => {
+        const key = quickLookItemKey(suggestion);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, MAX_SUGGESTED_FILES);
+  }, [filePath, list, folder, item, hostRoot]);
+  if (!workspaceId || suggestions.length === 0) return null;
 
-  const hostRoot = item.hostPath?.endsWith(`/${filePath}`)
-    ? item.hostPath.slice(0, -filePath.length)
-    : undefined;
   return (
     <section aria-label="Did you mean" className="flex flex-col items-center gap-2">
       <div className="text-xs text-muted-foreground">Did you mean</div>
-      {paths.map((path) => (
+      {suggestions.map((suggestion) => (
         <Button
-          key={path}
+          key={quickLookItemKey(suggestion)}
           variant="outline"
           size="sm"
-          onClick={() =>
-            useQuickLookStore.getState().open(workspaceId, {
-              path,
-              terminalId: item.terminalId,
-              source: { kind: 'workspace', filePath: path },
-              ...(hostRoot ? { hostPath: `${hostRoot}${path}` } : {}),
-              ...(item.lineNumber !== undefined ? { lineNumber: item.lineNumber } : {}),
-            })
-          }
+          onClick={() => useQuickLookStore.getState().open(workspaceId, suggestion)}
         >
-          {path}
+          {suggestion.path}
         </Button>
       ))}
     </section>
