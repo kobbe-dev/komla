@@ -48,6 +48,8 @@ export interface SeedDefaultProjectOptions {
   branchPrefix?: string;
   /** Optional file committed to the seed repo's initial commit. */
   initialFile?: { name: string; content: string };
+  /** The app's data directory to seed; SANDBOX_DIR by default. */
+  sandboxDir?: string;
 }
 
 export interface SeedDefaultProjectResult {
@@ -56,7 +58,7 @@ export interface SeedDefaultProjectResult {
 }
 
 /**
- * Seeds SANDBOX_DIR with a config.json (agentSetupComplete=true), an initialized
+ * Seeds SANDBOX_DIR (or `sandboxDir`) with a config.json (agentSetupComplete=true), an initialized
  * git repo, and a single project entry pointing at it. Called inside a
  * `seedSandbox` fixture override so it runs after cleanup but before app launch.
  */
@@ -66,9 +68,10 @@ export function seedDefaultProject(
   const projectId = options.projectId ?? 'e2e-project';
   const projectName = options.projectName ?? 'seed-repo';
   const branchPrefix = options.branchPrefix ?? 'test/';
+  const sandboxDir = options.sandboxDir ?? SANDBOX_DIR;
 
   fs.writeFileSync(
-    path.join(SANDBOX_DIR, 'config.json'),
+    path.join(sandboxDir, 'config.json'),
     JSON.stringify({
       agentSetupComplete: true,
       usageTelemetryConsentAnswered: true,
@@ -76,7 +79,7 @@ export function seedDefaultProject(
     })
   );
 
-  const repoDir = path.join(SANDBOX_DIR, projectName);
+  const repoDir = path.join(sandboxDir, projectName);
   fs.mkdirSync(repoDir, { recursive: true });
 
   const gitEnv = {
@@ -100,9 +103,9 @@ export function seedDefaultProject(
     git(['commit', '--allow-empty', '-m', 'init']);
   }
 
-  fs.mkdirSync(path.join(SANDBOX_DIR, 'settings'), { recursive: true });
+  fs.mkdirSync(path.join(sandboxDir, 'settings'), { recursive: true });
   fs.writeFileSync(
-    path.join(SANDBOX_DIR, 'settings', 'projects.json'),
+    path.join(sandboxDir, 'settings', 'projects.json'),
     JSON.stringify({
       _version: 1,
       projects: [
@@ -123,8 +126,9 @@ export function seedDefaultProject(
 }
 
 /**
- * Launches the built app with this checkout's Electron profile, with this process's environment
- * and `env` over it (an undefined value removes a variable), always in test mode on `dataDir`.
+ * Launches the built app with this checkout's Electron profile (or `profileDir`), with this
+ * process's environment and `env` over it (an undefined value removes a variable), always in test
+ * mode on `dataDir`.
  * The fixtures of the *.test.ts files launch through this, so their apps open no native menus,
  * counting them instead: Playwright can't reach one, and an open one holds macOS in its own
  * event loop, so the app couldn't close after the test and its teardown hung. Read the count
@@ -132,7 +136,8 @@ export function seedDefaultProject(
  */
 export async function launchElectronApp(
   env: Record<string, string | undefined> = {},
-  dataDir = SANDBOX_DIR
+  dataDir = SANDBOX_DIR,
+  profileDir?: string
 ): Promise<ElectronApplication> {
   const merged: Record<string, string | undefined> = {
     ...process.env,
@@ -144,7 +149,8 @@ export async function launchElectronApp(
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) launchEnv[key] = value;
   }
-  const app = await _electron.launch({ args: ELECTRON_ARGS, env: launchEnv });
+  const args = profileDir ? [`--user-data-dir=${profileDir}`, ELECTRON_ENTRY] : ELECTRON_ARGS;
+  const app = await _electron.launch({ args, env: launchEnv });
   try {
     await app.evaluate(({ Menu }) => {
       const state = globalThis as unknown as { komlaE2eNativeMenus: number };

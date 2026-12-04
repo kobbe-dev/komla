@@ -60,8 +60,14 @@ describe('verify', () => {
     const { run, manual } = check('e2e/git-diff.test.ts');
     expect(run).toEqual(['npm test']);
     expect(manual).toHaveLength(1);
-    expect(check('src/renderer/App.tsx').manual).toHaveLength(1);
     expect(check('package-lock.json').manual).toHaveLength(1);
+  });
+
+  it('points to a screenshot of the app for a change to what it shows', () => {
+    const { manual } = check('src/renderer/App.tsx');
+    expect(manual).toHaveLength(2);
+    expect(manual[1]).toContain('npm run app:screenshot');
+    expect(check('src/main/index.ts').manual).toEqual([]);
   });
 
   it('runs from a path through a symlink', () => {

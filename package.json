@@ -46,6 +46,7 @@
     "test:coverage": "bash scripts/link-deps.sh && vitest run --coverage",
     "test:native": "cargo test --manifest-path native/Cargo.toml",
     "test:integration": "bash scripts/link-deps.sh && vitest run --config vitest.integration.config.ts tests/integration/ssh-workspace/container-ssh-workspace.test.ts",
+    "app:screenshot": "node scripts/app-screenshot.mjs",
     "test:e2e": "npm run build && npx playwright test --config e2e/playwright.config.ts e2e/*.test.ts",
     "test:e2e:no-build": "npx playwright test --config e2e/playwright.config.ts e2e/*.test.ts",
     "smoke-test": "bash scripts/smoke-test.sh",
