@@ -43,7 +43,7 @@ export function checksFor(files, workspaces) {
     if (touches(`${dir}/`)) add(`npm --prefix ${dir} test`);
   }
   if (touches('e2e/') || touches('src/renderer/') || touches('src/preload/')) {
-    manual.push('npm run test:e2e (see e2e/AGENTS.md before landing a new or changed e2e test)');
+    manual.push('npm run test:e2e (see e2e/README.md before landing a new or changed e2e test)');
   }
   if (touches('package-lock.json')) {
     manual.push('npm run test:e2e: a dependency update can pass npm test and still break the app');

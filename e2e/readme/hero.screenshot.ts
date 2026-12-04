@@ -3,8 +3,8 @@
  * shows what Komla is for. Claude Code and Codex work side by side in Card Retries while the
  * sidebar says which of the other agents is working, done or waiting for an answer.
  *
- * `npm run screenshots:readme` takes it. It needs what the hero video does (see "Landing videos"
- * in e2e/AGENTS.md), and on Linux a virtual display big enough for the window at 2×:
+ * `npm run screenshots:readme` takes it. It needs what the hero video does (see
+ * e2e/videos/README.md), and on Linux a virtual display big enough for the window at 2×:
  * `xvfb-run -a -s "-screen 0 3200x2000x24" npm run screenshots:readme`.
  */
 import path from 'path';

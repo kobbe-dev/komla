@@ -17,8 +17,7 @@ boundary, such as a new listener, route or IPC channel or a new place that store
 secret. It's also `high` when it changes how code builds a command from a branch name, path,
 setting or other input, or runs a command on an SSH host, wherever that code is.
 
-**Remote control and phone access** (read `remote-web/AGENTS.md` and
-`docs/REMOTE_CONTROL_SECURITY.md`)
+**Remote control and phone access** (read `docs/REMOTE_CONTROL_SECURITY.md`)
 
 - `remote-web/web/`
 - `packages/remote-protocol/src/`
@@ -138,9 +137,8 @@ Prose that nothing runs and no agent follows as instructions:
 - `.github/pull_request_template.md`
 - A change to code comments only, in a file that no `high` list names
 
-The rest of `docs/` gets `medium`. `AGENTS.md` tells agents to read the ADRs, `docs/CLI.md`,
-`docs/RELEASING.md` and the other guides before changing what they cover, this file points to
-`docs/REMOTE_CONTROL_SECURITY.md`, and `docs/brand/` holds generated marks that a test checks
-against the app icon. Agents also follow `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`,
+The rest of `docs/` gets `medium`. The ADRs, `docs/CLI.md`, `docs/RELEASING.md` and the other
+guides describe what they cover, this file points to `docs/REMOTE_CONTROL_SECURITY.md`, and
+`docs/brand/` holds generated marks that a test checks against the app icon. Agents also follow `AGENTS.md`, `CLAUDE.md`,
 `REVIEW.md` and the skills in `resources/skills/` as instructions, and Komla installs those skills
 into users' agents, so they get `medium` as well.
