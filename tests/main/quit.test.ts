@@ -108,6 +108,7 @@ vi.mock('../../src/main/services/diagnostics.service', () => ({
 }));
 vi.mock('../../src/main/services/error-reporting.service', () => ({
   errorReportingService: { report: vi.fn() },
+  initErrorReporting: vi.fn(async () => {}),
 }));
 vi.mock('../../src/main/services/git.service', () => ({ gitService: {} }));
 vi.mock('../../src/main/services/hooks.service', () => ({

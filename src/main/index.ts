@@ -50,7 +50,7 @@ import { categoryService } from './services/category.service';
 import { configService } from './services/config.service';
 import { customizationService } from './services/customization.service';
 import { diagnosticsService } from './services/diagnostics.service';
-import { errorReportingService } from './services/error-reporting.service';
+import { errorReportingService, initErrorReporting } from './services/error-reporting.service';
 import { gitBackgroundFetchService } from './services/git-background-fetch.service';
 import { startHookIntervals, stopWatchingHooks, watchHooks } from './services/hooks.service';
 import { HTML_PREVIEW_PROTOCOL_SCHEME, htmlPreviewService } from './services/html-preview.service';
@@ -120,6 +120,7 @@ markStartup('modules-loaded');
 
 const isStaging = typeof __KOMLA_ENV__ !== 'undefined' && __KOMLA_ENV__ === 'staging';
 const logger = createLogger('Main');
+void initErrorReporting();
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -264,10 +265,12 @@ process.on('uncaughtException', (error, origin) => {
     stack: error.stack,
     origin,
   });
-  void errorReportingService.report(error, 'uncaughtException', { origin });
-  // For uncaught exceptions, we should exit after logging
-  // Give the logger and error reporting time to send, then exit
-  setTimeout(() => process.exit(1), 100);
+  // Exit as Node would have: once the report is sent, if one was, and after 2.5s at the latest.
+  setTimeout(() => process.exit(1), 2500).unref();
+  void errorReportingService
+    .report(error, 'uncaughtException', { origin })
+    .then((reported) => (reported ? errorReportingService.flush(2000) : undefined))
+    .finally(() => process.exit(1));
 });
 
 // Utility / GPU / sandbox helper crashes — the in-process error handlers in those

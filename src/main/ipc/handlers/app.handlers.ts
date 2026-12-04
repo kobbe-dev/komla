@@ -176,6 +176,9 @@ export function registerAppHandlers(): void {
   handleIpc(IPC.ERROR_REPORT, async (_, [error]) => {
     const err = new Error(error.message);
     err.stack = error.stack;
+    // The type is lost over IPC; the stack's first line still names it (`TypeError: …`).
+    const name = error.stack?.match(/^(\w*Error)\b/)?.[1];
+    if (name) err.name = name;
     await errorReportingService.report(err, error.type, error.context);
   });
 

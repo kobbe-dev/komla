@@ -1,60 +1,6 @@
-import { EventEmitter } from 'events';
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { mockApp } from '../../mocks/electron';
-
-interface MockNetRequestController {
-  request: {
-    setHeader: ReturnType<typeof vi.fn>;
-    on: (event: string, cb: (...args: unknown[]) => void) => void;
-    write: ReturnType<typeof vi.fn>;
-    end: ReturnType<typeof vi.fn>;
-  };
-  simulateResponse: (statusCode: number) => void;
-  simulateError: (error: Error) => void;
-  getRequestBody: () => unknown;
-  getHeaders: () => Record<string, string>;
-}
-
-function createMockNetRequest(): MockNetRequestController {
-  const requestEmitter = new EventEmitter();
-  const headers: Record<string, string> = {};
-  let writtenBody = '';
-
-  const request = {
-    setHeader: vi.fn((key: string, value: string) => {
-      headers[key] = value;
-    }),
-    on: (event: string, cb: (...args: unknown[]) => void) => {
-      requestEmitter.on(event, cb);
-    },
-    write: vi.fn((data: string) => {
-      writtenBody += data;
-    }),
-    end: vi.fn(),
-  };
-
-  return {
-    request,
-    simulateResponse(statusCode: number) {
-      const responseEmitter = new EventEmitter();
-      const response = Object.assign(responseEmitter, { statusCode });
-      requestEmitter.emit('response', response);
-      responseEmitter.emit('data', Buffer.from('{}'));
-      responseEmitter.emit('end');
-    },
-    simulateError(error: Error) {
-      requestEmitter.emit('error', error);
-    },
-    getRequestBody() {
-      return writtenBody ? JSON.parse(writtenBody) : null;
-    },
-    getHeaders() {
-      return headers;
-    },
-  };
-}
 
 const getConfig = vi.fn(() => ({ errorReportingEnabled: true }));
 const getActive = vi.fn(() => ({ name: 'Claude Code', isBuiltin: false }));
@@ -64,16 +10,34 @@ const appMock = mockApp({
   getVersion: vi.fn(() => '9.9.9'),
 });
 
-const netRequest = vi.fn();
+const sentry = vi.hoisted(() => ({
+  init: vi.fn(),
+  captureException: vi.fn(),
+  addBreadcrumb: vi.fn(),
+  flush: vi.fn(async () => true),
+  IPCMode: { Classic: 1 },
+  electronContextIntegration: vi.fn(() => ({ name: 'ElectronContext' })),
+  nodeContextIntegration: vi.fn(() => ({ name: 'Context' })),
+  electronBreadcrumbsIntegration: vi.fn(() => ({
+    name: 'ElectronBreadcrumbs',
+  })),
+  linkedErrorsIntegration: vi.fn(() => ({ name: 'LinkedErrors' })),
+  normalizePathsIntegration: vi.fn(() => ({ name: 'NormalizePaths' })),
+  makeElectronTransport: vi.fn(),
+}));
+
+const originalFork = vi.fn();
+const utilityProcess = vi.hoisted(() => ({ fork: (() => {}) as unknown }));
+const apiUrls = vi.hoisted(() => ({ API_BASE_URL: 'https://komla.dev' }));
+
+vi.mock('@sentry/electron/main', () => sentry);
 
 vi.mock('electron', () => ({
   app: appMock,
-  net: { request: netRequest },
+  utilityProcess,
 }));
 
-vi.mock('../../../src/main/lib/api-urls', () => ({
-  API_BASE_URL: 'https://komla.dev',
-}));
+vi.mock('../../../src/main/lib/api-urls', () => apiUrls);
 
 vi.mock('../../../src/main/services/config.service', () => ({
   configService: {
@@ -88,6 +52,13 @@ vi.mock('../../../src/main/services/agent-preset.service', () => ({
   },
 }));
 
+/** The service, started as the app starts it. */
+async function load() {
+  const service = await import('../../../src/main/services/error-reporting.service');
+  await service.initErrorReporting();
+  return service;
+}
+
 describe('ErrorReportingService', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -95,36 +66,36 @@ describe('ErrorReportingService', () => {
     appMock.isPackaged = true;
     getConfig.mockReturnValue({ errorReportingEnabled: true });
     getActive.mockReturnValue({ name: 'Claude Code', isBuiltin: false });
+    apiUrls.API_BASE_URL = 'https://komla.dev';
+    utilityProcess.fork = originalFork;
     vi.unstubAllEnvs();
   });
 
   it('skips reporting when DO_NOT_TRACK is set', async () => {
     vi.stubEnv('DO_NOT_TRACK', '1');
 
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
     await errorReportingService.report(new Error('boom'), 'uncaughtException');
 
-    expect(netRequest).not.toHaveBeenCalled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('reports a custom agent preset as Custom', async () => {
     getActive.mockReturnValue({ name: 'acme-internal-bot', isBuiltin: false });
-    const netCtrl = createMockNetRequest();
-    netRequest.mockReturnValue(netCtrl.request);
 
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
     await errorReportingService.report(new Error('boom'), 'uncaughtException');
 
-    expect(netCtrl.getRequestBody()).toMatchObject({
-      systemInfo: { agentPresetName: 'Custom' },
-    });
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        tags: { type: 'uncaughtException', agent: 'Custom' },
+      })
+    );
   });
 
   it('skips transient network errors', async () => {
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
 
     await errorReportingService.report(new Error('net::ERR_CONNECTION_RESET'), 'uncaughtException');
     await errorReportingService.report(
@@ -136,39 +107,42 @@ describe('ErrorReportingService', () => {
       'unhandledRejection'
     );
 
-    expect(netRequest).not.toHaveBeenCalled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('says whether it handed the error to the SDK, so a crash only waits for a report it made', async () => {
+    const { errorReportingService } = await load();
+
+    await expect(
+      errorReportingService.report(new Error('sent'), 'uncaughtException')
+    ).resolves.toBe(true);
+    getConfig.mockReturnValue({ errorReportingEnabled: false });
+    await expect(
+      errorReportingService.report(new Error('opted out'), 'uncaughtException')
+    ).resolves.toBe(false);
   });
 
   it('skips reporting when user opts out', async () => {
     getConfig.mockReturnValue({ errorReportingEnabled: false });
 
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
     await errorReportingService.report(new Error('boom'), 'uncaughtException');
 
-    expect(netRequest).not.toHaveBeenCalled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('skips reporting in development mode', async () => {
     appMock.isPackaged = false;
 
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
     await errorReportingService.report(new Error('boom'), 'uncaughtException');
 
-    expect(netRequest).not.toHaveBeenCalled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it('sends scrubbed payload with allowlisted context keys only', async () => {
-    const netCtrl = createMockNetRequest();
-    netRequest.mockReturnValue(netCtrl.request);
-
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
-    const error = new Error(
-      'failed at /Users/alice/project and /home/bob/work and C:\\Users\\chris\\repo'
-    );
-    error.stack = Array.from({ length: 12 }, (_, i) => `line${i + 1} /Users/alice/path`).join('\n');
+  it('captures the error with its level, type and allowlisted context keys only', async () => {
+    const { errorReportingService } = await load();
+    const error = new Error('boom');
 
     await errorReportingService.report(error, 'uncaughtException', {
       type: 'renderer',
@@ -183,46 +157,49 @@ describe('ErrorReportingService', () => {
       path: '/Users/private',
     });
 
-    const payload = netCtrl.getRequestBody() as {
-      message: string;
-      stack: string;
-      context: Record<string, unknown>;
-      systemInfo: { appVersion: string; agentPresetName: string };
-    };
-
-    expect(netRequest).toHaveBeenCalledWith({
-      method: 'POST',
-      url: 'https://komla.dev/api/v1/errors',
+    expect(sentry.captureException).toHaveBeenCalledWith(error, {
+      level: 'fatal',
+      tags: { type: 'uncaughtException', agent: 'Claude Code' },
+      contexts: {
+        report: {
+          type: 'renderer',
+          origin: 'workspace:open',
+          channel: 'pty:resize',
+          componentStack: '<Stack />',
+          processType: 'Utility',
+          reason: 'crashed',
+          exitCode: 134,
+        },
+      },
     });
-    expect(netCtrl.getHeaders()).toEqual({ 'Content-Type': 'application/json' });
-    expect(payload.message).toContain('/Users/[REDACTED]');
-    expect(payload.message).toContain('/home/[REDACTED]');
-    expect(payload.message).toContain('C:\\Users\\[REDACTED]');
-    expect(payload.stack.split('\n')).toHaveLength(10);
-    expect(payload.context).toEqual({
-      type: 'renderer',
-      origin: 'workspace:open',
+  });
+
+  it('reports only crashes as fatal, not errors the app survives', async () => {
+    const { errorReportingService } = await load();
+
+    await errorReportingService.report(new Error('main crash'), 'uncaughtException', {
+      origin: 'uncaughtException',
+    });
+    await errorReportingService.report(new Error('gone'), 'processGone', { reason: 'crashed' });
+    await errorReportingService.report(new Error('renderer onerror'), 'uncaughtException');
+    await errorReportingService.report(new Error('ipc listener'), 'uncaughtException', {
       channel: 'pty:resize',
-      componentStack: '<Stack />',
-      processType: 'Utility',
-      reason: 'crashed',
-      exitCode: 134,
     });
-    expect(payload.systemInfo).toMatchObject({
-      appVersion: '9.9.9',
-      agentPresetName: 'Claude Code',
-    });
-    expect(payload.systemInfo).not.toHaveProperty('isLicensed');
+    await errorReportingService.report(new Error('a'), 'errorBoundary');
+    await errorReportingService.report(new Error('b'), 'unhandledRejection');
 
-    netCtrl.simulateResponse(200);
+    expect(sentry.captureException.mock.calls.map(([, hint]) => hint.level)).toEqual([
+      'fatal',
+      'fatal',
+      'error',
+      'error',
+      'error',
+      'error',
+    ]);
   });
 
   it('deduplicates identical errors and rate limits to ten per minute', async () => {
-    const netCtrl = createMockNetRequest();
-    netRequest.mockReturnValue(netCtrl.request);
-
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
 
     const duplicate = new Error('duplicate');
     await errorReportingService.report(duplicate, 'uncaughtException');
@@ -232,20 +209,180 @@ describe('ErrorReportingService', () => {
       await errorReportingService.report(new Error(`unique-${i}`), 'uncaughtException');
     }
 
-    expect(netRequest).toHaveBeenCalledTimes(9);
+    expect(sentry.captureException).toHaveBeenCalledTimes(9);
   });
 
-  it('never throws when request setup fails', async () => {
-    netRequest.mockImplementation(() => {
-      throw new Error('net down');
+  it('never throws when the SDK does', async () => {
+    sentry.captureException.mockImplementationOnce(() => {
+      throw new Error('sdk broke');
     });
+    sentry.flush.mockRejectedValueOnce(new Error('sdk broke'));
 
-    const { errorReportingService } =
-      await import('../../../src/main/services/error-reporting.service');
+    const { errorReportingService } = await load();
 
     await expect(
       errorReportingService.report(new Error('boom'), 'uncaughtException')
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
+    await expect(errorReportingService.flush(10)).resolves.toBeUndefined();
+  });
+
+  describe('initErrorReporting', () => {
+    it('sends errors only, through the tunnel, as this release', async () => {
+      await load();
+
+      expect(sentry.init).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tunnel: 'https://komla.dev/api/v1/sentry',
+          release: 'komla@9.9.9',
+          environment: 'production',
+          defaultIntegrations: false,
+          tracesSampleRate: 0,
+          sendClientReports: false,
+          dataCollection: { userInfo: false },
+          getSessions: expect.any(Function),
+          transport: sentry.makeElectronTransport,
+          // Neither Classic (1) nor Protocol (2): no sentry-ipc channels for renderers.
+          ipcMode: 0,
+          dsn: 'https://komla@komla.dev/1',
+        })
+      );
+      expect(sentry.electronBreadcrumbsIntegration).toHaveBeenCalledWith({ webContents: false });
+      const options = sentry.init.mock.calls[0][0];
+      expect(options.getSessions()).toEqual([]);
+      expect(options.integrations.map((i: { name: string }) => i.name)).toEqual([
+        'ElectronContext',
+        'Context',
+        'ElectronBreadcrumbs',
+        'LinkedErrors',
+        'NormalizePaths',
+      ]);
+    });
+
+    it('does not start in development or when the environment opts out', async () => {
+      appMock.isPackaged = false;
+      await load();
+
+      appMock.isPackaged = true;
+      vi.stubEnv('KOMLA_TELEMETRY', 'off');
+      vi.resetModules();
+      await load();
+
+      expect(sentry.init).not.toHaveBeenCalled();
+    });
+
+    it("sends breadcrumbs without their data, which holds a window's page URL", async () => {
+      await load();
+      const { beforeBreadcrumb } = sentry.init.mock.calls[0][0];
+
+      expect(
+        beforeBreadcrumb({
+          category: 'electron',
+          message: 'window.focus',
+          data: { id: 1, url: 'http://localhost:3000/admin?session=abc' },
+        })
+      ).toEqual({ category: 'electron', message: 'window.focus' });
+    });
+
+    it("keeps utilityProcess.fork as it was, so a plugin's process gets no port to the SDK", async () => {
+      sentry.init.mockImplementationOnce(() => {
+        utilityProcess.fork = vi.fn();
+      });
+      await load();
+
+      expect(sentry.init).toHaveBeenCalled();
+      expect(utilityProcess.fork).toBe(originalFork);
+    });
+
+    it('does not start when KOMLA_API_URL is not a URL, and still loads', async () => {
+      apiUrls.API_BASE_URL = 'komla-dev';
+      const { errorReportingService } = await load();
+      await errorReportingService.report(new Error('boom'), 'uncaughtException');
+
+      expect(sentry.init).not.toHaveBeenCalled();
+      expect(sentry.captureException).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('prepareEvent', () => {
+    it('drops events that did not come from report', async () => {
+      const { prepareEvent } = await load();
+
+      expect(prepareEvent({ type: undefined, message: 'from an integration' })).toBeNull();
+    });
+
+    it('scrubs every string and removes the user and server name', async () => {
+      const { prepareEvent } = await load();
+
+      const event = prepareEvent({
+        type: undefined,
+        tags: { type: 'uncaughtException' },
+        server_name: 'alice-laptop',
+        user: { ip_address: '1.2.3.4' },
+        exception: {
+          values: [
+            {
+              type: 'Error',
+              value: 'failed at /Users/alice/project and C:\\Users\\chris\\repo',
+              stacktrace: {
+                frames: [{ filename: '/home/bob/work/app.js', lineno: 3 }],
+              },
+            },
+          ],
+        },
+        breadcrumbs: [{ message: 'push to https://bob:hunter2@github.com/acme/app.git' }],
+      });
+
+      expect(event).not.toHaveProperty('server_name');
+      expect(event).not.toHaveProperty('user');
+      const value = event?.exception?.values?.[0];
+      expect(value?.value).toContain('/Users/[REDACTED]');
+      expect(value?.value).toContain('C:\\Users\\[REDACTED]');
+      expect(value?.stacktrace?.frames?.[0]).toEqual({
+        filename: '/home/[REDACTED]/work/app.js',
+        lineno: 3,
+      });
+      expect(event?.breadcrumbs?.[0].message).toBe(
+        'push to https://[REDACTED]@github.com/acme/app.git'
+      );
+    });
+  });
+
+  it("prepareEvent leaves the event's own fields alone on a machine named like one", async () => {
+    vi.doMock('os', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('os')>()),
+      hostname: () => 'node',
+    }));
+    const { prepareEvent } = await import('../../../src/main/services/error-reporting.service');
+
+    const event = prepareEvent({
+      type: undefined,
+      platform: 'node',
+      tags: { type: 'uncaughtException' },
+      contexts: { node: { name: 'node' }, report: { reason: 'node crashed' } },
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value: 'ssh node failed',
+            stacktrace: {
+              frames: [{ filename: 'node:internal/process', module: 'node', function: 'node' }],
+            },
+          },
+        ],
+      },
+      breadcrumbs: [{ category: 'electron', message: 'app.ready', data: { url: 'x' } }],
+    });
+
+    expect(event?.platform).toBe('node');
+    expect(event?.contexts?.node).toEqual({ name: 'node' });
+    expect(event?.contexts?.report).toEqual({ reason: '[HOST] crashed' });
+    expect(event?.exception?.values?.[0].value).toBe('ssh [HOST] failed');
+    expect(event?.exception?.values?.[0].stacktrace?.frames?.[0]).toMatchObject({
+      module: 'node',
+      function: 'node',
+    });
+    expect(event?.breadcrumbs).toEqual([{ category: 'electron', message: 'app.ready' }]);
+    vi.doUnmock('os');
   });
 
   describe('scrubErrorText', () => {

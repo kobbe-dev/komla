@@ -50,7 +50,9 @@ The heartbeat goes out at most once per install per UTC day, so daily active ins
 
 ## Crash Reports
 
-`POST /api/v1/errors` with uncaught exceptions and unhandled rejections in the main process, React error-boundary errors, and renderer or child process crashes. Messages and stacks are scrubbed of home paths, the host name, emails, URL credentials and common token formats (`scrubErrorText`), stacks are cut to 10 lines, and context is limited to an allowlist of keys. Each report adds `appVersion`, `platform`, `arch`, `electronVersion` and the agent preset name (built-in, or `Custom`). Errors that are only logged are not reported.
+Uncaught exceptions and unhandled rejections in the main process and renderers, React error-boundary errors, and renderer or child process crashes are sent as Sentry events by the Sentry SDK (`@sentry/electron`, bundled into the main process), to `POST /api/v1/sentry` on Komla's API worker, which forwards them to Komla's error inbox. The SDK sends nothing of its own: no traces, sessions, replays, minidumps, client reports or IP address, nothing kept on disk to send later, and an event that didn't come from `errorReportingService.report` is dropped.
+
+Each event carries the error, its full stack, the release (`komla@<version>`), staging or production, the `type` and agent preset name (built-in, or `Custom`) as tags, an allowlist of context keys, the app's and OS's names and versions, and up to 50 breadcrumbs: the names of Electron app and window events, without page URLs. The error's message and stack, the breadcrumbs and the context are scrubbed of home paths, the host name, emails, URL credentials and common token formats (`scrubErrorText`), and paths inside the app become `app:///…`. Errors that are only logged are not reported.
 
 ## Privacy
 

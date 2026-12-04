@@ -43,6 +43,7 @@ vi.mock('../../src/main/lib/logger', () => ({
 }));
 vi.mock('../../src/main/services/error-reporting.service', () => ({
   errorReportingService: { report: vi.fn() },
+  initErrorReporting: vi.fn(async () => {}),
 }));
 vi.mock('../../src/main/services/workspace.service', () => ({
   workspaceService: {},
