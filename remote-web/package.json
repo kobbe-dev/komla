@@ -8,7 +8,7 @@
     "prebuild:web": "cd .. && node scripts/fix-workspace-symlinks.cjs",
     "build:web": "vite build --config vite.web.config.ts",
     "pretest": "cd .. && node scripts/fix-workspace-symlinks.cjs",
-    "test": "npm run build:web && vitest run --config vitest.web.config.ts",
+    "test": "npm run typecheck && npm run build:web && vitest run --config vitest.web.config.ts",
     "test:watch": "vitest --config vitest.web.config.ts",
     "test:web": "vitest run --config vitest.web.config.ts",
     "pretypecheck": "cd .. && node scripts/fix-workspace-symlinks.cjs",

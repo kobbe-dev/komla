@@ -4,4 +4,4 @@
 
 ## Testing
 
-<!-- Which checks you ran (see AGENTS.md), and which of macOS, Windows and Linux you tested on. -->
+<!-- Which checks you ran (`npm run verify`), and which of macOS, Windows and Linux you tested on. -->

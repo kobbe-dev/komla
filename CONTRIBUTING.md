@@ -20,7 +20,7 @@ Follow [Build from source](README.md#build-from-source). `npm run dev` runs Koml
 
 - Keep each pull request to one change, and say what it does and why.
 - Add or update tests. For a bug fix, include a test that fails without the fix.
-- Run the checks AGENTS.md lists for the parts you changed. `npm test` covers most changes.
+- Run `npm run verify`: it runs the checks CI runs for the parts you changed.
 - Komla runs on macOS, Windows and Linux. Say which of them you tested on.
 
 ## License
