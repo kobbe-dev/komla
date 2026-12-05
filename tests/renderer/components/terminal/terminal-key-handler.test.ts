@@ -236,72 +236,52 @@ describe('shouldSendMacBackwardKillWord', () => {
 });
 
 describe('shouldOpenTerminalFileLink', () => {
-  it('requires the platform modifier with a primary click', () => {
-    expect(shouldOpenTerminalFileLink('darwin', { button: 0, ctrlKey: false, metaKey: true })).toBe(
-      true
-    );
-    expect(shouldOpenTerminalFileLink('linux', { button: 0, ctrlKey: true, metaKey: false })).toBe(
-      true
-    );
-    expect(shouldOpenTerminalFileLink('win32', { button: 0, ctrlKey: true, metaKey: false })).toBe(
-      true
-    );
-  });
-
-  it('rejects ordinary clicks without the platform modifier', () => {
-    expect(
-      shouldOpenTerminalFileLink('darwin', { button: 0, ctrlKey: false, metaKey: false })
-    ).toBe(false);
-    expect(shouldOpenTerminalFileLink('linux', { button: 0, ctrlKey: false, metaKey: false })).toBe(
-      false
-    );
+  it('opens on a primary click, with or without a modifier, as a web link does', () => {
+    expect(shouldOpenTerminalFileLink('darwin', { button: 0, ctrlKey: false })).toBe(true);
+    expect(shouldOpenTerminalFileLink('linux', { button: 0, ctrlKey: false })).toBe(true);
+    expect(shouldOpenTerminalFileLink('linux', { button: 0, ctrlKey: true })).toBe(true);
+    expect(shouldOpenTerminalFileLink('win32', { button: 0, ctrlKey: true })).toBe(true);
   });
 
   it('rejects non-primary clicks', () => {
-    expect(shouldOpenTerminalFileLink('linux', { button: 1, ctrlKey: true, metaKey: false })).toBe(
-      false
-    );
-    expect(shouldOpenTerminalFileLink('linux', { button: 2, ctrlKey: true, metaKey: false })).toBe(
-      false
-    );
+    expect(shouldOpenTerminalFileLink('linux', { button: 1, ctrlKey: false })).toBe(false);
+    expect(shouldOpenTerminalFileLink('linux', { button: 2, ctrlKey: false })).toBe(false);
   });
 
-  it('rejects macOS Control-click', () => {
-    expect(shouldOpenTerminalFileLink('darwin', { button: 0, ctrlKey: true, metaKey: false })).toBe(
-      false
-    );
+  it('rejects macOS Control-click, which is a right-click', () => {
+    expect(shouldOpenTerminalFileLink('darwin', { button: 0, ctrlKey: true })).toBe(false);
   });
 });
 
 describe('syncTerminalLinkHoverTitle', () => {
-  it('shows the platform file-open shortcut while hovering a file link', () => {
+  it('says a click opens a file link while hovering it', () => {
     const element = document.createElement('div');
 
     syncTerminalLinkHoverTitle(element, 'darwin', { type: 'file', filePath: 'src/main.ts' });
-    expect(element.title).toBe('⌘Click to open file');
+    expect(element.title).toBe('Click to open file');
 
     syncTerminalLinkHoverTitle(element, 'linux', { type: 'file', filePath: 'src/main.ts' });
-    expect(element.title).toBe('Ctrl+Click to open file');
+    expect(element.title).toBe('Click to open file');
   });
 
   it('says whether a file link opens a file or a folder', () => {
     const element = document.createElement('div');
 
     syncTerminalLinkHoverTitle(element, 'linux', { type: 'file', filePath: '/tmp/shot.PNG' });
-    expect(element.title).toBe('Ctrl+Click to open file');
+    expect(element.title).toBe('Click to open file');
 
     syncTerminalLinkHoverTitle(element, 'linux', { type: 'file', filePath: 'out/report.html' });
-    expect(element.title).toBe('Ctrl+Click to open file');
+    expect(element.title).toBe('Click to open file');
 
     syncTerminalLinkHoverTitle(element, 'linux', { type: 'file', filePath: '/tmp/shots/' });
-    expect(element.title).toBe('Ctrl+Click to open folder');
+    expect(element.title).toBe('Click to open folder');
 
     syncTerminalLinkHoverTitle(element, 'linux', {
       type: 'file',
       filePath: 'docs/NOTES.md',
       lineNumber: 4,
     });
-    expect(element.title).toBe('Ctrl+Click to open file');
+    expect(element.title).toBe('Click to open file');
   });
 
   it('shows where a click on a web link opens while hovering it', () => {

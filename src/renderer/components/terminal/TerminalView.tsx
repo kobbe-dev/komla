@@ -125,7 +125,7 @@ type TerminalEditKeyEvent = Pick<
   KeyboardEvent,
   'type' | 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'preventDefault'
 >;
-type TerminalFileLinkClickEvent = Pick<MouseEvent, 'button' | 'ctrlKey' | 'metaKey'>;
+type TerminalFileLinkClickEvent = Pick<MouseEvent, 'button' | 'ctrlKey'>;
 type TerminalUrlLinkClickEvent = Pick<MouseEvent, 'button' | 'ctrlKey'>;
 type TerminalPasteOptions = {
   workspaceId?: string;
@@ -133,12 +133,15 @@ type TerminalPasteOptions = {
   canImportClipboardImage?: boolean;
 };
 
+/**
+ * A primary click opens a file link, as it opens a web link: one rule for every link. A drag
+ * selects text instead, so a click is free to open. macOS Control-click is a right-click.
+ */
 export function shouldOpenTerminalFileLink(
   platform: string | undefined,
   event: TerminalFileLinkClickEvent
 ): boolean {
-  if (event.button !== 0) return false;
-  return platform === 'darwin' ? event.metaKey && !event.ctrlKey : event.ctrlKey;
+  return event.button === 0 && !(platform === 'darwin' && event.ctrlKey);
 }
 
 export function shouldOpenTerminalUrlLink(
@@ -189,8 +192,7 @@ export function syncTerminalLinkHoverTitle(
 ): void {
   if (!element) return;
   if (link?.type === 'file') {
-    const action = isFolderPath(link.filePath) ? 'open folder' : 'open file';
-    element.title = `${formatShortcutForDisplay('Cmd+Click', platform)} to ${action}`;
+    element.title = isFolderPath(link.filePath) ? 'Click to open folder' : 'Click to open file';
   } else if (
     link?.type === 'url' &&
     resolveTerminalUrlOpenTarget(link.url, false, options) !==
