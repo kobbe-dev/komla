@@ -733,6 +733,8 @@ export interface ContextGetResult {
       } | {
         kind: 'ssh';
         hostId: string;
+        /** The SSH host's name, as Settings → SSH Hosts shows it; absent once it's removed. */
+        hostName?: string;
       };
     };
     terminalId?: string;
@@ -761,6 +763,8 @@ export interface AgentPresetsResult {
     } | {
       kind: 'ssh';
       hostId: string;
+      /** The SSH host's name, as Settings → SSH Hosts shows it; absent once it's removed. */
+      hostName?: string;
     };
     /** The levels `effort` picks from; absent while the picker is hidden. */
     effort?: {
@@ -781,6 +785,8 @@ export interface AgentPresetsResult {
       } | {
         kind: 'ssh';
         hostId: string;
+        /** The SSH host's name, as Settings → SSH Hosts shows it; absent once it's removed. */
+        hostName?: string;
       };
       /** False for a mode only the user may start. */
       launchable: boolean;
@@ -880,6 +886,8 @@ export interface WorkspaceListResult {
     } | {
       kind: 'ssh';
       hostId: string;
+      /** The SSH host's name, as Settings → SSH Hosts shows it; absent once it's removed. */
+      hostName?: string;
     };
     trashed?: true;
     agentActive: boolean;

@@ -231,7 +231,9 @@ Any other workspace launch starts on the device it ran on: an SSH host, or this 
 computer, a Git project starts where its own settings' Where agents here start workspaces says,
 else on the SSH host Settings' one pins, else here. It never goes wherever New Workspace last
 started one. Each preset `komla agent presets` lists names, as its `environment`, where a launch
-in the calling workspace's project starts. A chosen or
+in the calling workspace's project starts; the text says it once, by the SSH host's name, as where a launch without `--host` starts. An SSH
+`environment` in any result carries the host's `hostName` beside its `hostId` while the host
+exists. A chosen or
 pinned host that isn't set up yet, or no longer exists, refuses worktree launches from this
 computer (`SSH_HOST_NOT_READY`) rather than starting them here, since agents may start the pinned
 mode anywhere. On an SSH host, a launch from outside its workspaces, such as `ssh host

@@ -4111,6 +4111,13 @@ fn write_operation_result(
     if let Some(presets) = result.get("presets").and_then(Value::as_array) {
         let default_preset_id = result.pointer("/default/presetId").and_then(Value::as_str);
         let default_mode_id = result.pointer("/default/modeId").and_then(Value::as_str);
+        // Komla answers where this caller's launches start, the same for every preset and mode.
+        if let Some(place) = presets
+            .first()
+            .and_then(|preset| describe_environment(preset.get("environment")))
+        {
+            writeln!(output, "Without --host, agents start {place}.")?;
+        }
         for preset in presets {
             let id = preset.get("id").and_then(Value::as_str).unwrap_or("");
             let name = listed_name(presets, preset);
@@ -4123,10 +4130,6 @@ fn write_operation_result(
             }
             if preset.get("launchable").and_then(Value::as_bool) == Some(false) {
                 attributes.push("unavailable".to_owned());
-            }
-            let environment = render_environment(preset.get("environment"));
-            if !environment.is_empty() {
-                attributes.push(environment);
             }
             writeln!(output, "{name}{}", render_attributes(&attributes))?;
             let modes = preset
@@ -4145,10 +4148,6 @@ fn write_operation_result(
                     mode_attributes.push("unavailable".to_owned());
                 } else if mode.get("isolatedOnly").and_then(Value::as_bool) == Some(true) {
                     mode_attributes.push("isolated SSH host only".to_owned());
-                }
-                let environment = render_environment(mode.get("environment"));
-                if !environment.is_empty() {
-                    mode_attributes.push(environment);
                 }
                 writeln!(
                     output,
@@ -4381,18 +4380,19 @@ fn render_attributes(attributes: &[String]) -> String {
     }
 }
 
-fn render_environment(environment: Option<&Value>) -> String {
-    let Some(environment) = environment else {
-        return String::new();
-    };
-    match environment.get("kind").and_then(Value::as_str) {
-        Some("local") => "local".to_owned(),
-        Some("ssh") => environment
-            .get("hostId")
-            .and_then(Value::as_str)
-            .map(|host| format!("ssh:{host}"))
-            .unwrap_or_else(|| "ssh".to_owned()),
-        _ => String::new(),
+/// Where an environment is, by the SSH host's name where Komla gave it.
+fn describe_environment(environment: Option<&Value>) -> Option<String> {
+    let environment = environment?;
+    match environment.get("kind").and_then(Value::as_str)? {
+        "local" => Some("on this computer".to_owned()),
+        "ssh" => {
+            let host = environment
+                .get("hostName")
+                .or_else(|| environment.get("hostId"))
+                .and_then(Value::as_str)?;
+            Some(format!("on SSH host {host}"))
+        }
+        _ => None,
     }
 }
 
@@ -7775,6 +7775,25 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             .contains("Claude Code\n  Effort (--effort): Low, Max [isolated SSH host only]\n"));
         assert!(output.contains("Gemini\n  Model (--effort): Pro\n"));
         assert!(output.ends_with("Codex\n"));
+    }
+
+    #[test]
+    fn presets_text_says_once_where_agents_start_by_the_host_name() {
+        let ssh = json!({"kind": "ssh", "hostId": "ssh-2c219f87", "hostName": "devbox"});
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {
+            "presets": [
+                {"id": "a", "name": "Claude Code", "environment": ssh,
+                 "modes": [{"id": "p", "name": "Plan", "environment": ssh}]},
+                {"id": "b", "name": "Codex", "environment": ssh, "modes": []}
+            ]
+        }}));
+
+        let output = run_with(&mut api, &["agent", "presets"], "").unwrap();
+
+        assert_eq!(
+            output,
+            "Without --host, agents start on SSH host devbox.\nClaude Code\n  Plan\nCodex\n"
+        );
     }
 
     #[test]

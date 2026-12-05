@@ -14,7 +14,18 @@ import type { KomlaOperation } from './operation';
 
 const environment = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local') }).strict(),
-  z.object({ kind: z.literal('ssh'), hostId: z.string() }).strict(),
+  z
+    .object({
+      kind: z.literal('ssh'),
+      hostId: z.string(),
+      hostName: z
+        .string()
+        .optional()
+        .describe(
+          "The SSH host's name, as Settings → SSH Hosts shows it; absent once it's removed."
+        ),
+    })
+    .strict(),
 ]);
 
 const named = z.object({ id: z.string(), name: z.string() }).strict();

@@ -3082,7 +3082,7 @@ export class KomlaOperationService {
           .find((preset) => preset.id === pin.presetId)
           ?.launchModes.find((mode) => mode.id === pin.modeId)?.id
       : undefined;
-    const environment = this.workspaceLaunchEnvironment(context);
+    const environment = this.namedEnvironment(this.workspaceLaunchEnvironment(context));
     return {
       ...(defaultPresetId
         ? {
@@ -3162,7 +3162,7 @@ export class KomlaOperationService {
               workspace: {
                 id: workspace.id,
                 ...(workspace.workingDirectory ? { path: workspace.workingDirectory } : {}),
-                environment: this.workspaceEnvironment(workspace),
+                environment: this.namedEnvironment(this.workspaceEnvironment(workspace)),
               },
             }
           : {}),
@@ -3212,7 +3212,7 @@ export class KomlaOperationService {
           ...(project && { project: { id: project.id, name: project.name } }),
           ...(workspace.branchName && { branch: workspace.branchName }),
           ...(workspace.workingDirectory && { path: workspace.workingDirectory }),
-          environment: this.workspaceEnvironment(workspace),
+          environment: this.namedEnvironment(this.workspaceEnvironment(workspace)),
           ...(workspace.status === 'trashed' && { trashed: true as const }),
           agentActive: workspace.agentActive === true,
           ...(workspace.attention &&
@@ -3882,6 +3882,15 @@ export class KomlaOperationService {
     );
     if ('unreadyHostId' in placement) return { kind: 'ssh', hostId: placement.unreadyHostId };
     return placement.environment ?? { kind: 'local' };
+  }
+
+  /** An environment as results show it, with the SSH host's name beside its id. */
+  private namedEnvironment(
+    environment: DesiredWorkspaceEnvironment
+  ): DesiredWorkspaceEnvironment | { kind: 'ssh'; hostId: string; hostName: string } {
+    if (environment.kind !== 'ssh') return environment;
+    const host = this.dependencies.listSshHosts().find(({ id }) => id === environment.hostId);
+    return host ? { ...environment, hostName: host.name } : environment;
   }
 
   private workspaceEnvironment(workspace: KomlaOperationWorkspace): DesiredWorkspaceEnvironment {

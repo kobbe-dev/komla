@@ -1464,6 +1464,46 @@ describe('KomlaOperationService', () => {
     expect(createWorkspace).not.toHaveBeenCalled();
   });
 
+  it('names the SSH host beside its id where results say where a workspace is', async () => {
+    const workspace = {
+      id: 'workspace-a',
+      name: 'A',
+      projectId: 'project-a',
+      backend: { kind: 'ssh' as const, hostId: 'ssh-dev', gitUrl: 'git@example/a.git' },
+    };
+    const service = new KomlaOperationService(
+      createDependencies({
+        findWorkspaceByTerminalId: () => workspace,
+        listWorkspaces: () => [workspace],
+        getProject: (id) => ({ id, name: 'Project A', kind: 'git' }),
+        listPresets: () => [
+          {
+            id: 'codex',
+            name: 'Codex',
+            openCommand: 'codex',
+            continueCommand: '',
+            promptCommand: '',
+            launchModes: [],
+            isBuiltin: true,
+          },
+        ],
+        getActivePresets: () => [{ presetId: 'codex', lastUsedAt: 1 }],
+        listSshHosts: () => [{ id: 'ssh-dev', name: 'devbox' }],
+      })
+    );
+    const named = { kind: 'ssh', hostId: 'ssh-dev', hostName: 'devbox' };
+
+    await expect(
+      service.execute({ terminalId: 'terminal-a' }, { type: 'context.get' })
+    ).resolves.toMatchObject({ context: { workspace: { environment: named } } });
+    await expect(
+      service.execute({ terminalId: 'terminal-a' }, { type: 'agent.presets' })
+    ).resolves.toMatchObject({ presets: [{ environment: named }] });
+    await expect(service.execute({}, { type: 'workspace.list' })).resolves.toMatchObject({
+      workspaces: [{ environment: named }],
+    });
+  });
+
   it('places a different project from an SSH workspace on the same host', async () => {
     const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-new' });
     const service = new KomlaOperationService(
