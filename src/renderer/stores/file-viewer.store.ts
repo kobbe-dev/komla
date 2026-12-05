@@ -28,6 +28,21 @@ export type DiffSubMode = 'changes' | 'history';
 /** Inline preview layout: full (overlays terminal) or side-by-side */
 export type InlinePreviewLayout = 'full' | 'side-by-side';
 
+/** How wide the window must be for a file to open beside the terminals by default. */
+export const BESIDE_DEFAULT_MIN_WIDTH = 1100;
+
+/**
+ * The layout a file opens in before the user has chosen Beside or Full: beside the terminals,
+ * keeping the agent and the tab strip in view, when the window has room for both; else full.
+ */
+export function defaultInlinePreviewLayoutFor(
+  windowWidth: number | undefined
+): InlinePreviewLayout {
+  return windowWidth !== undefined && windowWidth >= BESIDE_DEFAULT_MIN_WIDTH
+    ? 'side-by-side'
+    : 'full';
+}
+
 /** Diff layout: old and new side by side, or one column */
 export type DiffViewMode = 'split' | 'unified';
 
@@ -753,7 +768,8 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
     // other actions that synthesize them, so current.layout is only
     // authoritative while the panel is open.
     const preferredLayout: InlinePreviewLayout =
-      useConfigStore.getState().config?.defaultInlinePreviewLayout ?? 'full';
+      useConfigStore.getState().config?.defaultInlinePreviewLayout ??
+      defaultInlinePreviewLayoutFor(globalThis.window?.innerWidth);
     const slotWasLive = current?.open;
     const layout: InlinePreviewLayout = slotWasLive
       ? (current?.layout ?? preferredLayout)

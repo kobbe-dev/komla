@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useConfigStore } from '../../../src/renderer/stores/config.store';
 import {
+  defaultInlinePreviewLayoutFor,
   isInlineFileTreeOpen,
   useFileViewerStore,
 } from '../../../src/renderer/stores/file-viewer.store';
@@ -419,6 +420,13 @@ describe('file-viewer.store', () => {
         config: { defaultInlinePreviewLayout: layout } as AppConfig,
       });
     }
+
+    it('opens beside the terminals in a wide window until the user picks a layout', () => {
+      expect(defaultInlinePreviewLayoutFor(1280)).toBe('side-by-side');
+      expect(defaultInlinePreviewLayoutFor(1100)).toBe('side-by-side');
+      expect(defaultInlinePreviewLayoutFor(1099)).toBe('full');
+      expect(defaultInlinePreviewLayoutFor(undefined)).toBe('full');
+    });
 
     it('seeds layout from config preference when no preview entry exists', () => {
       setPreferredLayout('side-by-side');
