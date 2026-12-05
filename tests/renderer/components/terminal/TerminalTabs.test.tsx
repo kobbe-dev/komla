@@ -1014,14 +1014,16 @@ describe('TerminalTabs', () => {
       return { left, right };
     }
 
-    it('titles the tab after its last focused pane, over the primary terminal', () => {
-      const { left } = setUpSplitTab();
+    it("keeps the primary terminal's name as focus moves between its panes", () => {
+      const { left, right } = setUpSplitTab();
       render(<TerminalTabs />);
 
-      expect(getTab('Tab t2')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^Tab t1/ })).not.toBeInTheDocument();
+      expect(getTab('Tab t1')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Tab t2/ })).not.toBeInTheDocument();
 
       act(() => useLayoutStore.getState().setFocusedPane(left.id));
+      expect(getTab('Tab t1')).toBeInTheDocument();
+      act(() => useLayoutStore.getState().setFocusedPane(right.id));
       expect(getTab('Tab t1')).toBeInTheDocument();
     });
   });

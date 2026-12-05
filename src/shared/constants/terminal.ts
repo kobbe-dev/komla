@@ -40,7 +40,7 @@ export const DEFAULT_TERMINAL_CONFIG: TerminalConfig = {
   scrollback: 5000,
   showPaneHeaders: false,
   showButtonsOnFocus: true,
-  unfocusedPaneDimOpacity: 0.85,
+  unfocusedPaneDimOpacity: 0.8,
   focusedPaneBorder: true,
   notificationPaneBorder: true,
   sendRightClickToPrograms: false,

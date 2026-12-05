@@ -506,11 +506,11 @@ describe('CustomizationService', () => {
     expect(customizationService.getTerminal().showPaneHeaders).toBe(true);
   });
 
-  it('dims unfocused panes by 15% by default, marking the focused one without headers', async () => {
+  it('dims unfocused panes by 20% by default, marking the focused one without headers', async () => {
     const { customizationService } =
       await import('../../../src/main/services/customization.service');
 
-    expect(customizationService.getTerminal().unfocusedPaneDimOpacity).toBe(0.85);
+    expect(customizationService.getTerminal().unfocusedPaneDimOpacity).toBe(0.8);
   });
 
   it('stops underlying watcher on dispose()', async () => {

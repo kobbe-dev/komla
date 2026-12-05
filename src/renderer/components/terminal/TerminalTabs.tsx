@@ -1550,19 +1550,19 @@ export const TerminalTabs = memo(function TerminalTabs({
     [focusedPaneByTab, layoutsByTab, selectedWorkspaceId]
   );
 
-  // A split tab is titled after its last focused pane, since its panes have no headers by default.
+  // A split tab keeps one name as focus moves between its panes: the primary terminal's, else the
+  // pane the tab was opened with, else its first. A name that followed focus left the tab with none.
   const getTabName = useCallback(
     (tabId: string): string => {
       const tabTerminalIds = getTerminalIdsForTab(tabId);
       const primaryTerminalId =
         selectedWorkspace?.primaryTerminalId ?? selectedWorkspaceTerminals[0]?.id;
       const titleTerminalId =
-        getFocusedTerminalId(tabId) ??
-        (primaryTerminalId && tabTerminalIds.includes(primaryTerminalId)
+        primaryTerminalId && tabTerminalIds.includes(primaryTerminalId)
           ? primaryTerminalId
           : tabTerminalIds.includes(tabId)
             ? tabId
-            : tabTerminalIds[0]);
+            : tabTerminalIds[0];
       if (titleTerminalId && isPaneSurfaceId(titleTerminalId)) {
         return paneSurfaceTitles[titleTerminalId] ?? getPaneSurfaceTitle(undefined, []);
       }
@@ -1571,7 +1571,6 @@ export const TerminalTabs = memo(function TerminalTabs({
     },
     [
       paneSurfaceTitles,
-      getFocusedTerminalId,
       getTerminalIdsForTab,
       selectedWorkspace?.primaryTerminalId,
       selectedWorkspaceTerminals,

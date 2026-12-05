@@ -179,7 +179,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     (s) => s.terminalConfig?.showButtonsOnFocus ?? true
   );
   const unfocusedPaneDimOpacity = useCustomizationStore(
-    (s) => s.terminalConfig?.unfocusedPaneDimOpacity ?? 0.85
+    (s) => s.terminalConfig?.unfocusedPaneDimOpacity ?? 0.8
   );
   const terminalBackground = useTerminalBackground();
   const paneScope = useTerminalPaneScope(terminalBackground);

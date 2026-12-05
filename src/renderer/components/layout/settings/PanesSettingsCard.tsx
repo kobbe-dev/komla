@@ -48,7 +48,7 @@ export function PanesSettingsCard() {
 
       <SettingsRow label="Dim unfocused panes">
         <Select
-          value={String(terminalConfig?.unfocusedPaneDimOpacity ?? 0.85)}
+          value={String(terminalConfig?.unfocusedPaneDimOpacity ?? 0.8)}
           onChange={(e) => {
             void updateTerminalConfig({
               unfocusedPaneDimOpacity: Number(e.target.value),

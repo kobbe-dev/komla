@@ -41,9 +41,9 @@ export function paneDragGripRevealProps(
 interface PaneDragGripProps {
   revealed: boolean;
   /**
-   * Show as a thin notch until the pointer is on it, so it fits above a toolbar's buttons. A
-   * terminal pane has no toolbar and gets the whole grip, which is easier to hit and reaches below
-   * the split divider that covers the top few pixels of a lower pane.
+   * The thinnest notch, to fit above a toolbar's buttons. A terminal pane, which has no toolbar,
+   * gets a taller band that is easier to hit and reaches below the split divider that covers the
+   * top few pixels of a lower pane. Both show a pill until the pointer is on them.
    */
   notch?: boolean;
   /** Opaque, so what's under the grip doesn't show through its tinted fill. */
@@ -67,7 +67,9 @@ export function PaneDragGrip({
         'group/grip absolute top-0 left-1/2 z-20 flex -translate-x-1/2 cursor-grab justify-center overflow-hidden rounded-b-md active:cursor-grabbing',
         notch
           ? 'h-1.5 w-8 transition-[width,height,opacity] hover:h-4 hover:w-9'
-          : 'h-5 w-12 transition-opacity',
+          : // A slim pill in the terminal's top padding, so it covers no output until the pointer
+            // is on it; its band still reaches below the split divider over a lower pane's top.
+            'h-3 w-12 transition-[height,opacity] hover:h-5',
         !revealed && 'pointer-events-none opacity-0'
       )}
       draggable
@@ -75,15 +77,14 @@ export function PaneDragGrip({
       onDragEnd={onDragEnd}
       title="Drag to move this pane"
     >
-      {notch && (
-        <div className="mt-0.5 h-1 w-6 rounded-full bg-muted-foreground/50 group-hover/grip:hidden" />
-      )}
       <div
         className={cn(
-          'size-full',
-          notch && 'hidden group-hover/grip:block',
-          !backgroundColor && 'bg-card'
+          'h-1 rounded-full bg-muted-foreground/50 group-hover/grip:hidden',
+          notch ? 'mt-0.5 w-6' : 'mt-1 w-7'
         )}
+      />
+      <div
+        className={cn('hidden size-full group-hover/grip:block', !backgroundColor && 'bg-card')}
         style={backgroundColor ? { backgroundColor } : undefined}
       >
         <div className="flex size-full items-center justify-center bg-foreground/7 text-muted-foreground hover:text-foreground">
