@@ -2280,9 +2280,11 @@ export class KomlaOperationService {
   }: AgentLaunchOperation): AgentSelection {
     if (!presetSelector) {
       if (!modeSelector) return {};
+      const owner = this.presetOwningIds(this.activePresets(), undefined, modeSelector);
+      if (owner) return { preset: owner, mode: this.resolveModeSelector(owner, modeSelector) };
       throw new KomlaOperationError(
         'AGENT_PRESET_REQUIRED',
-        'A draft names a launch mode only with its agent.',
+        'A draft names a launch mode by name only with its agent, or by id alone.',
         400
       );
     }
@@ -2804,7 +2806,15 @@ export class KomlaOperationService {
     const config = this.dependencies.getConfig();
     const pin = pinnedAgentLaunch(config);
     const defaultPresetId = pin.presetId ?? workspace?.presetId ?? activeEntries.at(0)?.presetId;
-    const preset = this.selectPresetForLaunch(presets, activeIds, defaultPresetId, presetSelector);
+    const preset =
+      (presetSelector
+        ? undefined
+        : this.presetOwningIds(
+            presets.filter((entry) => activeIds.has(entry.id)),
+            presets.find((entry) => entry.id === defaultPresetId),
+            modeSelector,
+            effortSelector
+          )) ?? this.selectPresetForLaunch(presets, activeIds, defaultPresetId, presetSelector);
     if (!preset) {
       return this.selectionWithoutPreset(pin, workspace?.presetId, modeSelector, effortSelector);
     }
@@ -2851,6 +2861,48 @@ export class KomlaOperationService {
     return { preset, ...(mode ? { mode } : {}), ...(effort ? { effort } : {}) };
   }
 
+  /**
+   * Without --preset, the agent a mode or level named by id belongs to. Komla gives each its own
+   * id, so naming the agent too is redundant; presets made before it did can share one. Whatever
+   * the default agent resolves, by id or name, stays on it.
+   */
+  private presetOwningIds(
+    presets: AgentPreset[],
+    defaultPreset: AgentPreset | undefined,
+    modeSelector?: string,
+    effortSelector?: string
+  ): AgentPreset | undefined {
+    const owner = (
+      selector: string | undefined,
+      kind: 'Launch mode' | 'Effort level',
+      items: (preset: AgentPreset) => { id: string; name: string }[]
+    ) => {
+      if (!selector) return;
+      const resolvesOnDefault = defaultPreset
+        ? items(defaultPreset).some(
+            (item) =>
+              item.id === selector ||
+              item.name.localeCompare(selector, undefined, { sensitivity: 'accent' }) === 0
+          )
+        : false;
+      if (resolvesOnDefault) return;
+      const owners = presets.filter((preset) => items(preset).some((item) => item.id === selector));
+      if (owners.length > 1) {
+        throw new KomlaOperationError(
+          kind === 'Launch mode' ? 'AGENT_MODE_AMBIGUOUS' : 'AGENT_EFFORT_AMBIGUOUS',
+          `${kind} id "${selector}" belongs to ${owners.map(({ name }) => name).join(', ')}. Name the agent with --preset.`,
+          409,
+          { matches: owners.map(({ id, name }) => ({ id, name })) }
+        );
+      }
+      return owners[0];
+    };
+    // A named mode decides the agent, and the level must be one of its own.
+    return modeSelector
+      ? owner(modeSelector, 'Launch mode', (preset) => preset.launchModes)
+      : owner(effortSelector, 'Effort level', shownReasoningLevels);
+  }
+
   private selectPresetForLaunch(
     presets: AgentPreset[],
     activeIds: Set<string>,
@@ -2879,10 +2931,10 @@ export class KomlaOperationService {
     const missingAgent = configuredPresetId
       ? `the pinned agent "${configuredPresetId}"`
       : workspacePresetId && `this workspace's agent "${workspacePresetId}"`;
-    if (effortSelector && missingAgent) {
+    if ((modeSelector || effortSelector) && missingAgent) {
       throw new KomlaOperationError(
         'AGENT_PRESET_NOT_FOUND',
-        `An effort level cannot be selected because ${missingAgent} no longer exists. Name one with --preset.`,
+        `${modeSelector ? 'A launch mode' : 'An effort level'} cannot be selected because ${missingAgent} no longer exists. Name one with --preset.`,
         404
       );
     }

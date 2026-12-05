@@ -947,6 +947,41 @@ describe('AgentPresetService', () => {
       expect(mockWriteFileAtomicSync).toHaveBeenCalled();
     });
 
+    it('gives each preset made from a template ids of its own for its modes and levels', () => {
+      let next = 0;
+      mockUuid.mockImplementation(() => `id-${++next}`);
+      const template = {
+        name: 'Claude Code',
+        openCommand: 'claude',
+        continueCommand: '',
+        promptCommand: '',
+        launchModes: [{ id: 'plan', name: 'Plan', arguments: '--plan' }],
+        reasoningLevels: [{ id: 'high', name: 'High', arguments: '--effort high' }],
+        models: [{ id: 'opus', name: 'Opus', arguments: '--model opus' }],
+        isBuiltin: false,
+      };
+
+      let created: ReturnType<typeof agentPresetService.create>[];
+      try {
+        created = [
+          ...agentPresetService.createActive([template, template]),
+          agentPresetService.create(template),
+        ];
+      } finally {
+        mockUuid.mockImplementation(() => 'fixed-uuid');
+      }
+      const [personal, work, third] = created;
+
+      const ids = [personal, work, third].flatMap((preset) => [
+        preset.launchModes[0].id,
+        preset.reasoningLevels![0].id,
+        preset.models![0].id,
+      ]);
+      expect(new Set(ids).size).toBe(9);
+      expect(ids).not.toContain('plan');
+      expect(work.launchModes[0]).toMatchObject({ name: 'Plan', arguments: '--plan' });
+    });
+
     it('creates presets and activates them with the first as the default', () => {
       mockUuid.mockReturnValueOnce('codex-uuid').mockReturnValueOnce('amp-uuid');
       vi.advanceTimersByTime(1000);

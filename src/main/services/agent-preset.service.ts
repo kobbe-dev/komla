@@ -754,12 +754,25 @@ function escapePromptForShell(
   return `$(printf -- '${escaped}')`;
 }
 
-// Create default presets with UUIDs
-function createDefaultPresets(): AgentPreset[] {
-  return BUILTIN_PRESETS.map((preset) => ({
+/**
+ * A new preset with ids of its own for its modes, levels and models, which a template's copies
+ * would otherwise share, so a mode's or level's id names one agent.
+ */
+function withOwnIds(preset: Omit<AgentPreset, 'id'>): AgentPreset {
+  const fresh = <T extends { id: string }>(items: T[]) =>
+    items.map((item) => ({ ...item, id: randomUUID() }));
+  return {
     ...preset,
     id: randomUUID(),
-  }));
+    launchModes: fresh(preset.launchModes),
+    ...(preset.reasoningLevels ? { reasoningLevels: fresh(preset.reasoningLevels) } : {}),
+    ...(preset.models ? { models: fresh(preset.models) } : {}),
+  };
+}
+
+// Create default presets with UUIDs
+function createDefaultPresets(): AgentPreset[] {
+  return BUILTIN_PRESETS.map(withOwnIds);
 }
 
 function createDefaultConfig(): AgentPresetsConfig {
@@ -1092,10 +1105,7 @@ class AgentPresetService {
 
   // Create a new custom preset
   create(preset: Omit<AgentPreset, 'id'>): AgentPreset {
-    const newPreset: AgentPreset = {
-      ...preset,
-      id: randomUUID(),
-    };
+    const newPreset = withOwnIds(preset);
     this.presets.set(newPreset.id, newPreset);
     this.saveConfig();
     return newPreset;
@@ -1105,7 +1115,7 @@ class AgentPresetService {
   createActive(presets: Omit<AgentPreset, 'id'>[]): AgentPreset[] {
     const now = Date.now();
     const created = presets.map((preset, index) => {
-      const newPreset: AgentPreset = { ...preset, id: randomUUID() };
+      const newPreset = withOwnIds(preset);
       this.presets.set(newPreset.id, newPreset);
       this.activePresets.push({
         presetId: newPreset.id,

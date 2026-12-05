@@ -2355,11 +2355,9 @@ fn agent_command(
                 usage!("use only one of --prompt or --prompt-file");
             }
             let preset = take_option(&mut options, "--preset")?;
+            // Without --preset, a mode or level id picks its agent, and a name one of the
+            // agent Komla would start anyway.
             let mode = take_option(&mut options, "--mode")?;
-            if mode.is_some() && preset.is_none() {
-                usage!("--mode requires --preset");
-            }
-            // Without --preset, Komla picks the level on the agent it would start anyway.
             let effort = take_option(&mut options, "--effort")?;
             let name = take_option(&mut options, "--name")?;
             let description = take_option(&mut options, "--description")?;
@@ -2488,7 +2486,7 @@ are unavailable. Leave them out to start this workspace's agent in a new workspa
     }
 }
 
-const LAUNCH_USAGE: &str = "usage: komla launch [prompt] [--here] [--project <name>] [--host <local|ssh-host>] [--preset <name-or-id>] [-- <command> [arguments]]";
+const LAUNCH_USAGE: &str = "usage: komla launch [prompt] [--here] [--project <name>] [--host <local|ssh-host>] [--preset <name>] [-- <command> [arguments]]";
 const READ_USAGE: &str = "usage: komla read <terminal> [--lines <n>] [--json]";
 const SEND_USAGE: &str =
     "usage: komla send <terminal> <text> [--file <path|->] [--force] [--wait] [--timeout <seconds>] [--json]";
@@ -4041,6 +4039,29 @@ fn insert_json_optional(value: &mut Value, name: &str, entry: Option<String>) {
     }
 }
 
+/// An entry's name, with its id when a sibling shares the name, so either can still be picked.
+fn listed_name(siblings: &[Value], entry: &Value) -> String {
+    let name_of = |value: &Value| {
+        value
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_lowercase)
+    };
+    let name = entry
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown");
+    let shared = siblings
+        .iter()
+        .filter(|sibling| name_of(sibling) == name_of(entry))
+        .count()
+        > 1;
+    match entry.get("id").and_then(Value::as_str) {
+        Some(id) if shared => format!("{name} ({id})"),
+        _ => name.to_owned(),
+    }
+}
+
 fn write_operation_result(
     result: &Value,
     json_output: bool,
@@ -4091,11 +4112,8 @@ fn write_operation_result(
         let default_preset_id = result.pointer("/default/presetId").and_then(Value::as_str);
         let default_mode_id = result.pointer("/default/modeId").and_then(Value::as_str);
         for preset in presets {
-            let name = preset
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("Unknown");
             let id = preset.get("id").and_then(Value::as_str).unwrap_or("");
+            let name = listed_name(presets, preset);
             let mut attributes = Vec::new();
             if default_preset_id == Some(id) {
                 attributes.push("default".to_owned());
@@ -4110,17 +4128,14 @@ fn write_operation_result(
             if !environment.is_empty() {
                 attributes.push(environment);
             }
-            writeln!(output, "{name} ({id}){}", render_attributes(&attributes))?;
-            for mode in preset
+            writeln!(output, "{name}{}", render_attributes(&attributes))?;
+            let modes = preset
                 .get("modes")
                 .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let mode_name = mode
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Unknown");
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            for mode in modes {
+                let mode_name = listed_name(modes, mode);
                 let mode_id = mode.get("id").and_then(Value::as_str).unwrap_or("");
                 let mut mode_attributes = Vec::new();
                 if default_preset_id == Some(id) && default_mode_id == Some(mode_id) {
@@ -4137,29 +4152,24 @@ fn write_operation_result(
                 }
                 writeln!(
                     output,
-                    "  {mode_name} ({mode_id}){}",
+                    "  {mode_name}{}",
                     render_attributes(&mode_attributes)
                 )?;
             }
-            let levels: Vec<String> = preset
+            let all_levels = preset
                 .pointer("/effort/levels")
                 .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let levels: Vec<String> = all_levels
+                .iter()
                 .map(|level| {
-                    let level_name = level
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Unknown");
-                    let level_id = level.get("id").and_then(Value::as_str).unwrap_or("");
+                    let level_name = listed_name(all_levels, level);
                     let mut level_attributes = Vec::new();
                     if level.get("isolatedOnly").and_then(Value::as_bool) == Some(true) {
                         level_attributes.push("isolated SSH host only".to_owned());
                     }
-                    format!(
-                        "{level_name} ({level_id}){}",
-                        render_attributes(&level_attributes)
-                    )
+                    format!("{level_name}{}", render_attributes(&level_attributes))
                 })
                 .collect();
             if !levels.is_empty() {
@@ -7738,9 +7748,9 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
 
         let output = run_with(&mut api, &["agent", "presets"], "").unwrap();
 
-        assert!(output.contains("  Plan (plan)\n"));
-        assert!(output.contains("  Skip (skip) [unavailable]\n"));
-        assert!(output.contains("  YOLO (yolo) [isolated SSH host only]\n"));
+        assert!(output.contains("  Plan\n"));
+        assert!(output.contains("  Skip [unavailable]\n"));
+        assert!(output.contains("  YOLO [isolated SSH host only]\n"));
     }
 
     #[test]
@@ -7761,11 +7771,30 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
 
         let output = run_with(&mut api, &["agent", "presets"], "").unwrap();
 
-        assert!(
-            output.contains("Claude Code (claude)\n  Effort (--effort): Low (low), Max (max) [isolated SSH host only]\n")
+        assert!(output
+            .contains("Claude Code\n  Effort (--effort): Low, Max [isolated SSH host only]\n"));
+        assert!(output.contains("Gemini\n  Model (--effort): Pro\n"));
+        assert!(output.ends_with("Codex\n"));
+    }
+
+    #[test]
+    fn presets_text_shows_ids_only_for_names_that_are_shared() {
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {
+            "presets": [
+                {"id": "a", "name": "Claude Code", "modes": [
+                    {"id": "p1", "name": "Plan"}, {"id": "p2", "name": "plan"}, {"id": "y", "name": "YOLO"}
+                ]},
+                {"id": "b", "name": "Claude Code", "modes": []},
+                {"id": "c", "name": "Codex", "modes": []}
+            ]
+        }}));
+
+        let output = run_with(&mut api, &["agent", "presets"], "").unwrap();
+
+        assert_eq!(
+            output,
+            "Claude Code (a)\n  Plan (p1)\n  plan (p2)\n  YOLO\nClaude Code (b)\nCodex\n"
         );
-        assert!(output.contains("Gemini (gemini)\n  Model (--effort): Pro (pro)\n"));
-        assert!(output.ends_with("Codex (codex)\n"));
     }
 
     #[test]
@@ -7814,18 +7843,21 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
-    fn rejects_mode_without_preset_before_contacting_komla() {
-        let mut api = FakeApi {
-            requests: Vec::new(),
-            target: None,
-            routed: None,
-            responses: VecDeque::new(),
-        };
+    fn mode_without_preset_leaves_the_agent_to_komla() {
+        let mut api = FakeApi::responding(json!({
+            "ok": true,
+            "result": {
+                "state": "provisioning",
+                "destination": {"kind": "workspace", "workspaceId": "workspace-2"},
+                "agent": {"preset": {"id": "opus", "name": "Opus"}, "mode": {"id": "opus-plan", "name": "Plan"}}
+            }
+        }));
 
-        let error = run_with(&mut api, &["agent", "launch", "--mode", "plan"], "").unwrap_err();
+        run_with(&mut api, &["launch", "Plan it", "--mode", "opus-plan"], "").unwrap();
 
-        assert!(error.to_string().contains("--mode requires --preset"));
-        assert!(api.requests.is_empty());
+        let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+        assert_eq!(body["mode"], "opus-plan");
+        assert!(body.get("preset").is_none());
     }
 
     #[test]

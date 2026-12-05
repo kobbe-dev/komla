@@ -193,9 +193,15 @@ the options that only a new workspace takes (`--project`, `--description`, `--br
 `--from-current-branch`, `--host`). `komla agent launch`, its older form that opens a tab unless `--new-workspace` is given,
 still works for scripts that use it, but help and the guides no longer name it. Use
 `--prompt-file` for longer instructions or stdin, and `--preset` with an optional `--mode` and
-`--effort` after discovering canonical IDs through `komla agent presets --json`. `--effort`
-without `--preset` picks the level on the agent the launch would start anyway: the pinned one, else
-the calling workspace's, else the first active one. If that agent no longer exists, `--effort` is
+`--effort`, by the names `komla agent presets` lists (case doesn't matter; a name two share shows
+its id). Each also takes the id `komla agent presets --json` gives. Komla gives every mode and level
+an id of its own, so without `--preset` one starts the agent it belongs to, a draft's mode too;
+with both, `--mode` decides the agent and `--effort` must be one of its levels.
+`--mode` or `--effort` by name without `--preset` picks one of the agent the launch would start
+anyway: the pinned one, else the calling workspace's, else the first active one; a draft names a
+mode by name only with `--preset`. An id several other agents share, as presets made from one template
+before Komla gave each its own could, is refused (`AGENT_MODE_AMBIGUOUS`, `AGENT_EFFORT_AMBIGUOUS`).
+If that agent no longer exists, a `--mode` or `--effort` name is
 refused (`AGENT_PRESET_NOT_FOUND`) rather than dropped. Each preset's
 `effort` lists the `levels` its level picker shows under the picker's `title`, which an agent may
 have renamed, such as to Model; a preset whose picker is hidden lists none, and without `--effort`

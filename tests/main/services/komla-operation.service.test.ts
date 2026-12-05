@@ -764,10 +764,23 @@ describe('KomlaOperationService', () => {
         await expect(
           service.execute(
             { terminalId: 'terminal-1' },
-            { type: 'agent.launch', destination: 'workspace', draft: true, mode: 'plan' }
+            { type: 'agent.launch', destination: 'workspace', draft: true, mode: 'Plan' }
           )
         ).rejects.toMatchObject({ code: 'AGENT_PRESET_REQUIRED' });
         expect(publish).not.toHaveBeenCalled();
+      });
+
+      it('fills in the agent of a mode named by id', async () => {
+        const { service } = draftService();
+
+        await expect(
+          service.execute(
+            { terminalId: 'terminal-1' },
+            { type: 'agent.launch', destination: 'workspace', draft: true, mode: 'plan' }
+          )
+        ).resolves.toMatchObject({
+          agent: { preset: { id: 'claude' }, mode: { id: 'plan' } },
+        });
       });
 
       it('reads draft from a request only as true', () => {
@@ -1026,6 +1039,48 @@ describe('KomlaOperationService', () => {
       );
     });
 
+    it('starts the agent a mode or level named by id belongs to, without --preset', async () => {
+      const opus = {
+        ...codex,
+        id: 'opus',
+        name: 'Opus',
+        launchModes: [{ id: 'opus-plan', name: 'Plan', arguments: '--plan' }],
+        reasoningLevels: [{ id: 'opus-high', name: 'High', arguments: '--effort high' }],
+      };
+      const { service, createWorkspace } = effortService([codex, opus]);
+
+      await expect(
+        service.execute(
+          { terminalId: 'terminal-1' },
+          { type: 'agent.launch', destination: 'workspace', mode: 'opus-plan', effort: 'High' }
+        )
+      ).resolves.toMatchObject({
+        agent: {
+          preset: { id: 'opus' },
+          mode: { id: 'opus-plan' },
+          effort: { id: 'opus-high' },
+        },
+      });
+      await expect(
+        service.execute(
+          { terminalId: 'terminal-1' },
+          { type: 'agent.launch', destination: 'workspace', effort: 'opus-high' }
+        )
+      ).resolves.toMatchObject({ agent: { preset: { id: 'opus' } } });
+      // A name stays on the default agent, which has a High of its own.
+      await expect(
+        service.execute(
+          { terminalId: 'terminal-1' },
+          { type: 'agent.launch', destination: 'workspace', effort: 'High' }
+        )
+      ).resolves.toMatchObject({ agent: { preset: { id: 'codex' }, effort: { id: 'high' } } });
+      expect(createWorkspace.mock.calls.map(([params]) => params.presetId)).toEqual([
+        'opus',
+        'opus',
+        'codex',
+      ]);
+    });
+
     it('picks the level on the default agent when no preset is named', async () => {
       const { service, createWorkspace } = effortService();
 
@@ -1042,18 +1097,61 @@ describe('KomlaOperationService', () => {
       );
     });
 
-    it("refuses a level for a pinned agent that's gone, rather than dropping it", async () => {
+    it("refuses a level or mode for a pinned agent that's gone, rather than dropping it", async () => {
       const { service, createWorkspace } = effortService([codex], {
-        getConfig: () => ({ agentLaunchDefaultPresetId: 'deleted' }),
+        getConfig: () => ({
+          agentLaunchDefaultPresetId: 'deleted',
+          agentLaunchDefaultLaunchModeId: 'manual',
+        }),
       });
+
+      for (const selector of [{ effort: 'High' }, { mode: 'Plan' }]) {
+        await expect(
+          service.execute(
+            { terminalId: 'terminal-1' },
+            { type: 'agent.launch', destination: 'workspace', ...selector }
+          )
+        ).rejects.toMatchObject({ code: 'AGENT_PRESET_NOT_FOUND' });
+      }
+      expect(createWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('refuses an id several other agents share, but not one the default agent has', async () => {
+      const opus = {
+        ...codex,
+        id: 'opus',
+        name: 'Opus',
+        reasoningLevels: [{ id: 'shared-max', name: 'Max', arguments: '--effort max' }],
+      };
+      const twin = { ...opus, id: 'twin', name: 'Opus Work' };
+      const { service, createWorkspace } = effortService([
+        codex,
+        opus,
+        twin,
+        { ...codex, id: 'copy', name: 'Codex Copy' },
+      ]);
 
       await expect(
         service.execute(
           { terminalId: 'terminal-1' },
-          { type: 'agent.launch', destination: 'workspace', effort: 'High' }
+          { type: 'agent.launch', destination: 'workspace', effort: 'shared-max' }
         )
-      ).rejects.toMatchObject({ code: 'AGENT_PRESET_NOT_FOUND' });
-      expect(createWorkspace).not.toHaveBeenCalled();
+      ).rejects.toMatchObject({
+        code: 'AGENT_EFFORT_AMBIGUOUS',
+        message:
+          'Effort level id "shared-max" belongs to Opus, Opus Work. Name the agent with --preset.',
+      });
+      // The default agent shares "high" with its copy, and keeps it, as it keeps a name.
+      for (const effort of ['high', 'High']) {
+        await service.execute(
+          { terminalId: 'terminal-1' },
+          { type: 'agent.launch', destination: 'workspace', effort }
+        );
+      }
+      expect(createWorkspace.mock.calls.map(([params]) => params.presetId)).toEqual([
+        'codex',
+        'codex',
+      ]);
     });
 
     it("names the workspace's agent when it's gone, rather than every agent", async () => {

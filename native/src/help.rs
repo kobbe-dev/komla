@@ -241,9 +241,9 @@ const COMMANDS: &[Command] = &[
         options: &[
             ("--here", "Open a tab in the current workspace instead."),
             ("--host <local|name>", "The machine the new workspace starts on: local for this computer, or an SSH host by its name or user@hostname, over where the project starts agents. From an SSH host's shell, any machine but that host needs the user's say-so. A host Komla doesn't know isn't connected to; from this computer, Komla opens Add SSH Host with it filled in."),
-            ("--preset <name-or-id>", "The agent to start, from `komla agent presets`."),
-            ("--mode <id>", "One of that agent's launch modes."),
-            ("--effort <id-or-name>", "One of that agent's effort levels, or without --preset those of the agent the launch starts, such as this workspace's; without it, the agent's default. A level marked isolated SSH host starts only on an SSH host the user marked isolated."),
+            ("--preset <name>", "The agent to start, by the name `komla agent presets` lists."),
+            ("--mode <name>", "One of that agent's launch modes, or without --preset those of the agent the launch starts, such as this workspace's. Without --preset, an id from --json starts the agent it belongs to, here and for --effort."),
+            ("--effort <name>", "One of that agent's effort levels, or without --preset those of the agent the launch starts; without it, the agent's default. A level marked isolated SSH host starts only on an SSH host the user marked isolated."),
             ("--prompt-file <path|->", "Read the prompt from a file, or stdin with -."),
             ("--project <name-or-id>", "The project for the new workspace. Outside every workspace, such as in an SSH host's shell, it's required, and leaving it out lists the projects."),
             ("--name <name>", "The new workspace's title, or with --here the tab's name, which read, send and wait also take."),
@@ -256,6 +256,7 @@ const COMMANDS: &[Command] = &[
         examples: &[
             "komla launch \"Fix the flaky login test\"",
             "komla launch --here --preset codex \"Review the diff\"",
+            "komla launch --preset \"Claude Code\" --mode Plan --effort high \"Plan it\"",
             "komla launch --draft \"Fix the flaky login test\"",
             "komla launch --branch feature/login \"Continue the login work\"",
             "komla launch --here --name fixer -- claude --model opus \"Fix the flaky test\"",
@@ -269,7 +270,7 @@ const COMMANDS: &[Command] = &[
         usages: &["[--all] [--json]"],
         summary: "List the agents, modes and effort levels launch can start",
         description: &[
-            "Lists agent presets with their modes and effort levels, for --preset, --mode and --effort. Presets marked inactive or unavailable can't be launched, nor can modes marked unavailable; --json says why. A mode marked isolated SSH host starts only on an SSH host the user marked isolated. An agent can title its levels otherwise, such as Model.",
+            "Lists agent presets with their modes and effort levels, whose names --preset, --mode and --effort take; --json also has their ids. Presets marked inactive or unavailable can't be launched, nor can modes marked unavailable; --json says why. A mode marked isolated SSH host starts only on an SSH host the user marked isolated. An agent can title its levels otherwise, such as Model.",
         ],
         options: &[("--all", "Also list inactive presets."), JSON],
         examples: &[],
