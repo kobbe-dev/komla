@@ -13447,6 +13447,48 @@ describe('WorkspaceService', () => {
         ]);
       });
 
+      it("resumes the saved layout's other agents in their places, and leaves its shells out", async () => {
+        const terminal = (terminalId: string, name: string) => ({
+          type: 'leaf',
+          pane: { kind: 'terminal', terminalId, name },
+        });
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...localWorkspace,
+              savedLayout: {
+                tabs: [
+                  {
+                    type: 'split',
+                    direction: 'vertical',
+                    sizes: [50, 50],
+                    children: [
+                      { type: 'leaf', pane: { kind: 'agent' } },
+                      terminal('old-shell', 'Build'),
+                    ],
+                  },
+                  terminal('old-agent', 'Reviewer'),
+                ],
+              },
+              programResumes: { 'old-agent': { argv: ['claude', '--resume', 'review'] } },
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        const primary = workspaceService.restart('ws-1') as Terminal;
+
+        const terminals = workspaceService.get('ws-1')!.terminals;
+        expect(terminals.map(({ name, restoredFrom }) => ({ name, restoredFrom }))).toEqual([
+          { name: primary.name, restoredFrom: undefined },
+          { name: 'Reviewer', restoredFrom: 'old-agent' },
+        ]);
+        const commands = new Map(mockPtyService.spawn.mock.calls.map((call) => [call[0], call[2]]));
+        expect(commands.get(primary.id)).toBe('claude');
+        expect(commands.get(terminals[1].id)).toBe("'claude' '--resume' 'review'");
+      });
+
       it('saves them, so a restart after Komla quits resumes them too', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
         const { workspaceService } = await import('../../../src/main/services/workspace.service');

@@ -9,7 +9,10 @@ import type {
 
 /** The most panes a saved layout keeps, across all its tabs. */
 export const MAX_SAVED_LAYOUT_PANES = 64;
+/** The longest terminal name a saved layout keeps. */
+export const MAX_SAVED_TERMINAL_NAME_LENGTH = 256;
 const MAX_SETUP_STEP_ID_LENGTH = 256;
+const MAX_TERMINAL_ID_LENGTH = 256;
 
 /** The panes of a saved layout's tab, left to right and top to bottom. */
 export function savedLayoutPanes(node: WorkspaceLayoutNode): WorkspaceLayoutPane[] {
@@ -24,9 +27,26 @@ export function isSavedPane(pane: WorkspaceLayoutPane): boolean {
 }
 
 /**
+ * Whether a saved layout with this pane is worth keeping: one that opens it again, or a terminal
+ * besides the agent's and the Setup steps', which starts only from a saved layout.
+ */
+export function keepsSavedLayout(pane: WorkspaceLayoutPane): boolean {
+  return isSavedPane(pane) || pane.kind === 'terminal';
+}
+
+/** The other terminals of a saved layout, in the order its tabs show them. */
+export function savedLayoutTerminals(
+  layout: WorkspaceSavedLayout | undefined
+): Extract<WorkspaceLayoutPane, { kind: 'terminal' }>[] {
+  return (layout?.tabs ?? []).flatMap((tab) =>
+    savedLayoutPanes(tab).flatMap((pane) => (pane.kind === 'terminal' ? [pane] : []))
+  );
+}
+
+/**
  * The saved layout worth keeping from a saved or sent one: malformed panes go, and a split left
- * with one side becomes that side. Nothing is kept without a browser or a note, which is all a
- * saved layout opens again.
+ * with one side becomes that side. Nothing is kept without a browser, a note or another terminal,
+ * which the workspace's start alone doesn't open again.
  */
 export function normalizeSavedLayout(value: unknown): WorkspaceSavedLayout | undefined {
   if (!value || typeof value !== 'object') return undefined;
@@ -41,7 +61,7 @@ export function normalizeSavedLayout(value: unknown): WorkspaceSavedLayout | und
     if (index === activeTab) active = tabs.length;
     tabs.push(tab);
   });
-  if (!tabs.some((tab) => savedLayoutPanes(tab).some(isSavedPane))) return undefined;
+  if (!tabs.some((tab) => savedLayoutPanes(tab).some(keepsSavedLayout))) return undefined;
   return { tabs, ...(active === undefined ? {} : { activeTab: active }) };
 }
 
@@ -100,6 +120,13 @@ function normalizePane(
         : undefined;
     case 'agent':
       return { kind: 'agent' };
+    case 'terminal': {
+      const { terminalId, name } = pane;
+      if (typeof terminalId !== 'string' || !terminalId) return undefined;
+      if (terminalId.length > MAX_TERMINAL_ID_LENGTH || typeof name !== 'string') return undefined;
+      if (name.length > MAX_SAVED_TERMINAL_NAME_LENGTH) return undefined;
+      return { kind: 'terminal', terminalId, name };
+    }
     case 'setup-step': {
       const { stepId } = pane;
       return typeof stepId === 'string' && stepId && stepId.length <= MAX_SETUP_STEP_ID_LENGTH

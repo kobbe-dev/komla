@@ -802,14 +802,16 @@ function currentSavedLayout(workspace: Workspace): WorkspaceSavedLayout | undefi
 let saveWaitingLayout: ((workspaceId: string) => void) | undefined;
 
 /**
- * Saves the layout of each workspace this window shows with a browser or a note, so they open
+ * Saves the layout of each workspace this window shows, so its browsers, notes and terminals open
  * again in their places when the workspace starts again, as after a restart. A workspace whose
  * panes all went, as when it stops, keeps what it saved, and what changed just before then; one
- * whose last browser or note closed saves nothing, so nothing opens again. Returns the
- * unsubscribe function.
+ * left with only what its start opens on its own saves nothing. Returns the unsubscribe
+ * function.
  */
 export function saveWorkspaceLayouts(): () => void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  // The workspaces whose layout saves once their restored terminals show.
+  const waits = new Map<string, ReturnType<typeof setTimeout>>();
   saveWaitingLayout = (workspaceId) => {
     if (timers.has(workspaceId)) save(workspaceId);
   };
@@ -840,6 +842,20 @@ export function saveWorkspaceLayouts(): () => void {
     // then isn't the workspace's layout; it saves what it shows once the restart is done.
     if (useWorkspacesStore.getState().restartingWorkspaceIds.has(workspaceId)) return;
     const workspace = findWorkspace(workspaceId);
+    // Nor while one started elsewhere, as from the phone, swaps the panes one at a time; what
+    // changed meanwhile saves once that's done.
+    if (workspace && awaitsRestoredTerminals(workspace)) {
+      if (!waits.has(workspaceId)) {
+        waits.set(
+          workspaceId,
+          setTimeout(() => {
+            waits.delete(workspaceId);
+            schedule(workspaceId);
+          }, SAVED_LAYOUT_INTERVAL_MS)
+        );
+      }
+      return;
+    }
     if (workspace && isSetUp(workspaceId, useLayoutStore.getState().tabsByWorkspace[workspaceId])) {
       latest.set(workspaceId, currentSavedLayout(workspace));
     }
@@ -865,7 +881,8 @@ export function saveWorkspaceLayouts(): () => void {
     }
     for (const workspaceId of workspaceIds) schedule(workspaceId);
   });
-  // A pane moved to another place or tab changes only the layout.
+  // A pane moved to another place or tab, or a terminal opened or closed, changes only the
+  // layout. One whose tabs went, as it stopped, keeps what it saved.
   const unsubscribeLayout = useLayoutStore.subscribe((state, previous) => {
     if (
       state.tabsByWorkspace === previous.tabsByWorkspace &&
@@ -874,13 +891,8 @@ export function saveWorkspaceLayouts(): () => void {
     ) {
       return;
     }
-    const { surfaces } = usePaneSurfacesStore.getState();
-    const showingPanes = new Set(
-      Object.values(surfaces).flatMap((surface) =>
-        isSavedSurface(surface) ? [surface.workspaceId] : []
-      )
-    );
-    for (const workspaceId of showingPanes) {
+    for (const workspaceId of Object.keys(state.tabsByWorkspace)) {
+      if (!isSetUp(workspaceId, state.tabsByWorkspace[workspaceId])) continue;
       if (
         state.tabsByWorkspace[workspaceId] !== previous.tabsByWorkspace[workspaceId] ||
         state.layoutsByTab[workspaceId] !== previous.layoutsByTab[workspaceId] ||
@@ -893,7 +905,10 @@ export function saveWorkspaceLayouts(): () => void {
   const unsubscribeRestarts = useWorkspacesStore.subscribe((state, previous) => {
     if (state.restartingWorkspaceIds === previous.restartingWorkspaceIds) return;
     for (const workspaceId of previous.restartingWorkspaceIds) {
-      if (!state.restartingWorkspaceIds.has(workspaceId) && showsSavedSurface(workspaceId)) {
+      if (
+        !state.restartingWorkspaceIds.has(workspaceId) &&
+        isSetUp(workspaceId, useLayoutStore.getState().tabsByWorkspace[workspaceId])
+      ) {
         schedule(workspaceId);
       }
     }
@@ -906,7 +921,7 @@ export function saveWorkspaceLayouts(): () => void {
     unsubscribeLayout();
     unsubscribeRestarts();
     window.removeEventListener('beforeunload', saveAll);
-    for (const timer of timers.values()) clearTimeout(timer);
+    for (const timer of [...timers.values(), ...waits.values()]) clearTimeout(timer);
   };
 }
 
@@ -1035,6 +1050,14 @@ function openSavedLayout(workspaceId: string): void {
                 shownTerminals.has(terminal.id)
             )?.id
           );
+        case 'terminal':
+          // The terminal itself, as after this window loads, or the one a restart started for it.
+          return placeTerminal(
+            workspace.terminals.find(
+              (terminal) =>
+                terminal.id === pane.terminalId || terminal.restoredFrom === pane.terminalId
+            )?.id
+          );
         case 'browser': {
           const id = addSurface({
             kind: 'browser',
@@ -1078,6 +1101,26 @@ async function closeNotesGone(
   for (const { surfaceId, name } of notes) {
     if (!kept.has(name)) useLayoutStore.getState().removeTerminalPane(workspaceId, surfaceId);
   }
+}
+
+/** How long a restart's terminals may take to show before the layout saves without them. */
+const RESTORED_TERMINAL_SETTLE_MS = 10_000;
+
+/** Whether a terminal a restart just started in a saved terminal's place has yet to show. */
+function awaitsRestoredTerminals(workspace: Workspace): boolean {
+  const { tabsByWorkspace, layoutsByTab } = useLayoutStore.getState();
+  const layouts = layoutsByTab[workspace.id] ?? {};
+  const shown = new Set(
+    (tabsByWorkspace[workspace.id] ?? []).flatMap((tabId) =>
+      layouts[tabId] ? getAllLeaves(layouts[tabId]).map((leaf) => leaf.terminalId) : []
+    )
+  );
+  return workspace.terminals.some(
+    (terminal) =>
+      terminal.restoredFrom &&
+      !shown.has(terminal.id) &&
+      Date.now() - terminal.createdAt < RESTORED_TERMINAL_SETTLE_MS
+  );
 }
 
 /** Whether this window has set up the workspace's tabs, rather than only a placeholder. */

@@ -8,7 +8,7 @@ import {
 } from '../../lib/browser-tabs';
 import { NOTE_NAME_PATTERN } from '../../lib/notes';
 import { MAX_RECENT_LINKS } from '../../lib/recent-links';
-import { MAX_SAVED_LAYOUT_PANES } from '../../lib/saved-layout';
+import { MAX_SAVED_LAYOUT_PANES, MAX_SAVED_TERMINAL_NAME_LENGTH } from '../../lib/saved-layout';
 import { WORKSPACE_MARKER_KEY_PATTERN } from '../../lib/workspace-markers';
 import { MAX_WORKSPACE_TAG_LENGTH, MAX_WORKSPACE_TAG_TOOLTIP } from '../../lib/workspace-tags';
 import { STATUS_ITEM_ID_PATTERN } from '../../types/status-items';
@@ -106,6 +106,13 @@ const layoutPaneSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('note'), name: z.string().regex(NOTE_NAME_PATTERN) }).strict(),
   z.object({ kind: z.literal('agent') }).strict(),
   z.object({ kind: z.literal('setup-step'), stepId: idSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('terminal'),
+      terminalId: idSchema,
+      name: z.string().max(MAX_SAVED_TERMINAL_NAME_LENGTH),
+    })
+    .strict(),
 ]);
 
 const layoutNodeSchema: z.ZodType<WorkspaceLayoutNode> = z.lazy(() =>

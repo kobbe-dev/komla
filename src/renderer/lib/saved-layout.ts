@@ -1,4 +1,8 @@
-import { isSavedPane, savedLayoutPanes } from '../../shared/lib/saved-layout';
+import {
+  keepsSavedLayout,
+  MAX_SAVED_TERMINAL_NAME_LENGTH,
+  savedLayoutPanes,
+} from '../../shared/lib/saved-layout';
 
 import { createLeaf, generatePaneId, getAllLeaves, removePane } from './layout-utils';
 
@@ -18,10 +22,11 @@ function savedTabId(surfaceId: string, tabId: string): string {
 }
 
 /**
- * The workspace's tabs as it saves them: its browsers and notes as they are, and the agent's and
- * Setup steps' terminals as the places the next start's terminals take. Other panes, such as a
- * file or a terminal opened by hand, don't open again, so they go. Nothing, without a browser or
- * a note to open again.
+ * The workspace's tabs as it saves them: its browsers and notes as they are, and its terminals as
+ * the places the next start's terminals take, a terminal opened by hand by its id and name, for
+ * the agent in it if that reports how to resume it (OSC 7577). Other panes, such as a file, don't
+ * open again, so they go. Nothing, without a browser, a note or a terminal besides the agent's and
+ * the Setup steps', which the start opens on its own.
  */
 export function toSavedLayout(
   workspace: Pick<Workspace, 'terminals' | 'primaryTerminalId'>,
@@ -45,8 +50,16 @@ export function toSavedLayout(
     if (surface?.kind === 'note') return { kind: 'note', name: surface.name };
     if (surface) return undefined;
     if (id === workspace.primaryTerminalId) return { kind: 'agent' };
-    const stepId = workspace.terminals.find((terminal) => terminal.id === id)?.setupStepId;
-    return stepId ? { kind: 'setup-step', stepId } : undefined;
+    const terminal = workspace.terminals.find((candidate) => candidate.id === id);
+    if (!terminal) return undefined;
+    if (terminal.setupStepId) return { kind: 'setup-step', stepId: terminal.setupStepId };
+    // One that runs elsewhere, as a Local copy of an SSH workspace, doesn't start again.
+    if (terminal.executionLocation && terminal.executionLocation !== 'workspace') return undefined;
+    return {
+      kind: 'terminal',
+      terminalId: id,
+      name: terminal.name.slice(0, MAX_SAVED_TERMINAL_NAME_LENGTH),
+    };
   };
   const toNode = (node: LayoutNode): WorkspaceLayoutNode | null => {
     if (node.type === 'leaf') {
@@ -71,7 +84,7 @@ export function toSavedLayout(
     if (tabId === layout.activeTab) activeTab = tabs.length;
     tabs.push(node);
   }
-  if (!tabs.some((tab) => savedLayoutPanes(tab).some(isSavedPane))) return undefined;
+  if (!tabs.some((tab) => savedLayoutPanes(tab).some(keepsSavedLayout))) return undefined;
   return { tabs, ...(activeTab === undefined ? {} : { activeTab }) };
 }
 

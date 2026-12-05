@@ -5,6 +5,7 @@ vi.mock('../../../../src/main/lib/wsl', () => ({ isWslMode: () => false }));
 import {
   forgetProgramResume,
   isResumableProgram,
+  planRestoredTerminals,
   programResumeCommand,
   readRestartResumes,
   recordProgramResume,
@@ -194,5 +195,35 @@ describe('program resumes', () => {
     expect(programResumeCommand({ argv: ['agent', '', 'x'] }, 'win32', false)).toBe(
       `& { $PSNativeCommandArgumentPassing = 'Legacy'; & 'agent' '""' 'x' }`
     );
+  });
+});
+
+describe('planRestoredTerminals', () => {
+  const pi = (terminalId: string) => ({
+    terminalId,
+    resume: { argv: ['pi', '--session', terminalId] },
+  });
+  const terminal = (terminalId: string, name = terminalId) => ({
+    type: 'leaf' as const,
+    pane: { kind: 'terminal' as const, terminalId, name },
+  });
+
+  it("resumes each saved terminal's agent in the layout's order, and leaves out a shell", () => {
+    const layout = { tabs: [terminal('agent-c'), terminal('shell', 'Build'), terminal('agent-b')] };
+    expect(planRestoredTerminals(layout, [pi('agent-b'), pi('agent-c')])).toEqual([
+      { restoredFrom: 'agent-c', name: 'agent-c', resume: pi('agent-c') },
+      { restoredFrom: 'agent-b', name: 'agent-b', resume: pi('agent-b') },
+    ]);
+  });
+
+  it("starts an agent the layout doesn't show after the others, and a terminal only once", () => {
+    const layout = { tabs: [terminal('agent-b'), terminal('agent-b')] };
+    expect(planRestoredTerminals(layout, [pi('agent-c'), pi('agent-b')])).toEqual([
+      { restoredFrom: 'agent-b', name: 'agent-b', resume: pi('agent-b') },
+      { restoredFrom: 'agent-c', resume: pi('agent-c') },
+    ]);
+    expect(planRestoredTerminals(undefined, [pi('agent-c')])).toEqual([
+      { restoredFrom: 'agent-c', resume: pi('agent-c') },
+    ]);
   });
 });

@@ -38,11 +38,12 @@ import {
 } from './agent-launch';
 import {
   isResumableProgram,
+  planRestoredTerminals,
   programResumeCommand,
   restoreProgramResume,
   takeRestartResumes,
-  type RecordedResume,
   type RestartResumes,
+  type RestoredTerminal,
 } from './program-resumes';
 import { moveFolderIntoProject, workspaceProject } from './projects';
 import { removeScratchFolder } from './scratch';
@@ -211,7 +212,7 @@ export class WorkspaceLifecycle {
       }
     }
 
-    // Each agent that reported how to resume it (OSC 7577) comes back in its own tab.
+    // Each agent that reported how to resume it (OSC 7577) comes back in its own place.
     // Taken now, so a second restart while this one starts doesn't run them again.
     const resumes = takeRestartResumes(
       workspace,
@@ -271,8 +272,14 @@ export class WorkspaceLifecycle {
     const command = primaryAgentCommand(workspace, resumes);
     // The commands taken are saved as gone, unless they fail to start.
     workspaceStore.saveWorkspaces();
+    // A local workspace's other agents start again, each in its saved place; an SSH
+    // workspace's live on in their tmux sessions.
+    const restored = planRestoredTerminals(
+      isSshWorkspace(workspace) ? undefined : workspace.savedLayout,
+      resumes.others
+    );
     const startOtherResumes = <T>(primary: T): T => {
-      this.startResumedTabs(workspace, resumes.others);
+      this.startRestoredTerminals(workspace, restored);
       return primary;
     };
     // Commands that never started stay for the next restart.
@@ -303,21 +310,32 @@ export class WorkspaceLifecycle {
     }
   }
 
-  /** A tab for each other agent that reported how to resume it; one that fails keeps its command. */
-  private startResumedTabs(workspace: Workspace, resumes: readonly RecordedResume[]): void {
-    const keep = (entry: RecordedResume, err: unknown): void => {
-      logger.error(`Failed to resume an agent in ${workspace.id}:`, err);
+  /**
+   * A tab for each other agent the restart resumes, which the window then puts in its saved
+   * place; one that fails to start keeps its command for the next restart.
+   */
+  private startRestoredTerminals(
+    workspace: Workspace,
+    terminals: readonly RestoredTerminal[]
+  ): void {
+    const keep = ({ resume }: RestoredTerminal, err: unknown): void => {
+      logger.error(`Failed to start a terminal again in ${workspace.id}:`, err);
       if (!workspaceStore.workspaces.has(workspace.id)) return;
-      restoreProgramResume(workspace, entry);
+      restoreProgramResume(workspace, resume);
       workspaceStore.saveWorkspaces();
     };
-    for (const entry of resumes) {
+    for (const entry of terminals) {
       try {
         const started = this.deps.terminals.addTerminal(
           workspace.id,
+          entry.name,
+          programResumeCommand(entry.resume.resume),
+          'tab',
           undefined,
-          programResumeCommand(entry.resume),
-          'tab'
+          undefined,
+          undefined,
+          undefined,
+          { restoredFrom: entry.restoredFrom }
         );
         if (started instanceof Promise) started.catch((err) => keep(entry, err));
       } catch (err) {

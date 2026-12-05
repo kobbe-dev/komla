@@ -29,6 +29,8 @@ export interface Terminal {
   layoutHint?: 'tab' | 'split-right' | 'split-bottom';
   /** The Setup step that started it, whose next start takes its place in a saved layout. */
   setupStepId?: string;
+  /** The terminal of the saved layout whose place it takes, as a restart started it. Not saved. */
+  restoredFrom?: string;
   /** Where this terminal executes. Undefined means the workspace's normal location. */
   executionLocation?: TerminalExecutionLocation;
   /** Startup failure shown in the terminal pane when no PTY could be created. */

@@ -13,7 +13,7 @@ fresh.
 Komla will instead take the Program Resume Protocol (OSC 7577, rev 0.5, from the Rex terminal), the
 companion of the Program Status Protocol (OSC 7501) it already takes. A program reports the command
 that resumes its current session, such as `pi --session <id>`, and Komla runs that command again
-after a restart, one tab per agent.
+after a restart, each in its terminal's place.
 
 - **Trust.** Each local PTY gets its own random `OSC7577_TOKEN`. A report counts only when its mac
   is right, its time is within 60 seconds and no older than that pid's last report, and its pid is
@@ -46,7 +46,14 @@ after a restart, one tab per agent.
   that don't report, or starts a new session when another tab resumes a session of the same agent,
   which the continue command could reopen. The primary Terminal's record is marked when saved, since a local workspace
   keeps no Terminals across a relaunch.
+- **Layout.** A local workspace saves its tabs and splits with each terminal besides the agent's
+  and the Setup steps' by its id and name, as it saved the places of its browsers and notes. A
+  restart starts a terminal for each one whose agent reported how to resume it, and records which
+  one it stands in for, so the window puts it in that place and saves the layout again with it; a
+  record the layout doesn't show gets a tab of its own. A terminal without one, as a shell, doesn't
+  come back, and the split it was in closes up: an empty shell has lost what made it worth keeping,
+  and what ran in it isn't run again, as Komla can't tell a dev server from a `rm`.
 
 Not yet: SSH workspaces, whose programs run under tmux on the host, would need the Remote
-Companion's PTY proxy to offer the token and keep records there; WSL terminals, whose pids belong to
-the WSL VM; and restoring the pane layout rather than one tab per agent.
+Companion's PTY proxy to offer the token and keep records there; and WSL terminals, whose pids
+belong to the WSL VM.

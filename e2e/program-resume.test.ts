@@ -176,4 +176,94 @@ test.describe('Agents that report how to resume them (OSC 7577)', () => {
       }
     }
   });
+
+  test('come back in their places after the workspace stops, without the shells', async ({
+    seedSandbox: _seedSandbox,
+  }) => {
+    const agent = writeReportingAgent();
+    const { app, window } = await launchApp();
+    try {
+      await waitForMainUi(window);
+      await window.getByRole('button', { name: 'New Workspace' }).first().click();
+      const dialog = window.getByRole('dialog', { name: 'Create Workspace' });
+      await dialog.locator('input[placeholder$="swift-fox"]').fill('lay-me-out');
+      await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
+      await expect(dialog).toBeHidden();
+      const card = window
+        .locator('.sidebar-surface .workspace-card-hover')
+        .filter({ hasText: 'lay-me-out' })
+        .first();
+      await expect(card).toBeVisible({ timeout: 15_000 });
+      const workspaceId = await window.evaluate(
+        async () =>
+          (await window.api.getWorkspaces()).find((w) => w.branchName?.endsWith('lay-me-out'))!.id
+      );
+      // The agent's tab, with alpha beside it; then a shell, with beta below it.
+      for (const [name, command, hint] of [
+        ['Alpha', `'${agent}' --new alpha`, 'split-right'],
+        ['Build', null, 'tab'],
+        ['Beta', `'${agent}' --new beta`, 'split-bottom'],
+      ] as const) {
+        await window.evaluate(
+          ({ id, name, command, hint }) => window.api.addTerminal(id, name, command, hint),
+          { id: workspaceId, name, command, hint }
+        );
+      }
+      // The window lays the terminals out by their hints as it loads the workspace.
+      await window.reload();
+      await card.click();
+      // Switching tabs saves the layout, as any change to it does.
+      await window.getByText('Beta', { exact: true }).first().click();
+      await expect
+        .poll(() => reportedSessions(window, workspaceId), { timeout: 30_000 })
+        .toEqual(['alpha', 'beta']);
+      // The saved layout, each terminal by the name of the live one it names.
+      const shape = () =>
+        window.evaluate(async (id) => {
+          const workspace = (await window.api.getWorkspaces()).find((w) => w.id === id)!;
+          const nameOf = (terminalId: string) =>
+            workspace.terminals.find((t) => t.id === terminalId)?.name ?? 'gone';
+          type Node = NonNullable<typeof workspace.savedLayout>['tabs'][number];
+          const shapeOf = (node: Node): unknown =>
+            node.type === 'split'
+              ? [node.direction, ...node.children.map(shapeOf)]
+              : node.pane.kind === 'terminal'
+                ? nameOf(node.pane.terminalId)
+                : node.pane.kind;
+          return workspace.savedLayout?.tabs.map(shapeOf);
+        }, workspaceId);
+      const expected = [
+        ['vertical', 'agent', 'Alpha'],
+        ['horizontal', 'Build', 'Beta'],
+      ];
+      await expect.poll(shape, { timeout: 15_000 }).toEqual(expected);
+
+      await card.click({ button: 'right' });
+      await window.getByRole('menuitem', { name: 'Stop Workspace' }).click();
+      // Starting it again from the workspaces it lists as recent.
+      await window.getByText('lay-me-out', { exact: true }).first().click();
+
+      // Each agent resumes its own session, and the window puts every terminal back in its place.
+      await expect
+        .poll(
+          () =>
+            launches()
+              .filter((launch) => launch.flag === '--resume')
+              .map((launch) => launch.session)
+              .sort(),
+          { timeout: 30_000 }
+        )
+        .toEqual(['alpha', 'beta']);
+      await expect
+        .poll(() => reportedSessions(window, workspaceId), { timeout: 30_000 })
+        .toEqual(['alpha', 'beta']);
+      // Saved again with the new terminals, so the next start finds them too; the shell, which
+      // had nothing to resume, didn't come back.
+      await expect
+        .poll(shape, { timeout: 15_000 })
+        .toEqual([['vertical', 'agent', 'Alpha'], 'Beta']);
+    } finally {
+      await app.close();
+    }
+  });
 });

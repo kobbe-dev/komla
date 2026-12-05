@@ -167,7 +167,14 @@ export class WorkspaceTerminals {
     executionLocation: TerminalExecutionLocation = 'workspace',
     prepareBeforeLaunch?: () => Promise<void>,
     setupStepId?: string,
-    { keepOutOfHistory = false }: { keepOutOfHistory?: boolean } = {}
+    {
+      keepOutOfHistory = false,
+      restoredFrom,
+    }: {
+      keepOutOfHistory?: boolean;
+      /** The saved layout's terminal whose place it takes. */
+      restoredFrom?: string;
+    } = {}
   ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) {
@@ -220,6 +227,7 @@ export class WorkspaceTerminals {
       executionLocation,
       ...(layoutHint ? { layoutHint } : {}),
       ...(setupStepId ? { setupStepId } : {}),
+      ...(restoredFrom ? { restoredFrom } : {}),
     };
 
     workspace.terminals.push(terminal);

@@ -35,13 +35,16 @@ export interface WorkspaceBrowserPane {
 
 /**
  * What a pane of a saved layout shows: a browser or a note, which opens again as it was, or the
- * agent or a Setup step's terminal, whose place the terminal that starts in its stead takes.
+ * agent's, a Setup step's or another terminal, whose place the terminal that starts in its stead
+ * takes. Another terminal starts again as the agent that reported how to resume it (OSC 7577), or
+ * else as a shell.
  */
 export type WorkspaceLayoutPane =
   | ({ kind: 'browser' } & WorkspaceBrowserPane)
   | { kind: 'note'; /** The note's file name. */ name: string }
   | { kind: 'agent' }
-  | { kind: 'setup-step'; stepId: string };
+  | { kind: 'setup-step'; stepId: string }
+  | { kind: 'terminal'; /** The terminal's id when saved. */ terminalId: string; name: string };
 
 export type WorkspaceLayoutNode =
   | { type: 'leaf'; pane: WorkspaceLayoutPane }
@@ -53,8 +56,8 @@ export type WorkspaceLayoutNode =
     };
 
 /**
- * A workspace's tabs as it last showed them while it had a browser or a note, which open again
- * in their places when it starts again. Other terminals don't start again, so their panes go.
+ * A workspace's tabs as it last showed them, which open again in their places when it starts
+ * again: its browsers and notes as they were, and a terminal in each terminal's place.
  */
 export interface WorkspaceSavedLayout {
   tabs: WorkspaceLayoutNode[];

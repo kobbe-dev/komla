@@ -507,11 +507,12 @@ an editor the agent opens, leaves the agent's report alone. The program's `clear
 while its shell runs on, closing its tab, or a new program starting in its terminal forgets the
 report. Quitting Komla, stopping the workspace, or the terminal ending keeps it. Restarting the
 workspace runs the primary terminal's saved command in the primary terminal, marked as the primary's
-when saved, and every other saved command in a tab of its own, with each argument quoted whole. A
-primary agent without one, or whose `cwd` no longer exists, runs its preset's continue command, or a
-new session when another tab resumes a session of the same agent; other commands whose `cwd` is
-gone, or whose preset was removed, are skipped. A command that fails to start is kept for the next
-restart. SSH workspaces don't take reports yet. See
+when saved, and every other saved command in its terminal's place in the workspace's saved layout,
+or a tab of its own, with each argument quoted whole. Its other terminals, as shells, don't come
+back, and the splits they were in close up. A primary agent without one, or whose `cwd` no longer
+exists, runs its preset's continue command, or a new session when another tab resumes a session of
+the same agent; other commands whose `cwd` is gone, or whose preset was removed, are skipped. A
+command that fails to start is kept for the next restart. SSH workspaces don't take reports yet. See
 `docs/adr/0014-resume-agents-from-the-commands-they-report.md`.
 
 Codex 0.161 and later run every session's hooks in one shared `codex app-server` process, with the

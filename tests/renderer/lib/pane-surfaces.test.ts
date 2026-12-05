@@ -747,7 +747,7 @@ describe('saved layouts', () => {
     expect(surfaces['surface:browser:blank']).toMatchObject({ browserTabs: [{ url: '' }] });
   });
 
-  it('saves browsers and notes in their places, the agent and Setup terminals as theirs', () => {
+  it('saves browsers and notes in their places, and the terminals as theirs', () => {
     useWorkspacesStore.setState({
       workspaces: [
         createWorkspace({
@@ -787,6 +787,7 @@ describe('saved layouts', () => {
             })
           ),
           leaf({ kind: 'setup-step', stepId: 'dev' }),
+          leaf({ kind: 'terminal', terminalId: 'shell', name: 'Terminal 1' }),
         ],
         activeTab: 0,
       },
@@ -964,6 +965,140 @@ describe('saved layouts', () => {
     expect(tabShapes(WS)).toEqual([['vertical', [50, 50], 'term-2', surfaceIdOf('browser', WS)]]);
     expect(updateWorkspace).not.toHaveBeenCalledWith(WS, {
       savedLayout: { tabs: [expect.anything()] },
+    });
+  });
+
+  it('saves a terminal opened by hand by its id and name, and nothing for the agent alone', () => {
+    start(createWorkspace({ id: WS, terminals: [createTerminal({ id: 'agent' })] }));
+    vi.runAllTimers();
+    expect(updateWorkspace).not.toHaveBeenCalled();
+
+    const shell = createTerminal({ id: 'shell', name: 'Build', layoutHint: 'tab' });
+    start({
+      ...useWorkspacesStore.getState().workspaces[0],
+      terminals: [createTerminal({ id: 'agent' }), shell],
+    });
+    vi.runAllTimers();
+
+    expect(updateWorkspace).toHaveBeenLastCalledWith(WS, {
+      savedLayout: expect.objectContaining({
+        tabs: [
+          leaf({ kind: 'agent' }),
+          leaf({ kind: 'terminal', terminalId: 'shell', name: 'Build' }),
+        ],
+      }),
+    });
+  });
+
+  it("doesn't save a Local copy terminal, which doesn't start again", () => {
+    start(
+      createWorkspace({
+        id: WS,
+        terminals: [
+          createTerminal({ id: 'agent' }),
+          createTerminal({ id: 'copy', layoutHint: 'tab', executionLocation: 'local-copy' }),
+        ],
+      })
+    );
+    vi.runAllTimers();
+    expect(updateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('puts the terminal a restart started in the place of the one it took over, and saves it so', () => {
+    const saved = {
+      tabs: [
+        split(
+          'vertical',
+          [60, 40],
+          leaf({ kind: 'agent' }),
+          leaf({ kind: 'terminal', terminalId: 'old-shell', name: 'Terminal 2' })
+        ),
+        leaf({ kind: 'terminal', terminalId: 'old-agent', name: 'Terminal 3' }),
+      ],
+    };
+    const restarted = createWorkspace({
+      id: WS,
+      primaryTerminalId: 'agent',
+      savedLayout: saved,
+      terminals: [
+        createTerminal({ id: 'agent' }),
+        createTerminal({ id: 'new-agent', layoutHint: 'tab', restoredFrom: 'old-agent' }),
+        createTerminal({ id: 'new-shell', layoutHint: 'tab', restoredFrom: 'old-shell' }),
+      ],
+    });
+    useLayoutStore.getState().clearWorkspaceLayout(WS);
+    useWorkspacesStore.setState({ restartingWorkspaceIds: new Set([WS]) });
+    start(restarted);
+    useWorkspacesStore.setState({ restartingWorkspaceIds: new Set() });
+    vi.runAllTimers();
+
+    expect(tabShapes(WS)).toEqual([['vertical', [60, 40], 'agent', 'new-shell'], 'new-agent']);
+    expect(updateWorkspace).toHaveBeenLastCalledWith(WS, {
+      savedLayout: expect.objectContaining({
+        tabs: [
+          split(
+            'vertical',
+            [60, 40],
+            leaf({ kind: 'agent' }),
+            leaf(expect.objectContaining({ kind: 'terminal', terminalId: 'new-shell' }))
+          ),
+          leaf(expect.objectContaining({ kind: 'terminal', terminalId: 'new-agent' })),
+        ],
+      }),
+    });
+  });
+
+  it("keeps the saved layout while a restart started elsewhere swaps the workspace's panes, and saves what changed a while after", () => {
+    const saved = {
+      tabs: [
+        split(
+          'vertical',
+          [60, 40],
+          leaf({ kind: 'agent' }),
+          leaf({ kind: 'terminal', terminalId: 'shell', name: 'Terminal 2' })
+        ),
+      ],
+    };
+    start(
+      createWorkspace({
+        id: WS,
+        primaryTerminalId: 'agent',
+        savedLayout: saved,
+        terminals: [
+          createTerminal({ id: 'agent' }),
+          createTerminal({ id: 'shell', layoutHint: 'tab' }),
+        ],
+      })
+    );
+    vi.runAllTimers();
+    updateWorkspace.mockClear();
+    // As from the phone: the new terminals are listed, and the old panes go one at a time.
+    useWorkspacesStore.setState({
+      workspaces: [
+        createWorkspace({
+          id: WS,
+          primaryTerminalId: 'agent',
+          savedLayout: saved,
+          terminals: [
+            createTerminal({ id: 'agent' }),
+            createTerminal({
+              id: 'new-shell',
+              layoutHint: 'tab',
+              restoredFrom: 'shell',
+              createdAt: Date.now(),
+            }),
+          ],
+        }),
+      ],
+    });
+    useLayoutStore.getState().removeTerminalPane(WS, 'shell');
+    vi.advanceTimersByTime(2_000);
+    expect(updateWorkspace).not.toHaveBeenCalled();
+
+    // The restored terminal never showed: what changed meanwhile saves without it.
+    vi.advanceTimersByTime(10_000);
+    expect(updateWorkspace).toHaveBeenCalledWith(WS, {
+      savedLayout: { tabs: [] },
     });
   });
 

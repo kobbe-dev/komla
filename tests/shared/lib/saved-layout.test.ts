@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeSavedLayout } from '../../../src/shared/lib/saved-layout';
+import { normalizeSavedLayout, savedLayoutTerminals } from '../../../src/shared/lib/saved-layout';
+
+import type { WorkspaceLayoutNode, WorkspaceSavedLayout } from '../../../src/shared/types';
 
 const leaf = (pane: Record<string, unknown>) => ({ type: 'leaf', pane });
 const browser = (url: string) => leaf({ kind: 'browser', browserTabs: [{ id: 'a', url }] });
@@ -82,6 +84,25 @@ describe('normalizeSavedLayout', () => {
     expect(normalizeSavedLayout('junk')).toBeUndefined();
   });
 
+  it('keeps a terminal opened by hand, which starts again only from it', () => {
+    const terminal = { kind: 'terminal', terminalId: 'abc', name: 'Build' };
+    expect(normalizeSavedLayout({ tabs: [leaf({ kind: 'agent' }), leaf(terminal)] })).toEqual({
+      tabs: [leaf({ kind: 'agent' }), leaf(terminal)],
+    });
+  });
+
+  it('drops a terminal without an id or a name, or with ones too long to be its own', () => {
+    for (const pane of [
+      { kind: 'terminal', name: 'x' },
+      { kind: 'terminal', terminalId: '', name: 'x' },
+      { kind: 'terminal', terminalId: 'abc' },
+      { kind: 'terminal', terminalId: 'a'.repeat(257), name: 'x' },
+      { kind: 'terminal', terminalId: 'abc', name: 'x'.repeat(257) },
+    ]) {
+      expect(normalizeSavedLayout({ tabs: [leaf({ kind: 'agent' }), leaf(pane)] })).toBeUndefined();
+    }
+  });
+
   it('keeps no more browsers or panes than a workspace holds', () => {
     const normalized = normalizeSavedLayout({
       tabs: Array.from({ length: 20 }, () => browser('')),
@@ -105,5 +126,27 @@ describe('normalizeSavedLayout', () => {
       };
     }
     expect(() => normalizeSavedLayout({ tabs: [node] })).not.toThrow();
+  });
+});
+
+describe('savedLayoutTerminals', () => {
+  it("lists the other terminals in their tabs' order, left to right", () => {
+    const terminal = (terminalId: string): WorkspaceLayoutNode => ({
+      type: 'leaf',
+      pane: { kind: 'terminal', terminalId, name: terminalId },
+    });
+    const layout: WorkspaceSavedLayout = {
+      tabs: [
+        {
+          type: 'split',
+          direction: 'vertical',
+          sizes: [50, 50],
+          children: [{ type: 'leaf', pane: { kind: 'agent' } }, terminal('b')],
+        },
+        terminal('c'),
+      ],
+    };
+    expect(savedLayoutTerminals(layout).map((pane) => pane.terminalId)).toEqual(['b', 'c']);
+    expect(savedLayoutTerminals(undefined)).toEqual([]);
   });
 });

@@ -1,13 +1,19 @@
 /**
  * The resume commands local agents report with OSC 7577 (see lib/program-resume-osc), kept on
  * their workspace by Terminal so restarting it brings back each agent's own session in its own
- * tab, where a preset's continue command could only reopen the folder's latest one.
+ * place, where a preset's continue command could only reopen the folder's latest one.
  */
 import { existsSync } from 'fs';
 import { basename } from 'path';
 
+import { savedLayoutTerminals } from '../../../shared/lib/saved-layout';
 import { shellQuotePosix, shellQuotePowerShell } from '../../../shared/lib/shell-quote';
-import { isSshWorkspace, type ProgramResume, type Workspace } from '../../../shared/types';
+import {
+  isSshWorkspace,
+  type ProgramResume,
+  type Workspace,
+  type WorkspaceSavedLayout,
+} from '../../../shared/types';
 import {
   escapeNativeArgument,
   withLegacyNativeArguments,
@@ -174,6 +180,40 @@ export function readRestartResumes(
       .filter((entry) => !usable.includes(entry))
       .map(({ terminalId }) => terminalId),
   };
+}
+
+/** A terminal a restart starts for an agent that reported how to resume it (OSC 7577). */
+export interface RestoredTerminal {
+  /** The terminal whose place it takes in the saved layout. */
+  restoredFrom: string;
+  /** Its name when saved; none takes the next free one. */
+  name?: string;
+  resume: RecordedResume;
+}
+
+/**
+ * What a restart starts besides the agent and the Setup steps: a terminal for each agent that
+ * reported how to resume it, in the saved layout's order and then the others. A saved terminal
+ * without one, as a shell, doesn't come back: what made it worth keeping went with it.
+ */
+export function planRestoredTerminals(
+  layout: WorkspaceSavedLayout | undefined,
+  resumes: readonly RecordedResume[]
+): RestoredTerminal[] {
+  const unplaced = new Map(resumes.map((entry) => [entry.terminalId, entry]));
+  const seen = new Set<string>();
+  const planned: RestoredTerminal[] = [];
+  for (const { terminalId, name } of savedLayoutTerminals(layout)) {
+    if (seen.has(terminalId)) continue;
+    seen.add(terminalId);
+    const resume = unplaced.get(terminalId);
+    unplaced.delete(terminalId);
+    if (resume) planned.push({ restoredFrom: terminalId, name, resume });
+  }
+  for (const resume of unplaced.values()) {
+    planned.push({ restoredFrom: resume.terminalId, resume });
+  }
+  return planned;
 }
 
 /**
