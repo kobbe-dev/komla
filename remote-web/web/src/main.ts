@@ -5366,6 +5366,31 @@ function attentionClassName(kind: RemoteWorkspaceAttention['kind']): string {
 // Entry — dispatch on URL fragment.
 // ────────────────────────────────────────────────────────────────────────
 
+/**
+ * Remote control only works over Tailscale, so a connection the network dropped reminds the user
+ * of it. A clean close came from Komla itself, quitting or giving up, so it doesn't.
+ */
+function lostConnectionMessage(code: number): string {
+  return code === 1000 || code === 1001
+    ? 'Lost the connection to Komla.'
+    : 'Lost the connection. Is Tailscale connected on this device?';
+}
+
+/** The computer or SSH host didn't answer: it may be off, or this device off the tailnet. */
+function showUnreachable(els: UI, host: { id: string; name: string } | null): void {
+  setHeading(
+    els,
+    `Can't reach ${host ? host.name : 'your computer'}`,
+    host
+      ? 'Is it on, and Tailscale connected on this device?'
+      : 'Is Komla open, and Tailscale connected on this device?'
+  );
+  els.error.hidden = true;
+  showOfflineHosts(els, host?.id);
+  setAltAction(els, 'Retry now', () => location.reload());
+  scheduleAuthReconnect(els, 'Retrying');
+}
+
 /** On the page a pairing opens: it signs in to the desktop that paired it. */
 const JUST_PAIRED_PARAM = 'paired';
 
@@ -5393,10 +5418,7 @@ async function start(): Promise<void> {
     return;
   }
   if (directRemoteUnreachable) {
-    setHeading(els, "Can't reach your computer", 'Is Komla open, and this phone on your tailnet?');
-    showOfflineHosts(els);
-    setAltAction(els, 'Retry now', () => location.reload());
-    scheduleAuthReconnect(els, 'Retrying');
+    showUnreachable(els, null);
     return;
   }
   const hash = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash;
@@ -5572,7 +5594,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
       const reason = evt.reason ?? '';
       if (terminalFrameProcessed || aborted || reason === 'browser-aborted') return;
       setStatus(els.status, 'error', 'Disconnected');
-      offerPairAgain('Lost the connection to Komla.');
+      offerPairAgain(lostConnectionMessage(evt.code));
     });
   });
 
@@ -5994,6 +6016,10 @@ async function runAuthFlow(
     handleSocketMessage(evt, ws, peer, () => client?.noteInbound(ws));
   });
 
+  let socketOpened = false;
+  ws.addEventListener('open', () => {
+    socketOpened = true;
+  });
   ws.addEventListener('close', (evt) => {
     const wasReady = peer.state === 'established';
     afterPeerClosed(peer, evt, () => {
@@ -6002,9 +6028,12 @@ async function runAuthFlow(
       if (evt.code === SESSION_CLOSE.REPLACED.code) {
         showReplaced(els);
       } else if (passkeyRequested) {
-        offerRetry('Lost the connection to Komla.');
+        offerRetry(lostConnectionMessage(evt.code));
       } else if (wasReady && (evt.code === 1000 || evt.code === 1001)) {
-        offerRetry('Lost the connection to Komla.');
+        offerRetry(lostConnectionMessage(evt.code));
+      } else if (!socketOpened) {
+        // Nothing answered at that address; a failed handshake did reach it.
+        showUnreachable(els, host);
       } else {
         scheduleAuthReconnect(els);
       }
