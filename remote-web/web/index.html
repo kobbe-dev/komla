@@ -188,13 +188,25 @@
         </section>
 
         <section class="workspace-voice" id="workspace-voice" hidden>
-          <span class="workspace-voice-status" id="workspace-voice-status">Recording</span>
-          <span class="workspace-voice-meter" id="workspace-voice-meter" aria-hidden="true">●</span>
-          <button id="workspace-voice-edit" type="button">Edit</button>
-          <button id="workspace-voice-launch" type="button">Launch</button>
-          <button id="workspace-voice-cancel" type="button" aria-label="Cancel voice prompt">
-            ✕
-          </button>
+          <p class="workspace-voice-line">
+            <span id="workspace-voice-status">Listening</span>
+            <span id="workspace-voice-target" class="workspace-voice-target"></span>
+          </p>
+          <div class="workspace-voice-controls">
+            <button
+              id="workspace-voice-cancel"
+              type="button"
+              class="workspace-voice-cancel"
+              aria-label="Cancel voice prompt"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+            <span class="workspace-voice-meter" id="workspace-voice-meter" aria-hidden="true"
+              ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+            ></span>
+            <button id="workspace-voice-edit" type="button">Review</button>
+            <button id="workspace-voice-launch" type="button">Launch</button>
+          </div>
         </section>
       </aside>
 
@@ -536,7 +548,7 @@
 
     <dialog
       id="create-workspace-dialog"
-      class="create-dialog"
+      class="create-dialog new-workspace-dialog"
       aria-labelledby="create-workspace-title"
     >
       <form method="dialog" class="create-dialog-body">
@@ -548,7 +560,13 @@
           </button>
         </header>
 
-        <div class="picker-group">
+        <textarea
+          id="initial-prompt"
+          rows="3"
+          aria-label="Prompt"
+          placeholder="Describe the task"
+        ></textarea>
+        <div class="launch-chips">
           <div class="picker-field">
             <select id="project-select" aria-label="Project"></select>
           </div>
@@ -562,19 +580,17 @@
             <select id="environment-select" aria-label="Run on"></select>
           </div>
         </div>
-        <div class="prompt-field">
-          <textarea
-            id="initial-prompt"
-            rows="4"
-            aria-label="Prompt"
-            placeholder="What should the agent work on?"
-          ></textarea>
+        <p id="prompt-voice-unavailable" class="field-hint" hidden>
+          Add a voice model in Komla Settings
+        </p>
+        <p id="create-workspace-error" class="sheet-error" role="alert" hidden></p>
+        <footer class="launch-bar">
           <button
             id="prompt-voice"
             type="button"
             class="prompt-voice"
-            aria-label="Dictate workspace prompt"
-            title="Dictate workspace prompt"
+            aria-label="Dictate"
+            title="Dictate"
             hidden
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -584,15 +600,9 @@
               <path d="M5.75 11.5v.5a6.25 6.25 0 0 0 12.5 0v-.5M12 18.25V22M8.5 22h7" />
             </svg>
           </button>
-        </div>
-        <span id="prompt-voice-unavailable" class="field-hint" hidden>
-          Voice input needs a model: Komla → Settings → Voice.
-        </span>
-
-        <p id="create-workspace-error" class="sheet-error" role="alert" hidden></p>
-        <footer>
-          <button id="create-workspace" type="button" class="sheet-primary">
-            Launch workspace
+          <button id="create-workspace" type="button" class="launch-button">
+            <span id="create-workspace-label">Launch</span>
+            <kbd id="create-workspace-shortcut" class="launch-shortcut" aria-hidden="true"></kbd>
           </button>
         </footer>
       </form>

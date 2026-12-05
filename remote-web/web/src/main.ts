@@ -294,6 +294,7 @@ interface RemoteUI {
   voiceCreateWorkspace: HTMLButtonElement;
   workspaceVoice: HTMLElement;
   workspaceVoiceStatus: HTMLElement;
+  workspaceVoiceTarget: HTMLElement;
   workspaceVoiceMeter: HTMLElement;
   workspaceVoiceEdit: HTMLButtonElement;
   workspaceVoiceLaunch: HTMLButtonElement;
@@ -309,6 +310,8 @@ interface RemoteUI {
   promptVoice: HTMLButtonElement;
   promptVoiceUnavailable: HTMLElement;
   createWorkspace: HTMLButtonElement;
+  createWorkspaceLabel: HTMLElement;
+  createWorkspaceShortcut: HTMLElement;
   createWorkspaceError: HTMLElement;
   backToWorkspacesHeader: HTMLButtonElement;
   workspaceActionsTrigger: HTMLButtonElement;
@@ -456,6 +459,7 @@ function remoteUi(): RemoteUI {
     voiceCreateWorkspace: byId('voice-create-workspace') as HTMLButtonElement,
     workspaceVoice: byId('workspace-voice'),
     workspaceVoiceStatus: byId('workspace-voice-status'),
+    workspaceVoiceTarget: byId('workspace-voice-target'),
     workspaceVoiceMeter: byId('workspace-voice-meter'),
     workspaceVoiceEdit: byId('workspace-voice-edit') as HTMLButtonElement,
     workspaceVoiceLaunch: byId('workspace-voice-launch') as HTMLButtonElement,
@@ -471,6 +475,8 @@ function remoteUi(): RemoteUI {
     promptVoice: byId('prompt-voice') as HTMLButtonElement,
     promptVoiceUnavailable: byId('prompt-voice-unavailable'),
     createWorkspace: byId('create-workspace') as HTMLButtonElement,
+    createWorkspaceLabel: byId('create-workspace-label'),
+    createWorkspaceShortcut: byId('create-workspace-shortcut'),
     createWorkspaceError: byId('create-workspace-error'),
     backToWorkspacesHeader: byId('back-to-workspaces-header') as HTMLButtonElement,
     workspaceActionsTrigger: byId('workspace-actions-trigger') as HTMLButtonElement,
@@ -1039,14 +1045,28 @@ class RemoteAppClient {
     this.els.workspaceVoiceCancel.addEventListener('click', () => this.cancelVoiceRecording());
     this.els.cancelCreateWorkspace.addEventListener('click', () => this.els.createDialog.close());
     this.bindLaunchPickers();
-    this.els.projectSelect.addEventListener('change', () => this.persistLaunchPreferences());
+    this.els.projectSelect.addEventListener('change', () => this.launchChoiceChanged());
     this.els.presetSelect.addEventListener('change', () => {
       this.renderLaunchModes(true);
-      this.persistLaunchPreferences();
+      this.launchChoiceChanged();
     });
-    this.els.launchModeSelect.addEventListener('change', () => this.persistLaunchPreferences());
-    this.els.environmentSelect.addEventListener('change', () => this.persistLaunchPreferences());
+    this.els.launchModeSelect.addEventListener('change', () => this.launchChoiceChanged());
+    this.els.environmentSelect.addEventListener('change', () => this.launchChoiceChanged());
+    this.els.createWorkspaceShortcut.textContent = /Mac|iPhone|iPad/.test(navigator.platform)
+      ? '⌘↵'
+      : 'Ctrl ↵';
+    this.els.initialPrompt.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+        event.preventDefault();
+        if (!this.els.createWorkspace.disabled) this.createWorkspace();
+      }
+    });
     this.els.promptVoice.addEventListener('click', () => {
+      // Explain a missing voice model only when someone reaches for the mic.
+      if (!this.voiceAvailable) {
+        this.els.promptVoiceUnavailable.hidden = false;
+        return;
+      }
       if (
         this.isRecordingVoice &&
         this.voiceTarget === 'workspace' &&
@@ -1480,6 +1500,7 @@ class RemoteAppClient {
   }
 
   private createWorkspace(promptOverride?: string): void {
+    if (this.pendingCreateRequestId) return;
     if (!this.ensureConnected()) return;
     this.renderLaunchOptions();
     const choice = launchProjectChoice(
@@ -1514,7 +1535,11 @@ class RemoteAppClient {
       terminals: [],
     };
     this.renderWorkspaces();
-    this.trackPendingRequest(requestId, this.pendingCreateWorkspace.id, 'Launch timed out.');
+    this.trackPendingRequest(
+      requestId,
+      this.pendingCreateWorkspace.id,
+      "Desktop didn't answer. Try again."
+    );
     this.sendRemoteFrame(
       {
         type: 'app:workspace:create',
@@ -1592,6 +1617,7 @@ class RemoteAppClient {
         this.renderWorkspaceActions();
         this.renderNewTabAgents();
         this.agentAccess.render();
+        this.updateWorkspaceVoiceUi();
         return;
       case 'app:workspace:created':
         this.setCreateWorkspacePending(false);
@@ -1768,11 +1794,11 @@ class RemoteAppClient {
           this.pushNote = frame.message;
           this.renderPushSettings();
         }
-        this.setCreateWorkspacePending(false);
         // Desktop errors can lead with an uppercase code and a colon; show only the message.
-        const message = frame.message.replace(/^[A-Z_]+:/, '');
+        const message = frame.message.replace(/^[A-Z_]+:/, '').trim();
         let shownInSheet = false;
         if (frame.requestId === this.pendingCreateRequestId) {
+          this.setCreateWorkspacePending(false);
           this.pendingCreateRequestId = null;
           this.pendingCreateWorkspace = null;
           shownInSheet = this.els.createDialog.open;
@@ -3087,14 +3113,25 @@ class RemoteAppClient {
   private bindLaunchPickers(): void {
     const sheet = this.els.pickerSheet;
     const agentMark = (option: HTMLOptionElement) => agentIconSvg(option.textContent ?? '');
-    bindSelectPicker(this.els.projectSelect, sheet, { label: 'Project', mark: colorDotMark });
-    bindSelectPicker(this.els.presetSelect, sheet, { label: 'Agent', mark: agentMark });
+    // New workspace: remembered choices sit under the prompt as chips.
+    bindSelectPicker(this.els.projectSelect, sheet, {
+      label: 'Project',
+      mark: colorDotMark,
+      chip: true,
+    });
+    bindSelectPicker(this.els.presetSelect, sheet, { label: 'Agent', mark: agentMark, chip: true });
     bindSelectPicker(this.els.launchModeSelect, sheet, {
       label: 'Mode',
       mark: colorDotMark,
       hideWhenSingle: true,
+      chip: true,
+      unsetText: 'Mode',
     });
-    bindSelectPicker(this.els.environmentSelect, sheet, { label: 'Run on' });
+    bindSelectPicker(this.els.environmentSelect, sheet, {
+      label: 'Run on',
+      mark: environmentMark,
+      chip: true,
+    });
     bindSelectPicker(this.els.terminalAgentPreset, sheet, { label: 'Agent', mark: agentMark });
     bindSelectPicker(this.els.terminalAgentLaunchMode, sheet, {
       label: 'Mode',
@@ -3114,7 +3151,15 @@ class RemoteAppClient {
     }
     this.renderLaunchOptions();
     this.els.createWorkspaceError.hidden = true;
+    this.els.promptVoiceUnavailable.hidden = true;
     this.els.createDialog.showModal();
+    // The prompt is the one thing that changes every time.
+    this.els.initialPrompt.focus();
+  }
+
+  private launchChoiceChanged(): void {
+    this.els.createWorkspaceError.hidden = true;
+    this.persistLaunchPreferences();
   }
 
   private renderLaunchOptions(): void {
@@ -3145,6 +3190,7 @@ class RemoteAppClient {
     this.renderLaunchModes();
     this.renderEnvironments();
     this.persistLaunchPreferences();
+    this.updateLaunchButton();
   }
 
   private renderLaunchModes(resetToPreferred = false): void {
@@ -3219,9 +3265,25 @@ class RemoteAppClient {
   }
 
   private setCreateWorkspacePending(pending: boolean): void {
-    this.els.createWorkspace.disabled = pending;
     this.els.createWorkspace.classList.toggle('pending', pending);
-    this.els.createWorkspace.textContent = pending ? 'Launching...' : 'Launch workspace';
+    this.els.createWorkspaceLabel.textContent = pending ? 'Launching…' : 'Launch';
+    this.updateLaunchButton();
+  }
+
+  /** Launch waits for the desktop's launch options, so it never fires into nothing. */
+  private updateLaunchButton(): void {
+    for (const select of [
+      this.els.projectSelect,
+      this.els.presetSelect,
+      this.els.launchModeSelect,
+      this.els.environmentSelect,
+    ]) {
+      select.toggleAttribute('data-loaded', this.launchOptionsLoaded);
+    }
+    this.els.createWorkspace.disabled =
+      !this.launchOptionsLoaded ||
+      this.els.projectSelect.options.length === 0 ||
+      this.els.createWorkspace.classList.contains('pending');
   }
 
   private terminalIdForWorkspace(workspace: RemoteWorkspaceSummary): string | undefined {
@@ -3799,7 +3861,7 @@ class RemoteAppClient {
       const level = this.voiceCapture?.getLevel() ?? 0;
       const text = `● ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.round(level * 14))]}`;
       this.els.voiceMeter.textContent = text;
-      this.els.workspaceVoiceMeter.textContent = text;
+      this.els.workspaceVoiceMeter.style.setProperty('--level', level.toFixed(2));
     }, 100);
     this.updateVoiceUi();
     this.updateWorkspaceVoiceUi();
@@ -3811,15 +3873,15 @@ class RemoteAppClient {
     if (this.projects.length === 0 || this.presets.length === 0) this.getLaunchOptions();
     this.voiceTarget = 'workspace';
     this.voiceStarting = true;
-    this.setWorkspaceVoiceStatus('Starting mic');
+    this.setWorkspaceVoiceStatus('Starting…');
     this.updateWorkspaceVoiceUi();
     this.queryVoiceAvailability();
     try {
       this.voiceCapture = await startAudioCapture();
     } catch (err) {
       console.warn('Mic capture failed', err);
-      const detail = err instanceof Error && err.name ? err.name : 'unavailable';
-      this.setWorkspaceVoiceStatus(`Mic ${detail}`);
+      this.setWorkspaceVoiceStatus('');
+      this.showWorkspaceVoiceNotice(micErrorText(err));
       this.voiceStarting = false;
       this.voiceTarget = null;
       this.workspaceVoiceEditsPrompt = false;
@@ -3827,12 +3889,19 @@ class RemoteAppClient {
       return;
     }
     this.voiceStarting = false;
-    this.setWorkspaceVoiceStatus('Recording');
+    if (this.voiceTarget !== 'workspace') {
+      // Cancelled while the mic was starting.
+      this.voiceCapture.cancel();
+      this.voiceCapture = null;
+      this.updateWorkspaceVoiceUi();
+      return;
+    }
+    this.setWorkspaceVoiceStatus('Listening');
     this.voiceLevelTimer = window.setInterval(() => {
       const level = this.voiceCapture?.getLevel() ?? 0;
       const text = `● ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.round(level * 14))]}`;
       this.els.voiceMeter.textContent = text;
-      this.els.workspaceVoiceMeter.textContent = text;
+      this.els.workspaceVoiceMeter.style.setProperty('--level', level.toFixed(2));
     }, 100);
     this.updateWorkspaceVoiceUi();
   }
@@ -3886,16 +3955,15 @@ class RemoteAppClient {
     }
     const samples = capture.stop();
     if (samples.length === 0) {
-      this.setWorkspaceVoiceStatus('No audio');
+      this.setWorkspaceVoiceStatus('');
+      this.showWorkspaceVoiceNotice("Didn't catch that");
       this.updateWorkspaceVoiceUi();
       return;
     }
     const requestId = this.requestId();
     this.pendingVoiceRequestId = requestId;
     this.pendingWorkspaceVoiceAction = action;
-    this.setWorkspaceVoiceStatus(
-      action === 'edit' ? 'Transcribing for edit...' : 'Transcribing...'
-    );
+    this.setWorkspaceVoiceStatus('Transcribing…');
     this.updateWorkspaceVoiceUi();
     const sent = this.sendVoiceChunks(requestId, undefined, floatToPcm16(samples), false, 'prompt');
     if (!sent) {
@@ -3915,7 +3983,8 @@ class RemoteAppClient {
     this.setWorkspaceVoiceStatus('');
     this.updateWorkspaceVoiceUi();
     const prompt = text.trim();
-    if (action === 'edit' || !prompt) {
+    // A launch still in flight would drop this one, so keep the words in the sheet instead.
+    if (action === 'edit' || !prompt || this.pendingCreateRequestId) {
       this.openCreateDialog();
       const existingPrompt = this.els.initialPrompt.value.trim();
       this.els.initialPrompt.value = [existingPrompt, prompt].filter(Boolean).join(' ');
@@ -4048,42 +4117,63 @@ class RemoteAppClient {
     this.els.voiceRecord.setAttribute('aria-label', voiceLabel);
   }
 
+  /** The page notice sits behind the open sheet, so a sheet dictation says it in the sheet. */
+  private showWorkspaceVoiceNotice(text: string): void {
+    if (this.els.createDialog.open) {
+      this.els.createWorkspaceError.textContent = text;
+      this.els.createWorkspaceError.hidden = false;
+    } else {
+      this.showRemoteNotice(text);
+    }
+  }
+
   private setWorkspaceVoiceStatus(text: string): void {
     this.els.workspaceVoiceStatus.textContent = text;
   }
 
   private updateWorkspaceVoiceUi(): void {
     const recording = this.isRecordingVoice && this.voiceTarget === 'workspace';
+    const starting = this.voiceStarting && this.voiceTarget === 'workspace';
     const pending = this.pendingWorkspaceVoiceAction !== null;
+    // A host has no voice model to set up; dictation there needs this computer. Elsewhere a
+    // dim mic stays, and explains itself when tapped.
+    const explainable = this.voiceAvailabilityKnown && !this.endpoint.host;
     this.els.voiceCreateWorkspace.hidden = !this.voiceAvailable;
-    this.els.promptVoice.hidden = !this.voiceAvailable;
-    // A host has no voice model to set up; dictation there needs this computer.
-    this.els.promptVoiceUnavailable.hidden =
-      !this.voiceAvailabilityKnown || this.voiceAvailable || Boolean(this.endpoint.host);
+    this.els.promptVoice.hidden = !this.voiceAvailable && !explainable;
+    this.els.promptVoice.classList.toggle('unavailable', !this.voiceAvailable);
+    if (this.voiceAvailable) this.els.promptVoiceUnavailable.hidden = true;
     const promptRecording = recording && this.workspaceVoiceEditsPrompt;
     this.els.promptVoice.disabled =
       this.voiceStarting || pending || (this.isRecordingVoice && !promptRecording);
     this.els.promptVoice.classList.toggle('recording', promptRecording);
-    this.els.promptVoice.setAttribute(
-      'aria-label',
-      promptRecording ? 'Stop dictation' : 'Dictate workspace prompt'
-    );
-    this.els.promptVoice.title = promptRecording ? 'Stop dictation' : 'Dictate workspace prompt';
+    this.els.promptVoice.setAttribute('aria-label', promptRecording ? 'Stop dictation' : 'Dictate');
+    this.els.promptVoice.title = promptRecording ? 'Stop dictation' : 'Dictate';
     this.els.voiceCreateWorkspace.disabled = this.voiceStarting || this.isRecordingVoice || pending;
-    this.els.workspaceVoice.hidden = !(recording || pending);
-    this.els.workspaceVoice.classList.toggle('pending', pending);
-    this.els.workspaceVoiceLaunch.disabled = pending;
+    this.els.workspaceVoice.hidden = !(recording || starting || pending);
+    this.els.workspaceVoice.classList.toggle('pending', pending || starting);
+    // Say where a spoken workspace will launch, since the sheet with the choices stays closed.
+    this.els.workspaceVoiceTarget.textContent = this.workspaceVoiceEditsPrompt
+      ? ''
+      : this.launchTargetLabel();
+    this.els.workspaceVoiceLaunch.disabled = pending || starting;
     this.els.workspaceVoiceLaunch.hidden = this.workspaceVoiceEditsPrompt;
-    this.els.workspaceVoiceEdit.disabled = pending;
-    this.els.workspaceVoiceEdit.textContent = this.workspaceVoiceEditsPrompt
-      ? 'Use transcript'
-      : 'Edit';
+    this.els.workspaceVoiceEdit.disabled = pending || starting;
+    this.els.workspaceVoiceEdit.textContent = this.workspaceVoiceEditsPrompt ? 'Done' : 'Review';
     this.els.workspaceVoiceCancel.disabled = pending;
-    if (!recording && !pending) {
-      this.els.workspaceVoiceMeter.textContent = '●';
-    } else if (pending) {
-      this.els.workspaceVoiceMeter.textContent = '';
-    }
+    if (!recording) this.els.workspaceVoiceMeter.style.setProperty('--level', '0');
+  }
+
+  /** "komla · Claude Code · devbox": the remembered choices a launch would use. */
+  private launchTargetLabel(): string {
+    const picked = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent ?? '';
+    return [
+      picked(this.els.projectSelect),
+      picked(this.els.presetSelect),
+      this.els.launchModeSelect.value ? picked(this.els.launchModeSelect) : '',
+      this.els.environmentField.hidden ? '' : picked(this.els.environmentSelect),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   private configureMobileTerminalInput(): void {
@@ -4780,6 +4870,22 @@ function option(
   el.selected = value === selectedValue;
   if (color) el.dataset.color = color;
   return el;
+}
+
+function micErrorText(err: unknown): string {
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'NotAllowedError') return 'Mic blocked. Allow it in your browser.';
+  if (name === 'NotFoundError') return 'No mic found';
+  return 'Mic unavailable';
+}
+
+/** Where a workspace runs: a computer for this one, a server for an SSH host. */
+function environmentMark(option: HTMLOptionElement): string {
+  const path =
+    option.value === 'local'
+      ? '<rect x="4" y="5" width="16" height="11" rx="2" /><path d="M2 19h20" />'
+      : '<rect x="4" y="4" width="16" height="7" rx="2" /><rect x="4" y="13" width="16" height="7" rx="2" />';
+  return `<svg class="picker-env" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
 
 function selectValueToLaunchModeId(value: string): string | null {

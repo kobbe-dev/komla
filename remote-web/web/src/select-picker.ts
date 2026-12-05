@@ -9,10 +9,16 @@ export interface PickerOptions {
   mark?: (option: HTMLOptionElement) => string;
   /** Hide the row while there is only one option to choose. */
   hideWhenSingle?: boolean;
+  /** A compact chip instead of a labelled row; it shows only the value. */
+  chip?: boolean;
+  /** Chip text while the first option, the default, is picked: the choice reads as unset. */
+  unsetText?: string;
 }
 
 const CHEVRON =
   '<svg class="picker-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
+const CARET =
+  '<svg class="picker-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>';
 const CHECK =
   '<svg class="picker-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>';
 
@@ -60,7 +66,7 @@ export function bindSelectPicker(
 ): void {
   const row = document.createElement('button');
   row.type = 'button';
-  row.className = 'picker-row';
+  row.className = options.chip ? 'picker-chip' : 'picker-row';
   row.setAttribute('aria-haspopup', 'dialog');
   select.hidden = true;
   select.after(row);
@@ -68,11 +74,22 @@ export function bindSelectPicker(
   const render = () => {
     const selected = select.selectedOptions[0];
     const text = selected?.textContent ?? '';
-    row.innerHTML = `<span class="picker-label"></span><span class="picker-value">${
-      selected && options.mark ? options.mark(selected) : ''
-    }<span class="picker-text"></span></span>${CHEVRON}`;
-    row.querySelector('.picker-label')!.textContent = options.label;
-    row.querySelector('.picker-text')!.textContent = text || 'None';
+    const mark = selected && options.mark ? options.mark(selected) : '';
+    if (options.chip) {
+      const unset = Boolean(options.unsetText) && select.selectedIndex === 0;
+      row.innerHTML = `${unset ? '' : mark}<span class="picker-text"></span>${CARET}`;
+      row.querySelector('.picker-text')!.textContent = unset ? options.unsetText! : text || 'None';
+      row.classList.toggle('unset', unset);
+      // No options before the select is marked `data-loaded`: they are still on their way.
+      row.classList.toggle(
+        'loading',
+        select.options.length === 0 && !select.hasAttribute('data-loaded')
+      );
+    } else {
+      row.innerHTML = `<span class="picker-label"></span><span class="picker-value">${mark}<span class="picker-text"></span></span>${CHEVRON}`;
+      row.querySelector('.picker-label')!.textContent = options.label;
+      row.querySelector('.picker-text')!.textContent = text || 'None';
+    }
     row.setAttribute('aria-label', `${options.label}: ${text || 'none'}`);
     row.disabled = select.disabled || select.options.length === 0;
     if (options.hideWhenSingle && select.parentElement) {

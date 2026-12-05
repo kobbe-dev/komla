@@ -114,6 +114,61 @@ describe('select picker', () => {
     expect(select.nextElementSibling!.getAttribute('aria-label')).toBe('Mode: Plan');
   });
 
+  it('shows a chip with only the value, and a muted word while the default is picked', async () => {
+    const sheet = makeSheet();
+    const { select } = makeSelect(
+      [
+        ['', 'Default'],
+        ['plan', 'Plan', 'purple'],
+      ],
+      ''
+    );
+    bindSelectPicker(select, sheet, {
+      label: 'Mode',
+      mark: colorDotMark,
+      chip: true,
+      unsetText: 'Mode',
+    });
+    const chip = select.nextElementSibling as HTMLButtonElement;
+    expect(chip.className).toContain('picker-chip');
+    expect(chip.querySelector('.picker-label')).toBeNull();
+    expect(chip.textContent).toBe('Mode');
+    expect(chip.classList.contains('unset')).toBe(true);
+    expect(chip.getAttribute('aria-label')).toBe('Mode: Default');
+
+    select.value = 'plan';
+    select.dispatchEvent(new Event('change'));
+    expect(chip.textContent).toBe('Plan');
+    expect(chip.classList.contains('unset')).toBe(false);
+    expect(chip.querySelector('.picker-dot')).not.toBeNull();
+  });
+
+  it('marks a chip as loading until its options arrive', async () => {
+    const sheet = makeSheet();
+    const { select } = makeSelect([], '');
+    bindSelectPicker(select, sheet, { label: 'Project', chip: true });
+    const chip = select.nextElementSibling as HTMLButtonElement;
+    expect(chip.classList.contains('loading')).toBe(true);
+    expect(chip.disabled).toBe(true);
+
+    fill(select, [['p1', 'komla']], 'p1');
+    await flush();
+    expect(chip.classList.contains('loading')).toBe(false);
+    expect(chip.textContent).toBe('komla');
+  });
+
+  it('chip says None once loaded options turn out empty', async () => {
+    const sheet = makeSheet();
+    const { select } = makeSelect([], '');
+    bindSelectPicker(select, sheet, { label: 'Project', chip: true });
+    const chip = select.nextElementSibling as HTMLButtonElement;
+    select.toggleAttribute('data-loaded', true);
+    await flush();
+    expect(chip.classList.contains('loading')).toBe(false);
+    expect(chip.textContent).toBe('None');
+    expect(chip.disabled).toBe(true);
+  });
+
   it('renders text as text, not markup', () => {
     const sheet = makeSheet();
     const { select } = makeSelect([['x', '<img src=x onerror=alert(1)>']], 'x');

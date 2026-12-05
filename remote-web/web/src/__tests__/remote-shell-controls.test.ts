@@ -169,11 +169,24 @@ describe('mobile terminal controls', () => {
 describe('workspace actions', () => {
   it('offers prompt dictation inside the new workspace dialog', () => {
     expect(remoteShellHtml).toContain('id="prompt-voice"');
-    expect(remoteShellHtml).toContain('aria-label="Dictate workspace prompt"');
+    expect(remoteShellHtml).toContain('aria-label="Dictate"');
     expect(remoteShellSource).toContain("this.stopAndUseWorkspaceVoice('edit')");
     expect(remoteShellSource).toContain('this.els.promptVoice.addEventListener');
     expect(remoteShellSource).toContain("this.stopAndUseWorkspaceVoice('edit')");
     expect(remoteShellSource).toContain("promptRecording ? 'Stop dictation'");
+  });
+
+  it('puts the prompt before the remembered launch choices', () => {
+    expect(remoteShellHtml.indexOf('id="initial-prompt"')).toBeLessThan(
+      remoteShellHtml.indexOf('id="project-select"')
+    );
+    expect(remoteShellHtml).not.toContain('Voice input needs a model');
+    expect(remoteShellSource).toContain('this.els.initialPrompt.focus();');
+  });
+
+  it('names where a spoken workspace launches', () => {
+    expect(remoteShellHtml).toContain('id="workspace-voice-target"');
+    expect(remoteShellSource).toContain('this.launchTargetLabel()');
   });
 
   it('offers terminal and action creation from the workspace toolbar', () => {
