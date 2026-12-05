@@ -2502,14 +2502,79 @@ svg.agent-icon.generic {
 }
 
 /* ── Settings ────────────────────────────────────────────────────────── */
+/* One main view to read at a glance; adding an agent, a new token and one token's details each
+   take over the sheet with a back button, so a form or a secret never hides below the fold. */
+
+.settings-sheet {
+  text-align: left;
+}
+
+.settings-view {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-header {
+  min-height: 44px;
+  padding: 2px 4px 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-header h2 {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-back {
+  min-height: 44px;
+  margin-left: -6px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.settings-back svg {
+  width: 10px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.settings-back + h2 {
+  font-size: 15px;
+  text-align: right;
+}
 
 .settings-group {
-  margin: 4px 4px 10px;
-  padding: 4px 12px;
+  margin: 0 0 6px;
+  padding: 0 14px;
   display: flex;
   flex-direction: column;
   background: var(--raised);
   border-radius: var(--radius-card);
+}
+
+.settings-label {
+  margin: 0;
+  padding: 14px 6px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
 }
 
 .settings-row {
@@ -2517,25 +2582,72 @@ svg.agent-icon.generic {
   padding: 8px 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 
+.settings-row-compact {
+  min-height: 44px;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
 .settings-text {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  cursor: pointer;
 }
 
 .settings-text strong {
   font-size: 15px;
   font-weight: 550;
+  overflow-wrap: anywhere;
 }
 
 .settings-text small {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.settings-link {
+  flex: none;
+  min-height: 44px;
+  padding: 0;
+  color: var(--brand);
+  background: transparent;
+  font-size: 14.5px;
+  font-weight: 550;
+}
+
+.settings-link:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.settings-link.sent {
+  color: var(--ok);
+}
+
+.settings-how {
+  margin: -4px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.settings-how svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
 .switch {
@@ -2577,43 +2689,82 @@ svg.agent-icon.generic {
   cursor: not-allowed;
 }
 
-.settings-choice {
+/* Radios drawn as a segmented control: few choices, all visible, one tap. */
+.settings-segmented {
+  min-width: 0;
   margin: 0;
-  padding: 8px 0 10px;
+  padding: 2px;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  gap: 2px;
+  background: var(--panel);
   border: 0;
-  border-top: 1px solid var(--line);
+  border-radius: 9px;
 }
 
-.settings-choice legend {
-  padding: 0 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+#push-when {
+  margin: 0 0 10px;
 }
 
-.settings-choice label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.settings-segmented label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  border-radius: 7px;
   font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.settings-choice input {
-  width: 18px;
-  height: 18px;
+.settings-segmented input {
+  position: absolute;
+  inset: 0;
   margin: 0;
-  padding: 0;
-  accent-color: var(--brand);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.settings-segmented label:has(input:checked) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 13%, var(--raised));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  font-weight: 550;
+}
+
+.settings-segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.settings-segmented:disabled label {
+  opacity: 0.5;
 }
 
 .settings-button {
-  margin: 0 0 10px;
+  min-height: 46px;
+  margin: 12px 0 0;
   color: var(--text);
   background: var(--raised-hover);
-  font-size: 14px;
+  font-size: 15px;
+}
+
+.settings-button.primary {
+  color: #fff;
+  background: var(--brand);
+}
+
+.settings-button.danger {
+  color: var(--error);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.settings-button:disabled {
+  opacity: 0.45;
 }
 
 .settings-hint {
@@ -2623,55 +2774,114 @@ svg.agent-icon.generic {
   line-height: 1.45;
 }
 
+.settings-group > .settings-hint {
+  margin: 0;
+  padding: 12px 0;
+}
+
+.agent-token-form > .settings-hint,
+.settings-view > .settings-hint {
+  margin: 12px 4px 0;
+}
+
+.settings-caption {
+  margin: 4px 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#agent-token-detail .settings-caption {
+  text-align: center;
+}
+
+.settings-footer {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
 .agent-token-list {
-  margin: 0 0 10px;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.agent-token-list li + li,
+.agent-token-list + .settings-add {
   border-top: 1px solid var(--line);
 }
 
 .agent-token-row {
-  min-height: 52px;
-  padding: 6px 0;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-}
-
-.agent-token-row + .agent-token-row {
-  border-top: 1px solid var(--line-soft);
-}
-
-.agent-token-revoke {
-  flex: none;
-  color: var(--error);
+  color: var(--text);
   background: transparent;
-  font-size: 14px;
+  border-radius: 0;
+  font-weight: 400;
+  text-align: left;
 }
 
-.agent-token-form,
-.agent-token-created {
-  padding: 8px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-top: 1px solid var(--line);
+.agent-token-chevron {
+  width: 8px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.agent-token-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--muted);
+.agent-token-badge {
+  padding: 0 7px;
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
 }
 
-.agent-token-field input,
-.agent-token-field select {
-  min-height: 40px;
-  padding: 0 10px;
+.agent-token-badge.expired {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 50%, transparent);
+}
+
+.settings-add {
+  min-height: 52px;
+  padding: 0;
+  color: var(--brand);
+  background: transparent;
+  border-radius: 0;
+  font-size: 15px;
+  font-weight: 550;
+  text-align: left;
+}
+
+.agent-token-field {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.agent-token-field legend {
+  padding: 0 0 6px;
+}
+
+.agent-token-field input[type='text'] {
+  min-height: 44px;
+  padding: 0 12px;
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
@@ -2680,37 +2890,186 @@ svg.agent-icon.generic {
   font-weight: 400;
 }
 
-.agent-token-actions {
+.agent-token-form .settings-segmented {
+  background: var(--raised);
+}
+
+.agent-token-projects {
+  margin-bottom: 4px;
+  padding: 8px 14px;
+  background: var(--raised);
+  border-radius: var(--radius-card);
+}
+
+.agent-token-projects legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 0 -14px;
+  padding: 8px 0 6px;
+}
+
+.agent-token-projects label {
+  min-height: 40px;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
 }
 
-.agent-token-actions .settings-button {
-  flex: 1;
+.agent-token-projects input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--brand);
 }
 
-.settings-button.primary {
-  color: #fff;
-  background: var(--brand);
-}
-
-.settings-button:disabled {
-  opacity: 0.45;
+.agent-token-projects span {
+  overflow-wrap: anywhere;
 }
 
 .agent-token-warning {
+  margin: 2px 0 0;
   color: var(--warn);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.agent-token-summary {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  color: var(--text-2);
+  background: var(--raised);
+  border-radius: var(--radius-row);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.agent-token-summary b {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.agent-token-created > .settings-hint {
+  margin: 0 4px 4px;
+  font-size: 14px;
+}
+
+.agent-token-created .agent-token-warning {
+  margin: 10px 4px 0;
+}
+
+.agent-token-secret-row {
+  min-height: 48px;
+  padding: 6px 6px 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
 }
 
 .agent-token-secret {
-  padding: 10px;
+  flex: 1;
   overflow-wrap: anywhere;
   color: var(--text);
-  background: var(--panel);
-  border-radius: var(--radius-control);
   font-family: var(--mono);
   font-size: 13px;
+  font-weight: 400;
   user-select: all;
+}
+
+.agent-token-copy {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--raised-hover);
+}
+
+.agent-token-copy svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.agent-token-copy .icon-copied,
+.agent-token-copy.copied .icon-copy {
+  display: none;
+}
+
+.agent-token-copy.copied .icon-copied {
+  display: block;
+  color: var(--ok);
+  stroke-width: 2.6;
+}
+
+/* The app's buttons turn brand blue on hover; these keep their own look. */
+.settings-back:hover:not(:disabled),
+.settings-link:hover:not(:disabled),
+.settings-add:hover:not(:disabled),
+.settings-button.danger:hover:not(:disabled) {
+  background: transparent;
+  opacity: 0.85;
+}
+
+.agent-token-row:hover:not(:disabled) {
+  background: transparent;
+}
+
+.agent-token-row:hover .agent-token-chevron {
+  stroke: var(--text);
+}
+
+.settings-button:hover:not(:disabled),
+.agent-token-copy:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 10%, var(--raised-hover));
+}
+
+.settings-button.primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.agent-token-facts {
+  margin: 0;
+}
+
+.agent-token-facts div {
+  min-height: 48px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.agent-token-facts div + div {
+  border-top: 1px solid var(--line);
+}
+
+.agent-token-facts dt {
+  flex: none;
+  font-size: 15px;
+}
+
+.agent-token-facts dd {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14.5px;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 @keyframes spin {

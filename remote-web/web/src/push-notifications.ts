@@ -47,6 +47,48 @@ export function pushSupport(env: PushEnvironment): PushSupport {
   return isAppleTouchDevice(env) && !env.standalone ? 'needs-home-screen' : 'unsupported';
 }
 
+/** Where to allow notifications again once this browser has blocked them. */
+export function pushBlockedNote(
+  env: Pick<PushEnvironment, 'userAgent' | 'maxTouchPoints' | 'standalone'>
+): string {
+  if (isAppleTouchDevice(env)) return 'Blocked. Allow in Settings → Notifications → Komla.';
+  if (/Android/.test(env.userAgent)) {
+    if (env.standalone) return 'Blocked. Allow in Android Settings → Apps → Komla.';
+    if (/Chrome\//.test(env.userAgent) && !/EdgA|Firefox|SamsungBrowser|OPR/.test(env.userAgent)) {
+      return 'Blocked. Allow in Chrome: ⋮ → Site settings → Notifications.';
+    }
+  }
+  return 'Blocked. Allow in the site settings.';
+}
+
+export interface PushBlockInput {
+  support: PushSupport;
+  /** False when the desktop can't send pushes; null before it has said. */
+  available: boolean | null;
+  /** Connected through an SSH host rather than to the desktop itself. */
+  viaHost: boolean;
+  permission: NotificationPermission;
+  env: Pick<PushEnvironment, 'userAgent' | 'maxTouchPoints' | 'standalone'>;
+}
+
+/** Why the switch can't work here, said as the one thing to do; null when it can. */
+export function pushBlockedReason(input: PushBlockInput): string | null {
+  switch (input.support) {
+    case 'needs-home-screen':
+      return 'Add to Home Screen first';
+    case 'unsupported':
+      return 'Not available in this browser.';
+    case 'insecure':
+      return 'Needs your Tailscale HTTPS address.';
+  }
+  if (input.available === false) {
+    return input.viaHost
+      ? 'Connect to your computer to turn on.'
+      : "Komla can't reach your computer's keychain.";
+  }
+  return input.permission === 'denied' ? pushBlockedNote(input.env) : null;
+}
+
 export function sameApplicationServerKey(current: ArrayBuffer | null, wanted: Uint8Array): boolean {
   if (!current) return false;
   const bytes = new Uint8Array(current);

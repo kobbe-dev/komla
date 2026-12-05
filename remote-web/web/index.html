@@ -428,104 +428,188 @@
       </div>
     </dialog>
 
-    <dialog id="settings-sheet" class="sheet" aria-labelledby="settings-title">
+    <dialog id="settings-sheet" class="sheet settings-sheet" aria-labelledby="settings-title">
       <div class="sheet-body">
         <div class="sheet-grab" aria-hidden="true"></div>
-        <h2 id="settings-title" class="sheet-title">Settings</h2>
-        <section class="settings-group" aria-labelledby="push-title">
-          <label class="settings-row" for="push-toggle">
-            <span class="settings-text">
-              <strong id="push-title">Notifications</strong>
-              <small id="push-status">When an agent needs you, finishes or fails</small>
-            </span>
-            <input id="push-toggle" type="checkbox" role="switch" class="switch" />
-          </label>
-          <fieldset id="push-when" class="settings-choice">
-            <legend>Notify me</legend>
-            <label>
-              <input type="radio" name="push-when" value="away" checked />
-              <span>When I'm away from the computer</span>
-            </label>
-            <label>
-              <input type="radio" name="push-when" value="always" />
-              <span>Always</span>
-            </label>
-          </fieldset>
-          <button id="push-test" type="button" class="settings-button">
-            Send a test notification
-          </button>
-          <p id="push-hint" class="settings-hint" hidden></p>
-        </section>
-        <section
-          id="agent-access"
-          class="settings-group"
-          aria-labelledby="agent-access-title"
-          hidden
-        >
-          <div class="settings-row">
-            <span class="settings-text">
-              <strong id="agent-access-title">Agent access</strong>
-              <small>Let an agent on your tailnet start workspaces</small>
-            </span>
-          </div>
-          <ul id="agent-token-list" class="agent-token-list" hidden></ul>
-          <button id="agent-token-add" type="button" class="settings-button">Add an agent</button>
-          <form id="agent-token-form" class="agent-token-form" hidden>
-            <label class="agent-token-field">
-              <span>Name</span>
-              <input
-                id="agent-token-label"
-                type="text"
-                autocomplete="off"
-                placeholder="Grok bot"
-                required
-              />
-            </label>
-            <fieldset id="agent-token-projects" class="settings-choice">
-              <legend>Projects it may start workspaces in</legend>
-            </fieldset>
-            <label class="agent-token-field">
-              <span>Where</span>
-              <select id="agent-token-where">
-                <option value="ssh" selected>SSH hosts only</option>
-                <option value="anywhere">SSH hosts and this computer</option>
-              </select>
-            </label>
-            <label class="agent-token-field">
-              <span>Works for</span>
-              <select id="agent-token-lifetime"></select>
-            </label>
-            <p id="agent-token-never-warning" class="settings-hint agent-token-warning" hidden>
-              Anyone who copies this token can start agents in these projects until you revoke it.
+        <div id="settings-main" class="settings-view">
+          <header class="settings-header">
+            <h2 id="settings-title">Settings</h2>
+            <button id="settings-close" type="button" class="sheet-close" aria-label="Close">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </header>
+          <section class="settings-group" aria-labelledby="push-title">
+            <div class="settings-row">
+              <label class="settings-text" for="push-toggle">
+                <strong id="push-title">Notifications</strong>
+                <small id="push-status">When agents need you or finish</small>
+              </label>
+              <button
+                id="push-how"
+                type="button"
+                class="settings-link"
+                aria-expanded="false"
+                aria-controls="push-how-steps"
+                hidden
+              >
+                How
+              </button>
+              <input id="push-toggle" type="checkbox" role="switch" class="switch" />
+            </div>
+            <p id="push-how-steps" class="settings-how" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+              </svg>
+              <span>Share → Add to Home Screen, then open Komla from there.</span>
             </p>
-            <div class="agent-token-actions">
-              <button id="agent-token-cancel" type="button" class="settings-button">Cancel</button>
-              <button id="agent-token-approve" type="submit" class="settings-button primary">
-                Approve
+            <fieldset id="push-when" class="settings-segmented">
+              <legend class="visually-hidden">Notify</legend>
+              <label>
+                <input type="radio" name="push-when" value="away" checked />
+                <span>When away</span>
+              </label>
+              <label>
+                <input type="radio" name="push-when" value="always" />
+                <span>Always</span>
+              </label>
+            </fieldset>
+            <div id="push-test-row" class="settings-row settings-row-compact">
+              <button id="push-test" type="button" class="settings-link">Send test</button>
+            </div>
+            <p id="push-hint" class="settings-hint" hidden></p>
+          </section>
+          <section id="agent-access" aria-labelledby="agent-access-title" hidden>
+            <h3 id="agent-access-title" class="settings-label">Agents</h3>
+            <div class="settings-group">
+              <ul id="agent-token-list" class="agent-token-list" hidden></ul>
+              <button id="agent-token-add" type="button" class="settings-add">+ Add agent</button>
+              <p id="agent-token-hint" class="settings-hint" hidden></p>
+            </div>
+            <p id="agent-access-intro" class="settings-caption">
+              Let agents on your tailnet start workspaces.
+            </p>
+          </section>
+          <p id="settings-device-label" class="settings-footer"></p>
+        </div>
+
+        <form id="agent-token-form" class="settings-view agent-token-form" hidden>
+          <header class="settings-header">
+            <button id="agent-token-cancel" type="button" class="settings-back">
+              <svg viewBox="0 0 11 18" aria-hidden="true">
+                <path d="M9 2 2 9l7 7" />
+              </svg>
+              Settings
+            </button>
+            <h2>New agent</h2>
+          </header>
+          <label class="agent-token-field">
+            <span>Name</span>
+            <input
+              id="agent-token-label"
+              type="text"
+              autocomplete="off"
+              placeholder="Grok bot"
+              required
+            />
+          </label>
+          <fieldset id="agent-token-projects" class="agent-token-field agent-token-projects">
+            <legend>Projects</legend>
+          </fieldset>
+          <fieldset id="agent-token-where" class="agent-token-field">
+            <legend>Runs on</legend>
+            <div class="settings-segmented">
+              <label>
+                <input type="radio" name="agent-token-where" value="ssh" checked />
+                <span>SSH hosts</span>
+              </label>
+              <label>
+                <input type="radio" name="agent-token-where" value="anywhere" />
+                <span>SSH + this computer</span>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset id="agent-token-lifetime" class="agent-token-field">
+            <legend>Expires</legend>
+            <div id="agent-token-lifetime-options" class="settings-segmented"></div>
+            <p id="agent-token-never-warning" class="agent-token-warning" hidden>
+              Anyone with the token keeps access.
+            </p>
+          </fieldset>
+          <p id="agent-token-summary" class="agent-token-summary" hidden></p>
+          <button id="agent-token-approve" type="submit" class="settings-button primary">
+            Create token
+          </button>
+        </form>
+
+        <div id="agent-token-created" class="settings-view agent-token-created" hidden>
+          <header class="settings-header">
+            <h2 id="agent-token-created-title"></h2>
+          </header>
+          <p class="settings-hint">Shown once. Copy it now.</p>
+          <div class="agent-token-field">
+            <span>Token</span>
+            <div class="agent-token-secret-row">
+              <code id="agent-token-value" class="agent-token-secret"></code>
+              <button
+                id="agent-token-copy"
+                type="button"
+                class="agent-token-copy"
+                aria-label="Copy token"
+              >
+                <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="12" height="12" rx="2" />
+                  <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                </svg>
+                <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
               </button>
             </div>
-          </form>
-          <div id="agent-token-created" class="agent-token-created" hidden>
-            <p class="settings-hint">Copy the token now. Komla won't show it again.</p>
-            <code id="agent-token-value" class="agent-token-secret"></code>
-            <button id="agent-token-copy" type="button" class="settings-button">Copy token</button>
-            <p class="settings-hint">The agent sends it as a bearer token to:</p>
-            <code id="agent-mcp-url" class="agent-token-secret"></code>
-            <button id="agent-mcp-url-copy" type="button" class="settings-button">
-              Copy MCP address
+          </div>
+          <div class="agent-token-field">
+            <span>MCP URL</span>
+            <div class="agent-token-secret-row">
+              <code id="agent-mcp-url" class="agent-token-secret"></code>
+              <button
+                id="agent-mcp-url-copy"
+                type="button"
+                class="agent-token-copy"
+                aria-label="Copy MCP URL"
+              >
+                <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="12" height="12" rx="2" />
+                  <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                </svg>
+                <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <p id="agent-token-leave-warning" class="agent-token-warning" hidden>
+            Leave without copying? It can't be shown again.
+          </p>
+          <button id="agent-token-done" type="button" class="settings-button">Done</button>
+        </div>
+
+        <div id="agent-token-detail" class="settings-view" hidden>
+          <header class="settings-header">
+            <button id="agent-token-detail-back" type="button" class="settings-back">
+              <svg viewBox="0 0 11 18" aria-hidden="true">
+                <path d="M9 2 2 9l7 7" />
+              </svg>
+              Settings
             </button>
-            <button id="agent-token-done" type="button" class="settings-button">Done</button>
-          </div>
-          <p id="agent-token-hint" class="settings-hint" hidden></p>
-        </section>
-        <section class="settings-group">
-          <div class="settings-row">
-            <span class="settings-text">
-              <strong>This device</strong>
-              <small id="settings-device-label"></small>
-            </span>
-          </div>
-        </section>
+            <h2 id="agent-token-detail-title"></h2>
+          </header>
+          <dl id="agent-token-detail-facts" class="settings-group agent-token-facts"></dl>
+          <button id="agent-token-revoke" type="button" class="settings-button danger">
+            Revoke
+          </button>
+          <p class="settings-caption">Stops working at once.</p>
+        </div>
       </div>
     </dialog>
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  pushBlockedReason,
   pushSupport,
   sameApplicationServerKey,
   subscribeBrowser,
@@ -114,5 +115,67 @@ describe('browser subscriptions', () => {
       userVisibleOnly: true,
       applicationServerKey: key,
     });
+  });
+});
+
+describe('pushBlockedReason', () => {
+  const base = {
+    support: 'supported' as const,
+    available: true,
+    viaHost: false,
+    permission: 'default' as NotificationPermission,
+    env: capable,
+  };
+
+  it('leaves the switch alone when it can work, or before the desktop has answered', () => {
+    expect(pushBlockedReason(base)).toBeNull();
+    expect(pushBlockedReason({ ...base, available: null })).toBeNull();
+  });
+
+  it('says the one thing to do when this browser or address cannot get pushes', () => {
+    expect(pushBlockedReason({ ...base, support: 'needs-home-screen' })).toBe(
+      'Add to Home Screen first'
+    );
+    expect(pushBlockedReason({ ...base, support: 'unsupported' })).toBe(
+      'Not available in this browser.'
+    );
+    expect(pushBlockedReason({ ...base, support: 'insecure' })).toBe(
+      'Needs your Tailscale HTTPS address.'
+    );
+  });
+
+  it('tells an SSH host connection apart from a desktop without a keychain', () => {
+    expect(pushBlockedReason({ ...base, available: false, viaHost: true })).toBe(
+      'Connect to your computer to turn on.'
+    );
+    expect(pushBlockedReason({ ...base, available: false })).toBe(
+      "Komla can't reach your computer's keychain."
+    );
+  });
+
+  it('points a blocked permission at the right settings for each platform', () => {
+    const denied = { ...base, permission: 'denied' as NotificationPermission };
+    expect(pushBlockedReason(denied)).toBe(
+      'Blocked. Allow in Chrome: ⋮ → Site settings → Notifications.'
+    );
+    expect(pushBlockedReason({ ...denied, env: { ...capable, standalone: true } })).toBe(
+      'Blocked. Allow in Android Settings → Apps → Komla.'
+    );
+    expect(
+      pushBlockedReason({
+        ...denied,
+        env: { ...iphoneSafariTab, standalone: true },
+      })
+    ).toBe('Blocked. Allow in Settings → Notifications → Komla.');
+    expect(
+      pushBlockedReason({
+        ...denied,
+        env: {
+          ...capable,
+          userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140',
+          maxTouchPoints: 0,
+        },
+      })
+    ).toBe('Blocked. Allow in the site settings.');
   });
 });

@@ -17,7 +17,7 @@ it run a fixed set of Komla Operations, limited to the projects the user chose. 
 CLI and in the SDK, the operations own every rule, and Agent Capability controls still apply. The
 route is only another adapter.
 
-- **Pairing.** In the remote web app's Settings, under Agent access, a signed-in device names the
+- **Pairing.** In the remote web app's Settings, under Agents, a signed-in device names the
   agent, picks its projects, where it may work and how long the token works, and approves. Where
   starts at SSH hosts only; letting the agent reach this computer too is a choice the user makes
   for each token. A token works for 7, 30 or 90 days, 30 by default, so one forgotten in a bot's

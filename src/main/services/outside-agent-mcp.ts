@@ -58,7 +58,7 @@ export function handleOutsideAgentMcpRequest(
     sendJson(res, 401, {
       error: bearer
         ? 'This agent token is not valid: it expired or was revoked.'
-        : 'Send an agent token as "Authorization: Bearer <token>". Make one on the remote control page under Settings › Agent access.',
+        : 'Send an agent token as "Authorization: Bearer <token>". Make one on the remote control page under Settings › Agents.',
     });
     return;
   }

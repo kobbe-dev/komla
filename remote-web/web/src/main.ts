@@ -48,7 +48,7 @@ import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
-import { AgentAccessPanel, type AgentAccessElements } from './agent-access';
+import { AgentAccessPanel, agentAccessElements, type AgentAccessElements } from './agent-access';
 import { floatToPcm16, startAudioCapture, type AudioCaptureHandle } from './audio-capture';
 import { agentIconSvg } from './agent-icons';
 import {
@@ -83,6 +83,7 @@ import { bindSelectPicker, colorDotMark, launchModeColor } from './select-picker
 import {
   currentPushEnvironment,
   isAppleTouchDevice,
+  pushBlockedReason,
   pushSupport,
   subscribeBrowser,
   toPushFrameSubscription,
@@ -283,6 +284,10 @@ interface RemoteUI {
   pushWhen: HTMLFieldSetElement;
   pushTest: HTMLButtonElement;
   pushHint: HTMLElement;
+  pushHow: HTMLButtonElement;
+  pushHowSteps: HTMLElement;
+  pushTestRow: HTMLElement;
+  settingsClose: HTMLButtonElement;
   agentAccess: AgentAccessElements;
   workspaceSearch: HTMLInputElement;
   workspaceSearchToggle: HTMLButtonElement;
@@ -429,26 +434,11 @@ function remoteUi(): RemoteUI {
     pushWhen: byId('push-when') as HTMLFieldSetElement,
     pushTest: byId('push-test') as HTMLButtonElement,
     pushHint: byId('push-hint'),
-    agentAccess: {
-      section: byId('agent-access'),
-      list: byId('agent-token-list'),
-      add: byId('agent-token-add') as HTMLButtonElement,
-      form: byId('agent-token-form') as HTMLFormElement,
-      label: byId('agent-token-label') as HTMLInputElement,
-      projects: byId('agent-token-projects'),
-      lifetime: byId('agent-token-lifetime') as HTMLSelectElement,
-      neverWarning: byId('agent-token-never-warning'),
-      where: byId('agent-token-where') as HTMLSelectElement,
-      approve: byId('agent-token-approve') as HTMLButtonElement,
-      cancel: byId('agent-token-cancel') as HTMLButtonElement,
-      created: byId('agent-token-created'),
-      token: byId('agent-token-value'),
-      copyToken: byId('agent-token-copy') as HTMLButtonElement,
-      mcpUrl: byId('agent-mcp-url'),
-      copyMcpUrl: byId('agent-mcp-url-copy') as HTMLButtonElement,
-      done: byId('agent-token-done') as HTMLButtonElement,
-      hint: byId('agent-token-hint'),
-    },
+    pushHow: byId('push-how') as HTMLButtonElement,
+    pushHowSteps: byId('push-how-steps'),
+    pushTestRow: byId('push-test-row'),
+    settingsClose: byId('settings-close') as HTMLButtonElement,
+    agentAccess: agentAccessElements(byId),
     workspaceSearch: byId('workspace-search') as HTMLInputElement,
     workspaceSearchToggle: byId('toggle-workspace-search') as HTMLButtonElement,
     workspaceSearchField: byId('workspace-search-field'),
@@ -962,6 +952,9 @@ class RemoteAppClient {
   private pushConfig: RemotePushConfig | null = null;
   private pushRequestId: string | null = null;
   private pushNote = '';
+  /** A test push was just delivered; the button says so for a moment. */
+  private pushTestSent = false;
+  private pushTestSentTimer = 0;
   private pushRefreshed = false;
   /** What the user just asked for, shown until the desktop confirms or refuses it. */
   private pushPending: { subscribed: boolean; notifyWhen: RemotePushNotifyWhen } | null = null;
@@ -998,7 +991,6 @@ class RemoteAppClient {
       projects: () => this.projects,
       origin: () => location.origin,
       copy: (text) => navigator.clipboard.writeText(text),
-      confirm: (message) => window.confirm(message),
     });
     this.term.loadAddon(this.fitAddon);
     this.term.loadAddon(this.serializeAddon);
@@ -1129,6 +1121,12 @@ class RemoteAppClient {
     this.els.pushToggle.addEventListener('change', () => {
       if (this.els.pushToggle.checked) void this.enablePush();
       else void this.disablePush();
+    });
+    this.els.settingsClose.addEventListener('click', () => this.els.settingsSheet.close());
+    this.els.pushHow.addEventListener('click', () => {
+      const open = this.els.pushHowSteps.hidden;
+      this.els.pushHowSteps.hidden = !open;
+      this.els.pushHow.setAttribute('aria-expanded', String(open));
     });
     this.els.pushWhen.addEventListener('change', () => void this.updatePushWhen());
     this.els.pushTest.addEventListener('click', () =>
@@ -1266,7 +1264,7 @@ class RemoteAppClient {
     resetPageReconnectAttempts();
     this.showWorkspaceList();
     this.renderEndpoint();
-    this.els.settingsDeviceLabel.textContent = label;
+    this.els.settingsDeviceLabel.textContent = `${label} · this device`;
     this.bootstrap();
     this.listOtherEndpoints();
     this.fitAfterLayout();
@@ -1785,6 +1783,7 @@ class RemoteAppClient {
       case 'app:push:tested':
         if (frame.requestId === this.pushRequestId) this.pushRequestId = null;
         this.pushNote = pushTestNote(frame.outcome);
+        if (frame.outcome === 'delivered') this.showPushTestSent();
         this.renderPushSettings();
         return;
       case 'app:error': {
@@ -2933,6 +2932,7 @@ class RemoteAppClient {
 
   private openSettings(): void {
     this.renderPushSettings();
+    this.agentAccess.reset();
     this.agentAccess.refresh();
     if (!this.els.settingsSheet.open) this.els.settingsSheet.showModal();
   }
@@ -2967,43 +2967,56 @@ class RemoteAppClient {
   }
 
   private renderPushSettings(): void {
-    const support = pushSupport(currentPushEnvironment());
+    const env = currentPushEnvironment();
+    const support = pushSupport(env);
     const config = this.pushConfig;
     const busy = this.pushRequestId !== null;
     const subscribed = this.pushPending?.subscribed ?? Boolean(config?.subscribed);
     const notifyWhen = this.pushPending?.notifyWhen ?? config?.notifyWhen ?? 'away';
     const permission = 'Notification' in window ? Notification.permission : 'default';
+    const blocked = pushBlockedReason({
+      support,
+      available: config ? config.available : null,
+      viaHost: Boolean(this.endpoint.host),
+      permission,
+      env,
+    });
     this.els.pushToggle.checked = subscribed;
     this.els.pushToggle.disabled =
       busy || support !== 'supported' || !config?.available || !config.vapidPublicKey;
+    // A switch that can't work isn't shown; the row says what to do instead. One that is on
+    // stays, so it can still be turned off.
+    this.els.pushToggle.hidden = Boolean(blocked) && !subscribed;
+    // Its label still forwards taps, so a hidden switch is a disabled one.
+    if (this.els.pushToggle.hidden) this.els.pushToggle.disabled = true;
+    this.els.pushHow.hidden = support !== 'needs-home-screen';
+    if (this.els.pushHow.hidden) this.els.pushHowSteps.hidden = true;
     for (const radio of this.els.pushWhen.querySelectorAll<HTMLInputElement>('input')) {
       radio.checked = radio.value === notifyWhen;
     }
     this.els.pushWhen.disabled = !subscribed || busy;
     this.els.pushWhen.hidden = !subscribed;
-    this.els.pushTest.hidden = !subscribed;
-    this.els.pushTest.disabled = busy;
-    this.els.pushStatus.textContent = busy
+    this.els.pushTestRow.hidden = !subscribed;
+    this.els.pushTest.disabled = busy || this.pushTestSent;
+    this.els.pushTest.textContent = this.pushTestSent ? 'Test sent ✓' : 'Send test';
+    this.els.pushTest.classList.toggle('sent', this.pushTestSent);
+    const status = busy
       ? 'Updating…'
-      : subscribed
-        ? 'On for this device'
-        : 'When an agent needs you, finishes or fails';
-    const hint =
-      support === 'needs-home-screen'
-        ? 'On iPhone and iPad, tap Share → Add to Home Screen, then open Komla from your Home Screen to turn on notifications.'
-        : support === 'unsupported'
-          ? "This browser can't receive notifications."
-          : support === 'insecure'
-            ? 'Notifications need the HTTPS address that Tailscale Serve gives this computer.'
-            : config && !config.available
-              ? this.endpoint.host
-                ? 'Notifications come from Komla on your computer. Turn them on while connected to it.'
-                : 'Notifications need access to the OS keychain on the computer running Komla.'
-              : permission === 'denied'
-                ? "Notifications are blocked. Allow them for this app in your phone's settings."
-                : this.pushNote;
-    this.els.pushHint.textContent = hint;
-    this.els.pushHint.hidden = !hint;
+      : (blocked ?? (subscribed ? '' : 'When agents need you or finish'));
+    this.els.pushStatus.textContent = status;
+    this.els.pushStatus.hidden = !status;
+    this.els.pushHint.textContent = this.pushNote;
+    this.els.pushHint.hidden = !this.pushNote;
+  }
+
+  /** The test button says it worked for a moment, then offers another test. */
+  private showPushTestSent(): void {
+    this.pushTestSent = true;
+    window.clearTimeout(this.pushTestSentTimer);
+    this.pushTestSentTimer = window.setTimeout(() => {
+      this.pushTestSent = false;
+      this.renderPushSettings();
+    }, 3000);
   }
 
   private async enablePush(): Promise<void> {
@@ -3033,7 +3046,7 @@ class RemoteAppClient {
       });
     } catch (err) {
       this.pushPending = null;
-      this.pushNote = `Couldn't turn on notifications: ${err instanceof Error ? err.message : String(err)}`;
+      this.pushNote = `Couldn't turn on: ${err instanceof Error ? err.message : String(err)}`;
       this.renderPushSettings();
     }
   }
@@ -3058,7 +3071,7 @@ class RemoteAppClient {
     const subscription = current ? toPushFrameSubscription(current.toJSON()) : null;
     if (!subscription) {
       this.pushPending = null;
-      this.pushNote = 'Turn notifications off and on again to finish setting them up.';
+      this.pushNote = 'Turn off and on again to finish.';
       this.renderPushSettings();
       return;
     }
@@ -4931,13 +4944,13 @@ function takeOpenTargetFromUrl(): OpenTarget | null {
 function pushTestNote(outcome: 'delivered' | 'gone' | 'failed' | 'not-subscribed'): string {
   switch (outcome) {
     case 'delivered':
-      return 'Test sent. It should arrive in a moment.';
+      return '';
     case 'gone':
-      return 'This browser dropped its subscription. Turn notifications on again.';
+      return 'Stopped on this device. Turn on again.';
     case 'not-subscribed':
-      return 'Notifications are off for this device.';
+      return 'Notifications are off.';
     default:
-      return "The push service didn't accept the test. Check this computer's internet connection.";
+      return "Push service refused it. Check your computer's internet.";
   }
 }
 

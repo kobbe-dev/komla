@@ -138,7 +138,7 @@ An Outside Agent, such as a chat bot on another machine on the tailnet, calls MC
 on the same server with an Agent Token (ADR 0013). It never speaks the Peer protocol and never
 reaches a terminal.
 
-- A signed-in device approves each token in the remote web app's Settings, under Agent access:
+- A signed-in device approves each token in the remote web app's Settings, under Agents:
   its name, its projects, where it may work and how long it works: 7, 30 or 90 days, or until
   revoked, which the form warns about. Where starts
   at SSH hosts only, and a create frame that leaves it out gets that too. The desktop sends it once, over

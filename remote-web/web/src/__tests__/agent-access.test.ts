@@ -5,7 +5,13 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AgentAccessPanel, agentTokenDetail, type AgentAccessDeps } from '../agent-access';
+import {
+  AgentAccessPanel,
+  agentAccessElements,
+  agentTokenBadge,
+  agentTokenDetail,
+  type AgentAccessDeps,
+} from '../agent-access';
 
 import type { RemoteAgentTokenSummary } from '@komla/remote-protocol';
 
@@ -42,33 +48,34 @@ function setup(projects = [{ id: 'web', name: 'Web', repositoryPath: '/r/web' }]
     projects: () => projects,
     origin: () => 'https://box.tail1.ts.net',
     copy: vi.fn(async () => {}),
-    confirm: vi.fn(() => true),
     now: () => NOW,
   };
-  const panel = new AgentAccessPanel(
-    {
-      section: byId('agent-access'),
-      list: byId('agent-token-list'),
-      add: byId('agent-token-add'),
-      form: byId('agent-token-form'),
-      label: byId('agent-token-label'),
-      projects: byId('agent-token-projects'),
-      lifetime: byId('agent-token-lifetime'),
-      neverWarning: byId('agent-token-never-warning'),
-      where: byId('agent-token-where'),
-      approve: byId('agent-token-approve'),
-      cancel: byId('agent-token-cancel'),
-      created: byId('agent-token-created'),
-      token: byId('agent-token-value'),
-      copyToken: byId('agent-token-copy'),
-      mcpUrl: byId('agent-mcp-url'),
-      copyMcpUrl: byId('agent-mcp-url-copy'),
-      done: byId('agent-token-done'),
-      hint: byId('agent-token-hint'),
-    },
-    deps
-  );
+  const panel = new AgentAccessPanel(agentAccessElements(byId), deps);
   return { panel, sent, deps };
+}
+
+function fillForm(label: string, projectId?: string) {
+  byId<HTMLInputElement>('agent-token-label').value = label;
+  if (projectId) {
+    byId('agent-token-projects').querySelector<HTMLInputElement>(
+      `input[value="${projectId}"]`
+    )!.checked = true;
+  }
+  byId('agent-token-form').dispatchEvent(new Event('input'));
+}
+
+function choose(name: string, value: string) {
+  document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!.checked =
+    true;
+  byId('agent-token-form').dispatchEvent(new Event('change'));
+}
+
+function submit() {
+  byId('agent-token-form').dispatchEvent(new Event('submit', { cancelable: true }));
+}
+
+function tokenRow(): HTMLButtonElement {
+  return byId('agent-token-list').querySelector<HTMLButtonElement>('.agent-token-row')!;
 }
 
 describe('Agent access', () => {
@@ -85,10 +92,11 @@ describe('Agent access', () => {
 
     panel.connected(true);
     expect(byId('agent-access').hidden).toBe(false);
+    expect(byId('agent-access-intro').hidden).toBe(false);
     expect(sent).toEqual([{ type: 'app:agent-tokens:list' }]);
   });
 
-  it('approves a token for the chosen projects and shows it once, with the address to call', () => {
+  it('creates a token in its own view, says what it allows, and shows it once with the address to call', async () => {
     const { panel, sent, deps } = setup([
       { id: 'web', name: 'Web', repositoryPath: '/r/web' },
       { id: 'api', name: 'API', repositoryPath: '/r/api' },
@@ -96,15 +104,17 @@ describe('Agent access', () => {
     panel.connected(true);
 
     byId<HTMLButtonElement>('agent-token-add').click();
+    expect(byId('settings-main').hidden).toBe(true);
+    expect(byId('agent-token-form').hidden).toBe(false);
     const approve = byId<HTMLButtonElement>('agent-token-approve');
     expect(approve.disabled).toBe(true);
-    byId<HTMLInputElement>('agent-token-label').value = 'Grok bot';
-    byId('agent-token-projects').querySelector<HTMLInputElement>('input[value="api"]')!.checked =
-      true;
-    byId('agent-token-form').dispatchEvent(new Event('input'));
+    fillForm('Grok bot', 'api');
     expect(approve.disabled).toBe(false);
-    byId<HTMLSelectElement>('agent-token-lifetime').value = '7';
-    byId('agent-token-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    choose('agent-token-lifetime', '7');
+    expect(byId('agent-token-summary').textContent).toBe(
+      'Grok bot can start workspaces in API, on SSH hosts, for 7 days.'
+    );
+    submit();
 
     expect(sent.at(-1)).toEqual({
       type: 'app:agent-token:create',
@@ -121,34 +131,73 @@ describe('Agent access', () => {
       token: TOKEN,
       summary: { ...summary, projectIds: ['api'] },
     });
+    expect(byId('agent-token-form').hidden).toBe(true);
     expect(byId('agent-token-created').hidden).toBe(false);
+    expect(byId('agent-token-created-title').textContent).toBe('Grok bot is ready');
     expect(byId('agent-token-value').textContent).toBe(TOKEN);
     expect(byId('agent-mcp-url').textContent).toBe('https://box.tail1.ts.net/remote/mcp');
-    expect(byId('agent-token-list').textContent).toContain('API · SSH hosts only · Expires in 30 days');
 
     byId<HTMLButtonElement>('agent-token-copy').click();
     expect(deps.copy).toHaveBeenCalledWith(TOKEN);
+    await Promise.resolve();
+    expect(byId('agent-token-copy').classList.contains('copied')).toBe(true);
+    expect(byId('agent-token-copy').getAttribute('aria-label')).toBe('Token copied');
 
     byId<HTMLButtonElement>('agent-token-done').click();
     expect(byId('agent-token-value').textContent).toBe('');
     expect(byId('agent-token-created').hidden).toBe(true);
+    expect(byId('settings-main').hidden).toBe(false);
+    expect(byId('agent-token-list').textContent).toContain('30 days left · unused');
+    expect(byId('agent-access-intro').hidden).toBe(true);
+  });
+
+  it('asks before letting go of a token that was never copied', () => {
+    const { panel } = setup();
+    panel.connected(true);
+    byId<HTMLButtonElement>('agent-token-add').click();
+    fillForm('Grok bot');
+    submit();
+    panel.handleFrame({
+      type: 'app:agent-token:created',
+      requestId: 'r2',
+      token: TOKEN,
+      summary,
+    });
+
+    const done = byId<HTMLButtonElement>('agent-token-done');
+    done.click();
+    expect(byId('agent-token-leave-warning').hidden).toBe(false);
+    expect(byId('agent-token-value').textContent).toBe(TOKEN);
+    expect(done.textContent).toBe('Leave anyway');
+
+    // Reopening Settings keeps the token up, since it was never copied.
+    panel.reset();
+    panel.render();
+    expect(byId('agent-token-created').hidden).toBe(false);
+
+    done.click();
+    expect(byId('agent-token-created').hidden).toBe(true);
+    expect(byId('agent-token-value').textContent).toBe('');
   });
 
   it('lets go of a request a reconnect left unanswered, and asks for the list again', () => {
     const { panel, sent } = setup();
     panel.connected(true);
-    panel.handleFrame({ type: 'app:agent-tokens', requestId: 'r1', tokens: [summary] });
-    byId('agent-token-list').querySelector<HTMLButtonElement>('button')!.click();
-    expect(byId('agent-token-list').querySelector<HTMLButtonElement>('button')!.disabled).toBe(
-      true
-    );
+    panel.handleFrame({
+      type: 'app:agent-tokens',
+      requestId: 'r1',
+      tokens: [summary],
+    });
+    tokenRow().click();
+    const revoke = byId<HTMLButtonElement>('agent-token-revoke');
+    revoke.click();
+    revoke.click();
+    expect(revoke.disabled).toBe(true);
 
     panel.connected(true);
 
     expect(sent.at(-1)).toEqual({ type: 'app:agent-tokens:list' });
-    expect(byId('agent-token-list').querySelector<HTMLButtonElement>('button')!.disabled).toBe(
-      false
-    );
+    expect(revoke.disabled).toBe(false);
   });
 
   it('asks for the list again when Settings opens, as another device may have changed it', () => {
@@ -160,19 +209,38 @@ describe('Agent access', () => {
     expect(sent).toEqual([{ type: 'app:agent-tokens:list' }, { type: 'app:agent-tokens:list' }]);
   });
 
+  it('opens Settings on its main view again, leaving a half-filled form behind', () => {
+    const { panel } = setup();
+    panel.connected(true);
+    byId<HTMLButtonElement>('agent-token-add').click();
+
+    panel.reset();
+    panel.refresh();
+
+    expect(byId('settings-main').hidden).toBe(false);
+    expect(byId('agent-token-form').hidden).toBe(true);
+  });
+
   it('lets this computer in only when the user picks it, and starts each new token at SSH only', () => {
     const { panel, sent } = setup();
     panel.connected(true);
     byId<HTMLButtonElement>('agent-token-add').click();
-    byId<HTMLInputElement>('agent-token-label').value = 'Laptop bot';
-    byId<HTMLSelectElement>('agent-token-where').value = 'anywhere';
-    byId('agent-token-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    fillForm('Laptop bot');
+    choose('agent-token-where', 'anywhere');
+    expect(byId('agent-token-summary').textContent).toContain('on SSH hosts and this computer');
+    submit();
 
-    expect(sent.at(-1)).toMatchObject({ type: 'app:agent-token:create', sshOnly: false });
+    expect(sent.at(-1)).toMatchObject({
+      type: 'app:agent-token:create',
+      sshOnly: false,
+    });
 
     byId<HTMLButtonElement>('agent-token-cancel').click();
+    expect(byId('settings-main').hidden).toBe(false);
     byId<HTMLButtonElement>('agent-token-add').click();
-    expect(byId<HTMLSelectElement>('agent-token-where').value).toBe('ssh');
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="agent-token-where"]:checked')!.value
+    ).toBe('ssh');
   });
 
   it('warns only while the token would never expire, and asks for one that works until revoked', () => {
@@ -182,60 +250,134 @@ describe('Agent access', () => {
     const warning = byId('agent-token-never-warning');
     expect(warning.hidden).toBe(true);
 
-    byId<HTMLInputElement>('agent-token-label').value = 'Grok bot';
-    byId<HTMLSelectElement>('agent-token-lifetime').value = 'never';
-    byId('agent-token-form').dispatchEvent(new Event('input'));
+    fillForm('Grok bot');
+    choose('agent-token-lifetime', 'never');
     expect(warning.hidden).toBe(false);
-    byId('agent-token-form').dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(sent.at(-1)).toMatchObject({ type: 'app:agent-token:create', lifetimeDays: null });
+    expect(byId('agent-token-summary').textContent).toContain('until you revoke it');
+    submit();
+    expect(sent.at(-1)).toMatchObject({
+      type: 'app:agent-token:create',
+      lifetimeDays: null,
+    });
 
     // The next token starts at 30 days again, without the warning.
     byId<HTMLButtonElement>('agent-token-cancel').click();
     byId<HTMLButtonElement>('agent-token-add').click();
-    expect(byId<HTMLSelectElement>('agent-token-lifetime').value).toBe('30');
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="agent-token-lifetime"]:checked')!.value
+    ).toBe('30');
     expect(warning.hidden).toBe(true);
-    expect(agentTokenDetail({ ...summary, expiresAt: null }, NOW)).toBe(
-      'SSH hosts only · Never expires · never used'
-    );
   });
 
-  it('revokes a token once confirmed', () => {
+  it('revokes a token from its details, on a second tap', () => {
     const { panel, sent } = setup();
     panel.connected(true);
-    panel.handleFrame({ type: 'app:agent-tokens', requestId: 'r1', tokens: [summary] });
+    panel.handleFrame({
+      type: 'app:agent-tokens',
+      requestId: 'r1',
+      tokens: [summary],
+    });
 
-    byId('agent-token-list').querySelector<HTMLButtonElement>('button')!.click();
+    tokenRow().click();
+    expect(byId('agent-token-detail').hidden).toBe(false);
+    expect(byId('agent-token-detail-title').textContent).toBe('Grok bot');
+    expect(byId('agent-token-detail-facts').textContent).toContain('Web');
+    const revoke = byId<HTMLButtonElement>('agent-token-revoke');
+    revoke.click();
+    expect(sent.at(-1)).toEqual({ type: 'app:agent-tokens:list' });
+    expect(revoke.textContent).toBe('Tap again to revoke');
+    revoke.click();
+    expect(sent.at(-1)).toEqual({
+      type: 'app:agent-token:revoke',
+      id: 'tok-1',
+    });
 
-    expect(sent.at(-1)).toEqual({ type: 'app:agent-token:revoke', id: 'tok-1' });
+    panel.handleFrame({
+      type: 'app:agent-tokens',
+      requestId: 'r2',
+      tokens: [],
+    });
+    expect(byId('agent-token-detail').hidden).toBe(true);
+    expect(byId('settings-main').hidden).toBe(false);
   });
 
-  it("shows the desktop's refusal of its own request, and leaves other errors alone", () => {
+  it('lets an unconfirmed revoke lapse after a few seconds', () => {
+    vi.useFakeTimers();
+    try {
+      const { panel, sent } = setup();
+      panel.connected(true);
+      panel.handleFrame({ type: 'app:agent-tokens', requestId: 'r1', tokens: [summary] });
+      tokenRow().click();
+      const revoke = byId<HTMLButtonElement>('agent-token-revoke');
+      revoke.click();
+      vi.advanceTimersByTime(5000);
+      expect(revoke.textContent).toBe('Revoke');
+      revoke.click();
+      expect(sent.at(-1)).toEqual({ type: 'app:agent-tokens:list' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps another token's details open when an earlier revoke is answered", () => {
+    const { panel } = setup();
+    const other = { ...summary, id: 'tok-2', label: 'Codex' };
+    panel.connected(true);
+    panel.handleFrame({ type: 'app:agent-tokens', requestId: 'r1', tokens: [summary, other] });
+    tokenRow().click();
+    byId<HTMLButtonElement>('agent-token-revoke').click();
+    byId<HTMLButtonElement>('agent-token-revoke').click();
+    byId<HTMLButtonElement>('agent-token-detail-back').click();
+    byId('agent-token-list').querySelectorAll<HTMLButtonElement>('.agent-token-row')[1]!.click();
+    expect(byId('agent-token-detail-title').textContent).toBe('Codex');
+
+    panel.handleFrame({ type: 'app:agent-tokens', requestId: 'r2', tokens: [other] });
+    expect(byId('agent-token-detail').hidden).toBe(false);
+    expect(byId('agent-token-detail-title').textContent).toBe('Codex');
+  });
+
+  it("shows the desktop's refusal of its own request in the open view, and leaves other errors alone", () => {
     const { panel } = setup();
     panel.connected(true);
+    byId<HTMLButtonElement>('agent-token-add').click();
+    fillForm('Grok bot');
+    submit();
 
     expect(
-      panel.handleFrame({ type: 'app:error', requestId: 'other', code: 'x', message: 'Nope' })
+      panel.handleFrame({
+        type: 'app:error',
+        requestId: 'other',
+        code: 'x',
+        message: 'Nope',
+      })
     ).toBe(false);
     expect(
       panel.handleFrame({
         type: 'app:error',
-        requestId: 'r1',
+        requestId: 'r2',
         code: 'agent-token-rejected',
         message: 'Komla keeps at most 32 agent tokens. Revoke one first.',
       })
     ).toBe(true);
-    expect(byId('agent-token-hint').textContent).toBe(
-      'Komla keeps at most 32 agent tokens. Revoke one first.'
-    );
+    const hint = byId('agent-token-hint');
+    expect(hint.textContent).toBe('Komla keeps at most 32 agent tokens. Revoke one first.');
+    expect(byId('agent-token-form').contains(hint)).toBe(true);
   });
 
-  it('says when a token expires and when it was last used', () => {
-    expect(agentTokenDetail({ ...summary, expiresAt: NOW + 1 }, NOW)).toBe(
-      'SSH hosts only · Expires in 1 day · never used'
-    );
-    expect(agentTokenDetail({ ...summary, expiresAt: NOW }, NOW)).toBe('SSH hosts only · Expired');
-    expect(agentTokenDetail({ ...summary, sshOnly: false, lastUsedAt: NOW }, NOW)).toMatch(
-      /^SSH hosts and this computer · Expires in 30 days · used /
-    );
+  it('asks for a project first when there is none', () => {
+    const { panel } = setup([]);
+    panel.connected(true);
+
+    expect(byId('agent-token-add').hidden).toBe(true);
+    expect(byId('agent-token-hint').textContent).toBe('Add a project in Komla first.');
+  });
+
+  it('flags tokens that never expire or already have, and says when one was last used', () => {
+    expect(agentTokenDetail({ ...summary, expiresAt: NOW + 1 }, NOW)).toBe('1 day left · unused');
+    expect(agentTokenBadge({ ...summary, expiresAt: NOW }, NOW)).toBe('Expired');
+    expect(agentTokenDetail({ ...summary, expiresAt: NOW }, NOW)).toBe('unused');
+    expect(agentTokenBadge({ ...summary, expiresAt: null }, NOW)).toBe('No expiry');
+    expect(agentTokenBadge(summary, NOW)).toBeNull();
+    expect(agentTokenDetail({ ...summary, lastUsedAt: NOW }, NOW)).toMatch(/^30 days left · used /);
   });
 });
