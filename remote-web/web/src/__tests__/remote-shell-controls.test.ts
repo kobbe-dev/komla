@@ -192,24 +192,38 @@ describe('workspace actions', () => {
   it('offers terminal and action creation from the workspace toolbar', () => {
     expect(remoteShellHtml).toContain('id="workspace-actions-trigger"');
     expect(remoteShellHtml).toContain('id="workspace-actions-menu"');
-    expect(remoteShellHtml).toContain('id="workspace-actions-root"');
-    expect(remoteShellHtml).toContain('id="workspace-actions-submenu"');
-    expect(remoteShellHtml).toContain('data-workspace-action="actions"');
-    expect(remoteShellHtml).toContain('data-workspace-action="back"');
-    expect(remoteShellHtml.indexOf('id="new-tab-agents"')).toBeLessThan(
+    expect(remoteShellHtml).toContain('id="new-tab-prompt"');
+    expect(remoteShellHtml).toContain('id="new-tab-agents"');
+    expect(remoteShellHtml).toContain('id="new-tab-mode"');
+    expect(remoteShellHtml).toContain('id="new-tab-start"');
+    expect(remoteShellHtml.indexOf('id="new-tab-start"')).toBeLessThan(
       remoteShellHtml.indexOf('data-workspace-action="shell"')
     );
-    expect(remoteShellHtml).toContain('data-workspace-action="agent"');
-    expect(remoteShellSource).toContain('button.dataset.workspaceAction = `agent:${preset.id}`');
-    expect(remoteShellSource).toContain('this.launchAgent(action.slice(6))');
-    expect(remoteShellHtml).toContain('id="terminal-launch-dialog"');
-    expect(remoteShellHtml).toContain('id="terminal-agent-preset"');
-    expect(remoteShellHtml).toContain('id="terminal-agent-launch-mode"');
+    expect(remoteShellHtml.indexOf('data-workspace-action="shell"')).toBeLessThan(
+      remoteShellHtml.indexOf('id="workspace-action-items"')
+    );
     expect(remoteShellSource).toContain("type: 'app:terminal:create'");
     expect(remoteShellSource).toContain("type: 'app:terminal:close'");
     expect(remoteShellSource).toContain('frame.actions ?? []');
-    expect(remoteShellSource).toContain("label: 'Saved prompts'");
-    expect(remoteShellSource).toContain("label: 'Terminal commands'");
+  });
+
+  it('keeps the New tab sheet to one level, with no second dialog or close row', () => {
+    expect(remoteShellHtml).not.toContain('id="workspace-actions-submenu"');
+    expect(remoteShellHtml).not.toContain('id="terminal-launch-dialog"');
+    expect(remoteShellHtml).not.toContain('data-workspace-action="close"');
+    // A quick command that needs input collects it in the same composer.
+    expect(remoteShellSource).toContain('this.setNewTabAction(action.id)');
+  });
+
+  it('keeps a New tab draft until a launch is sent, and its own remembered agent', () => {
+    // No reset on a dismissal, only after sendCreateTerminal reports it sent.
+    expect(remoteShellSource).not.toContain(
+      "workspaceActionsMenu.addEventListener('close', () => this.resetNewTabComposer())"
+    );
+    expect(remoteShellSource).toContain('if (!sent) return;');
+    // The create dialog's preferences can't overwrite the agent started from here.
+    expect(remoteShellSource).toContain('newTabPresetId: presetId');
+    expect(remoteShellSource).toContain('this.launchPreferences.newTabPresetId');
   });
 
   it('shows configured launch environments and sends an explicit override', () => {
@@ -243,9 +257,10 @@ describe('workspace actions', () => {
   });
 
   it('opens workspace and row actions as modal sheets', () => {
-    expect(remoteShellHtml).toMatch(/<dialog id="workspace-actions-menu" class="sheet"/);
+    expect(remoteShellHtml).toMatch(/<dialog\s+id="workspace-actions-menu"\s+class="sheet /);
     expect(remoteShellHtml).toMatch(/<dialog id="workspace-row-sheet" class="sheet"/);
-    expect(remoteShellSource).toContain('this.els.workspaceActionsMenu.showModal()');
+    expect(remoteShellSource).toContain('const menu = this.els.workspaceActionsMenu;');
+    expect(remoteShellSource).toContain('menu.showModal()');
     expect(remoteShellSource).toContain('this.els.workspaceRowSheet.showModal()');
   });
 

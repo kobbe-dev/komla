@@ -381,49 +381,58 @@
       </section>
     </main>
 
-    <dialog id="workspace-actions-menu" class="sheet" aria-labelledby="workspace-actions-title">
+    <dialog
+      id="workspace-actions-menu"
+      class="sheet new-tab-sheet"
+      aria-label="New tab"
+      tabindex="-1"
+    >
       <div class="sheet-body">
         <div class="sheet-grab" aria-hidden="true"></div>
-        <div id="workspace-actions-root">
-          <h2 id="workspace-actions-title" class="sheet-title">New tab</h2>
-          <div class="sheet-group" role="menu" aria-labelledby="workspace-actions-title">
-            <div id="new-tab-agents" class="sheet-group-items"></div>
-            <button type="button" data-workspace-action="shell" role="menuitem">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8" /></svg>
-              <span>Terminal</span>
-            </button>
+        <div class="new-tab-composer">
+          <div class="new-tab-field">
+            <span id="new-tab-command" class="new-tab-command" hidden>
+              <span id="new-tab-command-title"></span>
+              <button
+                id="new-tab-command-clear"
+                type="button"
+                aria-label="Clear quick command"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              </button>
+            </span>
+            <textarea
+              id="new-tab-prompt"
+              rows="3"
+              placeholder="What should it do?"
+              aria-label="Prompt"
+            ></textarea>
           </div>
-          <div class="sheet-group" role="menu" aria-label="More">
-            <button type="button" data-workspace-action="agent" role="menuitem">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM14.5 7.5l3 3" />
-              </svg>
-              <span>Agent with a prompt…</span>
-            </button>
-            <button
-              id="workspace-actions-open"
-              type="button"
-              data-workspace-action="actions"
-              role="menuitem"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M13 2 3 14h9l-1 8 10-12h-9Z" />
-              </svg>
-              <span>Quick Commands</span><span class="sheet-chevron" aria-hidden="true">›</span>
-            </button>
-          </div>
-          <div class="sheet-group" role="menu" aria-label="Current terminal">
-            <button type="button" data-workspace-action="close" role="menuitem" class="danger">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-              <span>Close current terminal</span>
-            </button>
+          <div id="new-tab-agents" class="new-tab-agents" role="group" aria-label="Agent"></div>
+          <div class="new-tab-go">
+            <div class="new-tab-mode" id="new-tab-mode-field">
+              <select id="new-tab-mode" aria-label="Mode"></select>
+            </div>
+            <button id="new-tab-start" type="button" class="sheet-primary">Start</button>
           </div>
         </div>
-        <div id="workspace-actions-submenu" role="menu" aria-label="Quick Commands" hidden>
-          <button type="button" data-workspace-action="back" role="menuitem" class="submenu-back">
-            <span aria-hidden="true">‹</span><span>Back</span>
+        <div class="sheet-group" role="menu" aria-label="Open">
+          <button type="button" data-workspace-action="shell" role="menuitem">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8" /></svg>
+            <span>Terminal</span>
           </button>
-          <div id="workspace-action-items" class="workspace-action-items"></div>
+          <div id="workspace-action-items" class="sheet-group-items"></div>
+          <button
+            id="workspace-actions-more"
+            type="button"
+            data-workspace-action="more"
+            role="menuitem"
+            class="sheet-more"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span></span>
+          </button>
         </div>
       </div>
     </dialog>
@@ -688,44 +697,6 @@
             <span id="create-workspace-label">Launch</span>
             <kbd id="create-workspace-shortcut" class="launch-shortcut" aria-hidden="true"></kbd>
           </button>
-        </footer>
-      </form>
-    </dialog>
-
-    <dialog
-      id="terminal-launch-dialog"
-      class="create-dialog terminal-launch-dialog"
-      aria-labelledby="terminal-launch-title"
-    >
-      <form method="dialog" class="create-dialog-body">
-        <div class="sheet-grab" aria-hidden="true"></div>
-        <header>
-          <div>
-            <h2 id="terminal-launch-title">New agent</h2>
-            <p id="terminal-launch-description">Launch another agent in this workspace.</p>
-          </div>
-          <button id="cancel-terminal-launch" type="button" class="sheet-close" aria-label="Close">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-          </button>
-        </header>
-        <div class="picker-group" id="terminal-agent-pickers">
-          <div class="picker-field" id="terminal-agent-preset-field">
-            <select id="terminal-agent-preset" aria-label="Agent"></select>
-          </div>
-          <div class="picker-field" id="terminal-agent-launch-mode-field">
-            <select id="terminal-agent-launch-mode" aria-label="Mode"></select>
-          </div>
-        </div>
-        <div class="prompt-field" id="terminal-launch-input-field">
-          <textarea
-            id="terminal-launch-input"
-            rows="4"
-            aria-labelledby="terminal-launch-input-label"
-          ></textarea>
-          <span id="terminal-launch-input-label" class="visually-hidden">Prompt</span>
-        </div>
-        <footer>
-          <button id="create-terminal" type="button" class="sheet-primary">Launch agent</button>
         </footer>
       </form>
     </dialog>

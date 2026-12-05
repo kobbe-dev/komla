@@ -2027,18 +2027,6 @@ i.workspace-mark {
   display: none;
 }
 
-.sheet-row-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sheet-row-text small {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 svg.agent-icon {
   fill: currentColor;
   stroke: none;
@@ -2054,41 +2042,188 @@ svg.agent-icon.generic {
   stroke: currentColor;
 }
 
-.sheet-chevron {
-  margin-left: auto;
-  color: var(--quiet);
-  font-size: 20px;
+.sheet [role='menu'] button.sheet-more {
+  color: var(--muted);
+  font-size: 14px;
 }
 
-.sheet-separator {
-  height: 1px;
-  margin: 4px 12px;
-  background: var(--line-soft);
-}
+/* ── New tab: prompt, agent chips and Start, then Terminal and quick commands ── */
 
-.sheet .submenu-back {
-  color: var(--muted) !important;
-  font-size: 14px !important;
-}
-
-.workspace-action-items {
+.new-tab-composer {
+  margin-bottom: 10px;
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
 
-.workspace-action-group + .workspace-action-group {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line-soft);
+.new-tab-field {
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--raised);
+  border: 1px solid transparent;
+  border-radius: 12px;
 }
 
-.workspace-action-group-label {
-  padding: 8px 14px 4px;
-  color: var(--quiet);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.new-tab-field:focus-within {
+  border-color: var(--brand);
+}
+
+.new-tab-field textarea {
+  width: 100%;
+  min-height: 66px;
+  padding: 0;
+  display: block;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+  resize: none;
+}
+
+.new-tab-command {
+  max-width: 100%;
+  padding: 2px 2px 2px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand-hover);
+  background: var(--brand-subtle);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.new-tab-command > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-tab-command button,
+.new-tab-command button:hover:not(:disabled) {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 5px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  background: transparent;
+}
+
+.new-tab-command svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+
+.new-tab-agents {
+  margin: 0 -12px;
+  padding: 0 12px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.new-tab-agents::-webkit-scrollbar {
+  display: none;
+}
+
+.new-tab-agent {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.new-tab-agent:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+
+.new-tab-agent[aria-pressed='true'],
+.new-tab-agent[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--brand-subtle);
+  border-color: var(--brand);
+}
+
+.new-tab-agent svg.agent-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.new-tab-agent svg.agent-icon:not([style]) {
+  color: var(--text);
+}
+
+.new-tab-agent.loading i {
+  height: 12px;
+  display: block;
+  background: var(--raised-hover);
+  border-radius: 6px;
+}
+
+.new-tab-go {
+  display: flex;
+  gap: 8px;
+}
+
+.new-tab-go .sheet-primary {
+  min-width: 0;
+  flex: 1;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-tab-mode {
+  flex: none;
+  max-width: 45%;
+}
+
+.new-tab-mode.suppressed {
+  display: none;
+}
+
+.new-tab-mode .picker-chip {
+  height: 48px;
+  padding: 0 12px 0 14px;
+  border-radius: 12px;
+}
+
+/* With a pointer, the sheet is a popover under the + or ⋯ that opened it. */
+@media (min-width: 761px) {
+  .new-tab-sheet.anchored {
+    position: fixed;
+    inset: var(--anchor-top) auto auto var(--anchor-left);
+    width: min(400px, calc(100vw - 24px));
+    max-height: calc(100dvh - var(--anchor-top) - 12px);
+    margin: 0;
+    overflow-y: auto;
+  }
+
+  .new-tab-sheet.anchored::backdrop {
+    background: rgb(0 0 0 / 0.2);
+  }
+}
+
+.new-tab-sheet:focus {
+  outline: none;
 }
 
 .picker-sheet [role='menu'] {
@@ -3708,7 +3843,8 @@ svg.agent-icon.generic {
 
   input,
   select,
-  textarea {
+  textarea,
+  .new-tab-field textarea {
     font-size: 16px;
   }
 }

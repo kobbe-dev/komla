@@ -321,29 +321,21 @@ interface RemoteUI {
   backToWorkspacesHeader: HTMLButtonElement;
   workspaceActionsTrigger: HTMLButtonElement;
   workspaceActionsMenu: HTMLDialogElement;
-  workspaceActionsTitle: HTMLElement;
-  workspaceActionsRoot: HTMLElement;
-  workspaceActionsSubmenu: HTMLElement;
-  workspaceActionsOpen: HTMLButtonElement;
+  newTabPrompt: HTMLTextAreaElement;
+  newTabCommand: HTMLElement;
+  newTabCommandTitle: HTMLElement;
+  newTabCommandClear: HTMLButtonElement;
   newTabAgents: HTMLElement;
+  newTabModeField: HTMLElement;
+  newTabMode: HTMLSelectElement;
+  newTabStart: HTMLButtonElement;
+  workspaceActionsMore: HTMLButtonElement;
   pickerSheet: HTMLDialogElement;
   workspaceActionItems: HTMLElement;
   workspaceRowSheet: HTMLDialogElement;
   workspaceRowTitle: HTMLElement;
   workspaceRowDetails: HTMLElement;
   workspaceRowActions: HTMLElement;
-  terminalLaunchDialog: HTMLDialogElement;
-  cancelTerminalLaunch: HTMLButtonElement;
-  terminalLaunchTitle: HTMLElement;
-  terminalLaunchDescription: HTMLElement;
-  terminalAgentPresetField: HTMLElement;
-  terminalAgentPreset: HTMLSelectElement;
-  terminalAgentLaunchModeField: HTMLElement;
-  terminalAgentLaunchMode: HTMLSelectElement;
-  terminalLaunchInputField: HTMLElement;
-  terminalLaunchInputLabel: HTMLElement;
-  terminalLaunchInput: HTMLTextAreaElement;
-  createTerminal: HTMLButtonElement;
   terminalPanel: HTMLElement;
   terminalToolbar: HTMLElement;
   terminalWorkspaceName: HTMLElement;
@@ -384,6 +376,8 @@ interface LaunchPreferences {
   presetId?: string;
   launchModeId?: string | null;
   environment?: string;
+  /** The agent last started from the New tab sheet, kept apart from the create dialog's. */
+  newTabPresetId?: string;
 }
 
 interface StoredResumeGrant {
@@ -471,29 +465,21 @@ function remoteUi(): RemoteUI {
     backToWorkspacesHeader: byId('back-to-workspaces-header') as HTMLButtonElement,
     workspaceActionsTrigger: byId('workspace-actions-trigger') as HTMLButtonElement,
     workspaceActionsMenu: byId('workspace-actions-menu') as HTMLDialogElement,
-    workspaceActionsTitle: byId('workspace-actions-title'),
-    workspaceActionsRoot: byId('workspace-actions-root'),
-    workspaceActionsSubmenu: byId('workspace-actions-submenu'),
-    workspaceActionsOpen: byId('workspace-actions-open') as HTMLButtonElement,
+    newTabPrompt: byId('new-tab-prompt') as HTMLTextAreaElement,
+    newTabCommand: byId('new-tab-command'),
+    newTabCommandTitle: byId('new-tab-command-title'),
+    newTabCommandClear: byId('new-tab-command-clear') as HTMLButtonElement,
     newTabAgents: byId('new-tab-agents'),
+    newTabModeField: byId('new-tab-mode-field'),
+    newTabMode: byId('new-tab-mode') as HTMLSelectElement,
+    newTabStart: byId('new-tab-start') as HTMLButtonElement,
+    workspaceActionsMore: byId('workspace-actions-more') as HTMLButtonElement,
     pickerSheet: byId('picker-sheet') as HTMLDialogElement,
     workspaceActionItems: byId('workspace-action-items'),
     workspaceRowSheet: byId('workspace-row-sheet') as HTMLDialogElement,
     workspaceRowTitle: byId('workspace-row-title'),
     workspaceRowDetails: byId('workspace-row-details'),
     workspaceRowActions: byId('workspace-row-actions'),
-    terminalLaunchDialog: byId('terminal-launch-dialog') as HTMLDialogElement,
-    cancelTerminalLaunch: byId('cancel-terminal-launch') as HTMLButtonElement,
-    terminalLaunchTitle: byId('terminal-launch-title'),
-    terminalLaunchDescription: byId('terminal-launch-description'),
-    terminalAgentPresetField: byId('terminal-agent-preset-field'),
-    terminalAgentPreset: byId('terminal-agent-preset') as HTMLSelectElement,
-    terminalAgentLaunchModeField: byId('terminal-agent-launch-mode-field'),
-    terminalAgentLaunchMode: byId('terminal-agent-launch-mode') as HTMLSelectElement,
-    terminalLaunchInputField: byId('terminal-launch-input-field'),
-    terminalLaunchInputLabel: byId('terminal-launch-input-label'),
-    terminalLaunchInput: byId('terminal-launch-input') as HTMLTextAreaElement,
-    createTerminal: byId('create-terminal') as HTMLButtonElement,
     terminalPanel: byId('terminal-panel'),
     terminalToolbar: byId('terminal-toolbar'),
     terminalWorkspaceName: byId('terminal-workspace-name'),
@@ -871,7 +857,12 @@ class RemoteAppClient {
   private stoppedTerminalId: string | null = null;
   private pendingCreateRequestId: string | null = null;
   private pendingCreateWorkspace: RemoteWorkspaceSummary | null = null;
-  private pendingTerminalActionId: string | null = null;
+  /** The quick command whose input the New tab composer is collecting, if any. */
+  private newTabActionId: string | null = null;
+  private newTabPresetId: string | null = null;
+  private newTabActionsExpanded = false;
+  private newTabModesPresetId: string | null = null;
+  private newTabDraftWorkspaceId: string | null = null;
   private readonly pendingWorkspaceMessages = new Map<string, string>();
   private readonly pendingRequestWorkspaces = new Map<string, string>();
   private readonly pendingRequestTimers = new Map<string, number>();
@@ -962,6 +953,7 @@ class RemoteAppClient {
   private preferredHostChecked = false;
   private readonly collapsedSections = readCollapsedSections();
   private readonly mobileWorkspaceQuery = window.matchMedia(PHONE_LAYOUT_QUERY);
+  private readonly touchInputQuery = window.matchMedia('(hover: none) and (pointer: coarse)');
 
   private peer: Peer;
   private ws: WebSocket;
@@ -1072,7 +1064,7 @@ class RemoteAppClient {
     this.els.createWorkspace.addEventListener('click', () => this.createWorkspace());
     this.els.backToWorkspacesHeader.addEventListener('click', () => this.showWorkspaceList());
     this.els.workspaceActionsTrigger.addEventListener('click', () =>
-      this.openWorkspaceActionsMenu()
+      this.openWorkspaceActionsMenu(this.els.workspaceActionsTrigger)
     );
     this.els.workspaceActionsMenu.addEventListener('click', (event) => {
       if (event.target === this.els.workspaceActionsMenu) {
@@ -1080,24 +1072,48 @@ class RemoteAppClient {
         return;
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
-      const action = button?.dataset.workspaceAction;
-      if (!action) return;
-      if (action === 'actions') {
-        this.showWorkspaceActionsSubmenu();
+      if (button?.dataset.presetId) {
+        this.selectNewTabPreset(button.dataset.presetId);
         return;
       }
-      if (action === 'back') {
-        this.showWorkspaceActionsRoot();
+      const action = button?.dataset.workspaceAction;
+      if (!action) return;
+      if (action === 'more') {
+        this.newTabActionsExpanded = true;
+        this.renderWorkspaceActions();
+        // The more row is gone; keep focus on the first command it revealed.
+        this.els.workspaceActionItems.querySelectorAll<HTMLElement>('button')[4]?.focus();
+        return;
+      }
+      if (action.startsWith('configured:')) {
+        this.launchConfiguredAction(action.slice(11));
         return;
       }
       this.closeWorkspaceActionsMenu();
       if (action === 'shell') this.createShellTerminal();
-      if (action === 'agent') this.openTerminalLaunchDialog();
-      if (action === 'close') this.closeCurrentTerminal();
-      if (action.startsWith('agent:')) this.launchAgent(action.slice(6));
-      if (action.startsWith('configured:')) this.launchConfiguredAction(action.slice(11));
     });
-    this.els.workspaceActionsMenu.addEventListener('close', () => this.showWorkspaceActionsRoot());
+    this.els.newTabStart.addEventListener('click', () => this.startFromNewTab());
+    // The popover is placed under its trigger once; a resize would leave it behind.
+    window.addEventListener('resize', () => {
+      const menu = this.els.workspaceActionsMenu;
+      if (menu.open && menu.classList.contains('anchored') && !this.touchInputQuery.matches) {
+        menu.close();
+      }
+    });
+    this.els.newTabCommandClear.addEventListener('click', () => {
+      this.setNewTabAction(null);
+      this.els.newTabPrompt.focus();
+    });
+    this.els.newTabMode.addEventListener('change', () => this.renderNewTabStart());
+    this.els.newTabPrompt.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      // On a touch screen Return adds a line and Start launches; with a keyboard Return launches.
+      const submit =
+        event.metaKey || event.ctrlKey || (!event.shiftKey && !this.touchInputQuery.matches);
+      if (!submit) return;
+      event.preventDefault();
+      this.startFromNewTab();
+    });
     this.els.workspaceRowSheet.addEventListener('click', (event) => {
       if (event.target === this.els.workspaceRowSheet) this.els.workspaceRowSheet.close();
     });
@@ -1150,18 +1166,11 @@ class RemoteAppClient {
       this.pendingOpen = target;
       this.openPendingTarget();
     });
-    this.els.cancelTerminalLaunch.addEventListener('click', () =>
-      this.els.terminalLaunchDialog.close()
-    );
-    this.els.terminalAgentPreset.addEventListener('change', () =>
-      this.renderTerminalAgentLaunchModes()
-    );
-    this.els.createTerminal.addEventListener('click', () => this.createTerminalFromDialog());
     this.els.terminalTabs.addEventListener('click', (event) => {
       const tab = (event.target as Element).closest<HTMLButtonElement>('button');
       if (!tab) return;
       if (tab.dataset.tabAction === 'new') {
-        this.openWorkspaceActionsMenu();
+        this.openWorkspaceActionsMenu(tab);
         return;
       }
       if (tab.dataset.tabAction === 'close') {
@@ -1614,6 +1623,8 @@ class RemoteAppClient {
         this.renderLaunchOptions();
         this.renderWorkspaceActions();
         this.renderNewTabAgents();
+        // A refresh can take away the quick command the composer is filling in.
+        if (this.newTabActionId) this.setNewTabAction(this.newTabActionId);
         this.agentAccess.render();
         this.updateWorkspaceVoiceUi();
         return;
@@ -2089,205 +2100,238 @@ class RemoteAppClient {
     );
   }
 
-  private openWorkspaceActionsMenu(): void {
-    if (!this.selectedWorkspaceId || this.els.workspaceActionsMenu.open) return;
+  /** Opens the New tab sheet: a bottom sheet on a phone, a popover under `anchor` on a wide screen. */
+  private openWorkspaceActionsMenu(anchor?: HTMLElement): void {
+    const menu = this.els.workspaceActionsMenu;
+    if (!this.selectedWorkspaceId || menu.open) return;
     if (this.presets.length === 0) this.getLaunchOptions();
+    this.newTabActionsExpanded = false;
+    // A draft outlives a dismissal, but belongs to the workspace it was written in.
+    if (this.newTabDraftWorkspaceId !== this.selectedWorkspaceId) this.resetNewTabComposer();
+    this.newTabDraftWorkspaceId = this.selectedWorkspaceId;
+    this.renderWorkspaceActions();
     this.renderNewTabAgents();
-    this.showWorkspaceActionsRoot();
-    this.els.workspaceActionsMenu.showModal();
+    this.setNewTabAction(this.newTabActionId);
+    const rect = anchor?.getBoundingClientRect();
+    menu.classList.toggle('anchored', Boolean(rect));
+    if (rect) {
+      const width = Math.min(400, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+      menu.style.setProperty('--anchor-top', `${Math.round(rect.bottom + 6)}px`);
+      menu.style.setProperty('--anchor-left', `${Math.round(left)}px`);
+    }
+    // A touch screen keeps its keyboard down until the field is tapped, so the field can't take
+    // the dialog's first focus there; a keyboard can type at once.
+    const phone = this.touchInputQuery.matches;
+    this.els.newTabPrompt.disabled = phone;
+    try {
+      menu.showModal();
+    } finally {
+      this.els.newTabPrompt.disabled = false;
+    }
+    this.els.newTabAgents
+      .querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (phone) menu.focus();
+    else this.els.newTabPrompt.focus();
   }
 
   private closeWorkspaceActionsMenu(): void {
     if (this.els.workspaceActionsMenu.open) this.els.workspaceActionsMenu.close();
-    this.showWorkspaceActionsRoot();
   }
 
-  private showWorkspaceActionsRoot(): void {
-    this.els.workspaceActionsRoot.hidden = false;
-    this.els.workspaceActionsSubmenu.hidden = true;
+  private resetNewTabComposer(): void {
+    this.els.newTabPrompt.value = '';
+    this.newTabModesPresetId = null;
+    this.setNewTabAction(null);
   }
 
-  private showWorkspaceActionsSubmenu(): void {
-    if (this.els.workspaceActionsOpen.disabled) return;
-    this.els.workspaceActionsRoot.hidden = true;
-    this.els.workspaceActionsSubmenu.hidden = false;
-    this.els.workspaceActionsSubmenu.querySelector<HTMLButtonElement>('button')?.focus();
-  }
-
-  private renderWorkspaceActions(): void {
+  private workspaceQuickActions(): RemoteActionSummary[] {
     const workspace = this.selectedWorkspaceId
       ? this.workspaces.find((candidate) => candidate.id === this.selectedWorkspaceId)
       : undefined;
-    const actions = workspace
-      ? this.actions.filter(
-          (action) =>
-            !action.projectIds?.length ||
-            (workspace.projectId !== null &&
-              workspace.projectId !== undefined &&
-              action.projectIds.includes(workspace.projectId))
-        )
-      : [];
-    const renderActionGroup = (label: string, groupedActions: RemoteActionSummary[]) => {
-      const group = document.createElement('div');
-      group.className = 'workspace-action-group';
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', label);
-      const heading = document.createElement('div');
-      heading.className = 'workspace-action-group-label';
-      heading.textContent = label;
-      const buttons = groupedActions.map((action) => {
+    if (!workspace) return [];
+    const actions = this.actions.filter(
+      (action) =>
+        !action.projectIds?.length ||
+        (workspace.projectId !== null &&
+          workspace.projectId !== undefined &&
+          action.projectIds.includes(workspace.projectId))
+    );
+    // Saved prompts first, then terminal commands; each row's icon tells them apart.
+    return [
+      ...actions.filter((action) => action.type === 'prompt'),
+      ...actions.filter((action) => action.type !== 'prompt'),
+    ];
+  }
+
+  /** Quick commands sit inline under Terminal; past five, the rest fold behind "N more". */
+  private renderWorkspaceActions(): void {
+    const actions = this.workspaceQuickActions();
+    const folded = !this.newTabActionsExpanded && actions.length > 5;
+    const shown = folded ? actions.slice(0, 4) : actions;
+    this.els.workspaceActionItems.replaceChildren(
+      ...shown.map((action) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.setAttribute('role', 'menuitem');
         button.dataset.workspaceAction = `configured:${action.id}`;
-        button.textContent = action.title;
+        button.innerHTML = `${action.type === 'prompt' ? SAVED_PROMPT_ICON : TERMINAL_COMMAND_ICON}<span></span>`;
+        button.querySelector('span')!.textContent = action.title;
         return button;
-      });
-      group.append(heading, ...buttons);
-      return group;
-    };
-    const groups = [
-      { label: 'Saved prompts', actions: actions.filter((action) => action.type === 'prompt') },
-      { label: 'Terminal commands', actions: actions.filter((action) => action.type === 'command') },
-    ].filter((group) => group.actions.length > 0);
-    this.els.workspaceActionItems.replaceChildren(
-      ...groups.map((group) => renderActionGroup(group.label, group.actions))
+      })
     );
-    this.els.workspaceActionsOpen.disabled = actions.length === 0;
-    this.els.workspaceActionsOpen.title = actions.length ? '' : 'No quick commands configured';
+    this.els.workspaceActionsMore.hidden = !folded;
+    this.els.workspaceActionsMore.querySelector('span')!.textContent =
+      `${actions.length - shown.length} more`;
   }
 
   private createShellTerminal(): void {
     this.sendCreateTerminal({ kind: 'shell' });
   }
 
-  /** One row per agent preset in the New tab sheet; a tap launches it in its preferred mode. */
+  /** One chip per agent preset; the last agent started from here is chosen. */
   private renderNewTabAgents(): void {
-    if (this.presets.length === 0) {
-      const loading = document.createElement('button');
-      loading.type = 'button';
-      loading.disabled = true;
-      loading.setAttribute('role', 'menuitem');
-      loading.innerHTML = `${agentIconSvg('')}<span>Loading agents…</span>`;
-      this.els.newTabAgents.replaceChildren(loading);
-      return;
-    }
-    this.els.newTabAgents.replaceChildren(
-      ...this.presets.map((preset) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.setAttribute('role', 'menuitem');
-        button.dataset.workspaceAction = `agent:${preset.id}`;
-        const modeId = this.resolvePreferredLaunchModeId(preset);
-        const mode = preset.launchModes.find((candidate) => candidate.id === modeId);
-        button.innerHTML = `${agentIconSvg(preset.name)}<span class="sheet-row-text"><span></span>${
-          mode ? '<small></small>' : ''
-        }</span>`;
-        button.querySelector('.sheet-row-text > span')!.textContent = preset.name;
-        if (mode) button.querySelector('small')!.textContent = mode.name;
-        return button;
-      })
-    );
-  }
-
-  private launchAgent(presetId: string): void {
-    const preset = this.presets.find((candidate) => candidate.id === presetId);
-    if (!preset) return;
-    this.sendCreateTerminal({
-      kind: 'agent',
-      presetId,
-      launchModeId: this.resolvePreferredLaunchModeId(preset) ?? undefined,
-    });
-  }
-
-  private openTerminalLaunchDialog(actionId?: string): void {
-    this.pendingTerminalActionId = actionId ?? null;
-    const action = actionId
-      ? this.actions.find((candidate) => candidate.id === actionId)
-      : undefined;
-    const isAction = Boolean(action);
-    this.els.terminalLaunchTitle.textContent = action?.title ?? 'New agent';
-    this.els.terminalLaunchDescription.textContent = action
-      ? 'Run this quick command in a new terminal.'
-      : 'Launch another agent in this workspace.';
-    this.els.terminalAgentPresetField.hidden = isAction;
-    this.els.terminalAgentLaunchModeField.hidden = isAction;
-    this.els.terminalLaunchInputField.hidden = Boolean(action && !action.requiresInput);
-    this.els.terminalLaunchInputLabel.textContent = action ? 'Quick command input' : 'Prompt (optional)';
-    this.els.terminalLaunchInput.placeholder = action
-      ? 'Add the details this quick command needs'
-      : 'Describe what the agent should do';
-    this.els.terminalLaunchInput.value = '';
-    this.els.createTerminal.textContent = action ? 'Run quick command' : 'Launch agent';
-    if (!action) {
-      const selectedPresetId =
-        this.validPresetId(this.launchPreferences.presetId) ?? this.presets[0]?.id ?? '';
-      this.els.terminalAgentPreset.replaceChildren(
-        ...this.presets.map((preset) => option(preset.id, preset.name, selectedPresetId))
+    const loading = this.presets.length === 0;
+    if (loading) {
+      this.els.newTabAgents.replaceChildren(
+        ...[88, 64, 72].map((width) => {
+          const chip = document.createElement('span');
+          chip.className = 'new-tab-agent loading';
+          chip.innerHTML = `<i style="width:${width}px"></i>`;
+          return chip;
+        })
       );
-      this.renderTerminalAgentLaunchModes();
+      this.els.newTabAgents.setAttribute('aria-busy', 'true');
+    } else {
+      const selectedId =
+        this.validPresetId(this.newTabPresetId) ??
+        this.validPresetId(this.launchPreferences.newTabPresetId) ??
+        this.validPresetId(this.launchPreferences.presetId) ??
+        this.presets[0]!.id;
+      this.newTabPresetId = selectedId;
+      this.els.newTabAgents.removeAttribute('aria-busy');
+      this.els.newTabAgents.replaceChildren(
+        ...this.presets.map((preset) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'new-tab-agent';
+          chip.setAttribute('aria-pressed', String(preset.id === selectedId));
+          chip.dataset.presetId = preset.id;
+          chip.innerHTML = `${agentIconSvg(preset.name)}<span></span>`;
+          chip.querySelector('span')!.textContent = preset.name;
+          return chip;
+        })
+      );
     }
-    this.els.terminalLaunchDialog.showModal();
-    if (action?.requiresInput) this.els.terminalLaunchInput.focus();
+    this.renderNewTabModes();
   }
 
-  private renderTerminalAgentLaunchModes(): void {
-    const preset = this.presets.find(
-      (candidate) => candidate.id === this.els.terminalAgentPreset.value
-    );
-    const selectedModeId = this.resolvePreferredLaunchModeId(preset) ?? '';
-    this.els.terminalAgentLaunchMode.replaceChildren(
+  private selectNewTabPreset(presetId: string): void {
+    if (!this.validPresetId(presetId)) return;
+    this.newTabPresetId = presetId;
+    for (const chip of this.els.newTabAgents.querySelectorAll<HTMLElement>('[data-preset-id]')) {
+      chip.setAttribute('aria-pressed', String(chip.dataset.presetId === presetId));
+    }
+    this.renderNewTabModes();
+  }
+
+  private renderNewTabModes(): void {
+    const preset = this.presets.find((candidate) => candidate.id === this.newTabPresetId);
+    // The mode the user picked is part of the draft: a refresh or reopening keeps it, and
+    // only another agent or a sent launch goes back to the preferred mode.
+    const current = this.els.newTabMode.value;
+    const keep =
+      this.newTabModesPresetId !== null &&
+      this.newTabModesPresetId === preset?.id &&
+      (current === '' || Boolean(preset?.launchModes.some((mode) => mode.id === current)));
+    this.newTabModesPresetId = preset?.id ?? null;
+    const selectedModeId = keep ? current : (this.resolvePreferredLaunchModeId(preset) ?? '');
+    this.els.newTabMode.replaceChildren(
       option('', 'Default', selectedModeId),
       ...(preset?.launchModes.map((mode, index) =>
         option(mode.id, mode.name, selectedModeId, launchModeColor(mode.color, index))
       ) ?? [])
     );
+    this.renderNewTabStart();
+  }
+
+  /** Switches the composer between starting an agent and filling in a quick command's input. */
+  private setNewTabAction(actionId: string | null): void {
+    const action = actionId ? this.actions.find((candidate) => candidate.id === actionId) : undefined;
+    this.newTabActionId = action?.id ?? null;
+    this.els.newTabCommand.hidden = !action;
+    this.els.newTabCommandTitle.textContent = action?.title ?? '';
+    this.els.newTabAgents.hidden = Boolean(action);
+    this.els.newTabModeField.classList.toggle('suppressed', Boolean(action));
+    this.els.newTabPrompt.placeholder = action ? 'Add details' : 'What should it do?';
+    this.els.newTabPrompt.setAttribute('aria-label', action ? `${action.title} input` : 'Prompt');
+    this.renderNewTabStart();
+  }
+
+  private renderNewTabStart(): void {
+    const action = this.newTabActionId
+      ? this.actions.find((candidate) => candidate.id === this.newTabActionId)
+      : undefined;
+    const preset = this.presets.find((candidate) => candidate.id === this.newTabPresetId);
+    this.els.newTabStart.textContent = action
+      ? `Run ${action.title}`
+      : preset
+        ? `Start ${preset.name}`
+        : 'Start';
+    this.els.newTabStart.disabled = !action && !preset;
+  }
+
+  private startFromNewTab(): void {
+    const text = this.els.newTabPrompt.value.trim() || undefined;
+    if (this.newTabActionId) {
+      const sent = this.sendCreateTerminal({
+        kind: 'action',
+        actionId: this.newTabActionId,
+        userInput: text,
+      });
+      if (!sent) return;
+    } else {
+      const presetId = this.validPresetId(this.newTabPresetId);
+      if (!presetId) return;
+      const sent = this.sendCreateTerminal({
+        kind: 'agent',
+        presetId,
+        launchModeId: this.els.newTabMode.value || undefined,
+        prompt: text,
+      });
+      if (!sent) return;
+      this.launchPreferences = { ...this.launchPreferences, newTabPresetId: presetId };
+      writeLaunchPreferences(this.launchPreferences);
+    }
+    this.closeWorkspaceActionsMenu();
+    this.resetNewTabComposer();
   }
 
   private launchConfiguredAction(actionId: string): void {
     const action = this.actions.find((candidate) => candidate.id === actionId);
     if (!action) return;
     if (action.requiresInput) {
-      this.openTerminalLaunchDialog(action.id);
+      this.setNewTabAction(action.id);
+      this.els.newTabPrompt.focus();
       return;
     }
-    this.sendCreateTerminal({ kind: 'action', actionId: action.id });
-  }
-
-  private createTerminalFromDialog(): void {
-    if (this.pendingTerminalActionId) {
-      this.sendCreateTerminal({
-        kind: 'action',
-        actionId: this.pendingTerminalActionId,
-        userInput: this.els.terminalLaunchInput.value.trim() || undefined,
-      });
-    } else {
-      const presetId = this.els.terminalAgentPreset.value;
-      if (!presetId) return;
-      this.sendCreateTerminal({
-        kind: 'agent',
-        presetId,
-        launchModeId: this.els.terminalAgentLaunchMode.value || undefined,
-        prompt: this.els.terminalLaunchInput.value.trim() || undefined,
-      });
+    if (this.sendCreateTerminal({ kind: 'action', actionId: action.id })) {
+      this.closeWorkspaceActionsMenu();
     }
-    this.els.terminalLaunchDialog.close();
   }
 
   private sendCreateTerminal(
     source: Extract<RemoteAppFrame, { type: 'app:terminal:create' }>['source']
-  ): void {
-    if (!this.ensureConnected() || !this.selectedWorkspaceId) return;
+  ): boolean {
+    if (!this.ensureConnected() || !this.selectedWorkspaceId) return false;
     this.sendRemoteFrame({
       type: 'app:terminal:create',
       requestId: this.requestId(),
       workspaceId: this.selectedWorkspaceId,
       source,
     });
-  }
-
-  private closeCurrentTerminal(): void {
-    if (this.attachedTerminalId) this.closeTerminal(this.attachedTerminalId);
+    return true;
   }
 
   /** Closes a tab at once, unless an agent is still working in it. */
@@ -2299,7 +2343,7 @@ class RemoteAppClient {
       ?.terminals.find((candidate) => candidate.id === terminalId);
     if (
       terminal?.agentActive &&
-      !window.confirm('An agent is still working in this tab. Close it and stop the agent?')
+      !window.confirm('Stop the agent and close this tab?')
     ) {
       return;
     }
@@ -3145,13 +3189,14 @@ class RemoteAppClient {
       mark: environmentMark,
       chip: true,
     });
-    bindSelectPicker(this.els.terminalAgentPreset, sheet, { label: 'Agent', mark: agentMark });
-    bindSelectPicker(this.els.terminalAgentLaunchMode, sheet, {
+    bindSelectPicker(this.els.newTabMode, sheet, {
       label: 'Mode',
       mark: colorDotMark,
       hideWhenSingle: true,
+      chip: true,
+      unsetText: 'Mode',
     });
-    for (const dialog of [sheet, this.els.createDialog, this.els.terminalLaunchDialog]) {
+    for (const dialog of [sheet, this.els.createDialog]) {
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close();
       });
@@ -3272,6 +3317,9 @@ class RemoteAppClient {
         : this.launchPreferences.environment
           ? { environment: this.launchPreferences.environment }
           : {}),
+      ...(this.launchPreferences.newTabPresetId
+        ? { newTabPresetId: this.launchPreferences.newTabPresetId }
+        : {}),
     };
     this.launchPreferences = prefs;
     writeLaunchPreferences(prefs);
@@ -4871,6 +4919,11 @@ function escapeHtml(value: string): string {
   });
 }
 
+const SAVED_PROMPT_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4Z" /></svg>';
+const TERMINAL_COMMAND_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8" /></svg>';
+
 function option(
   value: string,
   label: string,
@@ -4983,6 +5036,9 @@ function readLaunchPreferences(): LaunchPreferences {
         ? { launchModeId: parsed.launchModeId }
         : {}),
       ...(typeof parsed.environment === 'string' ? { environment: parsed.environment } : {}),
+      ...(typeof parsed.newTabPresetId === 'string'
+        ? { newTabPresetId: parsed.newTabPresetId }
+        : {}),
     };
   } catch {
     return {};
