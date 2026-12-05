@@ -56,6 +56,22 @@ function terminalFile(path: string) {
   };
 }
 
+/** Each page row's tooltip starts with its address, then says what else the row does. */
+const ROW_HINT = 'Shift+Click opens in Komla · Right-click for a new tab or split';
+
+/** The address a row's tooltip starts with, or null for one that only gives the hint. */
+function rowUrl(title: string | null): string | null {
+  const first = title?.split('\n')[0];
+  return first && first !== ROW_HINT ? first : null;
+}
+
+/** Matches the row whose tooltip starts with `url`. */
+function byUrl(url: string) {
+  // The element's own title: the matcher's text has the line break collapsed.
+  return (_title: string, element: Element | null) =>
+    rowUrl(element?.getAttribute('title') ?? null) === url;
+}
+
 function popover(workspaceId = 'ws-1') {
   return (
     <TooltipProvider>
@@ -146,7 +162,7 @@ describe('BrowserLinksPopover', () => {
     expect(await screen.findByText('localhost:5173')).toBeTruthy();
     const linkRows = screen
       .getAllByRole('button')
-      .map((button) => button.getAttribute('title'))
+      .map((button) => rowUrl(button.getAttribute('title')))
       .filter(Boolean);
     expect(linkRows).toEqual([
       'https://claude.ai/artifact/abc',
@@ -205,7 +221,7 @@ describe('BrowserLinksPopover', () => {
   it('opens a link in the default browser and closes', async () => {
     renderPopover();
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    fireEvent.click(await screen.findByTitle('https://github.com/acme/app/pull/9'));
+    fireEvent.click(await screen.findByTitle(byUrl('https://github.com/acme/app/pull/9')));
 
     await vi.waitFor(() =>
       expect(openExternal).toHaveBeenCalledWith('https://github.com/acme/app/pull/9')
@@ -228,7 +244,9 @@ describe('BrowserLinksPopover', () => {
   it("opens a link in the workspace's browser on Shift+click", async () => {
     renderPopover();
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    fireEvent.click(await screen.findByTitle('https://claude.ai/artifact/abc'), { shiftKey: true });
+    fireEvent.click(await screen.findByTitle(byUrl('https://claude.ai/artifact/abc')), {
+      shiftKey: true,
+    });
 
     const [browser] = Object.values(usePaneSurfacesStore.getState().surfaces);
     expect(browser?.kind === 'browser' && browser.browserTabs.map((tab) => tab.url)).toEqual([
@@ -387,7 +405,7 @@ describe('BrowserLinksPopover', () => {
     // Folded away, they're one row that names them and how many there are.
     const outside = screen.getByRole('button', { name: /Outside Komla/ });
     expect(outside.textContent).toBe('Outside Komla1 server');
-    const links = screen.getByTitle('https://github.com/acme/app/pull/9');
+    const links = screen.getByTitle(byUrl('https://github.com/acme/app/pull/9'));
     expect(links.compareDocumentPosition(outside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(outside);
@@ -396,7 +414,7 @@ describe('BrowserLinksPopover', () => {
     expect(screen.getByText('Outside Komla')).toBeTruthy();
   });
 
-  it('shows servers outside Komla after the links when the workspace runs none', async () => {
+  it('keeps servers outside Komla folded when the workspace runs none but has links', async () => {
     detectDevPreviewServices.mockResolvedValue({
       services: [],
       openPorts: [],
@@ -408,10 +426,55 @@ describe('BrowserLinksPopover', () => {
     renderPopover();
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
 
-    const server = await screen.findByText('localhost:8765');
-    expect(screen.queryByText('Servers')).toBeNull();
-    const link = screen.getByTitle('https://claude.ai/artifact/abc');
+    const outside = await screen.findByRole('button', { name: /Outside Komla/ });
+    expect(screen.queryByText('localhost:8765')).toBeNull();
+    const link = screen.getByTitle(byUrl('https://claude.ai/artifact/abc'));
+    expect(link.compareDocumentPosition(outside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows servers outside Komla unfolded when the workspace lists nothing of its own', async () => {
+    detectDevPreviewServices.mockResolvedValue({
+      services: [],
+      openPorts: [],
+      otherServers: [
+        { port: 8765, scheme: 'http', processName: 'python3', executionLocation: 'workspace' },
+      ],
+    });
+    recentOutput.mockReturnValue([]);
+    useWorkspacesStore.setState({
+      workspaces: [
+        { id: 'ws-1', backend: { kind: 'local' }, terminals: [{ id: 't1' }], recentLinks: [] },
+      ] as unknown as Workspace[],
+    });
+    renderPopover();
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+
+    expect(await screen.findByText('localhost:8765')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Outside Komla/ })).toBeNull();
+  });
+
+  it('lists stopped servers after the links, below what the workspace has running', async () => {
+    detectDevPreviewServices.mockResolvedValue({ services: [], openPorts: [], otherServers: [] });
+    renderPopover();
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+
+    // The printed localhost:5173 no longer answers.
+    const server = await screen.findByText('localhost:5173');
+    expect(server.closest('button')?.textContent).toContain('not running');
+    const link = screen.getByTitle(byUrl('https://github.com/acme/app/pull/9'));
     expect(link.compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says in each page row's tooltip what Shift+click and right-click do", async () => {
+    renderPopover();
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+
+    const server = (await screen.findByText('localhost:5173')).closest('button');
+    expect(server?.getAttribute('title')).toBe(ROW_HINT);
+    expect(screen.getByTitle(byUrl('https://claude.ai/artifact/abc')).getAttribute('title')).toBe(
+      `https://claude.ai/artifact/abc\n${ROW_HINT}`
+    );
+    expect(screen.queryByText(/Right-click for a new tab or split/)).toBeNull();
   });
 
   it('shows a link by its site and path when only the site is known, without when it was printed', async () => {
@@ -431,7 +494,7 @@ describe('BrowserLinksPopover', () => {
     renderPopover();
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
 
-    const row = await screen.findByTitle('https://example.com/login?next=/');
+    const row = await screen.findByTitle(byUrl('https://example.com/login?next=/'));
     expect(await screen.findByText('Example')).toBeTruthy();
     expect(row.textContent).toContain('/login?next=/');
     expect(row.textContent).not.toContain('3m');
@@ -456,7 +519,12 @@ describe('BrowserLinksPopover', () => {
     // Each row reads as its name, then its folder.
     const files = await screen.findByText('Files');
     const shown = [];
-    for (let row = files.nextElementSibling; row; row = row.nextElementSibling) {
+    // Up to the rule before the links.
+    for (
+      let row = files.nextElementSibling;
+      row && !row.hasAttribute('aria-hidden');
+      row = row.nextElementSibling
+    ) {
       shown.push(row.textContent?.replace(/\/tmp\/$/, ''));
     }
     expect(shown).toEqual([
@@ -489,6 +557,25 @@ describe('BrowserLinksPopover', () => {
     expect(screen.queryByLabelText('Servers and links')).toBeNull();
   });
 
+  it('keeps the row picked with the keys when the servers come in above it', async () => {
+    let finishCheck!: (result: unknown) => void;
+    detectDevPreviewServices.mockReturnValue(new Promise((resolve) => (finishCheck = resolve)));
+    renderPopover();
+    fireEvent.click(screen.getByRole('button', { name: 'Links' }));
+    const list = await screen.findByLabelText('Servers and links');
+    // Down from the opened link to the printed one, while the servers are still being checked.
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+
+    // The printed server answers, so it goes above the links.
+    await act(async () => finishCheck({ services: [], openPorts: [5173], otherServers: [] }));
+    await screen.findByText('localhost:5173');
+    fireEvent.keyDown(list, { key: 'Enter' });
+
+    await vi.waitFor(() =>
+      expect(openExternal).toHaveBeenCalledWith('https://github.com/acme/app/pull/9')
+    );
+  });
+
   it('shows a long list of links behind Show more, reading only the pages shown', async () => {
     useWorkspacesStore.setState({
       workspaces: [
@@ -516,12 +603,12 @@ describe('BrowserLinksPopover', () => {
 
     fireEvent.click(more);
 
-    expect(screen.getByTitle('https://example.com/10')).toBeTruthy();
+    expect(screen.getByTitle(byUrl('https://example.com/10'))).toBeTruthy();
     expect(readLinks()).toHaveLength(11);
     expect(screen.queryByText('Show 3 more…')).toBeNull();
   });
 
-  it("lists the terminals' files after the links, opened ones first, before servers outside Komla", async () => {
+  it("lists the terminals' files before the links, opened ones first, then servers outside Komla", async () => {
     detectDevPreviewServices.mockResolvedValue({
       services: [],
       openPorts: [5173],
@@ -538,21 +625,25 @@ describe('BrowserLinksPopover', () => {
     await screen.findByText('localhost:5173');
     const titled = screen
       .getAllByRole('button')
-      .map((button) => button.getAttribute('title'))
+      .map((button) => rowUrl(button.getAttribute('title')))
       .filter(Boolean);
     expect(titled).toEqual([
-      'https://claude.ai/artifact/abc',
-      'https://github.com/acme/app/pull/9',
       '/tmp/opened.log',
       '/tmp/printed.log',
+      'https://claude.ai/artifact/abc',
+      'https://github.com/acme/app/pull/9',
     ]);
-    const files = screen.getByText('Files');
+    const links = screen.getByText('Links', { selector: 'div' });
     const outside = screen.getByText('Outside Komla');
     expect(
-      screen.getByTitle('https://github.com/acme/app/pull/9').compareDocumentPosition(files) &
+      screen.getByTitle(byUrl('/tmp/printed.log')).compareDocumentPosition(links) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    expect(files.compareDocumentPosition(outside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen
+        .getByTitle(byUrl('https://github.com/acme/app/pull/9'))
+        .compareDocumentPosition(outside) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("reads the terminals' files once the pointer reaches the button", () => {
@@ -1033,7 +1124,7 @@ describe('BrowserLinksPopover', () => {
       .notePrinted('ws-1', [{ ...terminalFile('/tmp/out.log'), printedAt: Date.now() }]);
     renderPopover();
     fireEvent.click(screen.getByRole('button', { name: 'Links' }));
-    fireEvent.click(await screen.findByTitle('/tmp/out.log'));
+    fireEvent.click(await screen.findByTitle(byUrl('/tmp/out.log')));
 
     expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/out.log');
     expect(screen.queryByRole('toolbar', { name: 'Servers and links' })).toBeNull();
@@ -1064,7 +1155,7 @@ describe('BrowserLinksPopover', () => {
     expect(screen.queryByText('gedit')).toBeNull();
     expect(screen.queryByRole('button', { name: /Outside Komla/ })).toBeNull();
     const server = screen.getByText('localhost:5173');
-    const link = screen.getByTitle('https://claude.ai/artifact/abc');
+    const link = screen.getByTitle(byUrl('https://claude.ai/artifact/abc'));
     expect(server.compareDocumentPosition(desktop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(desktop.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(forgetVirtualDesktops).toHaveBeenCalledWith('ws-1', [5903], 2_000);

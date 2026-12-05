@@ -23,6 +23,11 @@ interface RowProps {
   onHover: () => void;
 }
 
+/** What else a page's row does than a click, as "Shift+Click opens in Komla", for its tooltip. */
+interface PageRowProps extends RowProps {
+  hint?: string;
+}
+
 /** The icon a row shows on hover: out to the default browser, or into Komla's. */
 function OpenIcon({ opensExternally }: { opensExternally: boolean }) {
   const Icon = opensExternally ? ArrowSquareOut : ArrowRight;
@@ -33,21 +38,25 @@ function RowButton({
   url,
   preview,
   title,
+  hint,
   active,
   onOpen,
   onHover,
   children,
-}: RowProps & {
+}: PageRowProps & {
   url: string;
   preview: LinkPreview | undefined;
   title?: string;
   children: ReactNode;
 }) {
+  // A page with a picture or description shows it on hover instead, with the address and hint.
+  const hasCard = !!(preview?.imageUrl || preview?.description);
+  const tooltip = hasCard ? undefined : [title, hint].filter(Boolean).join('\n') || undefined;
   return (
-    <LinkPreviewHoverCard url={url} preview={preview}>
+    <LinkPreviewHoverCard url={url} preview={preview} hint={hint}>
       <button
         type="button"
-        title={title}
+        title={tooltip}
         data-active={active || undefined}
         onClick={onOpen}
         onMouseMove={onHover}
@@ -101,7 +110,7 @@ export function ServerRow({
   isSshWorkspace,
   opensExternally,
   ...row
-}: RowProps & {
+}: PageRowProps & {
   candidate: PreviewUrlCandidate;
   preview: LinkPreview | undefined;
   isSshWorkspace: boolean;
@@ -184,18 +193,13 @@ export function LinkRow({
   preview,
   opensExternally,
   ...row
-}: RowProps & {
+}: PageRowProps & {
   link: WorkspaceRecentLink;
   preview: LinkPreview | undefined;
   opensExternally: boolean;
 }) {
   return (
-    <RowButton
-      url={link.url}
-      preview={preview}
-      title={preview?.imageUrl || preview?.description ? undefined : link.url}
-      {...row}
-    >
+    <RowButton url={link.url} preview={preview} title={link.url} {...row}>
       <LinkPreviewIcon preview={preview} />
       <LinkText url={link.url} preview={preview} />
       <span className="hidden text-muted-foreground group-hover:block">

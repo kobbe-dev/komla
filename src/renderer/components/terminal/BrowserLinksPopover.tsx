@@ -71,10 +71,10 @@ export function BrowserLinksButtonIcon({ workspaceId }: { workspaceId: string })
 
 /**
  * The globe button's list: the workspace's servers, then its virtual desktops from
- * `komla desktop run`, which open in this computer's VNC app where it has one, then the links its terminals
- * printed or you opened, which open in the default browser (Shift: in Komla's browser;
- * right-click: in a new tab or split), then their files, which open as clicking their
- * links would. A server on an SSH host is
+ * `komla desktop run`, which open in this computer's VNC app where it has one, then the
+ * terminals' files, which open as clicking their links would, then the links they printed or
+ * you opened, which open in the default browser (Shift: in Komla's browser; right-click: in a
+ * new tab or split, as each row's tooltip says). A server on an SSH host is
  * forwarded to this computer first. The terminals' files and links, the running servers
  * and desktops, and the pages' titles are read once the pointer or focus reaches the
  * button, so the list is ready by the click. The arrow keys and Enter pick a row.
@@ -169,6 +169,7 @@ export function BrowserLinksPopover({
             workspaceId={workspaceId}
             onPick={(picked, { shiftKey }) => openPick(picked, shiftKey ? 'preview' : 'external')}
             onPickIn={openPick}
+            rowHint={`${formatShortcutForDisplay('Shift+Click', window.api.platform)} opens in Komla · Right-click for a new tab or split`}
             opensExternally
             emptyText="No running servers, links or files yet."
             desktops={{
@@ -197,10 +198,6 @@ export function BrowserLinksPopover({
             className="flex-1"
           />
           <RememberedOfferTargets workspaceId={workspaceId} />
-          <div className="shrink-0 border-t border-border/60 px-3 py-2 text-2xs text-muted-foreground">
-            {formatShortcutForDisplay('Shift+Click', window.api.platform)} opens in Komla ·
-            Right-click for a new tab or split
-          </div>
         </PopoverContent>
       </Popover>
       <BrowserOfferCallout workspaceId={workspaceId} anchorRef={anchorRef} hidden={open} />

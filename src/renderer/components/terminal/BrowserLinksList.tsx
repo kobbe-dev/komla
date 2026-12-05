@@ -1,11 +1,4 @@
-import {
-  CaretRight,
-  CircleDashed,
-  File,
-  HardDrives,
-  LinkSimple,
-  Monitor,
-} from '@phosphor-icons/react';
+import { CaretRight } from '@phosphor-icons/react';
 import {
   Fragment,
   useCallback,
@@ -151,9 +144,10 @@ function buildRows({
       count: files.length - shownFiles.length,
     });
   }
-  // Servers outside Komla come into view only when none of the workspace's runs in view.
+  // Servers outside Komla stay folded to one row, unless the workspace lists nothing of its own.
   const outsideInView =
-    expanded.outside || ranked.shown.every((candidate) => candidate.live === false);
+    expanded.outside ||
+    ranked.shown.length + ranked.more.length + desktops.length + links.length + files.length === 0;
   const outside = outsideInView ? ranked.outside.map(serverRow) : [];
   if (outside.length < ranked.outside.length) {
     outside.push({
@@ -489,26 +483,13 @@ function useBrowserLinks(
   };
 }
 
-const GROUP_LOOKS: Record<Group, { label: string; icon: typeof File; chip: string }> = {
-  servers: { label: 'Servers', icon: HardDrives, chip: 'bg-success/15 text-success' },
-  desktops: { label: 'Desktops', icon: Monitor, chip: 'bg-attention/15 text-attention' },
-  links: { label: 'Links', icon: LinkSimple, chip: 'bg-info/15 text-info' },
-  files: { label: 'Files', icon: File, chip: 'bg-warning/15 text-warning' },
-  outside: { label: 'Outside Komla', icon: CircleDashed, chip: 'bg-muted text-muted-foreground' },
+const GROUP_LABELS: Record<Group, string> = {
+  servers: 'Servers',
+  desktops: 'Desktops',
+  links: 'Links',
+  files: 'Files',
+  outside: 'Outside Komla',
 };
-
-/** A group's icon in its color, which tells the groups apart at a glance. */
-function GroupChip({ group }: { group: Group }) {
-  const { icon: Icon, chip } = GROUP_LOOKS[group];
-  return (
-    <span
-      aria-hidden
-      className={cn('flex size-5 shrink-0 items-center justify-center rounded-md', chip)}
-    >
-      <Icon weight="bold" className="size-3" />
-    </span>
-  );
-}
 
 function GroupTitle({
   group,
@@ -520,12 +501,9 @@ function GroupTitle({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2 px-2 pt-2 pb-1 text-xs font-semibold text-foreground">
-      <GroupChip group={group} />
-      {GROUP_LOOKS[group].label}
-      {count !== undefined && (
-        <span className="text-2xs font-normal text-muted-foreground">{count}</span>
-      )}
+    <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">
+      {GROUP_LABELS[group]}
+      {count !== undefined && <span className="font-normal text-muted-foreground-60">{count}</span>}
       {children}
     </div>
   );
@@ -555,25 +533,25 @@ function OutsideRow({
       onClick={onOpen}
       onMouseMove={onHover}
       className={cn(
-        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold text-muted-foreground hover:text-foreground',
+        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:text-foreground',
         active && 'bg-muted text-foreground'
       )}
     >
-      <GroupChip group="outside" />
-      {GROUP_LOOKS.outside.label}
-      <span className="text-2xs font-normal">
+      <CaretRight className="size-3 shrink-0" />
+      {GROUP_LABELS.outside}
+      <span className="ml-auto text-2xs">
         {count} {count === 1 ? 'server' : 'servers'}
       </span>
-      <CaretRight className="ml-auto size-3" />
     </button>
   );
 }
 
 /**
- * The workspace's servers, then, given `desktops`, its virtual desktops while they run, then
- * the links its terminals printed or you opened, then, given
- * `files`, its terminals' files, then the servers outside Komla, as the globe button and
- * the Komla browser's address field and empty tab list them. Mount it only while shown: it reads the terminals' links and the
+ * The workspace's servers, then, given `desktops`, its virtual desktops while they run, then,
+ * given `files`, its terminals' files, then the links its terminals printed or you opened, then
+ * the servers outside Komla, folded to one row unless the workspace lists nothing else, as the
+ * globe button and the Komla browser's address field and empty tab list them. Servers that all
+ * stopped go after the links. Mount it only while shown: it reads the terminals' links and the
  * pages' details when it mounts. Without `servers`, it looks for the workspace's servers
  * itself. The arrow keys and Enter pick a row once the list has focus.
  */
@@ -586,6 +564,7 @@ export function BrowserLinksList({
   files,
   desktops,
   onPickIn,
+  rowHint,
   listRef,
   className,
 }: {
@@ -609,6 +588,8 @@ export function BrowserLinksList({
   };
   /** Opens a server or link where its row's right-click menu says. Without it, rows have no menu. */
   onPickIn?: (pick: BrowserLinkPick, target: OpenInTarget) => void;
+  /** What else a server's or link's row does, for its tooltip: "Shift+Click opens in Komla…". */
+  rowHint?: string;
   /** Set to the list, which the caller focuses to give the arrow keys to it. */
   listRef?: RefObject<HTMLDivElement | null>;
   className?: string;
@@ -620,7 +601,8 @@ export function BrowserLinksList({
     files: false,
     outside: false,
   });
-  const [activeIndex, setActiveIndex] = useState(0);
+  // By key, as the rows can reorder while the list is open: a server stopping moves the servers.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const ownListRef = useRef<HTMLDivElement>(null);
   const listElementRef = listRef ?? ownListRef;
   const data = useBrowserLinks(workspaceId, servers, expanded.links, desktops !== undefined);
@@ -634,14 +616,19 @@ export function BrowserLinksList({
     files: files?.files ?? NO_FILES,
     expanded,
   });
-  const rows = [
-    ...groups.servers,
-    ...groups.desktops,
-    ...groups.links,
-    ...groups.files,
-    ...groups.outside,
-  ];
-  const active = Math.min(activeIndex, rows.length - 1);
+  // What the workspace runs comes first; servers that all stopped wait below its files and links.
+  const serversStopped =
+    !data.serversChecking &&
+    data.servers.shown.length > 0 &&
+    data.servers.shown.every((candidate) => candidate.live === false);
+  const order: Group[] = serversStopped
+    ? ['desktops', 'files', 'links', 'servers', 'outside']
+    : ['servers', 'desktops', 'files', 'links', 'outside'];
+  const rows = order.flatMap((group) => groups[group]);
+  const active = Math.max(
+    0,
+    rows.findIndex((row) => row.key === activeKey)
+  );
 
   const pick = (row: Row, event: { shiftKey: boolean }) => {
     if (row.kind === 'more') {
@@ -672,7 +659,7 @@ export function BrowserLinksList({
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows.length > 0) {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActiveIndex((active + step + rows.length) % rows.length);
+      setActiveKey(rows[(active + step + rows.length) % rows.length].key);
       requestAnimationFrame(() =>
         listElementRef.current
           ?.querySelector('[data-active]')
@@ -689,7 +676,7 @@ export function BrowserLinksList({
     const index = rows.indexOf(row);
     const common = {
       active: index === active,
-      onHover: () => setActiveIndex(index),
+      onHover: () => setActiveKey(row.key),
       onOpen: (event: { shiftKey: boolean }) => pick(row, event),
     };
     if (row.kind === 'more' && row.group === 'outside') {
@@ -744,6 +731,7 @@ export function BrowserLinksList({
           preview={data.serverPreview(row.candidate)}
           isSshWorkspace={data.isSsh}
           opensExternally={opensExternally}
+          hint={rowHint}
         />
       ) : (
         <LinkRow
@@ -752,6 +740,7 @@ export function BrowserLinksList({
           link={row.link}
           preview={data.linkPreview(row.link)}
           opensExternally={opensExternally}
+          hint={rowHint}
         />
       );
     if (!onPickIn) return element;
@@ -764,8 +753,8 @@ export function BrowserLinksList({
 
   // Folded away, the servers outside Komla are one row, which names the group itself.
   const outsideFolded = groups.outside.length === 1 && groups.outside[0].kind === 'more';
-  const sections = [
-    (data.serversChecking || groups.servers.length > 0) && {
+  const sectionsByGroup: Record<Group, false | undefined | { key: Group; content: ReactNode }> = {
+    servers: (data.serversChecking || groups.servers.length > 0) && {
       key: 'servers',
       content: (
         <>
@@ -782,7 +771,7 @@ export function BrowserLinksList({
         </>
       ),
     },
-    (data.desktopsChecking || groups.desktops.length > 0) && {
+    desktops: (data.desktopsChecking || groups.desktops.length > 0) && {
       key: 'desktops',
       content: (
         <>
@@ -799,7 +788,7 @@ export function BrowserLinksList({
         </>
       ),
     },
-    groups.links.length > 0 && {
+    links: groups.links.length > 0 && {
       key: 'links',
       content: (
         <>
@@ -808,7 +797,7 @@ export function BrowserLinksList({
         </>
       ),
     },
-    files &&
+    files: files &&
       groups.files.length > 0 && {
         key: 'files',
         content: (
@@ -826,7 +815,7 @@ export function BrowserLinksList({
           </>
         ),
       },
-    groups.outside.length > 0 && {
+    outside: groups.outside.length > 0 && {
       key: 'outside',
       content: (
         <>
@@ -835,7 +824,8 @@ export function BrowserLinksList({
         </>
       ),
     },
-  ].filter((section) => !!section);
+  };
+  const sections = order.flatMap((group) => sectionsByGroup[group] || []);
 
   const nothingYet =
     !data.serversChecking &&

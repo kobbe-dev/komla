@@ -11,7 +11,15 @@ export function LinkPreviewIcon({ preview }: { preview: LinkPreview | undefined 
   return <img src={preview.iconDataUrl} alt="" className="size-3.5 shrink-0 rounded-sm" />;
 }
 
-function LinkPreviewCard({ url, preview }: { url: string; preview: LinkPreview }) {
+function LinkPreviewCard({
+  url,
+  preview,
+  hint,
+}: {
+  url: string;
+  preview: LinkPreview;
+  hint?: string;
+}) {
   const image = useLinkPreviewImage(preview.imageUrl);
   return (
     <div className="flex flex-col">
@@ -38,6 +46,7 @@ function LinkPreviewCard({ url, preview }: { url: string; preview: LinkPreview }
           <div className="line-clamp-3 text-2xs text-muted-foreground">{preview.description}</div>
         )}
         <div className="truncate font-mono text-2xs text-muted-foreground">{url}</div>
+        {hint && <div className="text-2xs text-muted-foreground">{hint}</div>}
       </div>
     </div>
   );
@@ -50,10 +59,13 @@ function LinkPreviewCard({ url, preview }: { url: string; preview: LinkPreview }
 export function LinkPreviewHoverCard({
   url,
   preview,
+  hint,
   children,
 }: {
   url: string;
   preview: LinkPreview | undefined;
+  /** How the row opens, under the address. */
+  hint?: string;
   children: ReactElement;
 }) {
   if (!preview?.imageUrl && !preview?.description) return children;
@@ -61,7 +73,7 @@ export function LinkPreviewHoverCard({
     <Tooltip delayDuration={400}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side="left" align="start" sideOffset={12} className="w-72 p-0">
-        <LinkPreviewCard url={url} preview={preview} />
+        <LinkPreviewCard url={url} preview={preview} hint={hint} />
       </TooltipContent>
     </Tooltip>
   );
