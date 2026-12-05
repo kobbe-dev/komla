@@ -30,6 +30,13 @@
       </div>
 
       <div class="pair-body">
+        <!-- Shown while locked: the passkey is what opens it. -->
+        <div class="pair-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="5" y="11" width="14" height="10" rx="2.5" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+        </div>
         <h1 id="page-title" hidden></h1>
         <p class="subtitle" id="page-subtitle" hidden></p>
 
@@ -83,7 +90,7 @@
           </div>
         </section>
 
-        <p id="error" class="message message-error" role="alert" hidden></p>
+        <div id="error" class="message message-error" role="alert" hidden></div>
         <p id="success" class="message message-success" hidden></p>
 
         <div id="offline-hosts" class="host-list" hidden></div>
@@ -213,8 +220,8 @@
             <span class="workspace-voice-meter" id="workspace-voice-meter" aria-hidden="true"
               ><i></i><i></i><i></i><i></i><i></i><i></i><i></i
             ></span>
-            <button id="workspace-voice-edit" type="button">Review</button>
-            <button id="workspace-voice-launch" type="button">Launch</button>
+            <button id="workspace-voice-edit" type="button">Edit</button>
+            <button id="workspace-voice-launch" type="button">Start</button>
           </div>
         </section>
       </aside>
@@ -246,7 +253,7 @@
               class="session-actions"
               aria-label="Workspace actions"
               aria-haspopup="dialog"
-              aria-controls="workspace-actions-menu"
+              aria-controls="workspace-row-sheet"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="5" cy="12" r="1" />
@@ -358,9 +365,8 @@
               aria-pressed="false"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 3v5M12 16v5M3 12h5M16 12h5M10 5l2-2 2 2M10 19l2 2 2-2M5 10l-2 2 2 2M19 10l2 2-2 2"
-                />
+                <rect x="3" y="6" width="18" height="12" rx="2" />
+                <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
               </svg>
             </button>
             <div class="composer-field">
@@ -428,6 +434,7 @@
     >
       <div class="sheet-body">
         <div class="sheet-grab" aria-hidden="true"></div>
+        <h2 class="sheet-title new-tab-title">New tab</h2>
         <div class="new-tab-composer">
           <div class="new-tab-field">
             <span id="new-tab-command" class="new-tab-command" hidden>
@@ -529,7 +536,7 @@
             <p id="push-hint" class="settings-hint" hidden></p>
           </section>
           <section id="agent-access" aria-labelledby="agent-access-title" hidden>
-            <h3 id="agent-access-title" class="settings-label">Agents</h3>
+            <h3 id="agent-access-title" class="settings-label">Agent access</h3>
             <div class="settings-group">
               <ul id="agent-token-list" class="agent-token-list" hidden></ul>
               <button id="agent-token-add" type="button" class="settings-add">+ Add agent</button>
@@ -733,7 +740,7 @@
             </svg>
           </button>
           <button id="create-workspace" type="button" class="launch-button">
-            <span id="create-workspace-label">Launch</span>
+            <span id="create-workspace-label">Start</span>
             <kbd id="create-workspace-shortcut" class="launch-shortcut" aria-hidden="true"></kbd>
           </button>
         </footer>

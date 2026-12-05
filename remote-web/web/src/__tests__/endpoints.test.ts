@@ -4,7 +4,9 @@ import {
   endpointHref,
   hasLastEndpoint,
   rememberDesktop,
+  rememberDesktopName,
   rememberedDesktopFingerprint,
+  rememberedDesktopName,
   rememberedHosts,
   rememberHosts,
   rememberLastEndpoint,
@@ -35,6 +37,14 @@ const devbox = {
 };
 
 describe('phone endpoints', () => {
+  it('remembers the desktop name for the desktop that said it', () => {
+    const store = new MemoryStore();
+    expect(rememberedDesktopName(store, DESKTOP)).toBeNull();
+    rememberDesktopName(store, DESKTOP, 'studio-mac');
+    expect(rememberedDesktopName(store, DESKTOP)).toBe('studio-mac');
+    expect(rememberedDesktopName(store, 'c'.repeat(64))).toBeNull();
+  });
+
   it('remembers the hosts a desktop vouched for, for that desktop only', () => {
     const store = new MemoryStore();
 

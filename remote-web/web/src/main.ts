@@ -149,7 +149,9 @@ import {
   endpointHref,
   hasLastEndpoint,
   rememberDesktop,
+  rememberDesktopName,
   rememberedDesktopFingerprint,
+  rememberedDesktopName,
   rememberedHosts,
   rememberHosts,
   rememberLastEndpoint,
@@ -216,6 +218,7 @@ const PAGE_CAPABILITIES = [
   REMOTE_CAPABILITIES.WORKSPACE_TAGS,
   REMOTE_CAPABILITIES.AGENT_TOKENS,
   REMOTE_CAPABILITIES.SCRATCH_WORKSPACES,
+  REMOTE_CAPABILITIES.DESKTOP_NAME,
 ];
 const RELOADED_FOR_BUILD_KEY = 'komla.remote.reloadedForBuild';
 // A flick leaves with the speed of its last moments, if fast enough to coast.
@@ -558,6 +561,16 @@ type StatusKind =
 
 type RemoteTerminalSummary = RemoteWorkspaceSummary['terminals'][number];
 
+// Failures in words, for screens that show the technical cause behind "Details".
+const KEY_STORE_FAILED =
+  "This browser couldn't store Komla's key. If this is a private tab, open Komla in a normal one.";
+const PROTOCOL_FAILED = "This page and Komla don't match. Reload the page.";
+const PAIR_MISMATCH = "Pairing didn't finish. Scan the code in Komla › Settings › Remote again.";
+const SIGN_IN_MISMATCH =
+  "Komla didn't recognise this browser. Pair it again from Komla › Settings › Remote.";
+const HANDSHAKE_FAILED = "Couldn't connect securely. Reload to try again.";
+const SEND_FAILED = 'The connection dropped. Try again.';
+
 /** Progress (connecting, verifying) shows in the button's place; other kinds show nothing. */
 function setStatus(el: HTMLElement, kind: StatusKind, text: string): void {
   el.className = `status status-${kind}`;
@@ -566,6 +579,7 @@ function setStatus(el: HTMLElement, kind: StatusKind, text: string): void {
 
 /** The screen's title, and at most one line under it. */
 function setHeading(els: UI, title: string, subtitle: string | null = null): void {
+  byId('pair-card').classList.remove('locked');
   els.title.textContent = title;
   els.title.hidden = title.length === 0;
   els.subtitle.textContent = subtitle ?? '';
@@ -579,8 +593,19 @@ function setAltAction(els: UI, label: string | null, onTap: (() => void) | null 
   els.altAction.hidden = !label;
 }
 
-function showError(els: UI, message: string): void {
+/** What went wrong in words, and the technical cause, if any, behind "Details". */
+function showError(els: UI, message: string, details?: string): void {
   els.error.textContent = message;
+  if (details && details !== message) {
+    const more = document.createElement('details');
+    more.className = 'message-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Details';
+    const code = document.createElement('code');
+    code.textContent = details;
+    more.append(summary, code);
+    els.error.append(more);
+  }
   els.error.classList.add('message-error');
   els.error.hidden = false;
   els.success.hidden = true;
@@ -767,7 +792,15 @@ function showPairLinkForm(els: UI): void {
     try {
       location.assign(pastedPairUrl(text, location.origin));
     } catch (err) {
-      if (reportError) showError(els, (err as Error).message);
+      if (!reportError) return;
+      // The pasted link's own words when they say what to do; otherwise ask for it again.
+      const own =
+        err instanceof PairUrlError && (err.code === 'not-a-link' || err.code === 'other-origin');
+      showError(
+        els,
+        own ? (err as Error).message : "That link doesn't work. Copy the whole pairing link again.",
+        (err as Error).message
+      );
     }
   };
   els.pairLink.addEventListener('input', () => open(els.pairLink.value, false));
@@ -914,6 +947,10 @@ class RemoteAppClient {
   });
   private presets: RemoteAgentPresetSummary[] = [];
   private environments: RemoteLaunchEnvironmentSummary[] = [];
+  // What the desktop calls itself: "This computer" is its own word, which on a phone reads as
+  // the phone.
+  private desktopName: string | null = null;
+  private rowsNameProjects = true;
   private launchOptionsLoaded = false;
   private actions: RemoteActionSummary[] = [];
   private defaultLaunchModeId: string | undefined;
@@ -1146,8 +1183,9 @@ class RemoteAppClient {
     });
     this.els.createWorkspace.addEventListener('click', () => this.createWorkspace());
     this.els.backToWorkspacesHeader.addEventListener('click', () => this.showWorkspaceList());
+    // "⋯" is the open workspace's own menu; "+" in the tab row starts something new in it.
     this.els.workspaceActionsTrigger.addEventListener('click', () =>
-      this.openWorkspaceActionsMenu(this.els.workspaceActionsTrigger)
+      this.openOpenWorkspaceMenu()
     );
     this.els.workspaceActionsMenu.addEventListener('click', (event) => {
       if (event.target === this.els.workspaceActionsMenu) {
@@ -1548,7 +1586,7 @@ class RemoteAppClient {
       return button;
     };
     this.els.endpointList.replaceChildren(
-      item('This computer', null),
+      item(this.endpointLabel(null), null),
       ...this.hosts().map((host) => item(host.name, host.id))
     );
     if (!this.els.endpointSheet.open) {
@@ -1697,6 +1735,11 @@ class RemoteAppClient {
         this.presets = frame.presets;
         this.defaultLaunchModeId = frame.defaultLaunchModeId;
         this.environments = frame.environments ?? [{ kind: 'local', name: 'This computer' }];
+        if (frame.desktopName && !this.endpoint.host) {
+          this.desktopName = frame.desktopName;
+          rememberDesktopName(localStorage, this.endpoint.desktopFingerprint, frame.desktopName);
+          this.renderEndpoint();
+        }
         this.launchOptionsLoaded = true;
         // Nowhere to create one: this computer isn't shared and it knows no SSH host, or no
         // agent can start on this host.
@@ -2558,6 +2601,9 @@ class RemoteAppClient {
     );
     this.elsewhere = elsewhere;
     this.listedWorkspaces = workspaces;
+    // A project named on every row says nothing when all of them share it.
+    this.rowsNameProjects =
+      new Set(workspaces.map((workspace) => workspace.projectName ?? '')).size > 1;
     const query = this.workspaceQuery.trim();
     const sections = buildWorkspaceSections(workspaces, { query });
     // Only what is finished folds away; what needs the user, or is working, always shows.
@@ -2587,10 +2633,11 @@ class RemoteAppClient {
       text.textContent = `No matches for “${query}”`;
     } else if (this.desktopWithheld()) {
       const hosts = this.hosts();
+      const name = this.endpointLabel(null);
       text.textContent =
         hosts.length > 0
-          ? 'This computer isn’t shared. Open another computer:'
-          : 'This computer isn’t shared with your devices.';
+          ? `${name} isn’t shared. Open another computer:`
+          : `${name} isn’t shared with your devices.`;
       empty.append(
         ...hosts.map((host) => {
           const button = document.createElement('button');
@@ -2716,9 +2763,10 @@ class RemoteAppClient {
     const activity = workspace.lastActivityAt ? formatRelativeTime(workspace.lastActivityAt) : '';
     const status = `<span class="workspace-status">${this.renderWorkspaceGlyph(workspace, section, Boolean(pendingMessage))}</span>`;
     const time = `<small class="workspace-time">${escapeHtml(activity)}</small>`;
-    const project = workspace.projectName
-      ? `<span class="workspace-project"><i aria-hidden="true"></i>${escapeHtml(workspace.projectName)}</span>`
-      : '';
+    const project =
+      workspace.projectName && this.rowsNameProjects
+        ? `<span class="workspace-project"><i aria-hidden="true"></i>${escapeHtml(workspace.projectName)}</span>`
+        : '';
     const tag =
       workspace.tag && !workspace.agentActive ? this.renderWorkspaceTag(workspace.tag) : '';
     const notice = pendingMessage
@@ -2827,11 +2875,18 @@ class RemoteAppClient {
   private endpointName(hostId: string | null): string {
     return hostId
       ? (this.hosts().find((host) => host.id === hostId)?.name ?? 'SSH host')
-      : 'this computer';
+      : (this.knownDesktopName() ?? 'this computer');
   }
 
   private endpointLabel(hostId: string | null): string {
-    return hostId ? this.endpointName(hostId) : 'This computer';
+    return hostId ? this.endpointName(hostId) : (this.knownDesktopName() ?? 'This computer');
+  }
+
+  /** The desktop's name as it said it, this session or the last. */
+  private knownDesktopName(): string | null {
+    return (
+      this.desktopName ?? rememberedDesktopName(localStorage, this.endpoint.desktopFingerprint)
+    );
   }
 
   /** On a wide screen with no terminal open, details show beside the list instead of in a sheet. */
@@ -2839,8 +2894,21 @@ class RemoteAppClient {
     return !this.mobileWorkspaceQuery.matches && !this.els.workspacePane.hidden;
   }
 
-  private openWorkspaceRowSheet(workspace: RemoteWorkspaceSummary, isRunnable: boolean): void {
-    if (this.workspacePaneShown()) {
+  /** The menu of the workspace whose terminal is open, without the Open it is already past. */
+  private openOpenWorkspaceMenu(): void {
+    const workspace = this.workspaces.find(
+      (candidate) => candidate.id === this.selectedWorkspaceId
+    );
+    if (!workspace) return;
+    this.openWorkspaceRowSheet(workspace, Boolean(this.terminalIdForWorkspace(workspace)), true);
+  }
+
+  private openWorkspaceRowSheet(
+    workspace: RemoteWorkspaceSummary,
+    isRunnable: boolean,
+    insideIt = false
+  ): void {
+    if (!insideIt && this.workspacePaneShown()) {
       this.paneWorkspaceId = workspace.id;
       this.renderWorkspaces();
       return;
@@ -2849,8 +2917,11 @@ class RemoteAppClient {
     this.els.workspaceRowDetails.innerHTML = this.renderWorkspaceDetails(workspace);
     this.setWorkspaceAccent(this.els.workspaceRowDetails, workspace);
     this.els.workspaceRowActions.replaceChildren(
-      ...this.renderWorkspaceActionGroups(workspace, isRunnable, () =>
-        this.els.workspaceRowSheet.close()
+      ...this.renderWorkspaceActionGroups(
+        workspace,
+        isRunnable,
+        () => this.els.workspaceRowSheet.close(),
+        !insideIt
       )
     );
     if (!this.els.workspaceRowSheet.open) {
@@ -2906,7 +2977,8 @@ class RemoteAppClient {
   private renderWorkspaceActionGroups(
     workspace: RemoteWorkspaceSummary,
     isRunnable: boolean,
-    done: () => void
+    done: () => void,
+    offerOpen = true
   ): HTMLElement[] {
     const away = this.elsewhere.get(workspace.id);
     const own = !away;
@@ -2939,7 +3011,7 @@ class RemoteAppClient {
       ...(own && isRunnable ? [action('Restart', () => this.restartWorkspace(workspace.id))] : []),
       // Titles come from the desktop's naming model.
       ...(own && !this.endpoint.host
-        ? [action('Retitle', () => this.regenerateWorkspaceTitle(workspace.id))]
+        ? [action('Generate title', () => this.regenerateWorkspaceTitle(workspace.id))]
         : []),
     ];
     const stop =
@@ -2947,7 +3019,8 @@ class RemoteAppClient {
         ? [action('Stop', () => this.stopWorkspace(workspace.id), { danger: true })]
         : [];
     // Stop gets a group of its own, away from what a thumb reaches for first.
-    return [open, ...[changes, stop].filter((items) => items.length > 0).map(menu)];
+    const groups = [changes, stop].filter((items) => items.length > 0).map(menu);
+    return offerOpen ? [open, ...groups] : groups;
   }
 
   /** What the details say about a workspace, above its actions. */
@@ -3362,7 +3435,11 @@ class RemoteAppClient {
     this.els.environmentField.hidden = this.environments.length < 2;
     this.els.environmentSelect.replaceChildren(
       ...this.environments.map((environment) =>
-        option(environmentValue(environment), environment.name, selectedValue)
+        option(
+          environmentValue(environment),
+          environment.kind === 'local' ? this.endpointLabel(null) : environment.name,
+          selectedValue
+        )
       )
     );
   }
@@ -3410,7 +3487,7 @@ class RemoteAppClient {
 
   private setCreateWorkspacePending(pending: boolean): void {
     this.els.createWorkspace.classList.toggle('pending', pending);
-    this.els.createWorkspaceLabel.textContent = pending ? 'Launching…' : 'Launch';
+    this.els.createWorkspaceLabel.textContent = pending ? 'Starting…' : 'Start';
     this.updateLaunchButton();
   }
 
@@ -3634,7 +3711,7 @@ class RemoteAppClient {
   }
 
   private pendingMessageForWorkspace(workspace: RemoteWorkspaceSummary): string {
-    if (workspace.id === this.pendingCreateWorkspace?.id) return 'Launching workspace...';
+    if (workspace.id === this.pendingCreateWorkspace?.id) return 'Starting workspace…';
     const explicit = this.pendingWorkspaceMessages.get(workspace.id);
     if (explicit) return explicit;
     if (workspace.provisioning) return 'Preparing workspace...';
@@ -4385,7 +4462,7 @@ class RemoteAppClient {
     this.els.workspaceVoiceLaunch.disabled = pending || starting;
     this.els.workspaceVoiceLaunch.hidden = this.workspaceVoiceEditsPrompt;
     this.els.workspaceVoiceEdit.disabled = pending || starting;
-    this.els.workspaceVoiceEdit.textContent = this.workspaceVoiceEditsPrompt ? 'Done' : 'Review';
+    this.els.workspaceVoiceEdit.textContent = this.workspaceVoiceEditsPrompt ? 'Done' : 'Edit';
     this.els.workspaceVoiceCancel.disabled = pending;
     if (!recording) this.els.workspaceVoiceMeter.style.setProperty('--level', '0');
   }
@@ -5378,9 +5455,11 @@ function lostConnectionMessage(code: number): string {
 
 /** The computer or SSH host didn't answer: it may be off, or this device off the tailnet. */
 function showUnreachable(els: UI, host: { id: string; name: string } | null): void {
+  const fingerprint = rememberedDesktopFingerprint(localStorage);
+  const desktop = fingerprint ? rememberedDesktopName(localStorage, fingerprint) : null;
   setHeading(
     els,
-    `Can't reach ${host ? host.name : 'your computer'}`,
+    `Can't reach ${host ? host.name : (desktop ?? 'your computer')}`,
     host
       ? 'Is it on, and Tailscale connected on this device?'
       : 'Is Komla open, and Tailscale connected on this device?'
@@ -5441,7 +5520,11 @@ async function runRegisterFlow(els: UI): Promise<void> {
   } catch (err) {
     setHeading(els, "This link doesn't work");
     setStatus(els.status, 'error', 'Bad pair URL');
-    showError(els, err instanceof PairUrlError ? err.message : (err as Error).message);
+    showError(
+      els,
+      'Scan the code in Komla › Settings › Remote again.',
+      err instanceof PairUrlError ? err.message : (err as Error).message
+    );
     return;
   }
 
@@ -5449,7 +5532,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
   if (!direct || direct.fingerprint !== parsed.fingerprint) {
     setHeading(els, "This link doesn't work");
     setStatus(els.status, 'error', 'Direct remote unavailable');
-    showError(els, 'Scan the QR code in Komla › Settings › Remote.');
+    showError(els, 'Scan the code in Komla › Settings › Remote again.');
     return;
   }
   await choosePlace(els);
@@ -5468,7 +5551,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
     previousDeviceIdentity = enrollmentDevice.previousIdentity;
   } catch (err) {
     setStatus(els.status, 'error', 'Could not create device identity');
-    showError(els, (err as Error).message);
+    showError(els, KEY_STORE_FAILED, (err as Error).message);
     return;
   }
   setStatus(els.status, 'connecting', 'Connecting…');
@@ -5499,12 +5582,14 @@ async function runRegisterFlow(els: UI): Promise<void> {
 
   peer.onMessage((msg) => {
     if (msg.kind !== 'json') {
-      showError(els, 'Desktop sent an unexpected binary frame.');
+      showError(els, PROTOCOL_FAILED, 'Desktop sent an unexpected binary frame.');
       return;
     }
     const frame = parsePairFrame(msg.data);
     if (!frame) {
-      if (!terminalFrameProcessed) showError(els, 'Desktop sent an unrecognised frame.');
+      if (!terminalFrameProcessed) {
+        showError(els, PROTOCOL_FAILED, 'Desktop sent an unrecognised frame.');
+      }
       return;
     }
     void handleFrame(frame);
@@ -5524,7 +5609,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
         if (name === 'NotAllowedError' || name === 'AbortError') {
           offerPairAgain('Passkey cancelled or timed out.');
         } else {
-          showError(els, (err as Error).message || "This browser couldn't make a passkey.");
+          showError(els, "This browser couldn't make a passkey.", (err as Error).message);
         }
         aborted = true;
         ws.close(1000, 'browser-aborted');
@@ -5536,14 +5621,14 @@ async function runRegisterFlow(els: UI): Promise<void> {
       if (frame.deviceId !== pendingDevice.deviceId) {
         setStatus(els.status, 'error', 'Pair failed');
         els.form.hidden = true;
-        showError(els, 'Desktop registered a different browser installation key.');
+        showError(els, PAIR_MISMATCH, 'Desktop registered a different browser installation key.');
         ws.close(1000, 'device-id-mismatch');
         return;
       }
       if (!stagedIdentity || frame.credentialId !== stagedIdentity.credentialId) {
         setStatus(els.status, 'error', 'Pair failed');
         els.form.hidden = true;
-        showError(els, 'Desktop registered a different passkey credential.');
+        showError(els, PAIR_MISMATCH, 'Desktop registered a different passkey credential.');
         ws.close(1000, 'credential-id-mismatch');
         return;
       }
@@ -5582,7 +5667,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
       ws.close(1000, 'ceremony-complete');
       return;
     }
-    showError(els, `Unexpected frame from desktop: ${frame.type}`);
+    showError(els, PROTOCOL_FAILED, `Unexpected frame from desktop: ${frame.type}`);
   }
 
   ws.addEventListener('message', (evt) => {
@@ -5610,7 +5695,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
   ws.addEventListener('open', () => {
     void peer.connect().catch((err) => {
       setStatus(els.status, 'error', 'Handshake failed');
-      showError(els, (err as Error).message);
+      showError(els, HANDSHAKE_FAILED, (err as Error).message);
     });
   });
 
@@ -5636,7 +5721,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
         devicePublicKey: pendingDevice.devicePublicKey,
       })
       .catch((err) => {
-        showError(els, `Send failed: ${(err as Error).message}`);
+        showError(els, SEND_FAILED, (err as Error).message);
         els.register.hidden = false;
       });
   });
@@ -5712,6 +5797,11 @@ async function runRegistration(
 // Authenticated reconnect flow (URL has no fragment)
 // ────────────────────────────────────────────────────────────────────────
 
+/** The desktop by the name it last gave, for screens shown before it can be asked. */
+function desktopLabel(fingerprint: string | null): string {
+  return (fingerprint && rememberedDesktopName(localStorage, fingerprint)) || 'This computer';
+}
+
 /**
  * Offers the other endpoints this phone can open: the SSH hosts while the desktop is unreachable,
  * and the desktop and other hosts while `currentHostId` is connecting.
@@ -5731,7 +5821,7 @@ function showOfflineHosts(els: UI, currentHostId: string | null = null): void {
   };
   const choices = [
     ...hosts.filter((host) => host.id !== currentHostId).map((host) => choice(host.name, host.id)),
-    ...(currentHostId ? [choice('This computer', null)] : []),
+    ...(currentHostId ? [choice(desktopLabel(desktopFingerprint), null)] : []),
   ];
   if (choices.length === 0) return;
   const label = document.createElement('div');
@@ -5834,7 +5924,7 @@ async function runAuthFlow(
       };
     } catch (err) {
       setStatus(els.status, 'error', 'Could not make a sign-in key');
-      showError(els, (err as Error).message);
+      showError(els, KEY_STORE_FAILED, (err as Error).message);
       return;
     }
   }
@@ -5889,6 +5979,7 @@ async function runAuthFlow(
     }
     setStatus(els.status, 'idle', 'Locked');
     const unlock = () => usePasskey(challenge, signedChallenge);
+    const name = host?.name ?? rememberedDesktopName(localStorage, desktopFingerprint);
     // Not paired here. An iPhone's Home Screen app has no passkey of its own yet, so it pairs
     // from a link; a browser may sign in with a passkey it syncs, so it leads with Unlock.
     if (trustedDevice.signedIn && !host) {
@@ -5905,24 +5996,31 @@ async function runAuthFlow(
         });
         return;
       }
+      setHeading(els, name ? `Sign in to ${name}` : 'Sign in to Komla');
       setAltAction(els, 'Pair with a link', () => {
         setAltAction(els, null);
         showPairLinkForm(els);
       });
+      offerButton(els, 'Sign in with passkey', notice, unlock);
+      return;
     }
-    offerButton(els, host ? `Unlock ${host.name}` : 'Unlock', notice, unlock);
+    // Paired: which computer, and that it waits for the passkey.
+    if (name) setHeading(els, name, 'Locked');
+    else setHeading(els, 'Locked');
+    byId('pair-card').classList.add('locked');
+    offerButton(els, 'Unlock with passkey', notice, unlock);
   };
 
   peer.onMessage((msg) => {
     // After sign-in, app frames (binary ones too) are the client's to handle.
     if (terminalFrameProcessed) return;
     if (msg.kind !== 'json') {
-      showError(els, 'Desktop sent an unexpected binary frame.');
+      showError(els, PROTOCOL_FAILED, 'Desktop sent an unexpected binary frame.');
       return;
     }
     const frame = parsePairFrame(msg.data);
     if (!frame) {
-      showError(els, 'Desktop sent an unrecognised frame.');
+      showError(els, PROTOCOL_FAILED, 'Desktop sent an unrecognised frame.');
       return;
     }
     void handleAuthFrame(frame);
@@ -5946,8 +6044,10 @@ async function runAuthFlow(
     }
     if (frame.type === 'pair:authenticated') {
       terminalFrameProcessed = true;
+      // The passkey worked, so whatever follows, it's no longer locked.
+      setHeading(els, host?.name ?? desktopLabel(desktopFingerprint));
       if (frame.deviceId !== trustedDevice.deviceId) {
-        showError(els, 'Desktop authenticated a different browser installation.');
+        showError(els, SIGN_IN_MISMATCH, 'Desktop authenticated a different browser installation.');
         ws.close(1000, 'device-id-mismatch');
         return;
       }
@@ -6009,7 +6109,7 @@ async function runAuthFlow(
       }
       return;
     }
-    showError(els, `Unexpected frame from desktop: ${frame.type}`);
+    showError(els, PROTOCOL_FAILED, `Unexpected frame from desktop: ${frame.type}`);
   }
 
   ws.addEventListener('message', (evt) => {
@@ -6062,14 +6162,14 @@ async function runAuthFlow(
         capabilities: PAGE_CAPABILITIES,
       })
       .catch((err) => {
-        showError(els, `Send failed: ${(err as Error).message}`);
+        showError(els, SEND_FAILED, (err as Error).message);
       });
   });
 
   ws.addEventListener('open', () => {
     void peer.connect().catch((err) => {
       setStatus(els.status, 'error', 'Handshake failed');
-      showError(els, (err as Error).message);
+      showError(els, HANDSHAKE_FAILED, (err as Error).message);
     });
   });
 }

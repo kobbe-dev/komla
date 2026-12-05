@@ -3,6 +3,7 @@
 // one while the desktop is asleep; each host's fingerprint is pinned like the desktop's.
 
 const DESKTOP_KEY = 'komla.remote.desktop';
+const DESKTOP_NAME_KEY = 'komla.remote.desktopName';
 const HOSTS_KEY = 'komla.remote.hosts';
 const LAST_ENDPOINT_KEY = 'komla.remote.lastEndpoint';
 const HOST_PARAM = 'host';
@@ -71,6 +72,19 @@ export function rememberedDesktopFingerprint(store: KeyValueStore): string | nul
   const stored = read<{ fingerprint?: unknown }>(store, DESKTOP_KEY);
   return typeof stored?.fingerprint === 'string' && FINGERPRINT_PATTERN.test(stored.fingerprint)
     ? stored.fingerprint
+    : null;
+}
+
+/** The desktop's own name, as it last said it, for screens shown before it can be asked. */
+export function rememberDesktopName(store: KeyValueStore, fingerprint: string, name: string): void {
+  write(store, DESKTOP_NAME_KEY, { fingerprint, name });
+}
+
+/** The given desktop's name, or null when none is stored for it. */
+export function rememberedDesktopName(store: KeyValueStore, fingerprint: string): string | null {
+  const stored = read<{ fingerprint?: unknown; name?: unknown }>(store, DESKTOP_NAME_KEY);
+  return stored?.fingerprint === fingerprint && typeof stored.name === 'string' && stored.name
+    ? stored.name
     : null;
 }
 

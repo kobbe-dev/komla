@@ -208,6 +208,31 @@ button.secondary:hover:not(:disabled) {
   gap: 14px;
 }
 
+.pair-mark {
+  display: none;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  place-items: center;
+  border-radius: 20px;
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+#pair-card.locked .pair-mark {
+  display: grid;
+}
+
+.pair-mark svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 #pair-card h1 {
   margin: 0;
   font-size: 24px;
@@ -279,6 +304,23 @@ button.secondary:hover:not(:disabled) {
 .message-error {
   color: #ffd2cc;
   background: rgb(240 116 106 / 0.12);
+}
+
+.message-details {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.message-details summary {
+  cursor: pointer;
+}
+
+.message-details code {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
 }
 
 .message-success {
@@ -908,7 +950,7 @@ button.secondary:hover:not(:disabled) {
 }
 
 .workspace-glyph.idle::after {
-  background: var(--ok);
+  background: var(--quiet);
 }
 
 .workspace-glyph.stopped::after {
@@ -1047,53 +1089,20 @@ button.secondary:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* Needs you: a card that leads with what the agent asks. */
-.workspace.needs-you {
-  margin: 4px 0 8px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
-}
-
-.workspace.needs-you.attention-input {
-  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
-}
-
-.workspace.needs-you.attention-error {
-  border-color: color-mix(in srgb, var(--error) 35%, transparent);
-}
-
-.workspace.needs-you.active {
-  border-color: var(--brand);
-}
-
+/* Needs you: the same row as the rest, with what the agent asks as its second line. The glyph
+   and the ask's color say it needs you; no card around it. */
 .workspace.needs-you .workspace-open {
-  padding: 12px 44px 12px 12px;
   grid-template-columns: 22px minmax(0, 1fr) auto;
   grid-template-areas:
     'status name time'
     '. ask ask'
     '. context context';
-  column-gap: 11px;
   align-items: start;
-  border-radius: var(--radius-card);
-}
-
-.workspace.needs-you .workspace-open:hover:not(:disabled) {
-  background: var(--raised);
 }
 
 .workspace.needs-you .workspace-name {
   grid-area: name;
-  display: -webkit-box;
-  line-height: 21px;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.workspace.needs-you .workspace-time {
-  line-height: 21px;
+  line-height: 22px;
 }
 
 .workspace-ask {
@@ -1162,10 +1171,6 @@ button.secondary:hover:not(:disabled) {
   color: var(--quiet);
   background: transparent;
   border-radius: var(--radius-control);
-}
-
-.workspace.needs-you .workspace-menu-trigger {
-  top: 6px;
 }
 
 .workspace-menu-trigger:hover:not(:disabled),
@@ -2838,15 +2843,15 @@ svg.agent-icon.generic {
 .sheet-primary {
   width: 100%;
   height: 48px;
-  color: var(--bg);
-  background: var(--text);
+  color: #fff;
+  background: var(--brand);
   border-radius: 12px;
   font-size: 15px;
   font-weight: 650;
 }
 
 .sheet-primary:hover:not(:disabled) {
-  background: #fff;
+  background: var(--brand-hover);
 }
 
 .sheet-primary:disabled {
@@ -2858,8 +2863,8 @@ svg.agent-icon.generic {
   display: inline-block;
   width: 13px;
   height: 13px;
-  border: 2px solid rgb(11 17 25 / 0.25);
-  border-top-color: var(--bg);
+  border: 2px solid rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
   border-radius: 999px;
   animation: spin 800ms linear infinite;
 }
@@ -3000,15 +3005,15 @@ svg.agent-icon.generic {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--bg);
-  background: var(--text);
+  color: #fff;
+  background: var(--brand);
   border-radius: 999px;
   font-size: 15px;
   font-weight: 650;
 }
 
 .launch-button:hover:not(:disabled) {
-  background: #fff;
+  background: var(--brand-hover);
 }
 
 .launch-button:disabled {
@@ -3684,16 +3689,6 @@ svg.agent-icon.generic {
 
   .workspace-endpoint {
     padding: 6px 16px;
-  }
-
-  .workspace.needs-you {
-    margin: 4px 12px 8px;
-    border-radius: var(--radius-card);
-  }
-
-  .workspace.needs-you .workspace-open {
-    padding: 12px 44px 12px 12px;
-    border-radius: var(--radius-card);
   }
 
   .workspace-pane {
