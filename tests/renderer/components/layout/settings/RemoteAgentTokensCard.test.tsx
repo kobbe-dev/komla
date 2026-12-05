@@ -125,7 +125,7 @@ describe('RemoteAgentTokensCard', () => {
     card();
 
     await waitFor(() => expect(api.agentTokensList).toHaveBeenCalled());
-    expect(screen.getByText('Agent access')).toBeTruthy();
+    expect(screen.getByText('Agent tokens')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add an agent' })).toBeTruthy();
     expect(screen.getByText('No agents yet')).toBeTruthy();
   });

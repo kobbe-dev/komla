@@ -87,7 +87,7 @@ pub(crate) fn handle(request: &HttpRequest, host: &dyn AgentHost, now_ms: u64) -
             if bearer.is_some() {
                 "This agent token is not valid here: it expired or was revoked, or Komla on the user's computer hasn't shared it with this host yet."
             } else {
-                "Send an agent token as \"Authorization: Bearer <token>\". Make one in Komla under Settings › Remote › Agent access."
+                "Send an agent token as \"Authorization: Bearer <token>\". Make one in Komla under Settings › Remote › Agent tokens."
             },
         );
         response.headers.push((

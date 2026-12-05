@@ -551,11 +551,14 @@ describe('GettingStartedMenu', () => {
     await waitFor(() => expect(onOpenNewWorkspace).toHaveBeenCalled());
   });
 
-  it('calls onOpenSettingsTab with integrations when agent integrations tip is clicked', async () => {
+  it('opens Agent integrations on the Agents page when the agent integrations tip is clicked', async () => {
     const onOpenSettingsTab = vi.fn();
     await renderComponent({ onOpenSettingsTab });
     fireEvent.click(rowFor('Set up agent integrations')!);
-    expect(onOpenSettingsTab).toHaveBeenCalledWith('integrations', { sshSetupSource: 'tips' });
+    expect(onOpenSettingsTab).toHaveBeenCalledWith('agent', {
+      sshSetupSource: 'tips',
+      card: 'Agent integrations',
+    });
   });
 
   describe('Komla skill tip', () => {
@@ -573,7 +576,7 @@ describe('GettingStartedMenu', () => {
       expect(onOpenSettingsTab).not.toHaveBeenCalled();
     });
 
-    it('opens Integrations once the skill is installed', async () => {
+    it('opens Agent integrations once the skill is installed', async () => {
       skillConfigured(true);
       const onOpenSettingsTab = vi.fn();
       await renderComponent({ onOpenSettingsTab });
@@ -584,7 +587,10 @@ describe('GettingStartedMenu', () => {
 
       fireEvent.click(rowFor('Komla skill')!);
 
-      expect(onOpenSettingsTab).toHaveBeenCalledWith('integrations', { sshSetupSource: 'tips' });
+      expect(onOpenSettingsTab).toHaveBeenCalledWith('agent', {
+        sshSetupSource: 'tips',
+        card: 'Agent integrations',
+      });
       expect(mockOfferKomlaSkillInstall).not.toHaveBeenCalled();
     });
   });

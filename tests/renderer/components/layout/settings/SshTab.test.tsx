@@ -377,9 +377,7 @@ describe('SshTab', () => {
 
       expect(screen.getByText('Connect your first machine')).toBeInTheDocument();
       expect(
-        screen.getByText(
-          'Connect over SSH to run agents there, away from your own files and even while your laptop is closed.'
-        )
+        screen.getByText('Run agents on another machine, even with your laptop closed')
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Add SSH host' })).toBeInTheDocument();
       expect(screen.queryByText('Agent integrations')).not.toBeInTheDocument();
@@ -505,7 +503,7 @@ describe('SshTab', () => {
       const hooks = within(await screen.findByRole('group', { name: 'Hooks' }));
       expect(await hooks.findAllByRole('button', { name: 'Enable' })).toHaveLength(2);
       expect(hooks.getAllByText(/Configured/)).toHaveLength(2);
-      expect(screen.getByRole('group', { name: 'MCP' })).toHaveTextContent('1 on');
+      expect(screen.getByRole('group', { name: 'MCP' })).toHaveTextContent('1 agent');
     });
   });
 
@@ -696,7 +694,7 @@ describe('SshTab', () => {
       expect(within(dialog).getByRole('heading', { name: 'Add SSH host' })).toBeInTheDocument();
       expect(within(dialog).getByLabelText('User')).not.toHaveAttribute('placeholder');
       expect(within(dialog).queryByLabelText('Identity file')).not.toBeInTheDocument();
-      expect(within(dialog).getByText(/Agents on the machine can use your SSH keys/)).toBeVisible();
+      expect(within(dialog).getByText(/Agents there use your keys while connected/)).toBeVisible();
       expect(screen.queryByText(/Set up a dedicated SSH key/)).not.toBeInTheDocument();
       await user.click(
         within(dialog).getByRole('button', { name: 'About forwarding your SSH agent' })
@@ -713,9 +711,7 @@ describe('SshTab', () => {
       expect(within(dialog).getByRole('heading', { name: 'Add SSH host' })).toBeInTheDocument();
       expect(within(dialog).getByRole('switch', { name: 'Treat as isolated' })).toBeChecked();
       await user.click(within(dialog).getByRole('switch', { name: 'Forward SSH agent' }));
-      expect(
-        within(dialog).getByText(/needs its own Git credentials to create workspaces/)
-      ).toBeInTheDocument();
+      expect(within(dialog).getByText(/needs its own Git credentials/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Checking changes nothing on the machine/)).toBeVisible();
       const setupDetails = within(dialog).getByText('See what setup changes').closest('details');
       await user.click(within(dialog).getByText('See what setup changes'));
@@ -753,7 +749,7 @@ describe('SshTab', () => {
           isolated: true,
         })
       );
-      expect(screen.getByText(/New workspaces will start on it/)).toBeInTheDocument();
+      expect(screen.getByText(/New workspaces start here/)).toBeInTheDocument();
       expect(mockUpdateConfig).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button', { name: 'Done' }));
 
@@ -1485,9 +1481,7 @@ describe('SshTab', () => {
       expect(within(dialog).getByRole('switch', { name: 'Forward SSH agent' })).toBeEnabled();
       expect(within(dialog).getByLabelText('Identity file')).toBeDisabled();
       expect(within(dialog).getByLabelText('Extra SSH args')).toBeDisabled();
-      expect(
-        within(dialog).getByText(/Host address, user, port, identity file/)
-      ).toBeInTheDocument();
+      expect(within(dialog).getByText(/Connection details are locked/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Changes apply to new SSH sessions/)).toBeInTheDocument();
     });
 
@@ -1535,14 +1529,10 @@ describe('SshTab', () => {
 
       await user.click(screen.getByRole('button', { name: 'Edit SSH host' }));
       await screen.findByRole('dialog');
-      expect(
-        screen.getByText(/can use your SSH keys while Komla is connected/)
-      ).toBeInTheDocument();
+      expect(screen.getByText(/use your keys while connected/)).toBeInTheDocument();
 
       await user.click(screen.getByRole('switch', { name: 'Forward SSH agent' }));
-      expect(
-        screen.queryByText(/can use your SSH keys while Komla is connected/)
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/use your keys while connected/)).not.toBeInTheDocument();
       // The warning stays, so the advice to use a dedicated key is still there with forwarding off.
       expect(
         screen.getByRole('button', { name: 'About forwarding your SSH agent' })

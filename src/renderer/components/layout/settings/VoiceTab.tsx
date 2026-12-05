@@ -39,27 +39,25 @@ export function VoiceTab() {
     <div className="space-y-6">
       <SettingsCard
         title="Voice input"
-        description={
-          <>
-            Dictate prompts instead of typing
-            {hasReadyModel ? ':' : '. Download a model below, then'}{' '}
-            <VoiceShortcutHint raw={voiceShortcutRaw} display={voiceShortcutDisplay} /> to record in
-            any terminal or the new workspace dialog.{' '}
+        description="Dictate prompts in any terminal or the new workspace dialog"
+      >
+        <SettingsRow label="Record shortcut">
+          <div className="flex items-center gap-3">
+            <VoiceShortcutKeys raw={voiceShortcutRaw} display={voiceShortcutDisplay} />
             <button
               type="button"
               onClick={() =>
                 window.dispatchEvent(new CustomEvent('open-settings', { detail: 'shortcuts' }))
               }
-              className="font-medium text-foreground underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:decoration-foreground"
+              className="text-xs font-medium text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground"
             >
               Change shortcut
             </button>
-          </>
-        }
-      >
+          </div>
+        </SettingsRow>
         <SettingsRow
           label="Auto-record in workspace dialog"
-          description="Start recording when the workspace dialog opens. Typing cancels it; Enter or the shortcut transcribes."
+          description="Records as it opens; typing cancels, Enter transcribes"
         >
           <Switch
             checked={config?.voice?.autoRecord === true}
@@ -83,8 +81,8 @@ export function VoiceTab() {
         title="Transcription model"
         description={
           hasReadyModel
-            ? 'Speech-to-text runs on this computer. Memory use is approximate and varies by machine.'
-            : 'Download a model to start dictating. Speech-to-text runs on this computer.'
+            ? 'Runs on this computer; memory use is approximate'
+            : 'Download a model to start dictating, on this computer'
         }
       >
         {models.length === 0 && (
@@ -281,11 +279,11 @@ const DOUBLE_TAP_KEY_SYMBOL: Record<string, { mac: string; other: string }> = {
   Alt: { mac: '⌥', other: 'Alt' },
 };
 
-function VoiceShortcutHint({ raw, display }: { raw: string | null; display: string }) {
+/** The keys that start a recording, as the Shortcuts page shows them. */
+function VoiceShortcutKeys({ raw, display }: { raw: string | null; display: string }) {
   if (!raw) {
-    return <span className="font-medium text-foreground">set a shortcut</span>;
+    return <Kbd className="border-dashed bg-transparent text-muted-foreground-60">Not set</Kbd>;
   }
-
   if (isDoubleTapShortcut(raw)) {
     const key = getDoubleTapKey(raw);
     const symbolEntry = key ? DOUBLE_TAP_KEY_SYMBOL[key] : undefined;
@@ -294,17 +292,7 @@ function VoiceShortcutHint({ raw, display }: { raw: string | null; display: stri
         ? symbolEntry.mac
         : symbolEntry.other
       : (key ?? '');
-    return (
-      <>
-        <span className="font-medium text-foreground">double-press</span>{' '}
-        <Kbd className="mx-0.5">{symbol}</Kbd>
-      </>
-    );
+    return <Kbd title={`Double-press ${key ?? symbol}`}>{symbol} ×2</Kbd>;
   }
-
-  return (
-    <>
-      press <Kbd className="mx-0.5">{display}</Kbd>
-    </>
-  );
+  return <Kbd>{display}</Kbd>;
 }

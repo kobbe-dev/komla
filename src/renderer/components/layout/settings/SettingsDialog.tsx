@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowsClockwise,
+  BellRinging,
   Broadcast,
   CalendarDots,
   CaretRight,
@@ -14,8 +15,9 @@ import {
   Microphone,
   NotePencil,
   Palette,
-  Plugs,
+  PuzzlePiece,
   Robot,
+  ShieldCheck,
   Terminal,
   type Icon,
 } from '@phosphor-icons/react';
@@ -61,24 +63,27 @@ import {
 } from '../title-bar-metrics';
 
 import { ActionsTab } from './ActionsTab';
+import { AgentAccessTab, AgentConnectSections, NotificationsTab, PluginsTab } from './AgentPages';
 import { AgentTab } from './AgentTab';
 import { AppearanceTab } from './AppearanceTab';
 import { AutomationsTab } from './AutomationsTab';
 import { FilesTab } from './FilesTab';
 import { GeneralTab } from './GeneralTab';
 import { GitTab } from './GitTab';
-import { IntegrationsTab } from './IntegrationsTab';
 import {
   PROJECT_SECTIONS,
   projectSectionOfCard,
   type ProjectSection,
 } from './project-settings-sections';
 import { ProjectPageSubtitle } from './ProjectPageSubtitle';
-import { ProjectSectionTabs } from './ProjectSectionTabs';
 import { ProjectSettingsPage } from './ProjectSettingsPage';
 import { ProjectsTab } from './ProjectsTab';
 import { waitForVisibleCard } from './settings-card-lookup';
-import { settingsCardId, type SettingsSearchProject } from './settings-search';
+import {
+  SETTINGS_SEARCH_TARGET_EVENT,
+  settingsCardId,
+  type SettingsSearchProject,
+} from './settings-search';
 import { SettingsSearch } from './SettingsSearch';
 import { ShortcutsTab } from './ShortcutsTab';
 import { SshTab } from './SshTab';
@@ -99,7 +104,7 @@ const RemoteTab = lazy(() =>
 interface SettingsPage {
   value: string;
   label: string;
-  description: string;
+  description?: string;
   icon: Icon;
   /** Nav group heading; pages without one sit at the top of the sidebar. */
   group?: string;
@@ -111,112 +116,81 @@ interface SettingsPage {
 }
 
 const PAGES: SettingsPage[] = [
+  { value: 'general', label: 'General', icon: GearSix },
+  { value: 'agent', label: 'Agents', icon: Robot, group: 'Agents' },
   {
-    value: 'general',
-    label: 'General',
-    description: 'AI utilities, workspace tags and privacy.',
-    icon: GearSix,
-  },
-  {
-    value: 'agent',
-    label: 'Agents',
-    description: 'The agent CLIs Komla launches in workspaces and agent tabs.',
-    icon: Robot,
-    group: 'Agents',
-  },
-  {
-    value: 'integrations',
-    label: 'Integrations & MCP',
-    description:
-      'Connect agent CLIs to Komla, choose how they notify you, and control what agents can do through the CLI and MCP.',
-    icon: Plugs,
+    value: 'notifications',
+    label: 'Notifications',
+
+    icon: BellRinging,
     group: 'Agents',
   },
   {
     value: 'automations',
     label: 'Automations',
-    description:
-      'Agent tasks Komla starts in a new workspace on a schedule, on this computer or an SSH host.',
+
     icon: CalendarDots,
     group: 'Agents',
   },
-  {
-    value: 'projects',
-    label: 'Projects',
-    description: 'Repositories and folders Komla creates workspaces from.',
-    icon: Folder,
-    group: 'Projects',
-  },
+  { value: 'projects', label: 'Projects', icon: Folder, group: 'Projects' },
   {
     value: 'git',
-    label: 'Git',
-    description:
-      'Default branch names and commit buttons for every project. A project can override them in its own Git settings.',
+    label: 'Git defaults',
+    description: 'A project can override these in its own Git settings.',
     icon: GitBranch,
     group: 'Projects',
   },
   {
     value: 'actions',
     label: 'Quick Commands',
-    description: 'Saved prompts and terminal commands you can run in any workspace.',
+
     icon: NotePencil,
     group: 'Projects',
   },
+  { value: 'ssh', label: 'SSH Hosts', icon: Cloud, group: 'Machines' },
   {
-    value: 'ssh',
-    label: 'SSH Hosts',
-    description:
-      'Run agents on another machine, so a bad command can’t touch your laptop. They keep working while it sleeps.',
-    icon: Cloud,
-    group: 'Environments',
+    value: 'remote',
+    label: 'Remote',
+
+    icon: Broadcast,
+    group: 'Machines',
+    alpha: true,
   },
   {
     value: 'appearance',
     label: 'Appearance',
-    description:
-      'Theme, accent color, interface size, the workspace list, panes, terminal colors and font, and the status bar.',
+
     icon: Palette,
     group: 'Interface',
   },
-  {
-    value: 'terminal',
-    label: 'Terminal',
-    description: 'Scrollback, link and mouse behavior for every terminal.',
-    icon: Terminal,
-    group: 'Interface',
-  },
+  { value: 'terminal', label: 'Terminal', icon: Terminal, group: 'Interface' },
   {
     value: 'files',
     label: 'Files & Diffs',
-    description: 'File tree, search, editor, and browser preview defaults for new workspaces.',
+
     icon: FileCode,
     group: 'Interface',
   },
-  {
-    value: 'voice',
-    label: 'Voice',
-    description: 'Dictate prompts with a local speech-to-text model.',
-    icon: Microphone,
-    group: 'Interface',
-  },
+  { value: 'voice', label: 'Voice', icon: Microphone, group: 'Interface' },
   {
     value: 'shortcuts',
     label: 'Shortcuts',
-    description: 'Keyboard shortcuts for workspaces, terminals, and panes.',
+
     icon: Keyboard,
     group: 'Interface',
   },
   {
-    value: 'remote',
-    label: 'Remote',
-    description: 'Use Komla from your phone, tablet or another computer. In alpha, so expect bugs.',
-    icon: Broadcast,
-    alpha: true,
+    value: 'access',
+    label: 'Agent access',
+    description: 'What agents may do in Komla through the CLI and MCP.',
+    icon: ShieldCheck,
+    group: 'Advanced',
   },
+  { value: 'plugins', label: 'Plugins', icon: PuzzlePiece, group: 'Advanced' },
   {
     value: 'changelog',
     label: 'What’s New',
-    description: 'Changes in recent Komla releases.',
+
     icon: GearSix,
     hidden: true,
   },
@@ -328,11 +302,10 @@ type DiscardPrompt = { kind: 'close' } | { kind: 'page'; request: PageRequest; m
 
 // Search boxes mark themselves with this so Escape clears them before it closes Settings.
 function escapeClearsField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement &&
-    target.dataset.clearsOnEscape !== undefined &&
-    target.value !== ''
-  );
+  if (!(target instanceof HTMLInputElement)) return false;
+  // A field that handles Esc itself, even when empty, such as by closing.
+  if (target.dataset.handlesEscape !== undefined) return true;
+  return target.dataset.clearsOnEscape !== undefined && target.value !== '';
 }
 
 const CARD_HIGHLIGHT_MS = 1600;
@@ -607,7 +580,7 @@ export function SettingsDialog({
   // Settings (e.g. "Manage Actions") retargets it while open.
   useEffect(() => {
     if (!open) return;
-    const page = resolveSettingsPage(initialTab, initialGeneralSection);
+    const page = resolveSettingsPage(initialTab, initialGeneralSection, initialCard, initialCardId);
     if (page === 'workspace-setup') {
       requestPageRef.current(workspaceSetupRequest(initialSetupProjectId));
     } else if (page) {
@@ -637,6 +610,7 @@ export function SettingsDialog({
       () => contentRef.current,
       scrollRequest.cardId,
       (card) => {
+        card.dispatchEvent(new Event(SETTINGS_SEARCH_TARGET_EVENT));
         card.scrollIntoView({ block: 'start' });
         card.dataset.searchTarget = '';
         highlightedCard = card;
@@ -1037,14 +1011,23 @@ export function SettingsDialog({
                 {/* Selects at the height of Settings' inputs and buttons, not the taller default. */}
                 <div className="mx-auto max-w-[800px] px-8 pt-8 pb-10 [&_p_code]:whitespace-nowrap [&_select]:h-8 [&_select]:py-1">
                   {header && !(activeTab === 'agent' && agentSubpageOpen) && (
-                    <header
-                      className={cn(
-                        'mb-6 border-b border-border/60',
-                        sectionedProject ? 'pb-0' : 'pb-5'
-                      )}
-                    >
+                    <header className="mb-6 border-b border-border/60 pb-5">
                       <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
-                        <span className="truncate">{header.title}</span>
+                        <span className="truncate">
+                          {header.title}
+                          {sectionedProject &&
+                            shownProjectsView.kind === 'project' &&
+                            shownProjectsView.section !== 'general' && (
+                              <span className="font-normal text-muted-foreground">
+                                {' · '}
+                                {
+                                  PROJECT_SECTIONS.find(
+                                    ({ value }) => value === shownProjectsView.section
+                                  )?.label
+                                }
+                              </span>
+                            )}
+                        </span>
                         {header.alpha && (
                           <>
                             {' '}
@@ -1052,23 +1035,10 @@ export function SettingsDialog({
                           </>
                         )}
                       </h1>
-                      <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                        {header.description}
-                      </p>
-                      {sectionedProject && shownProjectsView.kind === 'project' && (
-                        <div className="mt-5">
-                          <ProjectSectionTabs
-                            project={sectionedProject}
-                            section={shownProjectsView.section}
-                            onSectionChange={(projectSection) =>
-                              requestPage({
-                                tab: 'projects',
-                                projectId: sectionedProject.id,
-                                projectSection,
-                              })
-                            }
-                          />
-                        </div>
+                      {header.description && (
+                        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+                          {header.description}
+                        </p>
                       )}
                     </header>
                   )}
@@ -1101,7 +1071,17 @@ export function SettingsDialog({
                     />
                   )}
 
-                  {activeTab === 'integrations' && <IntegrationsTab />}
+                  {activeTab === 'agent' && !agentSubpageOpen && (
+                    <div className="mt-6 space-y-6">
+                      <AgentConnectSections />
+                    </div>
+                  )}
+
+                  {activeTab === 'notifications' && <NotificationsTab />}
+
+                  {activeTab === 'access' && <AgentAccessTab />}
+
+                  {activeTab === 'plugins' && <PluginsTab />}
 
                   {activeTab === 'ssh' && <SshTab />}
 
@@ -1110,7 +1090,6 @@ export function SettingsDialog({
                       <ProjectSettingsPage
                         key={shownProject.id}
                         project={shownProject}
-                        onDirtyChange={handleDirtyChange('projects')}
                         section={
                           shownProjectsView.kind === 'project'
                             ? shownProjectsView.section

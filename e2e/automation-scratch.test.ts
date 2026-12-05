@@ -31,7 +31,7 @@ test.describe('Automations in Scratch workspaces', () => {
     await editor.getByLabel('Project').click();
     await appWindow.getByRole('menuitem', { name: 'Scratch workspace' }).click();
     await expect(editor.getByLabel('Project')).toHaveText('Scratch workspace');
-    await editor.getByRole('button', { name: /Create automation/ }).click();
+    await editor.getByRole('button', { name: /^Create/ }).click();
     await expect(editor).toHaveCount(0);
 
     await appWindow.getByRole('button', { name: 'Run Daily summary now' }).click();

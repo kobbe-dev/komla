@@ -73,8 +73,8 @@ this design.
 
 ## Security
 
-A turned-off capability is off for every adapter. The user's toggles in Settings → Integrations &
-MCP → MCP and CLI access apply to SDK calls as they do to CLI commands and MCP tools, because Komla
+A turned-off capability is off for every adapter. The user's toggles in Settings → Agent access
+apply to SDK calls as they do to CLI commands and MCP tools, because Komla
 Operations check them and the SDK can't skip that.
 
 The threat the SDK adds is escalation through text it shows. A status item, tag or panel shows a

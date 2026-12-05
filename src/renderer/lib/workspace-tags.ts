@@ -41,22 +41,6 @@ export const PULL_REQUEST_TAG_STATE_LABELS: Record<PullRequestTagState, string> 
   'needs-changes': 'Added when a reviewer requests changes',
 };
 
-/** What turning on tagging from pull requests does, naming the tags it puts on. */
-export function pullRequestTaggingDescription(tags: readonly WorkspaceTagDefinition[]): string {
-  const name = (state: PullRequestTagState) =>
-    tags.find((tag) => tag.pullRequestState === state)?.name;
-  const inReview = name('in-review');
-  const needsChanges = name('needs-changes');
-  const what = [
-    inReview && `${inReview} while its GitHub pull request waits for review`,
-    needsChanges && `${needsChanges} when a reviewer requests changes`,
-  ].filter(Boolean);
-  if (what.length === 0) {
-    return 'The tags it would add were deleted, so it adds none.';
-  }
-  return `Tags a workspace ${what.join(', and ')}, and takes that tag off once the pull request is approved, merged or closed. Tags you add yourself stay. Uses the GitHub CLI (gh), every 5 minutes.`;
-}
-
 function currentTags(): readonly WorkspaceTagDefinition[] {
   return useConfigStore.getState().config?.workspaceTags ?? DEFAULT_WORKSPACE_TAGS;
 }

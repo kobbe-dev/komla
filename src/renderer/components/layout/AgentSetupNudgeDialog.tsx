@@ -40,10 +40,10 @@ export function AgentSetupNudgeDialog({ blocked = false }: { blocked?: boolean }
           </DialogTitle>
           <DialogDescription>
             {kind === 'self-setup'
-              ? `Know when ${agent.name} finishes or needs you, and keep every workspace named after what you’re working on. ${agent.name} has no one-click setup: in Settings → Integrations, launch the self-integration skill and ${agent.name} wires up Komla’s hooks, MCP and workspace trust itself, asking before it changes anything.`
+              ? `Know when ${agent.name} finishes or needs you, and keep every workspace named after what you’re working on. ${agent.name} has no one-click setup: in Settings → Agents, launch the self-integration skill and ${agent.name} wires up Komla’s hooks, MCP and workspace trust itself, asking before it changes anything.`
               : reportsOwnStatus(section)
-                ? `Keep every workspace named after what you’re working on in ${agent.name}, and see done only once ${agent.name} has really finished. Turn its hooks on in Settings → Integrations.`
-                : `Know when ${agent.name} finishes or needs you, and keep every workspace named after what you’re working on. Turn its hooks on in Settings → Integrations.`}
+                ? `Keep every workspace named after what you’re working on in ${agent.name}, and see done only once ${agent.name} has really finished. Turn its hooks on in Settings → Agents.`
+                : `Know when ${agent.name} finishes or needs you, and keep every workspace named after what you’re working on. Turn its hooks on in Settings → Agents.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -54,13 +54,14 @@ export function AgentSetupNudgeDialog({ blocked = false }: { blocked?: boolean }
             onClick={() => {
               dismiss();
               useSettingsDialogStore.getState().openSettings({
-                tab: 'integrations',
+                tab: 'agent',
+                card: 'Agent integrations',
                 integrationSection: section,
                 ...(kind === 'self-setup' && { selfSetupPresetId: agent.id }),
               });
             }}
           >
-            Open Integrations
+            Open agent settings
           </Button>
         </DialogFooter>
       </DialogContent>

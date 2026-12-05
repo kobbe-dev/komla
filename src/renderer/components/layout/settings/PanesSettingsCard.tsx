@@ -13,10 +13,7 @@ export function PanesSettingsCard() {
 
   return (
     <SettingsCard title="Panes">
-      <SettingsRow
-        label="Show pane headers"
-        description="Show a title bar on split panes to drag, split and close them. When off, split and close from the right-click menu."
-      >
+      <SettingsRow label="Show pane headers" description="Drag, split and close from a title bar">
         <Switch
           checked={showPaneHeaders}
           onCheckedChange={(checked) => {
@@ -28,7 +25,7 @@ export function PanesSettingsCard() {
 
       <SettingsRow
         label="Show pane buttons on focus"
-        description="Show split and close buttons in the terminal header when a pane is focused, not just on hover"
+        description="Not just on hover"
         disabled={!showPaneHeaders}
       >
         <Switch
@@ -40,10 +37,7 @@ export function PanesSettingsCard() {
         />
       </SettingsRow>
 
-      <SettingsRow
-        label="Focused pane border"
-        description="In a split tab, outline the focused pane in the accent color"
-      >
+      <SettingsRow label="Focused pane border" description="In the accent color">
         <Switch
           checked={terminalConfig?.focusedPaneBorder ?? true}
           onCheckedChange={(checked) => {
@@ -52,10 +46,7 @@ export function PanesSettingsCard() {
         />
       </SettingsRow>
 
-      <SettingsRow
-        label="Dim unfocused panes"
-        description="Reduce brightness of panes that don't have focus"
-      >
+      <SettingsRow label="Dim unfocused panes">
         <Select
           value={String(terminalConfig?.unfocusedPaneDimOpacity ?? 0.85)}
           onChange={(e) => {
@@ -79,7 +70,7 @@ export function PanesSettingsCard() {
 
       <SettingsRow
         label="Notification pane border"
-        description="In a split tab, show a subtle colored border around unfocused panes with notifications"
+        description="Around unfocused panes that need you"
       >
         <Switch
           checked={terminalConfig?.notificationPaneBorder ?? true}

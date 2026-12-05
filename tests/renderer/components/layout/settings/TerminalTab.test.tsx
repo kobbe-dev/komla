@@ -39,15 +39,26 @@ describe('TerminalTab', () => {
     useConfigStore.setState({ config: {} as never });
   });
 
-  it('leaves colors, font, cursor, and panes to the Appearance page', () => {
+  it('shows the terminal text first, then its behavior, leaving panes to the Appearance page', () => {
     render(<TerminalTab />);
 
-    expect(screen.getByRole('combobox', { name: 'Scrollback lines' })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    ).toEqual(['Terminal text', 'Behavior']);
+    const text = screen.getByRole('heading', { name: 'Terminal text' }).closest('section')!;
+    expect(within(text).getByRole('textbox', { name: 'Background color' })).toBeInTheDocument();
+    expect(within(text).getByRole('spinbutton', { name: 'Font size' })).toHaveValue(14);
+    expect(within(text).getByRole('radiogroup', { name: 'Cursor style' })).toBeInTheDocument();
+    const behavior = screen.getByRole('heading', { name: 'Behavior' }).closest('section')!;
+    expect(
+      within(behavior).getByRole('combobox', { name: 'Scrollback lines' })
+    ).toBeInTheDocument();
+    expect(within(behavior).getByRole('radiogroup', { name: 'Open links in' })).toBeInTheDocument();
+    expect(
+      within(behavior).getByRole('switch', { name: 'Send right-clicks to programs' })
+    ).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Show pane headers' })).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Focused pane border' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Background color' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton', { name: 'Font size' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Cursor style' })).not.toBeInTheDocument();
   });
 
   it('sends right-clicks to programs only once turned on', async () => {
@@ -61,19 +72,23 @@ describe('TerminalTab', () => {
     expect(updateTerminalConfig).toHaveBeenCalledWith({ sendRightClickToPrograms: true });
   });
 
-  it('resets scrollback and right-clicks, leaving the look and panes to Appearance', async () => {
+  it('resets font, cursor, background, scrollback and right-clicks, leaving panes to Appearance', async () => {
     const user = userEvent.setup();
     render(<TerminalTab />);
 
-    await user.click(screen.getByRole('button', { name: /Reset scrollback and mouse/ }));
+    await user.click(screen.getByRole('button', { name: /Reset terminal/ }));
     const confirm = screen.getByRole('dialog', { name: 'Reset terminal settings' });
-    expect(confirm).not.toHaveTextContent(/font|color|cursor|pane/i);
+    expect(confirm).toHaveTextContent(/Font, cursor, background, scrollback and right-clicks/);
+    expect(confirm).not.toHaveTextContent(/pane/i);
     await user.click(within(confirm).getByRole('button', { name: 'Reset' }));
 
     await waitFor(() =>
       expect(updateTerminalConfig).toHaveBeenCalledExactlyOnceWith({
+        font: DEFAULT_TERMINAL_CONFIG.font,
+        cursor: DEFAULT_TERMINAL_CONFIG.cursor,
         scrollback: DEFAULT_TERMINAL_CONFIG.scrollback,
         sendRightClickToPrograms: DEFAULT_TERMINAL_CONFIG.sendRightClickToPrograms,
+        colors: { background: DEFAULT_TERMINAL_CONFIG.colors.background },
       })
     );
   });

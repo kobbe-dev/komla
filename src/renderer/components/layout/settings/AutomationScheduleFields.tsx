@@ -214,8 +214,7 @@ function ScheduleDraftFields({ fieldId, draft, onChange: updateDraft }: Schedule
             spellCheck={false}
           />
           <p className="text-xs text-muted-foreground">
-            Minute, hour, day of month, month, and day of week, e.g. <code>{'30 7 * * 1,3,5'}</code>{' '}
-            for 07:30 on Mondays, Wednesdays, and Fridays.
+            Minute hour day month weekday, e.g. <code>{'30 7 * * 1-5'}</code>
           </p>
         </div>
       )}

@@ -35,10 +35,7 @@ export function TerminalAppearanceCard({ activePaletteId }: TerminalAppearanceCa
     <SettingsCard title="Terminal text">
       <TerminalBackgroundColorRow activePaletteId={activePaletteId} />
 
-      <SettingsRow
-        label="Font family"
-        description="Use a Nerd Font for icon support (e.g. FiraCode Nerd Font Mono)"
-      >
+      <SettingsRow label="Font family" description="A Nerd Font shows icons">
         <div className="flex flex-col items-end gap-1.5">
           <FontFamilyPicker
             value={terminalConfig?.font.family ?? ''}
@@ -59,10 +56,7 @@ export function TerminalAppearanceCard({ activePaletteId }: TerminalAppearanceCa
         </div>
       </SettingsRow>
 
-      <SettingsRow
-        label="Font size"
-        description="Terminal text size in pixels. The file editor follows it, a pixel smaller"
-      >
+      <SettingsRow label="Font size" description="The editor follows, a pixel smaller">
         {({ controlId, descriptionId }) => (
           <FontSizeField
             id={controlId}
@@ -75,7 +69,7 @@ export function TerminalAppearanceCard({ activePaletteId }: TerminalAppearanceCa
         )}
       </SettingsRow>
 
-      <SettingsRow label="Line height" description="Spacing between terminal lines">
+      <SettingsRow label="Line height">
         <Select
           value={String(terminalConfig?.font.lineHeight ?? 1.2)}
           onChange={(e) => {

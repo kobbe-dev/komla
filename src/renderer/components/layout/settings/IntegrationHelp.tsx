@@ -7,15 +7,12 @@ import { reportsOwnStatus } from '@/lib/agent-status-reports';
 import type { AgentIntegrationFilter } from './AgentIntegrations';
 
 // What turning on an agent's hooks, Komla skill or MCP server does, behind an info icon, for the
-// setup wizard's Connect step and Settings → Integrations, and the copy each tier shares.
+// setup wizard's Connect step and Settings → Agents, and the copy each tier shares.
 
 // What each tier of the Agent Integrations menu adds, under its name.
-export const HOOKS_DESCRIPTION =
-  'Komla knows when an agent is really done or needs you, and names each workspace after what you’re working on.';
-export const KOMLA_CLI_DESCRIPTION =
-  'Every Komla terminal has the komla command, for agents and previews. The Komla skill teaches agents to use it.';
-export const MCP_DESCRIPTION =
-  'Only for agents that work through MCP alone: new features go to the komla CLI and skill instead.';
+export const HOOKS_DESCRIPTION = 'Know when an agent is done or needs you; live titles.';
+export const KOMLA_CLI_DESCRIPTION = 'The skill teaches agents the komla command.';
+export const MCP_DESCRIPTION = 'Only for agents that can’t use the komla CLI.';
 
 /** Under the Komla skill row: agents without the skill can still find the commands. */
 export function KomlaCliHelpNote() {
@@ -36,20 +33,9 @@ export function CodexHookApproval() {
       icon={<Info className="size-3.5" />}
       className="ml-6 gap-2 border-border/50 bg-foreground/[0.025] py-2 text-xs leading-relaxed text-muted-foreground [&_.font-medium]:text-foreground"
     >
-      <span className="font-medium">
-        Codex won&rsquo;t run the Komla hooks until you approve them.
-      </span>{' '}
-      After enabling, run <code className="font-mono">/hooks</code> inside Codex, then select and
-      approve each Komla hook individually. Until you do,{' '}
-      {reportsOwnStatus('codex') ? (
-        'workspace titles won’t follow the chat.'
-      ) : (
-        <>
-          notifications won&rsquo;t fire at all. Codex <code className="font-mono">/review</code>{' '}
-          may also skip the normal completion hook, which can leave the activity spinner on until
-          the next completion event.
-        </>
-      )}
+      <span className="font-medium">Approve the hooks in Codex.</span> Run{' '}
+      <code className="font-mono">/hooks</code> there and approve each Komla hook. Until then,{' '}
+      {reportsOwnStatus('codex') ? 'titles won’t follow the chat.' : 'no notifications fire.'}
     </Callout>
   );
 }

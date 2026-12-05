@@ -71,8 +71,7 @@ export function RemotePairDialog({
             <DialogHeader>
               <DialogTitle>Pair a device</DialogTitle>
               <DialogDescription>
-                Connect the device to Tailscale first. Then scan the code with its camera, or open
-                the link on it, and save a passkey when asked. The code works once.
+                Scan on a device on your tailnet, then save a passkey.
               </DialogDescription>
             </DialogHeader>
             {offer ? (

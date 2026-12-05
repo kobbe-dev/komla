@@ -154,10 +154,11 @@ export function CollapsibleIntegrationGroup({
   );
 }
 
-/** Says how many of a tier's integrations are on. */
+/** Says how many agents a tier is set up for, so it doesn't read as a switch that's off. */
 export function enabledSummary(enabled: boolean[]): string {
   const count = enabled.filter(Boolean).length;
-  return count === 0 ? 'Off' : `${count} on`;
+  if (count === 0) return 'No agents';
+  return count === 1 ? '1 agent' : `${count} agents`;
 }
 
 /** An agent's logo for its row, in its brand colors; without a command, a muted generic mark. */

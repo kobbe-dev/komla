@@ -105,7 +105,7 @@ and one that ran out or that its caller stopped waiting for with `SECRET_TIMEOUT
 callout away. A write that fails shows the error in the callout, which stays for the user to try
 again or dismiss. The file is then the workspace's like any other, so an agent there can still read
 it: the command keeps the value out of the chat, its transcript and the terminal, not out of the
-workspace. The user can turn it off with `secret.ask` in Settings → Integrations & MCP.
+workspace. The user can turn it off with `secret.ask` in Settings → Agent access.
 
 `komla workspace list [--all] [--json]` lists the workspaces, with those in the Trash under
 `--all`: each one's `id`, `name`, `project`, `branch`, `path`, `environment`, `agentActive`, the
@@ -124,7 +124,7 @@ Komla links local workspaces to local ones and SSH workspaces to others on the s
 (`WORKSPACE_LINK_UNSUPPORTED`), once each is ready and out of the Trash (`WORKSPACE_NOT_ACTIVE`).
 `komla workspace unlink <id>...` removes those links, including one to a workspace that's gone.
 Both print the ids the workspace is linked to afterward, and the user can turn them off with
-`workspace.link` in Settings → Integrations & MCP.
+`workspace.link` in Settings → Agent access.
 
 `komla tag <tag>` gives the workspace its one tag, shown on its card while no agent is busy there
 until it's taken off or replaced, so scripts use tags for a state that sorts workspaces, such as
@@ -408,7 +408,7 @@ stops an agent sending without the user knowing, not a local program that claims
 sender's identity.
 
 `terminals`, `read` and `wait` belong to the `terminal.read` capability and `send` to
-`terminal.send`, which the user can turn off in Settings → Integrations & MCP. They have no MCP tools.
+`terminal.send`, which the user can turn off in Settings → Agent access. They have no MCP tools.
 
 ## Notifications
 
@@ -714,7 +714,7 @@ set) sends `source: "hook"` unless the call names one, so the notification sets 
 Agents' lifecycle hooks (`--event`) aren't an operation and stay on `/api/v1/notify`.
 
 A client lists in `capabilities` the capabilities it uses beyond reading, from the ids in
-Settings → Integrations & MCP → MCP and CLI access (`KOMLA_CAPABILITIES`). It refuses any other
+Settings → Agent access (`KOMLA_CAPABILITIES`). It refuses any other
 operation with `CAPABILITY_NOT_DECLARED` before sending it, and its type has no method for one. So
 code that shows outside text, such as a pull request title, can't be turned into code that
 launches an agent. A client that declares nothing can read, and do what the CLI does without a
@@ -894,8 +894,8 @@ Set or update the title for an existing Komla workspace by matching the agent's 
 An agent that runs outside Komla's terminals, such as a chat bot on another machine on your
 tailnet, calls MCP on remote control's server instead, at `https://<computer>.<tailnet>.ts.net/remote/mcp`
 (Settings › Remote copies the address), with an Agent Token as
-`Authorization: Bearer komla_agent_…`. Approve one under Agent access, in the desktop's
-Settings › Remote or in the remote control page's Settings: name the agent, pick its projects,
+`Authorization: Bearer komla_agent_…`. Approve one under Agent tokens in the desktop's
+Settings › Remote, or under Agent access in the remote control page's Settings: name the agent, pick its projects,
 where it may work (SSH hosts only, unless you let it reach this computer too) and how long it
 works, up to never expiring. When the SSH host under Where agents here start workspaces has direct access on,
 it serves the same tools itself at `https://<host>.<tailnet>.ts.net:<port>/remote/mcp`, which keeps

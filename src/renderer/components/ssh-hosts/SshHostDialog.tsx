@@ -579,8 +579,8 @@ function FormHeader({ isEdit, name }: { isEdit: boolean; name: string }) {
           'Changes are checked on the machine before they are saved.'
         ) : (
           <>
-            A machine you can log into over SSH. Agents keep working there while this computer
-            sleeps. <SshGuideLink>More info ↗</SshGuideLink>
+            Agents keep working there while this computer sleeps.{' '}
+            <SshGuideLink>More info ↗</SshGuideLink>
           </>
         )}
       </DialogDescription>
@@ -630,8 +630,7 @@ function ReadyStep({
           <DialogTitle>{host.name} is ready</DialogTitle>
         </div>
         <DialogDescription>
-          New workspaces will start on it; switch in the New Workspace dialog. Turn on hooks for the
-          agents you use there, so Komla knows when they’re done or need you.
+          New workspaces start here; hooks say when agents need you.
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -773,8 +772,8 @@ function ConnectionFields({
       </Field>
       {locked && (
         <p className="col-span-2 text-xs leading-normal text-warning">
-          Host address, user, port, identity file, and custom SSH flags are locked while this host
-          has {workspaceCount} workspace{workspaceCount === 1 ? '' : 's'}.
+          Connection details are locked while it has {workspaceCount} workspace
+          {workspaceCount === 1 ? '' : 's'}.
         </p>
       )}
     </div>
@@ -948,14 +947,9 @@ function ForwardAgentRow({
         </div>
         <div id={`${id}-description`} className="mt-0.5 text-muted-foreground">
           {checked ? (
-            <p>
-              Agents on the machine can use your SSH keys while Komla is connected. Keys are never
-              copied.
-            </p>
+            <p>Agents there use your keys while connected; never copied</p>
           ) : (
-            <p>
-              The machine needs its own Git credentials to create workspaces from your repositories.
-            </p>
+            <p>The machine then needs its own Git credentials</p>
           )}
           {isEdit && <p className="mt-1">Changes apply to new SSH sessions.</p>}
         </div>
@@ -986,8 +980,7 @@ function IsolatedHostRow({
           Treat as isolated
         </label>
         <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
-          Agents may start other agents here that skip permission prompts. Turn off for a machine
-          you&apos;d mind them changing.
+          Agents may start others here that skip permission prompts
         </p>
       </div>
       <Switch
@@ -1119,8 +1112,7 @@ function PortForwardsEditor({
         <div>
           <div className="text-xs font-medium text-muted-foreground">Port forwards</div>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Make services available in either direction between this computer and the SSH host. Both
-            ends are restricted to 127.0.0.1.
+            Share services either way, on 127.0.0.1 at both ends
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={onAdd}>

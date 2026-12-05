@@ -1,16 +1,18 @@
 import { PencilSimple, Robot, Sparkle, Terminal, Trash } from '@phosphor-icons/react';
 
+import { actionScopeSummary } from '@/components/actions/ActionEditorDialog';
 import { Badge } from '@/components/ui/badge';
 import { IconButton } from '@/components/ui/icon-button';
 import { getActionPreview } from '@/lib/action-menu-order';
 
-import type { Action, AgentPreset } from '@/types';
+import type { Action, AgentPreset, Project } from '@/types';
 
 interface ActionListItemProps {
   action: Action;
   /** Tints the type icon, e.g. with the project's color. */
   iconColor?: string;
   presets: AgentPreset[];
+  projects: Project[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
   deleteDisabled: boolean;
@@ -20,6 +22,7 @@ export function ActionListItem({
   action,
   iconColor,
   presets,
+  projects,
   onEdit,
   onDelete,
   deleteDisabled,
@@ -39,8 +42,8 @@ export function ActionListItem({
             />
           )}
         </div>
-        <p className="truncate font-mono text-xs text-muted-foreground">
-          {getActionPreview(action)}
+        <p className="truncate text-xs text-muted-foreground" title={getActionPreview(action)}>
+          {actionScopeLine(action, projects)}
         </p>
       </div>
       <div className="flex shrink-0 gap-0.5">
@@ -79,4 +82,26 @@ function PresetBadgeForAction({
       {mode ? ` · ${mode.name}` : ''}
     </Badge>
   );
+}
+
+const SSH_LOCATION_SHORT_LABELS: Record<NonNullable<Action['sshExecutionLocation']>, string> = {
+  remote: 'SSH host',
+  'local-copy': 'Local copy',
+};
+
+/** Where an Action shows and how it runs, e.g. "All projects · New tab" or "web-app · Prompt". */
+export function actionScopeLine(
+  action: Pick<Action, 'type' | 'projectIds' | 'background' | 'sshExecutionLocation'>,
+  projects: Project[]
+): string {
+  const isCommand = action.type === 'command';
+  return [
+    actionScopeSummary(action.projectIds, projects),
+    isCommand ? (action.background ? 'Background' : 'New tab') : 'Prompt',
+    isCommand && action.sshExecutionLocation
+      ? SSH_LOCATION_SHORT_LABELS[action.sshExecutionLocation]
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

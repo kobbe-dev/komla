@@ -531,7 +531,7 @@ For scripts, hooks and integrations:
   change and saves it only if the user applies it.
 
 Explain that the Komla skill tells agents what the `komla` command can do; one switch in
-**Settings → Integrations & MCP** adds it for every agent. Invite the user to start a real task, or
+**Settings → Agents** adds it for every agent. Invite the user to start a real task, or
 to ask an agent in Komla to set up this project or hand a task to another agent in its own
 workspace.
 

@@ -14,7 +14,12 @@ import {
 import { IconButton } from '@/components/ui/icon-button';
 import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
-import { shortcutEntries, groupOrder, type ShortcutEntry } from '@/constants/shortcut-entries';
+import {
+  groupOrder,
+  NEW_WORKSPACE_SHORTCUTS_GROUP,
+  shortcutEntries,
+  type ShortcutEntry,
+} from '@/constants/shortcut-entries';
 import {
   keyEventToConfigFormat,
   keyEventToGlobalConfigFormat,
@@ -285,16 +290,18 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
               className="h-8 w-full rounded-md border border-border/60 bg-muted/40 pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground-50 focus:border-primary/50 focus:outline-hidden"
             />
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Click a shortcut to record a new one. Esc cancels. New workspace dialog shortcuts only
-            act in that dialog, so they can reuse keys from elsewhere. New Workspace from any app
-            takes its keys from every other app.
-          </p>
         </div>
 
         {/* Grouped shortcut list */}
         {filteredGroups.map(({ group, entries }) => (
-          <SettingsCard key={group} title={group}>
+          <SettingsCard
+            key={group}
+            title={group}
+            // So its keys can repeat ones used elsewhere.
+            description={
+              group === NEW_WORKSPACE_SHORTCUTS_GROUP ? 'Only in that dialog' : undefined
+            }
+          >
             {entries.map((entry) => (
               <ShortcutRow
                 key={entry.action}
@@ -448,7 +455,7 @@ function ShortcutRow({
               ? 'Press keys or double-tap a modifier...'
               : 'Press keys...'}
           </span>
-          <span className="text-2xs text-muted-foreground-50">Esc to cancel</span>
+          <span className="text-2xs text-muted-foreground-50">Esc cancels</span>
         </div>
       </div>
     );
@@ -483,7 +490,12 @@ function ShortcutRow({
   return (
     <div className="group/row !py-2.5 transition-colors hover:bg-accent/50">
       <div className="flex items-center justify-between">
-        <span className="text-sm">{entry.label}</span>
+        <span className="text-sm">
+          {entry.label}
+          {isGlobalShortcut(entry.action) && (
+            <span className="ml-2 text-xs text-muted-foreground">Works in every app</span>
+          )}
+        </span>
         <div className="flex items-center gap-1">
           {display && (
             <IconButton

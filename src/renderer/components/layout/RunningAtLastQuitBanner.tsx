@@ -112,7 +112,7 @@ export function RunningAtLastQuitBanner() {
         <>
           <BannerAction
             variant="ghost"
-            onClick={() => openSettings({ tab: 'general', card: 'Startup' })}
+            onClick={() => openSettings({ tab: 'general', card: 'Startup & power' })}
           >
             Settings
           </BannerAction>

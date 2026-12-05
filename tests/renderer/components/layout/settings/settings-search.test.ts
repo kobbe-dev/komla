@@ -32,8 +32,8 @@ describe('searchSettings', () => {
 
     expect(result).toMatchObject({
       kind: 'row',
-      page: 'appearance',
-      pageLabel: 'Appearance',
+      page: 'terminal',
+      pageLabel: 'Terminal',
       label: 'Font size',
       card: 'Terminal text',
       cardId: 'settings-card-terminal-text',
@@ -60,11 +60,15 @@ describe('searchSettings', () => {
     );
   });
 
-  it('leaves out the Advanced card on Windows, where it has nothing to show', () => {
+  it('leaves out hold-to-quit on Windows, where it has nothing to hold', () => {
     const generalPages = [{ value: 'general', label: 'General' }];
-    expect(searchSettings('advanced', generalPages, 'win32')).toEqual([]);
-    expect(searchSettings('advanced', generalPages, 'linux')).toContainEqual(
-      expect.objectContaining({ kind: 'card', label: 'Advanced' })
+    expect(searchSettings('hold', generalPages, 'win32')).toEqual([]);
+    expect(searchSettings('hold', generalPages, 'linux')).toContainEqual(
+      expect.objectContaining({
+        kind: 'row',
+        label: 'Hold Ctrl+Q to quit',
+        card: 'Startup & power',
+      })
     );
   });
 
@@ -78,28 +82,48 @@ describe('searchSettings', () => {
   );
 
   it.each(['keep awake', 'sleep', 'caffeinate'])(
-    'finds the keep-awake setting under Power for "%s"',
+    'finds the keep-awake setting under Startup & power for "%s"',
     (query) => {
       expect(searchSettings(query, pages, 'darwin')).toContainEqual(
-        expect.objectContaining({ kind: 'row', label: 'Keep computer awake', card: 'Power' })
+        expect.objectContaining({
+          kind: 'row',
+          label: 'Keep computer awake',
+          card: 'Startup & power',
+        })
       );
     }
   );
 
-  it('finds notification settings beside the agent integrations', () => {
+  it('finds notification settings on their own page', () => {
     const agentPages = [
       { value: 'agent', label: 'Agents' },
-      { value: 'integrations', label: 'Integrations & MCP' },
+      { value: 'notifications', label: 'Notifications' },
     ];
 
-    expect(searchSettings('notification sounds', agentPages, 'darwin')).toEqual([
+    expect(searchSettings('notification sounds', agentPages, 'darwin')).toContainEqual(
       expect.objectContaining({
         kind: 'row',
-        page: 'integrations',
+        page: 'notifications',
         label: 'Notification sounds',
         card: 'Notifications',
-      }),
-    ]);
+      })
+    );
+  });
+
+  it('finds what moved off the old Integrations page where it lives now', () => {
+    const movedPages = [
+      { value: 'agent', label: 'Agents' },
+      { value: 'access', label: 'Agent access' },
+      { value: 'plugins', label: 'Plugins' },
+    ];
+    expect(searchSettings('codex cli', movedPages, 'darwin')[0]).toMatchObject({
+      page: 'agent',
+      card: 'Agent integrations',
+    });
+    expect(searchSettings('mcp server', movedPages, 'darwin')).toContainEqual(
+      expect.objectContaining({ page: 'access', label: 'Komla MCP server' })
+    );
+    expect(searchSettings('plugins', movedPages, 'darwin')[0]).toMatchObject({ page: 'plugins' });
   });
 
   it('ranks the page, then cards, then rows', () => {
@@ -180,11 +204,11 @@ describe('searchSettings', () => {
     ]);
   });
 
-  it('has no card id for rows outside a titled card', () => {
+  it('points the Danger zone rows at its card, which opens when scrolled to', () => {
     expect(searchSettings('clear logs', pages, 'darwin')[0]).toMatchObject({
       page: 'general',
       label: 'Clear logs',
-      cardId: undefined,
+      cardId: 'settings-card-danger-zone',
     });
   });
 });

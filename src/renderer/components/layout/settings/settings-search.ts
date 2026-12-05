@@ -2,6 +2,9 @@ import { shortcutEntries } from '@/constants/shortcut-entries';
 
 export const AI_UTILITIES_CARD = 'AI utilities';
 
+/** Sent to a card a search result scrolls to, so a folded card can open. */
+export const SETTINGS_SEARCH_TARGET_EVENT = 'settings-search-target';
+
 /** The DOM id a `SettingsCard` gets from its title, so search results can scroll to it. */
 export function settingsCardId(title: string): string {
   const slug = title
@@ -56,39 +59,37 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
       card: 'Workspace tags',
       keywords: 'github gh pr review changes auto',
     },
-    card('Startup', 'launch open'),
+    card('Startup & power', 'launch open sleep quit'),
     {
       kind: 'row',
       label: 'Restart running workspaces',
-      card: 'Startup',
+      card: 'Startup & power',
       keywords: 'restore session reopen resume last quit launch',
     },
-    card('Power', 'sleep'),
     {
       kind: 'row',
       label: 'Keep computer awake',
-      card: 'Power',
+      card: 'Startup & power',
       keywords: 'sleep caffeinate prevent suspend agents',
     },
-    { ...card('Advanced'), platforms: ['darwin', 'linux'] },
     {
       kind: 'row',
       label: 'Hold ⌘Q to quit',
-      card: 'Advanced',
+      card: 'Startup & power',
       keywords: 'cmd q quit accidental warn before quitting confirm',
       platforms: ['darwin'],
     },
     {
       kind: 'row',
       label: 'Hold Ctrl+Q to quit',
-      card: 'Advanced',
+      card: 'Startup & power',
       keywords: 'ctrl q quit accidental warn before quitting confirm',
       platforms: ['linux'],
     },
     card('Settings history', 'undo revert agent changes'),
     card('Privacy', 'telemetry'),
     ...rows('Privacy', 'Usage data', 'Crash reports'),
-    ...rows(undefined, 'Delete all workspaces', 'Clear logs'),
+    ...rows('Danger zone', 'Delete all workspaces', 'Clear logs'),
   ],
   git: [
     card('Branches', 'naming'),
@@ -104,21 +105,10 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
     card('Fetching', 'auto fetch remote origin'),
     ...rows('Fetching', 'Fetch in the background'),
   ],
-  agent: [card('Presets', 'agent cli command launch mode')],
-  integrations: [
-    card('Agent integrations', 'hooks'),
+  agent: [
+    card('Presets', 'agent cli command launch mode'),
+    card('Agent integrations', 'hooks connect'),
     ...rows('Agent integrations', 'Claude Code', 'Codex CLI', 'Antigravity CLI', 'OpenCode'),
-    card('Notifications'),
-    ...rows('Notifications', 'Hooks endpoint', 'Activity spinner', 'Notification sounds'),
-    card('Plugins', 'plugin extensions extension add-ons status bar items hooks'),
-    card('MCP and CLI access', 'capabilities'),
-    ...rows('MCP and CLI access', 'Komla CLI', 'Komla MCP server'),
-    {
-      kind: 'row',
-      label: 'Agent actions',
-      card: 'MCP and CLI access',
-      keywords: 'komla launch title preview',
-    },
     card('Komla CLI launch defaults', 'mcp ssh host'),
     ...rows(
       'Komla CLI launch defaults',
@@ -127,18 +117,29 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
       'Where agents here start workspaces'
     ),
   ],
+  notifications: [
+    card('Notifications', 'sounds spinner'),
+    ...rows(
+      'Notifications',
+      'Hooks endpoint',
+      'Activity spinner',
+      'Activity spinner style',
+      'Notification sounds'
+    ),
+  ],
+  access: [
+    card('MCP and CLI access', 'capabilities'),
+    ...rows('MCP and CLI access', 'Komla CLI', 'Komla MCP server'),
+    {
+      kind: 'row',
+      label: 'Agent actions',
+      card: 'MCP and CLI access',
+      keywords: 'komla launch title preview',
+    },
+  ],
+  plugins: [card('Plugins', 'plugin extensions extension add-ons status bar items hooks')],
   appearance: [
     card('Theme', 'palette dark light color scheme system match automatic'),
-    card('Terminal text', 'colors font cursor editor'),
-    ...rows(
-      'Terminal text',
-      'Background color',
-      'Font family',
-      'Font size',
-      'Line height',
-      'Cursor style',
-      'Cursor blink'
-    ),
     card('Interface'),
     ...rows('Interface', 'Zoom level'),
     { kind: 'row', label: 'Accent color', card: 'Interface', keywords: 'highlight' },
@@ -149,11 +150,7 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
       keywords: 'animation motion blur performance slow gpu',
     },
     card('Workspace list', 'sidebar cards'),
-    ...rows(
-      'Workspace list',
-      'Always show branch names on workspace cards',
-      'Activity spinner style'
-    ),
+    ...rows('Workspace list', 'Always show branch names on workspace cards'),
     card('Panes', 'split'),
     ...rows(
       'Panes',
@@ -205,12 +202,21 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
     },
   ],
   terminal: [
-    card('Scrollback', 'history'),
-    ...rows('Scrollback', 'Scrollback lines'),
-    card('Links', 'url browser external website localhost'),
-    ...rows('Links', 'Open links in'),
-    card('Mouse', 'right click context menu paste'),
-    ...rows('Mouse', 'Send right-clicks to programs'),
+    card('Terminal text', 'colors font cursor editor'),
+    ...rows(
+      'Terminal text',
+      'Background color',
+      'Font family',
+      'Font size',
+      'Line height',
+      'Cursor style',
+      'Cursor blink'
+    ),
+    card(
+      'Behavior',
+      'history url browser external website localhost right click context menu paste'
+    ),
+    ...rows('Behavior', 'Scrollback lines', 'Open links in', 'Send right-clicks to programs'),
     {
       kind: 'row',
       label: 'Terminal shell',
@@ -234,18 +240,9 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
   ],
   files: [
     card('File tree', 'diff'),
-    ...rows(
-      'File tree',
-      'Show file tree by default',
-      'Default mode',
-      'Show changes since target branch by default'
-    ),
-    card('Search'),
-    ...rows('Search', 'Open search results in'),
-    card('Editor', 'monaco'),
-    ...rows('Editor', 'Vim mode'),
-    card('Browser preview', 'dev server globe default browser links'),
-    ...rows('Browser preview', 'Auto reload'),
+    ...rows('File tree', 'Show file tree by default', 'Default mode', 'Compare with target branch'),
+    card('Editor & preview', 'search monaco dev server globe default browser links'),
+    ...rows('Editor & preview', 'Open search results in', 'Vim mode', 'Auto reload previews'),
   ],
   voice: [
     card('Voice input', 'dictation speech microphone'),
@@ -313,8 +310,10 @@ const PROJECT_SEARCH_INDEX: readonly ProjectSearchEntry[] = [
 // Words that find a page even though its title doesn't contain them.
 const PAGE_KEYWORDS: Record<string, string> = {
   general: 'preferences',
-  agent: 'agent cli presets',
-  integrations: 'mcp hooks plugins extensions',
+  agent: 'agent cli presets integrations hooks skill',
+  notifications: 'sounds spinner hooks endpoint alerts',
+  access: 'mcp cli capabilities permissions',
+  plugins: 'extensions add-ons',
   projects: 'repository repositories folders target branch workspace setup commands scripts',
   git: 'defaults pull request fast-forward push rebase merge',
   actions: 'actions prompts templates',

@@ -36,26 +36,22 @@ export function StatusBarSettingsCard() {
     <SettingsCard title="Status bar">
       <SettingsRow
         label="Show status bar"
-        description="Show agent activity and more along the edge of the window. Right-click the bar to choose what it shows."
+        description="Right-click the bar to choose what it shows"
       >
         <Switch
           checked={showStatusBar}
           onCheckedChange={(checked) => void updateConfig({ showStatusBar: checked })}
         />
       </SettingsRow>
-      <SettingsRow label="Status bar size" description="How tall the bar is">
+      <SettingsRow label="Status bar size">
         <StatusBarSizeControl disabled={!showStatusBar} />
       </SettingsRow>
-      <SettingsRow
-        label="Status bar position"
-        description="Along the bottom of the window, or across its top"
-        disabled={!showStatusBar}
-      >
+      <SettingsRow label="Status bar position" disabled={!showStatusBar}>
         <StatusBarPositionControl disabled={!showStatusBar} />
       </SettingsRow>
       <SettingsRow
         label="Resource usage"
-        description="Show CPU and memory use in the status bar. Click it for what each workspace's terminals use, here and on SSH hosts."
+        description="CPU and memory; click it for each workspace"
         disabled={!showStatusBar}
       >
         <Switch
@@ -67,11 +63,7 @@ export function StatusBarSettingsCard() {
         />
       </SettingsRow>
       {showsResourceUsage && (
-        <SettingsRow
-          label="Status bar shows"
-          description="Whose CPU and memory the status bar counts."
-          disabled={!showStatusBar}
-        >
+        <SettingsRow label="Status bar shows" disabled={!showStatusBar}>
           <Select
             aria-label="Status bar shows"
             disabled={!showStatusBar}
@@ -100,7 +92,7 @@ export function StatusBarSettingsCard() {
       {window.api.platform === 'darwin' && (
         <SettingsRow
           label="Show agents in the menu bar"
-          description="Count the agents that need input, failed, finished or are working at the top of the screen, while there are any. Click it to jump to a workspace or an agent's pane."
+          description="Agents that need you, failed, finished or work"
         >
           <Switch
             checked={showAgentsInMenuBar}
@@ -111,7 +103,7 @@ export function StatusBarSettingsCard() {
       {window.api.platform === 'darwin' && (
         <SettingsRow
           label="Only while Komla is in the background"
-          description="Hide the menu bar item while a Komla window is in front, where the status bar already shows the agents."
+          description="Hidden while a Komla window is in front"
         >
           <Switch
             checked={inBackgroundOnly}

@@ -81,7 +81,7 @@ describe('AgentIntegrationUpdateBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review update' }));
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      target: { tab: 'integrations' },
+      target: { tab: 'agent', card: 'Agent integrations' },
     });
   });
 
@@ -168,7 +168,9 @@ describe('AgentIntegrationUpdateBanner', () => {
     await renderChecked();
     expect(screen.getByText(title('Claude Code'))).toBeInTheDocument();
 
-    act(() => useSettingsDialogStore.getState().openSettings({ tab: 'integrations' }));
+    act(() =>
+      useSettingsDialogStore.getState().openSettings({ tab: 'agent', card: 'Agent integrations' })
+    );
     mockApi({});
     await act(async () => {
       useSettingsDialogStore.getState().closeSettings();

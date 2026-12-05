@@ -3,6 +3,7 @@ import { agentStatusReportsWork } from '@/lib/agent-status-reports';
 import { useConfigStore } from '@/stores/config.store';
 
 import { NotificationSoundsBlock } from './NotificationSoundsBlock';
+import { settingsCardId } from './settings-search';
 import { SettingsCard } from './SettingsCard';
 import { SettingsRow } from './SettingsRow';
 import { SpinnerSettingsBlock } from './SpinnerSettingsBlock';
@@ -15,13 +16,13 @@ export function AgentNotificationsCard() {
   const statusReports = agentStatusReportsWork();
 
   return (
-    <SettingsCard title="Notifications">
+    <SettingsCard id={settingsCardId('Notifications')}>
       <SettingsRow
         label="Hooks endpoint"
         description={
           statusReports
-            ? 'Receives agents’ hooks. Required for workspace titles that follow the chat, and for the spinner and sounds of agents that don’t report their own status.'
-            : 'Receives agents’ hooks. Required for the spinner, sounds and workspace titles that follow the chat.'
+            ? 'Needed for titles that follow the chat'
+            : 'Needed for the spinner, sounds and live titles'
         }
       >
         <Switch
@@ -37,6 +38,7 @@ export function AgentNotificationsCard() {
         <SpinnerSettingsBlock
           config={config}
           onToggle={(checked) => void updateConfig({ showAgentSpinner: checked })}
+          onStyleChange={(style) => void updateConfig({ activitySpinner: style })}
         />
       </fieldset>
       <fieldset disabled={!endpointOn && !statusReports} className="min-w-0">

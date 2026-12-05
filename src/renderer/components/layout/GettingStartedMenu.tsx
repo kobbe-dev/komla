@@ -455,13 +455,13 @@ export function GettingStartedMenu({
       }
       case 'agent-integrations':
         setOpen(false);
-        openTipSettings('integrations');
+        onOpenSettingsTab('agent', { sshSetupSource: 'tips', card: 'Agent integrations' });
         break;
       case 'komla-skill':
         setOpen(false);
         // Installed, it opens where it can be removed; otherwise a dialog asks first.
         if (doneTipIds.has('komla-skill')) {
-          openTipSettings('integrations');
+          onOpenSettingsTab('agent', { sshSetupSource: 'tips', card: 'Agent integrations' });
           break;
         }
         offerKomlaSkillInstall();

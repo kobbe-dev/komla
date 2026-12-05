@@ -548,7 +548,7 @@ describe('AgentIntegrationsPanel', () => {
 
       const mcp = screen.getByRole('group', { name: 'MCP' });
       expect(within(mcp).getByRole('button')).toHaveAttribute('aria-expanded', 'false');
-      expect(mcp).toHaveTextContent('1 on');
+      expect(mcp).toHaveTextContent('1 agent');
       expect(within(mcp).queryByText('Claude Code')).not.toBeInTheDocument();
 
       await expand('MCP');
@@ -568,7 +568,7 @@ describe('AgentIntegrationsPanel', () => {
       const row = agentRow('Hooks', 'Claude Code');
       expect(within(row).getByText(/Configured/)).toBeInTheDocument();
       expect(within(row).getByRole('button', { name: /^Remove$/ })).toBeInTheDocument();
-      expect(screen.getByRole('group', { name: 'MCP' })).toHaveTextContent('Off');
+      expect(screen.getByRole('group', { name: 'MCP' })).toHaveTextContent('No agents');
     });
   });
 
@@ -780,35 +780,16 @@ describe('AgentIntegrationsPanel', () => {
   });
 
   describe('Codex', () => {
-    it('always shows hook approval info for Codex (heads-up regardless of configured state)', async () => {
+    it('waits for Codex hooks to be set up before asking to approve them', async () => {
       setupMockApi();
       render(<AgentIntegrationsPanel />);
       await waitForLoad();
 
       const section = agentRow('Hooks', 'Codex CLI');
-      expect(
-        within(section).getByText(/won.t run the Komla hooks until you approve them/i)
-      ).toBeInTheDocument();
-      expect(
-        within(section).getByText(/select and approve each Komla hook individually/i)
-      ).toBeInTheDocument();
-      // Codex reports its own status here, so the /review hook gap doesn't touch the spinner.
-      expect(section).toHaveTextContent(/workspace titles won.t follow the chat/i);
-      expect(section).not.toHaveTextContent(/review.*completion hook/i);
+      expect(section).not.toHaveTextContent(/Approve the hooks in Codex/);
     });
 
-    it('warns about /review on Windows, where the spinner depends on Codex hooks', async () => {
-      setupMockApi();
-      window.api.platform = 'win32';
-      render(<AgentIntegrationsPanel />);
-      await waitForLoad();
-
-      const section = agentRow('Hooks', 'Codex CLI');
-      expect(section).toHaveTextContent(/notifications won.t fire at all/i);
-      expect(section).toHaveTextContent(/review.*completion hook/i);
-    });
-
-    it('still shows hook approval info when Codex notifications are configured', async () => {
+    it('asks to approve Codex hooks once they are configured', async () => {
       setupMockApi({
         codexNotificationInfo: { ...baseCodexNotification, isConfigured: true },
       });
@@ -816,9 +797,22 @@ describe('AgentIntegrationsPanel', () => {
       await waitForLoad();
 
       const section = agentRow('Hooks', 'Codex CLI');
-      expect(
-        within(section).getByText(/won.t run the Komla hooks until you approve them/i)
-      ).toBeInTheDocument();
+      expect(within(section).getByText('Approve the hooks in Codex.')).toBeInTheDocument();
+      expect(section).toHaveTextContent(/Run \/hooks there and approve each Komla hook/);
+      // Codex reports its own status here, so only the titles wait for the approval.
+      expect(section).toHaveTextContent(/Until then, titles won.t follow the chat\./);
+    });
+
+    it('says no notifications fire until approval on Windows, where Codex reports no status', async () => {
+      setupMockApi({
+        codexNotificationInfo: { ...baseCodexNotification, isConfigured: true },
+      });
+      window.api.platform = 'win32';
+      render(<AgentIntegrationsPanel />);
+      await waitForLoad();
+
+      const section = agentRow('Hooks', 'Codex CLI');
+      expect(section).toHaveTextContent(/Until then, no notifications fire\./);
     });
 
     it('renders Force Enable button when hasConflict and !canAutoConfigure', async () => {

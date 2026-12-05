@@ -12,15 +12,19 @@ interface TerminalBackgroundColorRowProps {
   activePaletteId: string;
 }
 
-function backgroundDescription(shown: boolean, darkTheme: boolean, followSystem: boolean): string {
-  if (shown) return 'Terminal canvas color. Applies to open terminals immediately.';
+function backgroundDescription(
+  shown: boolean,
+  darkTheme: boolean,
+  followSystem: boolean
+): string | undefined {
+  if (shown) return undefined;
   if (darkTheme) {
-    return 'Terminal canvas color for Komla Dark, which shows while your system is dark.';
+    return 'For Komla Dark, shown while your system is dark';
   }
   if (followSystem) {
-    return 'Your themes set the terminal background. Choose Komla Dark as your dark theme to pick your own.';
+    return 'Set by your themes; pick Komla Dark as dark theme to choose';
   }
-  return 'The theme above sets the terminal background. Choose Komla Dark to pick your own.';
+  return 'Set by your theme; pick Komla Dark to choose your own';
 }
 
 export function TerminalBackgroundColorRow({ activePaletteId }: TerminalBackgroundColorRowProps) {

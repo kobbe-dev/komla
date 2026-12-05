@@ -22,9 +22,9 @@ export const BEHIND_ACTION_LABELS: Record<BehindTargetAction, string> = {
 };
 
 export const BEHIND_ACTION_DESCRIPTIONS: Record<BehindTargetAction, string> = {
-  auto: 'Merges for pushed branches (safe) and rebases local-only branches (clean history).',
-  rebase: 'Rebases the workspace branch on top of the target branch (cleaner history).',
-  merge: 'Merges the target branch into the workspace branch (keeps a merge commit).',
+  auto: 'Merges pushed branches, rebases local-only ones.',
+  rebase: 'Rebases onto the target branch.',
+  merge: 'Merges the target branch in, with a merge commit.',
 };
 
 /** What ↑N does on each kind of target before anyone picks, apart from asking first. */

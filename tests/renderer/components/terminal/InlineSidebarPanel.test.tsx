@@ -528,7 +528,7 @@ describe('SidebarTabs', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Manage plugins…' }));
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      target: { tab: 'integrations', card: 'Plugins' },
+      target: { tab: 'plugins', card: 'Plugins' },
     });
   });
 

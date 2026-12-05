@@ -157,6 +157,7 @@ export function AgentPicker({
   presets,
   presetId,
   launchModeId,
+  noAgent = false,
   getPreferredLaunchModeId,
   onChange,
 }: {
@@ -166,6 +167,8 @@ export function AgentPicker({
   /** Empty for the active preset when the run starts. */
   presetId: string;
   launchModeId: string;
+  /** No agent is chosen and none is turned on to start instead. */
+  noAgent?: boolean;
   getPreferredLaunchModeId: (preset: AgentPreset) => string | null;
   onChange: (presetId: string, launchModeId: string) => void;
 }) {
@@ -180,8 +183,14 @@ export function AgentPicker({
       }}
     >
       <FieldTrigger id={id}>
-        <AgentPresetIcon preset={selected ?? null} className="size-3.5 shrink-0" />
-        <span className="truncate">{selected?.name ?? 'Active preset (default)'}</span>
+        {noAgent ? (
+          <span className="truncate text-muted-foreground">Choose an agent</span>
+        ) : (
+          <>
+            <AgentPresetIcon preset={selected ?? null} className="size-3.5 shrink-0" />
+            <span className="truncate">{selected?.name ?? 'Active preset (default)'}</span>
+          </>
+        )}
         {mode && (
           <span
             className={cn(

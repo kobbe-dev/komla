@@ -37,8 +37,17 @@ vi.mock('../../../../../src/renderer/components/layout/settings/GeneralTab', () 
 vi.mock('../../../../../src/renderer/components/layout/settings/AgentTab', () => ({
   AgentTab: stubPage('Agents'),
 }));
-vi.mock('../../../../../src/renderer/components/layout/settings/IntegrationsTab', () => ({
-  IntegrationsTab: stubPage('Integrations'),
+vi.mock('../../../../../src/renderer/components/layout/settings/AgentPages', () => ({
+  AgentConnectSections: () => <p>Agent integrations and launch defaults</p>,
+  NotificationsTab: stubPage('Notifications'),
+  AgentAccessTab: stubPage('Agent access'),
+  PluginsTab: () => (
+    <div>
+      <p>Plugins page</p>
+      <section id="settings-card-plugins">Plugins card</section>
+      <input aria-label="Field that handles Escape" data-handles-escape />
+    </div>
+  ),
 }));
 vi.mock('../../../../../src/renderer/components/layout/settings/ProjectsTab', () => ({
   ProjectsTab: ({
@@ -69,9 +78,11 @@ vi.mock('../../../../../src/renderer/components/layout/settings/ProjectsTab', ()
 vi.mock('../../../../../src/renderer/components/layout/settings/ProjectSettingsPage', () => ({
   ProjectSettingsPage: function StubProjectSettingsPage({
     project,
-    onDirtyChange,
     section,
-  }: DirtyProps & { project: { id: string; name: string }; section?: string }) {
+  }: {
+    project: { id: string; name: string };
+    section?: string;
+  }) {
     React.useEffect(() => {
       projectPageMounts.push(project.id);
     }, [project.id]);
@@ -80,9 +91,6 @@ vi.mock('../../../../../src/renderer/components/layout/settings/ProjectSettingsP
         <p>{`Settings for ${project.name}`}</p>
         <p>{`Section ${section ?? 'none'}`}</p>
         <section id="settings-card-setup-steps">Setup steps card</section>
-        <button type="button" onClick={() => onDirtyChange?.(true)}>
-          Edit the project
-        </button>
       </div>
     );
   },
@@ -94,15 +102,15 @@ vi.mock('../../../../../src/renderer/components/layout/settings/SshTab', () => (
   SshTab: stubPage('SSH'),
 }));
 vi.mock('../../../../../src/renderer/components/layout/settings/AppearanceTab', () => ({
-  AppearanceTab: () => (
+  AppearanceTab: stubPage('Appearance'),
+}));
+vi.mock('../../../../../src/renderer/components/layout/settings/TerminalTab', () => ({
+  TerminalTab: () => (
     <div>
-      <p>Appearance page</p>
+      <p>Terminal page</p>
       <section id="settings-card-terminal-text">Terminal text card</section>
     </div>
   ),
-}));
-vi.mock('../../../../../src/renderer/components/layout/settings/TerminalTab', () => ({
-  TerminalTab: stubPage('Terminal'),
 }));
 vi.mock('../../../../../src/renderer/components/layout/settings/FilesTab', () => ({
   FilesTab: stubPage('Files'),
@@ -308,75 +316,50 @@ describe('SettingsDialog', () => {
       expect(navButton('Docs')).toHaveFocus();
     });
 
-    it('asks before leaving a project with unsaved edits for another one, naming it', async () => {
+    it('leaves a project for another without asking, since the project page saves itself', async () => {
       const user = userEvent.setup();
       renderSettings({ initialTab: 'projects', initialEditProjectId: 'project-1' });
-
-      await user.click(screen.getByRole('button', { name: 'Edit the project' }));
-      expect(navButton(/Komla.*unsaved changes/)).toBeInTheDocument();
 
       await user.click(navButton('Docs'));
-      const confirm = screen.getByRole('alertdialog', { name: 'Unsaved changes' });
-      expect(confirm).toHaveTextContent('You have unsaved changes to Komla. Discard them?');
-      expect(screen.getByText('Settings for Komla')).toBeInTheDocument();
 
-      await user.click(within(confirm).getByRole('button', { name: 'Discard changes' }));
-
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(screen.getByText('Settings for Docs')).toBeInTheDocument();
-      expect(navButton('Docs')).not.toHaveAccessibleName(/unsaved/);
+      expect(projectPageMounts).toEqual(['project-1', 'project-2']);
     });
 
-    it('keeps the edits when the project shown is asked for again', async () => {
+    it('keeps the project page when the project shown is asked for again', async () => {
       const user = userEvent.setup();
       renderSettings({ initialTab: 'projects', initialEditProjectId: 'project-1' });
 
-      await user.click(screen.getByRole('button', { name: 'Edit the project' }));
-      await user.click(navButton(/Komla/));
-      navButton(/Komla/).focus();
-      await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
-      await user.click(
-        within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Keep editing' })
-      );
+      await user.click(navButton('Komla'));
 
       expect(projectPageMounts).toEqual(['project-1']);
-      expect(navButton(/Komla.*unsaved changes/)).toBeInTheDocument();
+      expect(sectionButton('Komla', 'General')).toHaveAttribute('aria-current', 'page');
     });
 
-    it('switches between a project’s sections without asking, keeping its edits', async () => {
+    it('switches between a project’s sections in the nav, keeping its page', async () => {
       const user = userEvent.setup();
       renderSettings({ initialTab: 'projects', initialEditProjectId: 'project-1' });
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Komla$/);
 
-      await user.click(screen.getByRole('button', { name: 'Edit the project' }));
       await user.click(sectionButton('Komla', 'Git'));
 
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(screen.getByText('Section git')).toBeInTheDocument();
       expect(sectionButton('Komla', 'Git')).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Komla · Git$/);
       expect(projectPageMounts).toEqual(['project-1']);
-      // The project's row carries the unsaved marker, not the section's.
-      expect(navButton(/Komla.*unsaved changes/)).toBeInTheDocument();
+
+      await user.click(sectionButton('Komla', 'Setup'));
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Komla · Setup$/);
+      expect(screen.getByText('Section setup')).toBeInTheDocument();
     });
 
-    it('switches sections from the tabs on the project page too, keeping its edits', async () => {
-      const user = userEvent.setup();
+    it('picks a project’s sections only in the nav, not in tabs on its page', () => {
       renderSettings({ initialTab: 'projects', initialEditProjectId: 'project-1' });
-      const tabs = screen.getByRole('tablist', { name: 'Komla sections' });
-      expect(within(tabs).getByRole('tab', { name: 'General' })).toHaveAttribute(
-        'aria-selected',
-        'true'
-      );
 
-      await user.click(screen.getByRole('button', { name: 'Edit the project' }));
-      await user.click(within(tabs).getByRole('tab', { name: 'Setup' }));
-
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(screen.getByText('Section setup')).toBeInTheDocument();
-      expect(within(tabs).getByRole('tab', { name: 'Setup' })).toHaveAttribute(
-        'aria-selected',
-        'true'
-      );
-      expect(sectionButton('Komla', 'Setup')).toHaveAttribute('aria-current', 'page');
-      expect(projectPageMounts).toEqual(['project-1']);
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     });
 
     it('opens the section of a project card found in search', async () => {
@@ -402,7 +385,7 @@ describe('SettingsDialog', () => {
 
       expect(navButton('Notes')).toHaveAttribute('aria-current', 'page');
       expect(screen.queryByRole('group', { name: 'Notes settings' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('tablist', { name: 'Notes sections' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Notes$/);
     });
 
     it('finds a project by name in search', async () => {
@@ -432,6 +415,88 @@ describe('SettingsDialog', () => {
 
     expect(await screen.findByText('Remote page')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Remote Alpha' })).toBeInTheDocument();
+  });
+
+  it('groups the pages in the navigation', () => {
+    renderSettings({ initialTab: 'general' });
+
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    const groups = [...nav.firstElementChild!.children].map((group) => {
+      const heading = group.firstElementChild;
+      const label = heading?.tagName === 'DIV' ? heading.textContent : null;
+      const pages = within(group as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+      return [label, pages];
+    });
+    expect(groups).toEqual([
+      [null, ['General']],
+      ['Agents', ['Agents', 'Notifications', 'Automations']],
+      ['Projects', ['Projects', 'Git defaults', 'Quick Commands']],
+      ['Machines', ['SSH Hosts', 'Remote Alpha']],
+      ['Interface', ['Appearance', 'Terminal', 'Files & Diffs', 'Voice', 'Shortcuts']],
+      ['Advanced', ['Agent access', 'Plugins']],
+    ]);
+  });
+
+  it('describes only the pages that need it under their title', async () => {
+    const user = userEvent.setup();
+    renderSettings({ initialTab: 'general' });
+    const header = () => screen.getByRole('heading', { level: 1 }).closest('header')!;
+
+    expect(header().querySelector('p')).toBeNull();
+
+    await user.click(navButton('Git defaults'));
+    expect(header()).toHaveTextContent('A project can override these in its own Git settings.');
+
+    await user.click(navButton('Agent access'));
+    expect(header()).toHaveTextContent('What agents may do in Komla through the CLI and MCP.');
+    expect(screen.getByText('Agent access page')).toBeInTheDocument();
+  });
+
+  it('shows agent integrations and launch defaults on the Agents page', async () => {
+    const user = userEvent.setup();
+    renderSettings({ initialTab: 'general' });
+
+    await user.click(navButton('Agents'));
+
+    expect(screen.getByText('Agents page')).toBeInTheDocument();
+    expect(screen.getByText('Agent integrations and launch defaults')).toBeInTheDocument();
+  });
+
+  it('opens Notifications on its own page', async () => {
+    const user = userEvent.setup();
+    renderSettings({ initialTab: 'general' });
+
+    await user.click(navButton('Notifications'));
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByText('Notifications page')).toBeInTheDocument();
+  });
+
+  describe('links to the old Integrations & MCP page', () => {
+    it('opens the Plugins page for its Plugins card', () => {
+      renderSettings({ initialTab: 'integrations', initialCard: 'Plugins' });
+
+      expect(screen.getByText('Plugins page')).toBeInTheDocument();
+      expect(navButton('Plugins')).toHaveAttribute('aria-current', 'page');
+    });
+
+    it.each([
+      ['Notifications', 'Notifications page'],
+      ['MCP and CLI access', 'Agent access page'],
+      [undefined, 'Agent integrations and launch defaults'],
+    ])('opens the page that now holds its %s card', (card, text) => {
+      renderSettings({ initialTab: 'integrations', initialCard: card });
+
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it('opens the Terminal page for a link to Terminal text on Appearance', () => {
+      renderSettings({ initialTab: 'appearance', initialCard: 'Terminal text' });
+
+      expect(screen.getByText('Terminal page')).toBeInTheDocument();
+    });
   });
 
   describe('leaving a page with unsaved changes', () => {
@@ -535,6 +600,16 @@ describe('SettingsDialog', () => {
     });
   });
 
+  it('stays open on Escape in an empty field that handles Escape itself', async () => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderSettings({ initialTab: 'plugins' });
+
+    await user.click(screen.getByRole('textbox', { name: 'Field that handles Escape' }));
+    await user.keyboard('{Escape}');
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   describe('search', () => {
     it('lists matching settings in place of the navigation, and opens one from the keyboard', async () => {
       const user = userEvent.setup();
@@ -548,9 +623,9 @@ describe('SettingsDialog', () => {
         screen.getByRole('listbox', { name: 'Settings search results' })
       ).getAllByRole('option');
       expect(options.map((option) => option.textContent)).toEqual([
-        'Terminal textAppearance',
-        'Cursor styleAppearance › Terminal text',
-        'Cursor blinkAppearance › Terminal text',
+        'Terminal textTerminal',
+        'Cursor styleTerminal › Terminal text',
+        'Cursor blinkTerminal › Terminal text',
       ]);
       expect(options[0]).toHaveAttribute('aria-selected', 'true');
 
@@ -562,7 +637,7 @@ describe('SettingsDialog', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(screen.getByText('Appearance page')).toBeInTheDocument();
+      expect(screen.getByText('Terminal page')).toBeInTheDocument();
       const card = screen.getByText('Terminal text card');
       expect(scrolledTo).toContain(card);
       expect(card).toHaveAttribute('data-search-target');
@@ -570,7 +645,7 @@ describe('SettingsDialog', () => {
       // Escape clears the search and brings the navigation back, without closing Settings.
       await user.keyboard('{Escape}');
       expect(search).toHaveValue('');
-      expect(navButton('Appearance')).toHaveAttribute('aria-current', 'page');
+      expect(navButton('Terminal')).toHaveAttribute('aria-current', 'page');
       expect(onOpenChange).not.toHaveBeenCalled();
     });
 
@@ -584,7 +659,7 @@ describe('SettingsDialog', () => {
 
       await user.click(option);
 
-      expect(screen.getByText('Appearance page')).toBeInTheDocument();
+      expect(screen.getByText('Terminal page')).toBeInTheDocument();
     });
 
     it('says when nothing matches', async () => {
@@ -608,7 +683,7 @@ describe('SettingsDialog', () => {
       expect(screen.getByText('General page')).toBeInTheDocument();
       await user.click(within(confirm).getByRole('button', { name: 'Discard changes' }));
 
-      expect(screen.getByText('Appearance page')).toBeInTheDocument();
+      expect(screen.getByText('Terminal page')).toBeInTheDocument();
       expect(scrolledTo).toContain(screen.getByText('Terminal text card'));
     });
   });

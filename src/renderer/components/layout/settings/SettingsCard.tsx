@@ -56,9 +56,18 @@ export function SettingsCard({
             </div>
           )}
           {description && (
-            <p className="mt-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
-              {description}
-            </p>
+            // Without a title, as on a page that is only this card, the action sits beside it.
+            <div className="flex items-center justify-between gap-2">
+              <p
+                className={cn(
+                  'text-[13px] leading-relaxed text-pretty text-muted-foreground',
+                  title && 'mt-1'
+                )}
+              >
+                {description}
+              </p>
+              {!title && action && <div className="shrink-0">{action}</div>}
+            </div>
           )}
         </div>
       )}

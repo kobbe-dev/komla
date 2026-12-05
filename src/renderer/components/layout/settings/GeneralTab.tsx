@@ -1,4 +1,4 @@
-import { Warning, CaretDown, CaretUp } from '@phosphor-icons/react';
+import { Warning } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { AI_UTILITIES_CARD } from '@/components/layout/settings/settings-search';
@@ -32,6 +32,8 @@ import {
   DEFAULT_WORKSPACE_NAMING_PROMPT,
 } from '../../../../shared/constants/utility-prompts';
 import { getTelemetryLevel, telemetryLevelUpdates } from '../../../../shared/lib/telemetry-level';
+
+import { DangerZoneCard } from './DangerZoneCard';
 
 import type { TelemetryLevel } from '../../../../shared/lib/telemetry-level';
 import type { AppConfig } from '@/types';
@@ -89,7 +91,6 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [clearLogsDialogOpen, setClearLogsDialogOpen] = useState(false);
   const [isClearingLogs, setIsClearingLogs] = useState(false);
-  const [dangerZoneOpen, setDangerZoneOpen] = useState(false);
   const [openRouterApiKeyInput, setOpenRouterApiKeyInput] = useState('');
   const [openRouterModelInput, setOpenRouterModelInput] = useState(defaultOpenRouterModel);
   const [openRouterBaseUrlInput, setOpenRouterBaseUrlInput] = useState(defaultOpenRouterBaseUrl);
@@ -291,13 +292,10 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
   return (
     <div className="space-y-6">
       {/* AI Utilities */}
-      <SettingsCard
-        title={AI_UTILITIES_CARD}
-        description="Komla's AI helpers name workspaces and branches and write commit messages from your diff."
-      >
+      <SettingsCard title={AI_UTILITIES_CARD}>
         <SettingsRow
           label="Auto-name workspaces"
-          description="Generate a workspace name and description from your prompts and refresh them as the work changes"
+          description="From your prompts, kept up to date as the work changes"
         >
           <Switch
             checked={(config?.autoNameWorkspaces ?? 'first-prompt') !== 'off'}
@@ -319,14 +317,11 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
           label="Provider"
           description={
             isCustomProvider ? (
-              'Any OpenAI-compatible endpoint, with your own model and API key.'
+              'Your own OpenAI-compatible endpoint and key'
             ) : managedUnavailable ? (
-              <span className="text-warning">
-                Komla managed is only in official builds. Choose Custom endpoint to use AI helpers
-                in this build.
-              </span>
+              <span className="text-warning">Only in official builds: choose Custom endpoint</span>
             ) : (
-              "Free, on us. Prompts and diffs are relayed through OpenRouter to providers that don't train on your data, and never stored."
+              "Free. Via OpenRouter to providers that don't train on it"
             )
           }
         >
@@ -350,7 +345,7 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
           <>
             <SettingsRow
               label="Base URL"
-              description="OpenAI-compatible endpoint. Change this to use other providers like Ollama, Together, or Groq."
+              description="Any OpenAI-compatible endpoint, like Ollama or Groq"
             >
               <Input
                 value={openRouterBaseUrlInput}
@@ -367,10 +362,7 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
               />
             </SettingsRow>
 
-            <SettingsRow
-              label="Model"
-              description="Model ID for utility tasks (workspace naming, branch naming)."
-            >
+            <SettingsRow label="Model" description="Used for naming and commit messages">
               <Input
                 value={openRouterModelInput}
                 onChange={(e) => setOpenRouterModelInput(e.target.value)}
@@ -462,7 +454,7 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
 
             <SettingsRow
               label="Test connection"
-              description="Send a test request to verify your endpoint, model, and API key are working."
+              description="Checks the endpoint, model and API key"
             >
               <Button
                 size="sm"
@@ -492,11 +484,10 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
 
       <WorkspaceTagsCard />
 
-      {/* Startup */}
-      <SettingsCard title="Startup">
+      <SettingsCard title="Startup & power">
         <SettingsRow
           label="Restart running workspaces"
-          description="When Komla opens, restart the local workspaces that were running when it last quit. Agents resume their last session where they can."
+          description="Local workspaces running at last quit; agents resume"
         >
           <Select
             value={config?.restoreRunningWorkspaces ?? 'ask'}
@@ -514,13 +505,9 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
             ))}
           </Select>
         </SettingsRow>
-      </SettingsCard>
-
-      {/* Power */}
-      <SettingsCard title="Power">
         <SettingsRow
           label="Keep computer awake"
-          description="Stop the computer from going to sleep on its own. The display can still turn off. Agents on SSH hosts don't count: they keep working in tmux while it sleeps."
+          description="The display can still sleep; SSH hosts never need it"
         >
           <Select
             value={config?.keepAwakeMode ?? 'off'}
@@ -538,6 +525,18 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
             ))}
           </Select>
         </SettingsRow>
+        {/* Windows quits on its own shortcut, with nothing to hold. */}
+        {(window.api.platform === 'darwin' || window.api.platform === 'linux') && (
+          <SettingsRow
+            label={`Hold ${quitShortcut} to quit`}
+            description="So a press meant for another app doesn’t stop agents"
+          >
+            <Switch
+              checked={config?.holdToQuit === true}
+              onCheckedChange={(checked) => void updateConfig({ holdToQuit: checked })}
+            />
+          </SettingsRow>
+        )}
       </SettingsCard>
 
       {/* Privacy */}
@@ -580,7 +579,7 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
             ))}
           </Select>
         </SettingsRow>
-        <SettingsRow label="Crash reports" description="Send crash reports to help fix Komla">
+        <SettingsRow label="Crash reports">
           <Switch
             checked={config?.errorReportingEnabled !== false}
             onCheckedChange={async (checked) => {
@@ -590,30 +589,25 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
         </SettingsRow>
       </SettingsCard>
 
-      {/* Advanced: Windows has nothing to show in it. */}
-      {(window.api.platform === 'darwin' || window.api.platform === 'linux') && (
-        <SettingsCard title="Advanced">
-          <SettingsRow
-            label={`Hold ${quitShortcut} to quit`}
-            description={`Quit only after ${quitShortcut} is held for a second, so a press meant for another app doesn't stop your agents.`}
-          >
-            <Switch
-              checked={config?.holdToQuit === true}
-              onCheckedChange={(checked) => void updateConfig({ holdToQuit: checked })}
-            />
-          </SettingsRow>
-        </SettingsCard>
-      )}
-
       <SettingsHistoryCard />
 
-      <DangerZone
-        open={dangerZoneOpen}
-        onToggle={() => setDangerZoneOpen(!dangerZoneOpen)}
-        onDeleteAll={() => setDeleteAllDialogOpen(true)}
-        onClearLogs={() => setClearLogsDialogOpen(true)}
-        komlaDirName={komlaDirName}
-      />
+      <DangerZoneCard>
+        <SettingsRow label="Delete all workspaces" description="And their git worktrees">
+          <Button variant="destructive" size="sm" onClick={() => setDeleteAllDialogOpen(true)}>
+            Delete all
+          </Button>
+        </SettingsRow>
+        <SettingsRow label="Clear logs">
+          <Button variant="outline" size="sm" onClick={() => setClearLogsDialogOpen(true)}>
+            Clear logs
+          </Button>
+        </SettingsRow>
+        <div>
+          <p className="text-ui text-muted-foreground">
+            To reset Komla fully, quit it and delete <code>~/{komlaDirName}</code>.
+          </p>
+        </div>
+      </DangerZoneCard>
 
       {/* Delete All Workspaces Confirmation */}
       <Dialog open={deleteAllDialogOpen} onOpenChange={setDeleteAllDialogOpen}>
@@ -705,61 +699,4 @@ function getApiKeyStatusText(params: {
     return 'API key saved on-device in fallback storage because secure storage is unavailable.';
   }
   return 'API key stored securely on this device.';
-}
-
-interface DangerZoneProps {
-  open: boolean;
-  onToggle: () => void;
-  onDeleteAll: () => void;
-  onClearLogs: () => void;
-  komlaDirName: string;
-}
-
-function DangerZone({ open, onToggle, onDeleteAll, onClearLogs, komlaDirName }: DangerZoneProps) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-destructive/20 bg-card/70 shadow-xs">
-      <button
-        type="button"
-        className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-destructive/5"
-        aria-expanded={open}
-        onClick={onToggle}
-      >
-        <div className="flex items-center gap-2">
-          <Warning className="size-4 text-error/70" />
-          <h3 className="text-sm font-semibold text-error/70">Danger zone</h3>
-        </div>
-        {open ? (
-          <CaretUp className="size-3.5 text-error/50" />
-        ) : (
-          <CaretDown className="size-3.5 text-error/50" />
-        )}
-      </button>
-
-      {open && (
-        <div className="border-t border-destructive/20 [&>*]:px-5 [&>*]:py-4 [&>*+*]:border-t [&>*+*]:border-destructive/10">
-          <SettingsRow
-            label="Delete all workspaces"
-            description="Remove all workspaces and their git worktrees"
-          >
-            <Button variant="destructive" size="sm" onClick={onDeleteAll}>
-              Delete all
-            </Button>
-          </SettingsRow>
-
-          <SettingsRow label="Clear logs" description="Delete application log files">
-            <Button variant="outline" size="sm" onClick={onClearLogs}>
-              Clear logs
-            </Button>
-          </SettingsRow>
-
-          <div>
-            <p className="text-ui text-muted-foreground">
-              To fully reset Komla, close the app and delete the <code>~/{komlaDirName}</code>{' '}
-              directory.
-            </p>
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }

@@ -106,11 +106,9 @@ export function RemoteHostAccessCard({ remoteEnabled }: { remoteEnabled: boolean
         ) : undefined
       }
       description={
-        <>
-          Devices open these hosts directly, so terminals keep working while this computer sleeps or
-          needs a new SSH login. Komla publishes each host with Tailscale Serve.
-          {!remoteEnabled && ' Turn on remote control above to use them.'}
-        </>
+        remoteEnabled
+          ? 'Devices open these directly, so terminals survive sleep.'
+          : 'Turn on remote control above to use them.'
       }
     >
       {statuses.map((status) => (

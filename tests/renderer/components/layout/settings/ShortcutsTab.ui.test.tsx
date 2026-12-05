@@ -60,6 +60,20 @@ describe('ShortcutsTab', () => {
     expect(screen.queryByText(/Already used by/)).not.toBeInTheDocument();
   });
 
+  it('says where a shortcut acts only beside the shortcuts it applies to', () => {
+    renderTab();
+
+    expect(screen.queryByText(/Click a shortcut to record/)).not.toBeInTheDocument();
+    expect(screen.getByText('Only in that dialog')).toBeInTheDocument();
+    expect(screen.getAllByText('Works in every app')).toHaveLength(1);
+    expect(screen.getByText('Works in every app').parentElement).toHaveTextContent(
+      'New Workspace from any app'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Change shortcut for Split right/ }));
+    expect(screen.getByText('Esc cancels')).toBeInTheDocument();
+  });
+
   it('clears the search on Escape', async () => {
     const user = userEvent.setup();
     renderTab();

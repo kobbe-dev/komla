@@ -1,12 +1,24 @@
-import { ArrowSquareOut, Copy, Devices, Pencil, Trash } from '@phosphor-icons/react';
+import {
+  ArrowSquareOut,
+  Copy,
+  DeviceMobile,
+  Devices,
+  Pencil,
+  QrCode,
+  Trash,
+} from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
+import { SETTINGS_CARD_CLASS } from './SettingsCard';
+
 import type { PairedDeviceRecord, RemoteControlDirectTailscaleStatus } from '@/types';
+import type { ReactNode } from 'react';
 
 export type RemoteStatusTone = 'off' | 'ok' | 'warn';
 
@@ -24,6 +36,54 @@ export function RemoteStatusDot({ tone }: { tone: RemoteStatusTone }) {
       )}
       <span className={cn('relative size-2 rounded-full', STATUS_DOT_CLASSES[tone])} />
     </span>
+  );
+}
+
+/**
+ * Remote control before anything is set up: one action, which turns it on and pairs a device.
+ * `children` are Tailscale problems to fix first, shown only when present.
+ */
+export function RemoteFirstRunHero({
+  busy,
+  note,
+  onPair,
+  onTurnOn,
+  children,
+}: {
+  busy: boolean;
+  /** Said while turning on, such as the keyring prompt that may come up. */
+  note: string | null;
+  onPair: () => void;
+  /** Turns remote control on without pairing, for agent tokens' remote MCP. */
+  onTurnOn: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(SETTINGS_CARD_CLASS, 'flex flex-col items-center gap-4 px-6 py-8 text-center')}
+    >
+      <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <DeviceMobile weight="duotone" className="size-5" />
+      </span>
+      <div>
+        <h3 className="text-base font-semibold text-foreground">Use Komla from your phone</h3>
+        <p className="mt-1 text-[13px] text-muted-foreground">Scan, then sign in with a passkey</p>
+      </div>
+      <Button onClick={onPair} disabled={busy} className="gap-1.5">
+        {busy ? <Spinner size="sm" /> : <QrCode className="size-4" />}
+        Pair a device
+      </Button>
+      <button
+        type="button"
+        onClick={onTurnOn}
+        disabled={busy}
+        className="text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+      >
+        Turn on without pairing
+      </button>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {children && <div className="w-full space-y-3 text-left empty:hidden">{children}</div>}
+    </div>
   );
 }
 

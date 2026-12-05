@@ -138,9 +138,7 @@ describe('TerminalAppearanceCard', () => {
       render(<TerminalAppearanceCard activePaletteId="frost" />);
 
       expect(screen.getByRole('textbox', { name: 'Background color' })).toBeEnabled();
-      expect(
-        screen.getByText(/for Komla Dark, which shows while your system is dark/)
-      ).toBeVisible();
+      expect(screen.getByText(/For Komla Dark, shown while your system is dark/)).toBeVisible();
     });
 
     it('says to choose Komla Dark as the dark theme to pick a background', () => {
@@ -148,7 +146,7 @@ describe('TerminalAppearanceCard', () => {
       render(<TerminalAppearanceCard activePaletteId="frost" />);
 
       expect(screen.getByRole('textbox', { name: 'Background color' })).toBeDisabled();
-      expect(screen.getByText(/Choose Komla Dark as your dark theme/)).toBeVisible();
+      expect(screen.getByText(/pick Komla Dark as dark theme to choose/)).toBeVisible();
     });
   });
 });

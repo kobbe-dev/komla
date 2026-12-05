@@ -2,6 +2,7 @@ import { CaretDown, CaretUp, Info, ListChecks, Plus, Robot, X } from '@phosphor-
 import React from 'react';
 
 import { CommandShellNote, type CommandRunsOn } from '@/components/actions/CommandShellNote';
+import { useConfirmDialog } from '@/components/terminal/useConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
@@ -217,10 +218,12 @@ interface WorkspaceSetupSectionProps {
   secretFiles?: Record<string, SecretFileStatus>;
   /** Whether this computer's keychain encrypts Secret files, or undefined until Komla knows. */
   keychain?: boolean;
-  /** New contents for Secret file steps, by step, '' to remove them, saved with the project. */
+  /** New contents for Secret file steps, by step, '' to remove them, saved only when asked. */
   pendingSecretFiles?: Record<string, string>;
   /** Sets a step's new contents, or with undefined keeps what it has. */
   onSecretFileChange?: (stepId: string, contents: string | undefined) => void;
+  /** Saves a step's new contents, or removes them for ''. */
+  onSaveSecretFile?: (stepId: string) => void;
 }
 
 export function WorkspaceSetupSection({
@@ -237,7 +240,18 @@ export function WorkspaceSetupSection({
   keychain,
   pendingSecretFiles = {},
   onSecretFileChange = () => {},
+  onSaveSecretFile = () => {},
 }: WorkspaceSetupSectionProps) {
+  const { confirm, confirmDialog } = useConfirmDialog();
+  // Steps save as they change, and a Secret file step's contents go with it: ask first.
+  const confirmDropsSecretFile = async (step: SetupStep | undefined, action: string) =>
+    step?.kind !== 'secret-file' ||
+    !secretFiles[step.id] ||
+    confirm({
+      title: `${action} this Secret file step?`,
+      description: 'The contents saved on this computer for it are removed too.',
+      confirmLabel: action,
+    });
   const sshDestinationsAvailable = useSshHostsStore(
     (state) => !state.hasLoaded || state.hosts.length > 0
   );
@@ -306,11 +320,25 @@ export function WorkspaceSetupSection({
     onStepsChange(steps.map((s) => (s.id === stepId ? { ...s, ...updates } : s)));
   };
 
-  const changeStepKind = (stepId: string, kind: SetupStepKind) => {
+  const changeStepKind = async (stepId: string, kind: SetupStepKind) => {
+    if (
+      !(await confirmDropsSecretFile(
+        steps.find((s) => s.id === stepId),
+        'Change'
+      ))
+    )
+      return;
     onStepsChange(steps.map((s) => (s.id === stepId ? withStepKind(s, kind) : s)));
   };
 
-  const deleteStep = (stepId: string) => {
+  const deleteStep = async (stepId: string) => {
+    if (
+      !(await confirmDropsSecretFile(
+        steps.find((s) => s.id === stepId),
+        'Delete'
+      ))
+    )
+      return;
     const next = steps.filter((s) => s.id !== stepId);
     if (agentLayoutOrder > next.length) {
       onAgentLayoutOrderChange(next.length);
@@ -480,7 +508,7 @@ export function WorkspaceSetupSection({
                             aria-label={`Kind for ${s.name || 'setup step'}`}
                             value={s.kind ?? 'terminal'}
                             onChange={(e) =>
-                              changeStepKind(currentStepId, e.target.value as SetupStepKind)
+                              void changeStepKind(currentStepId, e.target.value as SetupStepKind)
                             }
                             className="w-[104px] shrink-0"
                           >
@@ -519,7 +547,7 @@ export function WorkspaceSetupSection({
                             label={`Remove ${s.name || 'step'}`}
                             size="xs"
                             className="hover:text-error"
-                            onClick={() => deleteStep(currentStepId)}
+                            onClick={() => void deleteStep(currentStepId)}
                           >
                             <X className="size-3.5" />
                           </IconButton>
@@ -609,6 +637,7 @@ export function WorkspaceSetupSection({
                             pending={pendingSecretFiles[s.id]}
                             onFileChange={(file) => updateStep(currentStepId, { file })}
                             onContentsChange={(contents) => onSecretFileChange(s.id, contents)}
+                            onSave={() => onSaveSecretFile(s.id)}
                           />
                         ) : stepAgent ? (
                           <div className="order-1 grid grid-cols-[64px_minmax(0,1fr)] items-start gap-2">
@@ -820,6 +849,7 @@ export function WorkspaceSetupSection({
           ))}
         </div>
       </SettingsCard>
+      {confirmDialog}
     </div>
   );
 }
@@ -1021,6 +1051,7 @@ function SecretFileTarget({
   pending,
   onFileChange,
   onContentsChange,
+  onSave,
 }: {
   name: string;
   file: string;
@@ -1030,6 +1061,8 @@ function SecretFileTarget({
   pending: string | undefined;
   onFileChange: (file: string) => void;
   onContentsChange: (contents: string | undefined) => void;
+  /** Saves the new contents now, or removes them for ''. */
+  onSave: () => void;
 }) {
   // Editing, though nothing is typed yet: '' would mean removing the contents.
   const [editing, setEditing] = React.useState(false);
@@ -1076,10 +1109,16 @@ function SecretFileTarget({
               />
               <div className="flex items-center gap-1.5">
                 <p className="flex-1 text-ui leading-tight text-muted-foreground">
-                  {status
-                    ? 'Replaces the saved contents when you save.'
-                    : 'Saved to this computer when you save.'}
+                  {status ? 'Replaces the saved contents' : 'Kept on this computer only'}
                 </p>
+                <Button
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={!pending || pending.length > MAX_SECRET_FILE_CONTENTS}
+                  onClick={onSave}
+                >
+                  Save
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1096,8 +1135,11 @@ function SecretFileTarget({
           ) : pending === '' ? (
             <div className="flex items-center gap-1.5">
               <p className="flex-1 pt-1.5 text-xs text-muted-foreground">
-                Removed from this computer when you save.
+                Remove them from this computer?
               </p>
+              <Button variant="destructive" size="sm" className="h-7 px-2 text-xs" onClick={onSave}>
+                Remove
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"

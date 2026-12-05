@@ -126,6 +126,43 @@ describe('AutomationEditorDialog', () => {
     expect(screen.queryByTestId('automation-command-preview')).not.toBeInTheDocument();
   });
 
+  it('warns that runs may wait only when the command would ask for permission', async () => {
+    previewAutomationCommand.mockImplementation(async ({ launchModeId }) => ({
+      command: launchModeId ? 'claude --dangerously-skip-permissions <prompt>' : 'claude <prompt>',
+    }));
+    const user = userEvent.setup();
+    renderEditor({ automation });
+
+    const warning = 'If this agent asks for permission, runs wait for you.';
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Agent'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Claude Code, Auto' }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('automation-command-preview')).toHaveTextContent(
+        'claude --dangerously-skip-permissions <prompt>'
+      )
+    );
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  });
+
+  it('asks for an agent in the picker only when none is chosen or turned on', async () => {
+    previewAutomationCommand.mockResolvedValue({ problem: 'Choose an agent.' });
+    const user = userEvent.setup();
+    const { unmount } = renderEditor();
+
+    expect(screen.getByLabelText('Agent')).toHaveTextContent('Choose an agent');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(previewAutomationCommand).not.toHaveBeenCalled();
+    expect(screen.queryByText('Choose an agent.')).not.toBeInTheDocument();
+    unmount();
+
+    renderEditor({ activePresets: [{ presetId: 'claude', lastUsedAt: 1 }] });
+    await user.click(screen.getByLabelText('Agent'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Active preset (default)' }));
+    expect(screen.getByLabelText('Agent')).toHaveTextContent('Active preset (default)');
+  });
+
   it('forgets the effort when another agent is chosen, and offers none for the active preset', async () => {
     const user = userEvent.setup();
     const { props } = renderEditor({ automation: { ...automation, reasoningLevelId: 'low' } });
@@ -177,14 +214,14 @@ describe('AutomationEditorDialog', () => {
     expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Time')).toHaveValue('07:00');
 
-    await user.click(screen.getByRole('button', { name: /Create automation/ }));
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
     expect(props.onSave).not.toHaveBeenCalled();
     expect(screen.getByText('Add a project to save this automation.')).toBeInTheDocument();
 
     await user.click(screen.getByLabelText('Project'));
     await user.click(await screen.findByRole('menuitem', { name: 'Alpha' }));
     expect(screen.getByLabelText('Project')).toHaveTextContent('Alpha');
-    await user.click(screen.getByRole('button', { name: /Create automation/ }));
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
 
     expect(props.onSave).toHaveBeenCalledWith({
       name: 'Dependency updates',
@@ -217,7 +254,7 @@ describe('AutomationEditorDialog', () => {
     const user = userEvent.setup();
     const { props } = renderEditor();
 
-    await user.click(screen.getByRole('button', { name: /Create automation/ }));
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
 
     expect(props.onSave).not.toHaveBeenCalled();
     expect(
@@ -287,7 +324,7 @@ describe('AutomationEditorDialog', () => {
     await user.click(screen.getByRole('menuitem', { name: 'devbox' }));
     await user.click(screen.getByLabelText('Project'));
     await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
-    await user.click(screen.getByRole('button', { name: /Create automation/ }));
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
 
     expect(props.onSave).toHaveBeenCalledWith(
       expect.objectContaining({

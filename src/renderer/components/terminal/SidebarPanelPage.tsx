@@ -193,7 +193,7 @@ export function SidebarPanelPage({
         }
         useSettingsDialogStore
           .getState()
-          .openSettings({ tab: 'integrations', cardId: pluginCardId(panel.pluginId) });
+          .openSettings({ tab: 'plugins', cardId: pluginCardId(panel.pluginId) });
         return { ok: true };
       case 'call': {
         if (!isRecord(message.request)) {

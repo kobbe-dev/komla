@@ -1,10 +1,20 @@
-import { Bell, Plus, Trash, Warning, CaretUp, CaretDown, CaretRight } from '@phosphor-icons/react';
+import {
+  Bell,
+  Plus,
+  Robot,
+  Trash,
+  Warning,
+  CaretUp,
+  CaretDown,
+  CaretRight,
+} from '@phosphor-icons/react';
 import { useState, useEffect, useMemo } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
+import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -678,16 +688,31 @@ export function AgentTab({
       {view === 'list' && (
         <SettingsCard
           title="Presets"
-          description="Listed in launch-menu order. Workspaces and agent tabs start with one of these."
+          description="In launch-menu order"
           action={
-            <Button variant="outline" size="sm" onClick={() => setView('add')}>
-              <Plus className="mr-1.5 size-3.5" />
-              Add preset
-            </Button>
+            resolvedActivePresets.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => setView('add')}>
+                <Plus className="mr-1.5 size-3.5" />
+                Add preset
+              </Button>
+            )
           }
         >
           {resolvedActivePresets.length === 0 ? (
-            <p className="text-[13px] text-muted-foreground">No presets yet.</p>
+            <EmptyState
+              size="sm"
+              // The card is its frame; this keeps its own padding over a row's.
+              className="py-6!"
+              icon={<Robot weight="duotone" />}
+              title="No agents yet"
+              description="Add the agent CLIs you use"
+              action={
+                <Button size="sm" onClick={() => setView('add')}>
+                  <Plus className="mr-1.5 size-3.5" />
+                  Add preset
+                </Button>
+              }
+            />
           ) : (
             resolvedActivePresets.map((item, index) => {
               const preset = item.preset;

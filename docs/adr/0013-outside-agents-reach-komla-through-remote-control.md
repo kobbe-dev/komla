@@ -52,7 +52,7 @@ route is only another adapter.
   their scope and when each was last used. Removing one ends it at once. Removing the passkey that
   approved a token, or turning remote control off, revokes it too. Later, a workspace an outside
   agent launches can record which token launched it.
-- **The desktop approves tokens too** (amended 2026-11). Settings › Remote's Agent access offers the
+- **The desktop approves tokens too** (amended 2026-11). Settings › Remote's Agent tokens offers the
   same form, and the desktop approves through the same service and checks, since it is Komla
   itself and needs no passkey. "SSH hosts and this computer" is offered only while "Allow access
   to this computer" is on. The desktop shows the token once and still stores only its hash. Such a

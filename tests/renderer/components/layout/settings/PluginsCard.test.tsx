@@ -42,6 +42,22 @@ describe('PluginsCard', () => {
     vi.unstubAllGlobals();
   });
 
+  it('offers the plugins folder from its empty state, and only there', async () => {
+    const openPluginsFolder = vi.fn(async () => {});
+    vi.stubGlobal('api', {
+      listPlugins: async () => [],
+      onPluginsChange: () => () => {},
+      openPluginsFolder,
+    });
+
+    renderCard();
+    expect(await screen.findByText('No plugins yet')).toBeInTheDocument();
+    const open = screen.getAllByRole('button', { name: 'Open plugins folder' });
+    expect(open).toHaveLength(1);
+    fireEvent.click(open[0]);
+    expect(openPluginsFolder).toHaveBeenCalled();
+  });
+
   it("gives Settings the row a plugin's page opens it at: the one Komla can read", async () => {
     vi.stubGlobal('api', {
       // A second folder with the same id, which Komla can't read, comes first.

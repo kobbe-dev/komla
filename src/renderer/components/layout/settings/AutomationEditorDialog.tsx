@@ -1,6 +1,7 @@
-import { CaretDown, Sparkle, Trash } from '@phosphor-icons/react';
+import { CaretDown, Sparkle } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
 
+import { EditorDialogFooter } from '@/components/actions/ActionEditorDialog';
 import { BranchSelect } from '@/components/ui/branch-select';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -9,7 +10,6 @@ import {
   DialogBody,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -21,7 +21,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Kbd } from '@/components/ui/kbd';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { resolveLaunchModeForPreset } from '@/lib/agent-launch';
@@ -34,7 +33,6 @@ import {
 } from '@/lib/automation-schedule-draft';
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/lib/automation-templates';
 import { cn } from '@/lib/utils';
-import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 
 import { canStartWithPrompt } from '../../../../shared/lib/agent-preset-prompt';
 import { automationScheduleError } from '../../../../shared/lib/automation-schedule';
@@ -50,7 +48,11 @@ import {
   type SaveAutomationParams,
 } from '../../../../shared/types/automation';
 
-import { AutomationCommandPreviewLine } from './AutomationCommandPreview';
+import {
+  AutomationCommandPreviewLine,
+  previewMayAskPermission,
+  useCommandPreview,
+} from './AutomationCommandPreview';
 import { AgentPicker, LOCAL_TARGET_VALUE, ProjectPicker, TargetPicker } from './AutomationPickers';
 import { AutomationScheduleSection } from './AutomationScheduleFields';
 
@@ -187,6 +189,13 @@ export function AutomationEditorDialog({
     ? reasoningLevelId
     : '';
 
+  // With no agent chosen, a run starts the active preset, the agent used last. With none turned
+  // on, the picker asks for an agent in place of the preview's "Choose an agent." under Extra
+  // arguments. Saving stays allowed: an agent turned on before the first run starts it.
+  const noAgent =
+    !presetId &&
+    !activePresets.some((entry) => presets.some((candidate) => candidate.id === entry.presetId));
+
   const scheduleError = draftScheduleError(draft, { cron, timeZone });
   const extraArgumentsError = automationExtraArgumentsError(extraArguments.trim());
   const missingFields = [
@@ -263,7 +272,7 @@ export function AutomationEditorDialog({
                 {isCreateMode ? 'New automation' : 'Edit automation'}
               </DialogTitle>
               <DialogDescription className="text-[13px]">
-                Each run starts the agent in a new workspace with this prompt.
+                Each run starts an agent in a new workspace.
               </DialogDescription>
             </div>
             {isCreateMode && <TemplateMenu onSelect={applyTemplate} />}
@@ -347,6 +356,7 @@ export function AutomationEditorDialog({
               presets={pickerPresets}
               presetId={presetId}
               launchModeId={launchModeId}
+              noAgent={noAgent}
               levels={levels}
               levelTitle={chosenPreset ? levelPickerOf(chosenPreset).title : ''}
               reasoningLevelId={offeredReasoningLevelId}
@@ -385,33 +395,14 @@ export function AutomationEditorDialog({
             )}
           </DialogBody>
 
-          <DialogFooter className="items-center gap-2 sm:justify-between sm:space-x-0">
-            {onRequestDelete ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-error"
-                onClick={onRequestDelete}
-                disabled={isSaving}
-              >
-                <Trash className="mr-1.5 size-3.5" />
-                Delete
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={requestClose}>
-                Cancel
-              </Button>
-              <Button size="sm" onClick={handleSave} disabled={isSaving}>
-                {isCreateMode ? 'Create automation' : 'Save changes'}
-                <Kbd className="ml-2 border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">
-                  {formatShortcutForDisplay('Cmd+Enter')}
-                </Kbd>
-              </Button>
-            </div>
-          </DialogFooter>
+          <EditorDialogFooter
+            isCreateMode={isCreateMode}
+            isSaving={isSaving}
+            saveDisabled={isSaving}
+            onSave={handleSave}
+            onCancel={requestClose}
+            onRequestDelete={onRequestDelete}
+          />
         </DialogContent>
       </Dialog>
 
@@ -602,6 +593,8 @@ interface AgentFieldsProps {
   presets: AgentPreset[];
   presetId: string;
   launchModeId: string;
+  /** No agent is chosen and none is turned on to start instead. */
+  noAgent: boolean;
   /** The chosen agent's levels, shown under its picker's title. */
   levels: ReasoningLevel[];
   levelTitle: string;
@@ -623,6 +616,7 @@ function AgentFields({
   presets,
   presetId,
   launchModeId,
+  noAgent,
   levels,
   levelTitle,
   reasoningLevelId,
@@ -636,6 +630,17 @@ function AgentFields({
   onExtraArgumentsChange,
 }: AgentFieldsProps) {
   const trimmedArguments = extraArguments.trim();
+  const preview = useCommandPreview(
+    extraArgumentsError || noAgent
+      ? undefined
+      : {
+          target,
+          ...(presetId ? { presetId } : {}),
+          ...(presetId && launchModeId ? { launchModeId } : {}),
+          ...(reasoningLevelId ? { reasoningLevelId } : {}),
+          ...(trimmedArguments ? { extraArguments: trimmedArguments } : {}),
+        }
+  );
   return (
     <div className="grid gap-3">
       <div className={cn('grid gap-3', levels.length > 0 && 'sm:grid-cols-[1fr_12rem]')}>
@@ -648,6 +653,7 @@ function AgentFields({
             presets={presets}
             presetId={presetId}
             launchModeId={launchModeId}
+            noAgent={noAgent}
             getPreferredLaunchModeId={getPreferredLaunchModeId}
             onChange={onChange}
           />
@@ -697,22 +703,14 @@ function AgentFields({
         {extraArgumentsError ? (
           <p className="text-xs text-error">{extraArgumentsError}</p>
         ) : (
-          <AutomationCommandPreviewLine
-            params={{
-              target,
-              ...(presetId ? { presetId } : {}),
-              ...(presetId && launchModeId ? { launchModeId } : {}),
-              ...(reasoningLevelId ? { reasoningLevelId } : {}),
-              ...(trimmedArguments ? { extraArguments: trimmedArguments } : {}),
-            }}
-          />
+          <AutomationCommandPreviewLine target={target} preview={preview} />
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Nobody is watching when a run starts. If the agent stops to ask for permission, the run
-        waits for you in its workspace. Choose a launch mode that doesn’t ask if it should finish on
-        its own.
-      </p>
+      {previewMayAskPermission(preview) && (
+        <p className="text-xs text-muted-foreground">
+          If this agent asks for permission, runs wait for you.
+        </p>
+      )}
     </div>
   );
 }
@@ -759,8 +757,7 @@ function ProjectTargetFields({
         />
         {otherDeviceProjectName && (
           <p className="text-xs text-muted-foreground">
-            Saved on another device for {otherDeviceProjectName}. Choose the matching project here
-            to save changes.
+            Saved for {otherDeviceProjectName} on another device.
           </p>
         )}
       </div>
@@ -777,8 +774,8 @@ function ProjectTargetFields({
       </div>
       <p className="text-xs text-muted-foreground sm:col-span-2">
         {target === LOCAL_TARGET_VALUE
-          ? 'Runs start only while Komla is open on this computer and it’s awake.'
-          : 'The host starts each run, even while this computer is off. Every device connected to it sees them.'}
+          ? 'Runs only while Komla is open and awake here.'
+          : 'The host runs it, even while this computer is off.'}
       </p>
     </div>
   );
@@ -834,8 +831,8 @@ function AdvancedFields({
             }
             description={
               project.baseBranch
-                ? 'Empty follows the project’s target branch, also after it changes. Diffs and PRs compare with the target either way.'
-                : 'Empty starts from the default branch. The project has no target branch, so diffs and PRs compare with the branch a run starts from.'
+                ? 'Empty follows the project’s target branch.'
+                : 'Empty starts from the default branch.'
             }
           />
         </div>
@@ -859,9 +856,8 @@ function AdvancedFields({
           </Select>
           <p className="text-xs text-muted-foreground">
             {runsOnHost
-              ? 'For when the host was off or restarting at the scheduled time.'
-              : 'For when Komla was closed or the computer was asleep at the scheduled time.'}{' '}
-            Only the latest missed run starts.
+              ? 'If the host was off. Only the latest one starts.'
+              : 'If Komla was closed or asleep. Only the latest one starts.'}
           </p>
         </div>
       )}

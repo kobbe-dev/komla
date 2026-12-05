@@ -110,7 +110,7 @@ describe('RemoteAgentIntegrationsPanel', () => {
     expect(within(hooks).getAllByRole('button', { name: 'Enable' })).toHaveLength(4);
     const mcp = screen.getByRole('group', { name: 'MCP' });
     expect(within(mcp).getByRole('button')).toHaveAttribute('aria-expanded', 'false');
-    expect(mcp).toHaveTextContent('Off');
+    expect(mcp).toHaveTextContent('No agents');
   });
 
   it('shows each agent’s logo in its own colors, and a muted mark for other agents', async () => {
@@ -278,8 +278,10 @@ describe('RemoteAgentIntegrationsPanel', () => {
     render(<RemoteAgentIntegrationsPanel target={{ kind: 'ssh', host }} />);
 
     const codex = await row('Hooks', 'Codex CLI');
-    expect(codex).toHaveTextContent(/Codex won.t run the Komla hooks until you approve them/);
-    expect(codex).toHaveTextContent(/workspace titles won.t follow the chat/);
+    expect(codex).toHaveTextContent(
+      /Approve the hooks in Codex\. Run \/hooks there and approve each Komla hook\./
+    );
+    expect(codex).toHaveTextContent(/Until then, titles won.t follow the chat\./);
   });
 
   it('offers Antigravity CLI and other agents on the host', async () => {

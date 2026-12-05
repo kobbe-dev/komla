@@ -1389,7 +1389,8 @@ function CodexNotificationItem({
       }
       warning={
         <>
-          <CodexHookApproval />
+          {/* Codex asks for the approval only once the hooks are in its config. */}
+          {info.isConfigured && <CodexHookApproval />}
           {info.hasConflict && (
             <Callout
               tone="warning"

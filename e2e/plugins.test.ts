@@ -57,11 +57,11 @@ async function createWorkspace(window: Page, branch: string): Promise<void> {
     .toBe(1);
 }
 
-async function openIntegrations(window: Page): Promise<void> {
+async function openPlugins(window: Page): Promise<void> {
   // Settings loads lazily on first open; re-dispatch until it renders.
   await expect(async () => {
     await window.evaluate(() =>
-      window.dispatchEvent(new CustomEvent('open-settings', { detail: 'integrations' }))
+      window.dispatchEvent(new CustomEvent('open-settings', { detail: 'plugins' }))
     );
     await expect(window.getByRole('heading', { name: 'Plugins' })).toBeVisible({
       timeout: 2_000,
@@ -78,7 +78,7 @@ test.describe('Plugins', () => {
   }) => {
     await createWorkspace(appWindow, 'plugins/hello');
 
-    await openIntegrations(appWindow);
+    await openPlugins(appWindow);
     const toggle = appWindow.getByRole('switch', { name: 'Turn on Hello' });
     await expect(toggle).not.toBeChecked();
     await expect(appWindow.getByText('sh "$KOMLA_PLUGIN_DIR/hello.sh"')).toBeVisible();
@@ -107,7 +107,7 @@ test.describe('Plugins', () => {
     // A changed script could run anything, so the plugin stops until it's turned on again.
     writeScript('Something else');
     await expect(appWindow.getByText('Hello from a plugin')).toHaveCount(0, { timeout: 20_000 });
-    await openIntegrations(appWindow);
+    await openPlugins(appWindow);
     await expect(appWindow.getByText(/Its files changed since you turned it on/)).toBeVisible();
     if (SCREENSHOTS) {
       await appWindow
@@ -166,7 +166,7 @@ test.describe('Plugins', () => {
 `
     );
 
-    await openIntegrations(appWindow);
+    await openPlugins(appWindow);
     await appWindow.getByRole('switch', { name: 'Turn on Team board' }).click();
     const form = appWindow.getByRole('form', { name: 'Team board settings' });
     await form.getByLabel('Team').fill('ENG');
@@ -254,7 +254,7 @@ test.describe('Plugins', () => {
         fs.readFileSync(path.join(SANDBOX_DIR, 'plugins', 'usage', 'komla-plugin.json'), 'utf8')
       )
     ).toEqual(manifest);
-    await openIntegrations(appWindow);
+    await openPlugins(appWindow);
     await expect(appWindow.getByRole('switch', { name: 'Turn off Usage' })).toBeChecked();
   });
 });

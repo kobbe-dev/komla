@@ -4,6 +4,7 @@ import {
   FolderOpen,
   Layout,
   Lightning,
+  PuzzlePiece,
   SidebarSimple,
   Trash,
 } from '@phosphor-icons/react';
@@ -19,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Switch } from '@/components/ui/switch';
@@ -27,6 +29,7 @@ import { useToastStore } from '@/stores/toast.store';
 
 import { pluginCardId } from './plugin-card';
 import { PluginSettingsForm } from './PluginSettingsForm';
+import { settingsCardId } from './settings-search';
 import { SettingsCard } from './SettingsCard';
 
 import type { PluginContributionInfo, PluginInfo } from '../../../../shared/types/plugins';
@@ -113,26 +116,45 @@ export function PluginsCard() {
   };
 
   return (
+    // The Plugins page is titled already.
     <SettingsCard
-      title="Plugins"
-      description="Status bar items, sidebar panels, hooks and code bundled as a folder in the plugins folder, to share and turn on or off as one. A plugin runs what’s below only while it’s on, and stops when its files change until you turn it on again."
+      id={settingsCardId('Plugins')}
+      description="Status items, panels and hooks you turn on as one"
       action={
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          onClick={() => void window.api.openPluginsFolder()}
-        >
-          <FolderOpen className="size-3.5" />
-          Open plugins folder
-        </Button>
+        // The empty state offers it itself.
+        plugins?.length === 0 ? undefined : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => void window.api.openPluginsFolder()}
+          >
+            <FolderOpen className="size-3.5" />
+            Open plugins folder
+          </Button>
+        )
       }
     >
       {plugins?.length === 0 && (
-        <p className="!py-3 !pl-4 text-xs text-muted-foreground">
-          No plugins yet. Copy a plugin’s folder, with its komla-plugin.json, into the plugins
-          folder.
-        </p>
+        <EmptyState
+          size="sm"
+          // The card is its frame; this keeps its own padding over a row's.
+          className="py-6!"
+          icon={<PuzzlePiece weight="duotone" />}
+          title="No plugins yet"
+          description="Copy a plugin's folder into the plugins folder"
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void window.api.openPluginsFolder()}
+            >
+              <FolderOpen className="size-3.5" />
+              Open plugins folder
+            </Button>
+          }
+        />
       )}
       {plugins?.map((plugin, index) => (
         <PluginRow

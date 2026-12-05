@@ -169,7 +169,6 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
   );
   const aheadRow = (
     label: string,
-    target: string,
     choice: AheadChoice,
     effective: SimpleAheadAction,
     options: readonly SimpleAheadAction[],
@@ -177,11 +176,11 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
   ) => (
     <SettingsRow
       label={label}
-      description={`When the target is ${target}. ${
+      description={
         choice === 'default' && asksFirst
           ? 'Asks what to do on the first click.'
           : AHEAD_ACTION_DESCRIPTIONS[effective]
-      }`}
+      }
     >
       <Select
         className="w-72"
@@ -203,11 +202,10 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
   return (
     <SettingsCard
       title="Commit buttons"
-      description="What clicking the commits ahead (↑N) and behind (↓N) counts on workspace cards does. Default follows Settings → Git."
+      description="What clicking ↑N and ↓N on a workspace card does"
     >
       {aheadRow(
         'Commits ahead (↑N), default branch',
-        "main, master or origin's default branch",
         draft.autoMainAction,
         mainAction,
         ['pr', 'merge', 'agent-prompt', 'disabled'],
@@ -222,7 +220,6 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
 
       {aheadRow(
         'Commits ahead (↑N), other branches',
-        'any other branch',
         draft.autoOtherAction,
         otherAction,
         ['merge', 'pr', 'agent-prompt', 'disabled'],
@@ -236,10 +233,7 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
         )}
 
       {(mainAction === 'merge' || otherAction === 'merge') && (
-        <SettingsRow
-          label="Push target branch after fast-forward"
-          description="Pushes the target branch to its remote after fast-forwarding it."
-        >
+        <SettingsRow label="Push target branch after fast-forward">
           <Select
             className="w-72"
             value={

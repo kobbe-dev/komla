@@ -13,12 +13,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { ACTIVITY_SPINNERS } from '@/components/workspaces/activity-spinners';
-import { agentStatusReportsWork } from '@/lib/agent-status-reports';
 import {
   CUSTOM_PALETTE_ID,
   DEFAULT_PALETTE_ID,
@@ -41,7 +38,6 @@ import { useToastStore } from '@/stores/toast.store';
 
 import { DEFAULT_TERMINAL_CONFIG } from '../../../../shared/constants/terminal';
 import { ZOOM_LEVELS, zoomPercent } from '../../../../shared/constants/zoom';
-import { DEFAULT_ACTIVITY_SPINNER } from '../../../../shared/lib/activity-spinner';
 import {
   DEFAULT_ACCENT,
   shownTheme,
@@ -54,11 +50,10 @@ import {
 import { PanesSettingsCard } from './PanesSettingsCard';
 import { ResetToDefaultsButton } from './ResetToDefaultsButton';
 import { StatusBarSettingsCard } from './StatusBarSettingsCard';
-import { TerminalAppearanceCard } from './TerminalAppearanceCard';
 import { ThemeAgentCallout } from './ThemeAgentCallout';
 import { ThemeTile } from './ThemeTile';
 
-import type { AppConfig, ThemeConfig } from '@/types';
+import type { ThemeConfig } from '@/types';
 
 const THEME_GROUPS: Array<{ mode: Palette['mode']; label: string }> = [
   { mode: 'dark', label: 'Dark' },
@@ -91,7 +86,7 @@ function ReduceEffectsRow() {
   return (
     <SettingsRow
       label="Reduce effects"
-      description="For slower computers: spinners hold still, nothing blurs what is behind it, and fewer hidden terminals stay ready to draw on the GPU"
+      description="For slower computers: no motion or blur, less GPU"
     >
       <Switch
         checked={reduceEffects}
@@ -99,13 +94,6 @@ function ReduceEffectsRow() {
       />
     </SettingsRow>
   );
-}
-
-// The spinner is switched on in Integrations, and needs the hooks endpoint where agents' own
-// status reports don't reach Komla.
-function isSpinnerShown(config: AppConfig | null): boolean {
-  if (config?.showAgentSpinner === false) return false;
-  return config?.disableNotificationEndpoint !== true || agentStatusReportsWork();
 }
 
 export function AppearanceTab() {
@@ -117,7 +105,6 @@ export function AppearanceTab() {
   const updateTerminalConfig = useCustomizationStore((s) => s.updateTerminalConfig);
   const { config, updateConfig } = useConfigStore();
   const addToast = useToastStore((s) => s.addToast);
-  const spinnerShown = isSpinnerShown(config);
 
   const [isResetting, setIsResetting] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -210,9 +197,11 @@ export function AppearanceTab() {
   const handleReset = async () => {
     setIsResetting(true);
     try {
-      // Scrollback and right-clicks have their own reset on the Terminal page; this one covers
-      // the rest of the terminal settings, so a new one is reset somewhere.
+      // Terminal text, scrollback and right-clicks have their own reset on the Terminal page; this
+      // one covers the rest of the terminal settings, so a new one is reset somewhere.
       const {
+        font: _font,
+        cursor: _cursor,
         scrollback: _scrollback,
         sendRightClickToPrograms: _sendRightClickToPrograms,
         ...look
@@ -230,10 +219,7 @@ export function AppearanceTab() {
 
   return (
     <div className="space-y-6">
-      <SettingsCard
-        title="Theme"
-        description="Colors for the interface, terminals and editor. Choosing a theme also sets its accent color."
-      >
+      <SettingsCard title="Theme">
         {unknownPalette && (
           <div>
             <Callout tone="warning" title="Unknown theme">
@@ -256,7 +242,7 @@ export function AppearanceTab() {
         )}
         <SettingsRow
           label="Match system appearance"
-          description="Show your dark theme while your system is dark and your light theme while it's light."
+          description="Follow the system’s light or dark mode"
         >
           <Switch checked={followSystem} onCheckedChange={changeFollowSystem} />
         </SettingsRow>
@@ -288,10 +274,7 @@ export function AppearanceTab() {
 
       <SettingsCard title="Interface">
         {theme && (
-          <SettingsRow
-            label="Accent color"
-            description="Buttons, selections and focus rings. Each theme brings its own."
-          >
+          <SettingsRow label="Accent color" description="Each theme brings its own">
             <ColorPicker
               value={showsLight ? theme.colors.lightAccent : theme.colors.accent}
               onChange={(accent: string) =>
@@ -305,7 +288,7 @@ export function AppearanceTab() {
           </SettingsRow>
         )}
 
-        <SettingsRow label="Zoom level" description="Controls the overall UI size">
+        <SettingsRow label="Zoom level">
           <Select
             value={String(config?.zoomLevel ?? 0)}
             onChange={(e) => void updateConfig({ zoomLevel: Number(e.target.value) })}
@@ -325,7 +308,7 @@ export function AppearanceTab() {
       <SettingsCard title="Workspace list">
         <SettingsRow
           label="Always show branch names on workspace cards"
-          description="Turn off for shorter cards that show the branch only when there's nothing else to show beside the time"
+          description="Off: only when the card has room"
         >
           <Switch
             checked={config?.alwaysShowBranchNameInWorkspaceCards !== false}
@@ -334,39 +317,14 @@ export function AppearanceTab() {
             }
           />
         </SettingsRow>
-
-        <SettingsRow
-          label="Activity spinner style"
-          description={
-            spinnerShown
-              ? 'How a working agent shows on workspace cards, in the Overview and in the Command Center'
-              : 'Turn on the activity spinner in Integrations > Notifications to choose how it looks'
-          }
-        >
-          <SegmentedControl
-            aria-label="Activity spinner style"
-            iconOnly
-            size="md"
-            disabled={!spinnerShown}
-            value={config?.activitySpinner ?? DEFAULT_ACTIVITY_SPINNER}
-            onValueChange={(style) => void updateConfig({ activitySpinner: style })}
-            options={ACTIVITY_SPINNERS.map(({ style, name, glyph: Glyph }) => ({
-              value: style,
-              label: name,
-              icon: <Glyph className="size-3.5" />,
-            }))}
-          />
-        </SettingsRow>
       </SettingsCard>
 
       <PanesSettingsCard />
 
-      <TerminalAppearanceCard activePaletteId={activeId} />
-
       <StatusBarSettingsCard />
 
       <ResetToDefaultsButton
-        label="Reset theme, zoom, panes and terminal text"
+        label="Reset appearance"
         isResetting={isResetting}
         onClick={() => setResetDialogOpen(true)}
       />
@@ -376,8 +334,7 @@ export function AppearanceTab() {
           <DialogHeader>
             <DialogTitle>Reset appearance</DialogTitle>
             <DialogDescription>
-              This will reset the theme palette, accent color, zoom level, pane settings, and
-              terminal colors, font, and cursor to their defaults.
+              Theme, accent color, zoom, panes and terminal colors go back to their defaults.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

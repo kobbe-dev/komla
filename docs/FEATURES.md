@@ -16,7 +16,7 @@ Komla hooks into Claude Code, Codex, Antigravity CLI, and OpenCode, and other ag
 Workspaces that need attention are badged in the sidebar, on terminal tabs, and on the macOS dock; hovering a badge shows the agent's message.
 A workspace running several agents shows each agent's state on its sidebar card.
 Notification sounds play once and are skipped when you're already looking at that terminal; the speaker in the status bar mutes them.
-When Komla updates its hooks, Settings → Integrations & MCP offers to review and apply the update for each agent, on this computer and SSH hosts.
+When Komla updates its hooks, Settings → Agents offers to review and apply the update for each agent, on this computer and SSH hosts.
 
 `komla notify "Review ready"` raises a notification from any script, and `komla notify -- npm run build` runs a command and notifies when it finishes or fails.
 

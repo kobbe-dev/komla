@@ -48,7 +48,8 @@ test.describe('Secret files', () => {
     await appWindow.getByRole('button', { name: 'Add contents' }).click();
     await appWindow.getByRole('textbox', { name: 'Contents for Secret .env' }).fill(CONTENTS);
     await expect(appWindow.getByText('Sets API_KEY, DATABASE_URL')).toBeVisible();
-    await appWindow.getByRole('button', { name: 'Save changes' }).click();
+    // The rest of the page saves itself; contents save only when asked.
+    await appWindow.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(appWindow.getByRole('button', { name: 'Replace' })).toBeVisible();
     await expect(appWindow.getByText('Sets API_KEY, DATABASE_URL')).toBeVisible();
     if (SCREENSHOT_DIR) {

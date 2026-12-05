@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
+import { LoadingState } from '@/components/ui/loading-state';
 import { Select } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { describeRemoteError, describeRemoteStartProblem } from '@/lib/remote-pairing-errors';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -25,9 +27,11 @@ import { RemotePairDialog } from './RemotePairDialog';
 import {
   NetworkOptions,
   PairedDeviceRow,
+  RemoteFirstRunHero,
   RemoteStatusDot,
   TailscaleSignInPrompt,
 } from './RemoteTabParts';
+import { settingsCardId } from './settings-search';
 import { SETTINGS_CARD_CLASS, SettingsCard } from './SettingsCard';
 
 import type {
@@ -65,26 +69,24 @@ function normalizePublicOrigin(rawValue: string): string | undefined {
 }
 
 /**
- * What the system may ask the first time remote control reads its key from safe storage, so the
- * prompt doesn't come as a surprise. Windows' DPAPI never asks.
+ * What the system may ask while remote control first reads its key from safe storage, shown only
+ * while it turns on so the prompt doesn't come as a surprise. Windows' DPAPI never asks.
  */
 export function secureStoragePromptNote(platform = window.api?.platform): string | null {
   if (platform === 'win32') return null;
-  if (platform === 'darwin') {
-    return 'When you turn it on, macOS may ask for your password to use "Komla Safe Storage", where Komla keeps its keys. Choose Always Allow so it doesn\'t ask again.';
-  }
-  return 'When you turn it on, your desktop may ask you to unlock its keyring, where Komla keeps its keys.';
+  if (platform === 'darwin') return 'macOS may ask for your password. Choose Always Allow.';
+  return 'Your desktop may ask you to unlock its keyring.';
 }
-
-/** Settings that apply once remote control is on: quieter while it's off, yet still editable. */
-const DEPENDENT_ROW_OFF_CLASS =
-  'opacity-75 transition-[opacity,filter] hover:opacity-100 focus-within:opacity-100 [&_[role=switch]]:saturate-[.35] hover:[&_[role=switch]]:saturate-100';
 
 export function RemoteTab() {
   const { config, updateConfig } = useConfigStore();
   const addToast = useToastStore((s) => s.addToast);
   const [directState, setDirectState] = useState<RemoteControlDirectState>(INITIAL_DIRECT_STATE);
   const [directBusy, setDirectBusy] = useState(false);
+  // Turning remote control on, which may bring up the system's keyring prompt.
+  const [starting, setStarting] = useState(false);
+  // The first state and device list have arrived, so the first-run hero doesn't flash.
+  const [loaded, setLoaded] = useState(false);
   const [tailscaleBusy, setTailscaleBusy] = useState(false);
   const [directPublicOrigin, setDirectPublicOrigin] = useState(
     config?.directRemotePublicOrigin ?? ''
@@ -104,12 +106,15 @@ export function RemoteTab() {
   useEffect(() => {
     let cancelled = false;
     let shownStartProblem: string | undefined;
-    void window.api.remoteControlDirectGetState().then((s) => {
+    const statePromise = window.api.remoteControlDirectGetState().then((s) => {
       shownStartProblem = s.startProblem;
       if (!cancelled) setDirectState(s);
     });
-    void window.api.pairedDevicesList().then((d) => {
+    const devicesPromise = window.api.pairedDevicesList().then((d) => {
       if (!cancelled) setDevices(d);
+    });
+    void Promise.allSettled([statePromise, devicesPromise]).then(() => {
+      if (!cancelled) setLoaded(true);
     });
     const applyTailscaleStatus = (status: RemoteControlDirectTailscaleStatus) => {
       if (cancelled) return;
@@ -205,8 +210,24 @@ export function RemoteTab() {
     };
   }, [directState.server?.httpOrigin, showBrowserOriginQr]);
 
-  const handleDirectStart = async () => {
+  const showRemoteError = (action: string, err: unknown) => {
+    const { message, details } = describeRemoteError(action, err);
+    addToast(
+      message,
+      'error',
+      details
+        ? {
+            action: { label: 'Copy details', onClick: () => window.api.copyToClipboard(details) },
+            dismissOnTimeout: false,
+          }
+        : undefined
+    );
+  };
+
+  /** Turns remote control on; resolves whether it did. */
+  const handleDirectStart = async (): Promise<boolean> => {
     setDirectBusy(true);
+    setStarting(true);
     try {
       const publicOrigin = normalizePublicOrigin(directPublicOrigin);
       setDirectPublicOrigin(publicOrigin ?? '');
@@ -215,9 +236,12 @@ export function RemoteTab() {
       );
       await refreshDirectState();
       setDirectState((s) => ({ ...s, server }));
+      return true;
     } catch (err) {
-      addToast(`Could not start direct remote: ${(err as Error).message}`, 'error');
+      showRemoteError("Couldn't turn on remote control", err);
+      return false;
     } finally {
+      setStarting(false);
       setDirectBusy(false);
     }
   };
@@ -228,7 +252,7 @@ export function RemoteTab() {
       await window.api.remoteControlDirectStop();
       setDirectState(INITIAL_DIRECT_STATE);
     } catch (err) {
-      addToast(`Could not stop direct remote: ${(err as Error).message}`, 'error');
+      showRemoteError("Couldn't turn off remote control", err);
     } finally {
       void window.api.remoteControlDirectGetTailscaleStatus().then(setTailscaleStatus);
       setDirectBusy(false);
@@ -248,7 +272,7 @@ export function RemoteTab() {
       setDirectState((s) => ({ ...s, pairingOffer }));
     } catch (err) {
       setPairingSince(null);
-      addToast(`Could not start direct pairing: ${(err as Error).message}`, 'error');
+      showRemoteError("Couldn't start pairing", err);
     } finally {
       setDirectBusy(false);
     }
@@ -268,11 +292,17 @@ export function RemoteTab() {
       setDirectState((s) => ({ ...s, server: result.server }));
       addToast('Tailscale Serve started', 'success');
     } catch (err) {
-      addToast(`Could not start Tailscale Serve: ${(err as Error).message}`, 'error');
+      showRemoteError("Couldn't start Tailscale Serve", err);
     } finally {
       void window.api.remoteControlDirectGetTailscaleStatus().then(setTailscaleStatus);
       setTailscaleBusy(false);
     }
+  };
+
+  /** Pairing needs remote control, so it turns on first, the same way the switch does. */
+  const handlePair = async () => {
+    if (!directState.server && !(await handleDirectStart())) return;
+    await handleDirectStartPairing();
   };
 
   const handleDirectEnabledChange = async (checked: boolean) => {
@@ -325,7 +355,7 @@ export function RemoteTab() {
       await window.api.remoteControlDirectCancelPairing();
       setDirectState((s) => ({ ...s, pairingOffer: null }));
     } catch (err) {
-      addToast(`Could not cancel direct pairing: ${(err as Error).message}`, 'error');
+      showRemoteError("Couldn't cancel pairing", err);
     } finally {
       setDirectBusy(false);
     }
@@ -382,7 +412,9 @@ export function RemoteTab() {
   // On in Settings, but the server didn't start yet: Komla keeps trying until it's turned off.
   const retrying = !server && Boolean(directState.startProblem);
   const localAccess = config?.directRemoteLocalAccess !== false;
-  const storagePromptNote = secureStoragePromptNote();
+  const remoteOn = Boolean(server) || retrying;
+  // Shown only while turning on, the moment the system may ask for its keyring.
+  const storagePromptNote = starting ? secureStoragePromptNote() : null;
   const tailscaleInstalled = tailscaleStatus?.installed === true;
   const tailscaleServeConfigured = tailscaleStatus?.serveConfigured === true;
   const needsSignIn = tailscaleInstalled && tailscaleStatus?.needsSignIn === true;
@@ -411,12 +443,130 @@ export function RemoteTab() {
         }
       : null;
   const hostsWithoutAccess = server ? hostAccess.statuses.filter((status) => !status.enabled) : [];
+  // Nothing set up yet: one action, which turns remote control on and pairs.
+  const firstRun = loaded && !remoteOn && devices.length === 0 && pairingSince === null;
+
+  const tailscaleMissingNotice = !server && tailscaleStatus?.installed === false && (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
+      <p className="max-w-md text-xs text-muted-foreground">
+        Tailscale isn't installed. Install it here and on each device.
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void window.api.openExternal('https://tailscale.com/download')}
+      >
+        Get Tailscale
+        <ArrowSquareOut className="size-3.5" />
+      </Button>
+    </div>
+  );
+  const portTakenNotice = !published && !needsSignIn && tailscaleStatus?.httpsPortTaken && (
+    <Callout tone="warning" size="sm">
+      Another Tailscale Serve route uses this HTTPS port.{' '}
+      {server
+        ? 'Turn remote control off to pick another under Network options.'
+        : 'Pick another under Network options.'}
+    </Callout>
+  );
+
+  const networkOptionsCard = tailscaleInstalled && !needsSignIn && (
+    <div className={cn(SETTINGS_CARD_CLASS, 'px-5 py-4')}>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-4 text-left"
+        aria-label="Network options"
+        aria-describedby="remote-network-options-description"
+        aria-expanded={networkOptionsOpen}
+        onClick={() => setNetworkOptionsOpen((open) => !open)}
+      >
+        <span className="min-w-0">
+          <span className="block text-sm text-foreground">Network options</span>
+          <span
+            id="remote-network-options-description"
+            className="mt-0.5 block text-xs text-muted-foreground"
+          >
+            Tailscale address and port
+          </span>
+        </span>
+        <CaretDown
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform',
+            networkOptionsOpen && 'rotate-180'
+          )}
+        />
+      </button>
+      {networkOptionsOpen && (
+        <NetworkOptions
+          origin={directPublicOrigin}
+          onOriginChange={setDirectPublicOrigin}
+          onOriginCommit={(origin) => void handleDirectOriginCommit(origin)}
+          status={tailscaleStatus}
+          locked={networkLocked}
+          localOrigin={server?.localOrigin}
+        />
+      )}
+    </div>
+  );
+
+  const pairDialog = (
+    <RemotePairDialog
+      open={pairingSince !== null}
+      onOpenChange={handlePairDialogOpenChange}
+      offer={directPairingOffer}
+      creating={directBusy}
+      qrUrl={directPairQrUrl}
+      published={published}
+      pairedDevice={pairedDevice}
+      hostsWithoutAccess={hostsWithoutAccess}
+      onCopy={() => directPairingOffer && handleCopy(directPairingOffer.pairUrl, 'Pair URL')}
+      onOpenLink={() =>
+        directPairingOffer && void window.api.openExternal(directPairingOffer.pairUrl)
+      }
+      onNewCode={() => void handleDirectStartPairing()}
+      onEnableHosts={handleEnableHosts}
+    />
+  );
+
+  // Agent Tokens made earlier stay revocable while remote control is off.
+  const agentTokensCard = (
+    <RemoteAgentTokensCard
+      mcpUrl={server ? `${server.httpOrigin}/remote/mcp` : null}
+      remoteOn={remoteOn}
+      localAccess={localAccess}
+      hostMcp={hostMcp}
+    />
+  );
+
+  if (!loaded) return <LoadingState label="Loading remote control" />;
+
+  if (firstRun) {
+    return (
+      <div className="space-y-6">
+        <SettingsCard id={settingsCardId('Remote control')} plain>
+          <RemoteFirstRunHero
+            busy={directBusy}
+            note={storagePromptNote}
+            onPair={() => void handlePair()}
+            onTurnOn={() => void handleDirectStart()}
+          >
+            {tailscaleMissingNotice}
+            {needsSignIn && <TailscaleSignInPrompt />}
+            {portTakenNotice}
+          </RemoteFirstRunHero>
+        </SettingsCard>
+        {agentTokensCard}
+        {networkOptionsCard}
+        {pairDialog}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <SettingsCard
         title="Remote control"
-        description="Runs over Tailscale, end-to-end encrypted between your own devices, with no Komla server in between. Sign in to the same Tailscale account on each device."
+        description="Over Tailscale, end-to-end encrypted, no Komla server."
       >
         <div className="space-y-3">
           <div className="flex items-center gap-4">
@@ -462,7 +612,7 @@ export function RemoteTab() {
             <div className="flex shrink-0 items-center gap-2">
               {directBusy ? <Spinner size="sm" /> : null}
               <Switch
-                checked={Boolean(server) || retrying}
+                checked={remoteOn}
                 onCheckedChange={(checked) => void handleDirectEnabledChange(checked)}
                 disabled={directBusy}
                 aria-label="Remote control"
@@ -470,31 +620,11 @@ export function RemoteTab() {
             </div>
           </div>
 
-          {!server && storagePromptNote && (
+          {storagePromptNote && (
             <p className="-mt-1.5 text-xs text-muted-foreground">{storagePromptNote}</p>
           )}
-          {!server && !retrying && (
-            <p className="text-xs text-muted-foreground">
-              The settings below apply while remote control is on.
-            </p>
-          )}
 
-          {!server && tailscaleStatus?.installed === false && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
-              <p className="max-w-md text-xs text-muted-foreground">
-                Tailscale isn't installed on this computer. Install it here and on each device;
-                until then, only this computer can connect.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void window.api.openExternal('https://tailscale.com/download')}
-              >
-                Get Tailscale
-                <ArrowSquareOut className="size-3.5" />
-              </Button>
-            </div>
-          )}
+          {tailscaleMissingNotice}
 
           {needsSignIn && <TailscaleSignInPrompt />}
 
@@ -517,8 +647,7 @@ export function RemoteTab() {
               ) : !tailscaleInstalled ? (
                 <>
                   <p className="max-w-md text-xs text-muted-foreground">
-                    Install Tailscale here and on each device; until then, only this computer can
-                    connect.
+                    Install Tailscale here and on each device.
                   </p>
                   <Button
                     size="sm"
@@ -532,7 +661,7 @@ export function RemoteTab() {
               ) : (
                 <>
                   <p className="max-w-md text-xs text-muted-foreground">
-                    Publish Komla on your tailnet so your devices can reach it.
+                    Publish Komla on your tailnet so devices can reach it.
                   </p>
                   <Button
                     size="sm"
@@ -547,17 +676,10 @@ export function RemoteTab() {
             </div>
           )}
 
-          {!published && !needsSignIn && tailscaleStatus?.httpsPortTaken && (
-            <Callout tone="warning" size="sm">
-              Another Tailscale Serve route uses this HTTPS port.{' '}
-              {server
-                ? 'Turn remote control off to pick another under Network options.'
-                : 'Pick another under Network options.'}
-            </Callout>
-          )}
+          {portTakenNotice}
           {directState.startProblem && !tailscaleStatus?.httpsPortTaken && (
             <Callout tone="warning" size="sm">
-              {directState.startProblem}
+              {describeRemoteStartProblem(directState.startProblem)}
             </Callout>
           )}
           {directState.portChange && (
@@ -568,19 +690,13 @@ export function RemoteTab() {
             </p>
           )}
         </div>
-        {/* Off only makes sense with an SSH host to open; kept while off, so it can go back on. */}
-        {(hostAccess.statuses.length > 0 || !localAccess) && (
-          <div
-            className={cn(
-              'flex items-center justify-between gap-4',
-              !server && DEPENDENT_ROW_OFF_CLASS
-            )}
-          >
+        {/* These apply only while remote control is on, so they show only then. */}
+        {remoteOn && (hostAccess.statuses.length > 0 || !localAccess) && (
+          <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
               <p className="text-sm text-foreground">Allow access to this computer</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Lets devices open workspaces on this computer. Off, they open only SSH workspaces,
-                and this computer still pairs them.
+                Off, devices open only SSH workspaces.
               </p>
             </div>
             <Switch
@@ -590,55 +706,47 @@ export function RemoteTab() {
             />
           </div>
         )}
-        <div
-          className={cn(
-            'flex items-center justify-between gap-4',
-            !server && DEPENDENT_ROW_OFF_CLASS
-          )}
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-foreground">Keep computer awake</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Prevents idle sleep while remote control is on. A closed laptop lid can still suspend
-              it.
-            </p>
+        {remoteOn && (
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-foreground">Keep computer awake</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Prevents idle sleep. A closed lid can still suspend it.
+              </p>
+            </div>
+            <Switch
+              checked={config?.directRemoteKeepAwake === true}
+              onCheckedChange={(checked) => void handleKeepAwakeChange(checked)}
+              aria-label="Keep computer awake while remote access is enabled"
+            />
           </div>
-          <Switch
-            checked={config?.directRemoteKeepAwake === true}
-            onCheckedChange={(checked) => void handleKeepAwakeChange(checked)}
-            aria-label="Keep computer awake while remote access is enabled"
-          />
-        </div>
-        <div
-          className={cn(
-            'flex items-center justify-between gap-4',
-            !server && DEPENDENT_ROW_OFF_CLASS
-          )}
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-foreground">Ask for passkey again after</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              How long a device stays signed in after you leave it, up to 8 hours after its last
-              passkey.
-            </p>
+        )}
+        {remoteOn && (
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-foreground">Ask for passkey again after</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                How long an idle device stays signed in, up to 8 hours.
+              </p>
+            </div>
+            <Select
+              value={String(normalizeRemotePasskeyWindow(config?.directRemotePasskeyWindowMinutes))}
+              onChange={(e) =>
+                void handlePasskeyWindowChange(normalizeRemotePasskeyWindow(Number(e.target.value)))
+              }
+              className="w-32"
+              aria-label="Ask for passkey again after"
+            >
+              {REMOTE_PASSKEY_WINDOW_MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes < 60
+                    ? `${minutes} minutes`
+                    : `${minutes / 60} hour${minutes > 60 ? 's' : ''}`}
+                </option>
+              ))}
+            </Select>
           </div>
-          <Select
-            value={String(normalizeRemotePasskeyWindow(config?.directRemotePasskeyWindowMinutes))}
-            onChange={(e) =>
-              void handlePasskeyWindowChange(normalizeRemotePasskeyWindow(Number(e.target.value)))
-            }
-            className="w-32"
-            aria-label="Ask for passkey again after"
-          >
-            {REMOTE_PASSKEY_WINDOW_MINUTES.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {minutes < 60
-                  ? `${minutes} minutes`
-                  : `${minutes / 60} hour${minutes > 60 ? 's' : ''}`}
-              </option>
-            ))}
-          </Select>
-        </div>
+        )}
       </SettingsCard>
 
       {/* The running server, not the config: starting it updates the config without telling Settings. */}
@@ -651,14 +759,14 @@ export function RemoteTab() {
             variant="outline"
             size="sm"
             className="gap-1.5"
-            onClick={handleDirectStartPairing}
+            onClick={() => void handlePair()}
             disabled={directBusy}
           >
             {directBusy ? <Spinner size="sm" /> : <QrCode className="size-3.5" />}
             Pair a device
           </Button>
         }
-        description="Each device signs in with its own passkey. Removing one signs it out."
+        description="Each device signs in with its own passkey."
       >
         {connectedDevice &&
           !devices.some((device) => device.credentialId === connectedDevice.credentialId) && (
@@ -693,68 +801,9 @@ export function RemoteTab() {
         )}
       </SettingsCard>
 
-      <RemoteAgentTokensCard
-        mcpUrl={server ? `${server.httpOrigin}/remote/mcp` : null}
-        remoteOn={Boolean(server) || retrying}
-        localAccess={localAccess}
-        hostMcp={hostMcp}
-      />
-
-      {tailscaleInstalled && !needsSignIn && (
-        <div className={cn(SETTINGS_CARD_CLASS, 'px-5 py-4')}>
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-4 text-left"
-            aria-label="Network options"
-            aria-describedby="remote-network-options-description"
-            aria-expanded={networkOptionsOpen}
-            onClick={() => setNetworkOptionsOpen((open) => !open)}
-          >
-            <span className="min-w-0">
-              <span className="block text-sm text-foreground">Network options</span>
-              <span
-                id="remote-network-options-description"
-                className="mt-0.5 block text-xs text-muted-foreground"
-              >
-                Choose the Tailscale address and port your devices connect to.
-              </span>
-            </span>
-            <CaretDown
-              className={cn(
-                'size-4 shrink-0 text-muted-foreground transition-transform',
-                networkOptionsOpen && 'rotate-180'
-              )}
-            />
-          </button>
-          {networkOptionsOpen && (
-            <NetworkOptions
-              origin={directPublicOrigin}
-              onOriginChange={setDirectPublicOrigin}
-              onOriginCommit={(origin) => void handleDirectOriginCommit(origin)}
-              status={tailscaleStatus}
-              locked={networkLocked}
-              localOrigin={server?.localOrigin}
-            />
-          )}
-        </div>
-      )}
-
-      <RemotePairDialog
-        open={pairingSince !== null}
-        onOpenChange={handlePairDialogOpenChange}
-        offer={directPairingOffer}
-        creating={directBusy}
-        qrUrl={directPairQrUrl}
-        published={published}
-        pairedDevice={pairedDevice}
-        hostsWithoutAccess={hostsWithoutAccess}
-        onCopy={() => directPairingOffer && handleCopy(directPairingOffer.pairUrl, 'Pair URL')}
-        onOpenLink={() =>
-          directPairingOffer && void window.api.openExternal(directPairingOffer.pairUrl)
-        }
-        onNewCode={() => void handleDirectStartPairing()}
-        onEnableHosts={handleEnableHosts}
-      />
+      {agentTokensCard}
+      {networkOptionsCard}
+      {pairDialog}
     </div>
   );
 }

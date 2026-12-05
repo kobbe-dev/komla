@@ -112,7 +112,7 @@ In a Komla SSH workspace, the agent and its hooks run on the remote host and may
 managed `PATH`. Resolve the CLI to a literal path with `test -x "$KOMLA_CLI" && printf '%s\n' "$KOMLA_CLI"`
 and use that path instead of `komla` in hook commands. The Komla skill goes on the host, as the
 reference below describes; the host's Komla skill switch is on its tab in Settings →
-Integrations & MCP. Leave Komla's managed runtime files on the host unchanged.
+Agents. Leave Komla's managed runtime files on the host unchanged.
 
 ## When Windows blocks the Komla CLI
 
@@ -201,7 +201,7 @@ the repo: every Komla workspace is a separate worktree, so a project-level skill
 from every other workspace.
 
 - **The CLI reads `~/.agents/skills` or `~/.claude/skills`:** Komla's Komla skill switch, in
-  Settings → Integrations & MCP, writes the skill to both and keeps it up to date. Propose turning it
+  Settings → Agents, writes the skill to both and keeps it up to date. Propose turning it
   on rather than copying the skill; if it's already on, the skill is there.
 - **It reads only its own folder:** write the output of `komla skill komla`, unchanged, to
   `komla/SKILL.md` there. This copy doesn't update itself; running this setup again updates it.

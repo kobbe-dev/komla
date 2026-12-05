@@ -1,7 +1,7 @@
 import { CaretDown, Sparkle, Terminal, Trash } from '@phosphor-icons/react';
 import { useId, useMemo, useRef, useState } from 'react';
 
-import { CommandShellNote, type CommandRunsOn } from '@/components/actions/CommandShellNote';
+import { describeCommandShell, type CommandRunsOn } from '@/components/actions/CommandShellNote';
 import { ProjectMark } from '@/components/projects/ProjectMark';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -19,6 +19,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { useCommandShell } from '@/hooks/useCommandShell';
 import { cn } from '@/lib/utils';
 import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
@@ -165,7 +166,7 @@ export function ActionEditorDialog({
   const showSshLocation = type === 'command' && (hasSshHosts || sshExecutionLocation !== undefined);
   const showAdvanced = projects.length > 0 || showSshLocation;
   const advancedSummary = [
-    scopeSummary(projectIds, projects),
+    actionScopeSummary(projectIds, projects),
     showSshLocation && sshExecutionLocation ? SSH_LOCATION_LABELS[sshExecutionLocation] : null,
   ]
     .filter(Boolean)
@@ -203,7 +204,7 @@ export function ActionEditorDialog({
               {isCreateMode ? 'New quick command' : 'Edit quick command'}
             </DialogTitle>
             <DialogDescription className="text-[13px]">
-              Run it from the ▶ button in the tab bar or from a terminal's right-click menu.
+              Run it from ▶ in the tab bar or a terminal's menu.
             </DialogDescription>
           </DialogHeader>
 
@@ -308,8 +309,7 @@ export function ActionEditorDialog({
                     Run in background
                   </span>
                   <span className="block text-muted-foreground">
-                    No terminal tab. Komla tells you when it finishes or fails. For commands that
-                    end on their own, like tests, not dev servers.
+                    No tab; you're told when it ends. Not for dev servers.
                   </span>
                 </span>
               </label>
@@ -358,33 +358,14 @@ export function ActionEditorDialog({
             )}
           </DialogBody>
 
-          <DialogFooter className="items-center gap-2 sm:justify-between sm:space-x-0">
-            {onRequestDelete ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-error"
-                onClick={onRequestDelete}
-                disabled={isSaving}
-              >
-                <Trash className="mr-1.5 size-3.5" />
-                Delete
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={requestClose}>
-                Cancel
-              </Button>
-              <Button size="sm" onClick={handleSave} disabled={!canSave}>
-                {isCreateMode ? 'Create quick command' : 'Save changes'}
-                <Kbd className="ml-2 border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">
-                  {formatShortcutForDisplay('Cmd+Enter')}
-                </Kbd>
-              </Button>
-            </div>
-          </DialogFooter>
+          <EditorDialogFooter
+            isCreateMode={isCreateMode}
+            isSaving={isSaving}
+            saveDisabled={!canSave}
+            onSave={handleSave}
+            onCancel={requestClose}
+            onRequestDelete={onRequestDelete}
+          />
         </DialogContent>
       </Dialog>
 
@@ -418,8 +399,59 @@ export function ActionEditorDialog({
   );
 }
 
-function scopeSummary(projectIds: string[], projects: Project[]): string {
-  if (projectIds.length === 0) return 'All projects';
+/**
+ * The footer the quick command and automation editors share: Delete when editing, then Cancel
+ * and Create or Save, which ⌘/Ctrl+Enter also presses.
+ */
+export function EditorDialogFooter({
+  isCreateMode,
+  isSaving,
+  saveDisabled,
+  onSave,
+  onCancel,
+  onRequestDelete,
+}: {
+  isCreateMode: boolean;
+  isSaving: boolean;
+  saveDisabled: boolean;
+  onSave: () => void;
+  onCancel: () => void;
+  onRequestDelete?: () => void;
+}) {
+  return (
+    <DialogFooter className="items-center gap-2 sm:justify-between sm:space-x-0">
+      {onRequestDelete ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground hover:text-error"
+          onClick={onRequestDelete}
+          disabled={isSaving}
+        >
+          <Trash className="mr-1.5 size-3.5" />
+          Delete
+        </Button>
+      ) : (
+        <span />
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={onSave} disabled={saveDisabled}>
+          {isCreateMode ? 'Create' : 'Save'}
+          <Kbd className="ml-2 border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">
+            {formatShortcutForDisplay('Cmd+Enter')}
+          </Kbd>
+        </Button>
+      </div>
+    </DialogFooter>
+  );
+}
+
+/** Where an Action shows: all projects, its one project's name, or how many. */
+export function actionScopeSummary(projectIds: string[] | undefined, projects: Project[]): string {
+  if (!projectIds || projectIds.length === 0) return 'All projects';
   if (projectIds.length === 1) {
     return projects.find((p) => p.id === projectIds[0])?.name ?? '1 project';
   }
@@ -468,7 +500,7 @@ function ActionContentField({
             rows={1}
             className="field-sizing-content max-h-48 min-h-9 resize-none py-2 font-mono text-[13px]"
           />
-          <CommandShellNote runsOn={runsOn} className="text-xs" />
+          <PowerShellNote runsOn={runsOn} />
         </>
       ) : (
         <>
@@ -481,14 +513,23 @@ function ActionContentField({
             className="max-h-[45vh] min-h-40 resize-y py-2.5 leading-relaxed"
           />
           <p className="text-xs text-muted-foreground">
-            <code className="font-mono">{'{{user_input}}'}</code> asks for text when you run it.{' '}
-            <code className="font-mono">{'{{target_branch}}'}</code> is the workspace's target
-            branch.
+            <code className="font-mono">{'{{user_input}}'}</code> asks for text,{' '}
+            <code className="font-mono">{'{{target_branch}}'}</code> is the target branch.
           </p>
         </>
       )}
     </div>
   );
+}
+
+/**
+ * What a POSIX command misses in PowerShell, shown only when commands run there. Bash and zsh
+ * need no note.
+ */
+function PowerShellNote({ runsOn }: { runsOn: CommandRunsOn }) {
+  const shell = useCommandShell();
+  if (shell?.kind !== 'powershell' && shell?.kind !== 'windows-powershell') return null;
+  return <p className="text-xs text-muted-foreground">{describeCommandShell(shell, runsOn)}</p>;
 }
 
 function ProjectScopeField({
@@ -525,11 +566,9 @@ function ProjectScopeField({
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {projectIds.length === 0
-          ? 'Available in all projects. Check projects to show it only there.'
-          : `Shown only in ${projectIds.length === 1 ? 'this project' : `these ${projectIds.length} projects`}.`}
-      </p>
+      {projectIds.length === 0 && (
+        <p className="text-xs text-muted-foreground">None checked shows it in all projects.</p>
+      )}
     </fieldset>
   );
 }
@@ -571,11 +610,7 @@ function SshExecutionLocationField({
 }
 
 function renderSshLocationSummary(location: ActionSshExecutionLocation | undefined): string {
-  if (location === 'remote') {
-    return 'Runs on the SSH host, even when this project runs Terminal Commands in the Local copy.';
-  }
-  if (location === 'local-copy') {
-    return 'Runs in the Local copy on this computer, even when this project runs Terminal Commands remotely. Runs remotely when the host can’t keep a Local copy.';
-  }
+  if (location === 'remote') return 'Always on the SSH host.';
+  if (location === 'local-copy') return 'In the Local copy, if the host keeps one.';
   return 'Follows the project’s setting.';
 }

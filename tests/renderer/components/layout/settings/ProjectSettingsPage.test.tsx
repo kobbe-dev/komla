@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   deleteProject: vi.fn(),
   addToast: vi.fn(),
   iconColors: {} as Record<string, string[]>,
+  // The projects the store holds: every project shown, unless a test deletes one.
+  projects: [] as Array<{ id: string }>,
 }));
 
 vi.mock('../../../../../src/renderer/lib/icon-colors', () => ({
@@ -49,9 +51,11 @@ vi.mock('../../../../../src/renderer/components/layout/settings/WorkspaceSetupSe
   WorkspaceSetupSection: ({
     onStepsChange,
     onSecretFileChange,
+    onSaveSecretFile,
   }: {
     onStepsChange: (steps: Array<Record<string, unknown>>) => void;
     onSecretFileChange: (stepId: string, contents: string | undefined) => void;
+    onSaveSecretFile: (stepId: string) => void;
   }) => (
     <div>
       Setup controls
@@ -75,6 +79,12 @@ vi.mock('../../../../../src/renderer/components/layout/settings/WorkspaceSetupSe
       >
         Add test secret file
       </button>
+      <button type="button" onClick={() => onSaveSecretFile('secret-step')}>
+        Save test secret file
+      </button>
+      <button type="button" onClick={() => onSaveSecretFile('gone-step')}>
+        Save gone secret file
+      </button>
       <button
         type="button"
         onClick={() =>
@@ -96,10 +106,10 @@ vi.mock('../../../../../src/renderer/components/layout/settings/WorkspaceSetupSe
 }));
 
 vi.mock('../../../../../src/renderer/stores/projects.store', () => ({
-  useProjectsStore: () => ({
-    updateProject: mocks.updateProject,
-    deleteProject: mocks.deleteProject,
-  }),
+  useProjectsStore: Object.assign(
+    () => ({ updateProject: mocks.updateProject, deleteProject: mocks.deleteProject }),
+    { getState: () => ({ projects: mocks.projects }) }
+  ),
 }));
 
 vi.mock('../../../../../src/renderer/stores/agent-presets.store', () => ({
@@ -139,17 +149,42 @@ let pageProps: PageProps;
 let rerenderPage: (props: PageProps) => void;
 
 function renderPage(pageProject: Project = project) {
-  const onDirtyChange = vi.fn();
-  pageProps = { project: pageProject, onDirtyChange };
+  mocks.projects = [pageProject];
+  pageProps = { project: pageProject };
   const view = render(<ProjectSettingsPage {...pageProps} />);
   rerenderPage = (props) => {
     pageProps = props;
     view.rerender(<ProjectSettingsPage {...props} />);
   };
   return {
-    onDirtyChange,
-    showProject: (next: Project) => rerenderPage({ ...pageProps, project: next }),
+    unmount: view.unmount,
+    showProject: (next: Project) => {
+      mocks.projects = [next];
+      rerenderPage({ ...pageProps, project: next });
+    },
   };
+}
+
+/** What the page saved once it saves itself, all its saves taken together. */
+async function savedUpdates(): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(mocks.updateProject).toHaveBeenCalled());
+  return Object.assign(
+    {},
+    ...mocks.updateProject.mock.calls.map(([, updates]) => updates as Record<string, unknown>)
+  );
+}
+
+/** Leaves the field being typed in, as clicking elsewhere does. */
+async function leaveField(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(document.body);
+}
+
+/** Opens the folded danger zone, which holds Delete project. */
+async function openDangerZone(user: ReturnType<typeof userEvent.setup>) {
+  const toggle = screen.getByRole('button', { name: 'Danger zone' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
 /** Shows a section, as picking it in the Settings nav does. */
@@ -174,23 +209,30 @@ describe('ProjectSettingsPage', () => {
     } as never;
   });
 
-  it("saves a Secret file's contents after the step they belong to, and only for its steps", async () => {
+  it("saves a Secret file's contents only when asked, after its step, and only for its steps", async () => {
     const user = userEvent.setup();
     const order: string[] = [];
-    mocks.updateProject.mockImplementation(async () => {
-      order.push('steps');
-    });
     vi.mocked(window.api.setSecretFile).mockImplementation(async (_projectId, stepId) => {
       order.push(`contents of ${stepId}`);
       return { names: ['API_KEY'], storage: 'keychain' };
     });
-    renderPage();
+    const { showProject } = renderPage();
+    // The store then holds the saved project, as it does after a save.
+    mocks.updateProject.mockImplementation(async (_id, updates) => {
+      order.push('steps');
+      showProject({ ...project, ...(updates as Partial<Project>) });
+    });
     showSection('setup');
 
     await user.click(screen.getByRole('button', { name: 'Add test secret file' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    // Autosave saves the step, never the contents.
+    await waitFor(() => expect(order).toEqual(['steps']));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(window.api.setSecretFile).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith('Project updated', 'success'));
+    await user.click(screen.getByRole('button', { name: 'Save gone secret file' }));
+    await user.click(screen.getByRole('button', { name: 'Save test secret file' }));
+    await waitFor(() => expect(order).toHaveLength(2));
     expect(order).toEqual(['steps', 'contents of secret-step']);
     expect(window.api.setSecretFile).toHaveBeenCalledWith(project.id, 'secret-step', 'API_KEY=1');
     expect(mocks.updateProject.mock.calls[0][1]).not.toHaveProperty('secretFiles');
@@ -212,7 +254,7 @@ describe('ProjectSettingsPage', () => {
 
     expect(local).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText(/Local copies require/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
     expect(mocks.updateProject).toHaveBeenCalledWith(
       project.id,
       expect.objectContaining({ sshWorkspaceMode: 'local-copy-actions' })
@@ -224,7 +266,7 @@ describe('ProjectSettingsPage', () => {
     renderPage();
 
     await user.click(screen.getByRole('radio', { name: 'Remote machine' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     expect(mocks.updateProject).toHaveBeenCalledWith(
       project.id,
@@ -237,7 +279,7 @@ describe('ProjectSettingsPage', () => {
     renderPage();
 
     await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     expect(mocks.updateProject).toHaveBeenCalledWith(
       project.id,
@@ -269,7 +311,7 @@ describe('ProjectSettingsPage', () => {
       'Web box',
     ]);
     await user.click(screen.getByRole('menuitem', { name: 'Web box' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     expect(mocks.updateProject).toHaveBeenCalledWith(
       project.id,
@@ -287,7 +329,7 @@ describe('ProjectSettingsPage', () => {
     renderPage({ ...project, agentLaunchEnvironment: { kind: 'ssh', hostId: 'web' } });
 
     await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     const updates = mocks.updateProject.mock.calls[0][1];
     expect(updates).toHaveProperty('keepSshSettingsInSync', true);
@@ -323,7 +365,7 @@ describe('ProjectSettingsPage', () => {
     picker.focus();
     await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('menuitem', { name: 'Settings (This computer)' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     const updates = mocks.updateProject.mock.calls[0][1];
     expect(updates).toHaveProperty('agentLaunchEnvironment', undefined);
@@ -336,16 +378,148 @@ describe('ProjectSettingsPage', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Run Terminal Commands on' })).toBeNull();
   });
 
-  it('marks the page dirty when the trash cleanup command changes', async () => {
+  it('saves the trash cleanup command once its field loses focus, not while it is typed', async () => {
     const user = userEvent.setup();
-    const { onDirtyChange } = renderPage();
+    renderPage();
     showSection('setup');
 
-    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Trash cleanup command' }), 'rm -rf dist');
+    // Longer than a choice waits before it saves.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(mocks.updateProject).not.toHaveBeenCalled();
 
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    await leaveField(user);
+
+    expect(await savedUpdates()).toMatchObject({ trashCleanupScript: 'rm -rf dist' });
+    expect(mocks.updateProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves an edit still being typed when the page closes', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPage();
+
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' app');
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+    unmount();
+
+    expect(mocks.updateProject).toHaveBeenCalledWith(project.id, { name: 'Komla app' });
+  });
+
+  it('tries a failed save again only after another edit, not on a loop', async () => {
+    const user = userEvent.setup();
+    // Fails after a moment, as a round trip to the main process does.
+    mocks.updateProject.mockImplementation(
+      () =>
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('A project named "B" already exists')), 20)
+        )
+    );
+    renderPage();
+
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+    await waitFor(() => expect(mocks.addToast).toHaveBeenCalledTimes(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(mocks.updateProject).toHaveBeenCalledTimes(1);
+    expect(mocks.addToast).toHaveBeenCalledTimes(1);
+
+    mocks.updateProject.mockReset().mockResolvedValue(undefined);
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+    expect(await savedUpdates()).toMatchObject({ keepSshSettingsInSync: true });
+  });
+
+  it('saves an edit made during a save even when the page closes before that save ends', async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    mocks.updateProject.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    const { unmount } = renderPage();
+
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+    await waitFor(() => expect(mocks.updateProject).toHaveBeenCalledTimes(1));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' app');
+    unmount();
+    await act(async () => finish());
+
+    await waitFor(() => expect(mocks.updateProject).toHaveBeenCalledTimes(2));
+    expect(mocks.updateProject).toHaveBeenLastCalledWith(project.id, { name: 'Komla app' });
+  });
+
+  it('keeps a space being typed when a pause saves the name, which saves trimmed', async () => {
+    const user = userEvent.setup();
+    const { showProject } = renderPage();
+    mocks.updateProject.mockImplementation(async (_id, updates) => {
+      showProject({ ...project, ...(updates as Partial<Project>) });
+    });
+    const name = screen.getByRole('textbox', { name: 'Name' });
+
+    await user.type(name, ' new ');
+    await waitFor(() => expect(mocks.updateProject).toHaveBeenCalled(), { timeout: 3000 });
+    expect(mocks.updateProject).toHaveBeenLastCalledWith(project.id, { name: 'Komla new' });
+    expect(name).toHaveValue('Komla new ');
+    await user.type(name, 'app');
+    expect(name).toHaveValue('Komla new app');
+  });
+
+  it('does not save into a project deleted while it had edits', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPage();
+
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' app');
+    mocks.projects = [];
+    unmount();
+
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+  });
+
+  it('saves contents typed for a Secret file when the page closes', async () => {
+    const user = userEvent.setup();
+    const { unmount, showProject } = renderPage();
+    mocks.updateProject.mockImplementation(async (_id, updates) => {
+      showProject({ ...project, ...(updates as Partial<Project>) });
+    });
+    showSection('setup');
+
+    await user.click(screen.getByRole('button', { name: 'Add test secret file' }));
+    await waitFor(() => expect(mocks.updateProject).toHaveBeenCalledTimes(1));
+    unmount();
+
+    await waitFor(() =>
+      expect(window.api.setSecretFile).toHaveBeenCalledWith(project.id, 'secret-step', 'API_KEY=1')
+    );
+  });
+
+  it('saves the rest but not an empty name, and says so', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+
+    const updates = await savedUpdates();
+    expect(updates).toHaveProperty('keepSshSettingsInSync', true);
+    expect(updates).not.toHaveProperty('name');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'A project needs a name; the rest is saved'
+    );
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('');
+  });
+
+  it('says it is saving, then that it saved', async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    mocks.updateProject.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    renderPage();
+
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saving…'));
+    act(() => finish());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'));
   });
 
   it('saves only the groups of settings that changed', async () => {
@@ -354,7 +528,8 @@ describe('ProjectSettingsPage', () => {
     showSection('setup');
 
     await user.type(screen.getByRole('textbox', { name: 'Trash cleanup command' }), 'rm -rf dist');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await leaveField(user);
+    await savedUpdates();
 
     const updates = mocks.updateProject.mock.calls[0][1];
     expect(updates).toMatchObject({ trashCleanupScript: 'rm -rf dist', setupSteps: [] });
@@ -369,7 +544,8 @@ describe('ProjectSettingsPage', () => {
     showSection('git');
 
     await user.type(screen.getByRole('textbox', { name: 'Branch prefix' }), 'x');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await leaveField(user);
+    await savedUpdates();
 
     const updates = mocks.updateProject.mock.calls[0][1];
     expect(updates).toMatchObject({ defaultBranchPrefix: 'agent/x' });
@@ -426,7 +602,7 @@ describe('ProjectSettingsPage', () => {
         screen.getByRole('combobox', { name: 'Commits ahead (↑N), other branches' }),
         other
       );
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
 
       expect(mocks.updateProject.mock.calls[0][1]).toMatchObject(expected);
     }
@@ -528,7 +704,7 @@ describe('ProjectSettingsPage', () => {
       screen.getByRole('combobox', { name: 'Commits behind (↓N)' }),
       'default'
     );
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     const updates = mocks.updateProject.mock.calls[0][1];
     for (const key of ['aheadTargetAction', 'autoPushAfterMerge', 'behindTargetAction']) {
@@ -545,7 +721,7 @@ describe('ProjectSettingsPage', () => {
       screen.getByRole('combobox', { name: 'Commits ahead (↑N), other branches' }),
       'disabled'
     );
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await savedUpdates();
 
     expect(mocks.updateProject.mock.calls[0][1]).toMatchObject({
       aheadTargetAction: 'auto',
@@ -556,20 +732,19 @@ describe('ProjectSettingsPage', () => {
 
   it('stays on the page after saving and shows the saved values', async () => {
     const user = userEvent.setup();
-    const { onDirtyChange, showProject } = renderPage();
+    const { showProject } = renderPage();
 
     const name = screen.getByRole('textbox', { name: 'Name' });
     await user.clear(name);
     await user.type(name, ' Komla app ');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await leaveField(user);
+    await savedUpdates();
     expect(mocks.updateProject).toHaveBeenCalledWith(project.id, { name: 'Komla app' });
     showProject({ ...project, name: 'Komla app' });
 
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Komla app');
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(mocks.updateProject).toHaveBeenCalledTimes(1);
   });
 
   it('takes up changes made elsewhere while nothing is edited, and keeps edits otherwise', async () => {
@@ -597,9 +772,9 @@ describe('ProjectSettingsPage', () => {
     showSection('setup');
 
     await user.click(screen.getByRole('button', { name: 'Add test agent' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect((await savedUpdates()).setupSteps).toHaveLength(1);
 
-    await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith('Project updated', 'success'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'));
     expect(getProject).not.toHaveBeenCalled();
   });
 
@@ -634,13 +809,21 @@ describe('ProjectSettingsPage', () => {
     renderPage();
     showSection('git');
 
+    expect(screen.getByText('Branches no workspace uses')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Pick develop' }));
 
     expect(screen.getByRole('button', { name: 'Clean up…' })).toBeDisabled();
-    expect(screen.getByText(/Save the target branch first/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^(Once the target branch saves|Saving the target branch…)$/)
+    ).toBeInTheDocument();
+
+    expect(await savedUpdates()).toMatchObject({ baseBranch: 'develop' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up…' })).toBeEnabled());
+    expect(screen.getByText('Branches no workspace uses')).toBeInTheDocument();
   });
 
-  it('shows only the general settings, workspace cleanup and delete for a directory project', () => {
+  it('shows only the general settings, workspace cleanup and delete for a directory project', async () => {
+    const user = userEvent.setup();
     renderPage({ ...project, kind: 'directory' });
 
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument();
@@ -650,6 +833,7 @@ describe('ProjectSettingsPage', () => {
     expect(screen.queryByText('Leftover branches')).not.toBeInTheDocument();
     expect(screen.getByText('Finished workspaces')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Clean up…' })).toHaveLength(1);
+    await openDangerZone(user);
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
   });
 
@@ -669,7 +853,7 @@ describe('ProjectSettingsPage', () => {
     renderPage();
 
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Delete project' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Danger zone' })).toBeVisible();
     expect(screen.getByText('Setup controls')).not.toBeVisible();
 
     showSection('setup');
@@ -690,7 +874,10 @@ describe('ProjectSettingsPage', () => {
     showSection('general');
 
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Komla!');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+    await leaveField(user);
+    await savedUpdates();
+    expect(mocks.updateProject).toHaveBeenCalledTimes(1);
     expect(mocks.updateProject.mock.calls[0][1]).toMatchObject({
       name: 'Komla!',
       trashCleanupScript: 'make clean',
@@ -701,6 +888,8 @@ describe('ProjectSettingsPage', () => {
     const user = userEvent.setup();
     renderPage();
 
+    expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
+    await openDangerZone(user);
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
     const confirm = screen.getByRole('dialog', { name: 'Delete project' });
     expect(confirm).toHaveTextContent('This project has no workspaces.');
@@ -719,7 +908,7 @@ describe('ProjectSettingsPage', () => {
       renderPage();
 
       await user.click(await screen.findByRole('button', { name: favicon.path }));
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
       expect(window.api.findProjectIcons).toHaveBeenCalledWith({ projectId: project.id });
       expect(mocks.updateProject).toHaveBeenCalledWith(
         project.id,
@@ -735,7 +924,7 @@ describe('ProjectSettingsPage', () => {
       expect(current).toHaveAttribute('aria-pressed', 'true');
       await user.click(screen.getByRole('button', { name: 'Color dot' }));
       expect(screen.getByRole('button', { name: 'Current icon' })).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
       expect(mocks.updateProject.mock.calls[0][1]).toMatchObject({ icon: undefined });
     });
 
@@ -749,7 +938,7 @@ describe('ProjectSettingsPage', () => {
       const suggested = await screen.findByRole('button', { name: 'Icon color #61dafb' });
       expect(suggested).toHaveAttribute('aria-pressed', 'false');
       await user.click(suggested);
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
       expect(mocks.updateProject).toHaveBeenCalledWith(
         project.id,
         expect.objectContaining({ icon: favicon.dataUrl, color: '#61dafb' })
@@ -786,7 +975,7 @@ describe('ProjectSettingsPage', () => {
       await user.click(await screen.findByRole('button', { name: favicon.path }));
       await user.click(await screen.findByRole('button', { name: 'Icon color #61dafb' }));
       await user.click(screen.getByRole('button', { name: logo.path }));
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
       expect(mocks.updateProject.mock.calls[0][1]).toMatchObject({
         icon: logo.dataUrl,
         color: PROJECT_COLORS[2],
@@ -805,7 +994,7 @@ describe('ProjectSettingsPage', () => {
         'aria-pressed',
         'true'
       );
-      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await savedUpdates();
       expect(mocks.updateProject).toHaveBeenCalledWith(
         project.id,
         expect.objectContaining({ icon: saved })

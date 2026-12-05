@@ -217,7 +217,7 @@ export function SshTab() {
         <EmptyState
           icon={<HardDrives weight="duotone" />}
           title="Connect your first machine"
-          description="Connect over SSH to run agents there, away from your own files and even while your laptop is closed."
+          description="Run agents on another machine, even with your laptop closed"
           action={
             <Button size="sm" onClick={openAdd}>
               <Plus className="mr-1.5 size-3.5" />
@@ -253,10 +253,6 @@ export function SshTab() {
                 onDelete={() => startDeleteHost(host.id)}
               />
             ))}
-            <p className="!py-2.5 text-xs leading-relaxed text-muted-foreground">
-              Hosts need Linux or macOS, a POSIX shell, Git, tmux and the standard Unix tools, plus
-              rsync for local mode.
-            </p>
           </SettingsCard>
         </div>
       )}

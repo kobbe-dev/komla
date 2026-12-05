@@ -41,7 +41,8 @@ describe('SettingsHistoryCard', () => {
   it('lists recorded changes by setting and says when there are none', async () => {
     api.listSettingsHistory.mockResolvedValue([]);
     render(<SettingsHistoryCard />);
-    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No changes yet')).toBeInTheDocument();
+    expect(screen.getByText('Changes show here, ready to revert')).toBeInTheDocument();
 
     api.listSettingsHistory.mockResolvedValue([
       entry(),

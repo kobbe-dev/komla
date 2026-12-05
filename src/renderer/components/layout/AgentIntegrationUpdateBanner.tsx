@@ -166,7 +166,7 @@ export function AgentIntegrationUpdateBanner() {
       icon={<ArrowsClockwise className="size-4" />}
       title={`Komla's hooks for ${joinNames(names)} have an update.`}
       actions={
-        <BannerAction onClick={() => openSettings({ tab: 'integrations' })}>
+        <BannerAction onClick={() => openSettings({ tab: 'agent', card: 'Agent integrations' })}>
           Review update
         </BannerAction>
       }

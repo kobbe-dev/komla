@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   deleteWorkspaceTag,
-  pullRequestTaggingDescription,
   tagWorkspaces,
   updateWorkspaceTag,
 } from '../../../src/renderer/lib/workspace-tags';
@@ -126,22 +125,5 @@ describe('deleteWorkspaceTag', () => {
     expect(configState.updateConfig).toHaveBeenCalledWith({ workspaceTags: [review] });
     expect(workspacesState.setTag).toHaveBeenCalledWith(['ws-2'], undefined, undefined);
     expect(workspacesState.moveHiddenWorkspaceTag).toHaveBeenCalledWith('Blocked', undefined);
-  });
-});
-
-describe('pullRequestTaggingDescription', () => {
-  it('names the tags it adds, and says when there are none to add', () => {
-    const tags = normalizeWorkspaceTags(undefined).map((tag) =>
-      tag.pullRequestState === 'in-review' ? { ...tag, name: 'Waiting for review' } : tag
-    );
-    expect(pullRequestTaggingDescription(tags)).toMatch(
-      /^Tags a workspace Waiting for review while its GitHub pull request waits for review, and Needs changes when a reviewer requests changes,/
-    );
-    expect(
-      pullRequestTaggingDescription(tags.filter((tag) => tag.name !== 'Needs changes'))
-    ).toMatch(/^Tags a workspace Waiting for review while .* waits for review, and takes/);
-    expect(pullRequestTaggingDescription([])).toBe(
-      'The tags it would add were deleted, so it adds none.'
-    );
   });
 });

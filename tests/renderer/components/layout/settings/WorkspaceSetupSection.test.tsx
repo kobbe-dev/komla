@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,8 +64,10 @@ function SecretFileSection({
   status,
   keychain = true,
   initialPending = {},
+  onSave = vi.fn(),
 }: {
   status?: SecretFileStatus;
+  onSave?: (stepId: string) => void;
   /** null: Komla doesn't know yet. */
   keychain?: boolean | null;
   initialPending?: Record<string, string>;
@@ -102,6 +104,7 @@ function SecretFileSection({
         secretFiles={status ? { secret: status } : {}}
         keychain={keychain ?? undefined}
         pendingSecretFiles={pending}
+        onSaveSecretFile={onSave}
         onSecretFileChange={(stepId, contents) =>
           setPending((prev) => {
             const { [stepId]: _, ...rest } = prev;
@@ -319,18 +322,40 @@ describe('WorkspaceSetupSection', () => {
       expect(screen.getByRole('textbox', { name: 'Contents for Secret .env' })).toBeInTheDocument();
     });
 
-    it('removes the saved contents on save, until kept', async () => {
+    it('asks before removing the saved contents, and removes them only when confirmed', async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn();
+      render(
+        <SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} onSave={onSave} />,
+        { wrapper: TooltipProvider }
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(screen.getByTestId('pending')).toHaveTextContent('{"secret":""}');
+      expect(screen.getByText('Remove them from this computer?')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Keep them' }));
+      expect(screen.getByTestId('pending')).toHaveTextContent('{}');
+      expect(onSave).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Remove' }));
+      await user.click(screen.getByRole('button', { name: 'Remove' }));
+      expect(onSave).toHaveBeenCalledWith('secret');
+    });
+
+    it('asks before removing a step whose contents are saved, since that removes them too', async () => {
       const user = userEvent.setup();
       render(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
         wrapper: TooltipProvider,
       });
 
-      await user.click(screen.getByRole('button', { name: 'Remove' }));
-      expect(screen.getByTestId('pending')).toHaveTextContent('{"secret":""}');
-      expect(screen.getByText('Removed from this computer when you save.')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Remove Secret .env' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(screen.getByTestId('steps')).toHaveTextContent('"id":"secret"');
 
-      await user.click(screen.getByRole('button', { name: 'Keep them' }));
-      expect(screen.getByTestId('pending')).toHaveTextContent('{}');
+      await user.click(screen.getByRole('button', { name: 'Remove Secret .env' }));
+      await user.click(await screen.findByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.getByTestId('steps')).toHaveTextContent('[]'));
     });
 
     it('warns of contents too long to save, rather than cutting them short', async () => {

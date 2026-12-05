@@ -110,7 +110,7 @@ export function GitTab() {
       aheadOtherActionId: actionId('other', other, gitDefaults?.aheadOtherActionId),
     });
   };
-  const aheadRow = (kind: 'main' | 'other', label: string, target: string) => {
+  const aheadRow = (kind: 'main' | 'other', label: string) => {
     const action = kind === 'main' ? gitDefaults?.aheadMainAction : gitDefaults?.aheadOtherAction;
     const actionId =
       kind === 'main' ? gitDefaults?.aheadMainActionId : gitDefaults?.aheadOtherActionId;
@@ -121,7 +121,7 @@ export function GitTab() {
             ? 'Quick command for the default branch'
             : 'Quick command for other branches'
         }
-        description="Only quick commands shown in all projects are offered. To use one scoped to a project, choose it in that project's Git settings."
+        description="Only quick commands shown in all projects"
       >
         <ActionPicker
           className="w-56"
@@ -136,11 +136,11 @@ export function GitTab() {
       <>
         <SettingsRow
           label={label}
-          description={`When the target is ${target}. ${
+          description={
             asksFirst || !action
-              ? 'Each project asks what to do on its first click.'
+              ? 'Each project asks on its first click.'
               : AHEAD_ACTION_DESCRIPTIONS[action]
-          }`}
+          }
         >
           <Select
             className="w-56"
@@ -164,10 +164,7 @@ export function GitTab() {
   return (
     <div className="space-y-8">
       <SettingsCard title="Branches">
-        <SettingsRow
-          label="Branch prefix"
-          description="Starts the name of each new workspace branch, in projects without a prefix of their own."
-        >
+        <SettingsRow label="Branch prefix" description="Unless a project sets its own">
           {({ controlId, descriptionId }) => (
             <BranchPrefixInput
               id={controlId}
@@ -181,18 +178,11 @@ export function GitTab() {
 
       <SettingsCard
         title="Commit buttons"
-        description="What clicking the commits ahead (↑N) and behind (↓N) counts on workspace cards does. These are defaults for every project; a project can choose its own under Projects → its name → Git."
+        description="What clicking ↑N and ↓N on a workspace card does"
       >
-        {aheadRow(
-          'main',
-          'Commits ahead (↑N), default branch',
-          "main, master or origin's default branch"
-        )}
-        {aheadRow('other', 'Commits ahead (↑N), other branches', 'any other branch')}
-        <SettingsRow
-          label="Push target branch after fast-forward"
-          description="Pushes the target branch to its remote after fast-forwarding it."
-        >
+        {aheadRow('main', 'Commits ahead (↑N), default branch')}
+        {aheadRow('other', 'Commits ahead (↑N), other branches')}
+        <SettingsRow label="Push target branch after fast-forward">
           <Switch
             checked={gitDefaults?.autoPushAfterMerge !== false}
             onCheckedChange={(autoPushAfterMerge) => update({ autoPushAfterMerge })}
@@ -219,7 +209,7 @@ export function GitTab() {
       <SettingsCard title="Fetching">
         <SettingsRow
           label="Fetch in the background"
-          description="When you come back to Komla, fetches origin for each project with workspaces, at most every 5 minutes, so the commits behind (↓N) counts stay current. SSH hosts fetch on the host, once Komla is connected to it. A remote that needs a password or passphrase is skipped."
+          description="Keeps ↓N current, at most every 5 minutes"
         >
           <Switch
             checked={backgroundFetch}

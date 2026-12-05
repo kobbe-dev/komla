@@ -105,7 +105,7 @@ export function NotificationSoundsBlock({ config, onUpdate }: NotificationSounds
           <div className="space-y-3">
             <SoundRow
               label="Done"
-              description="Agent finished processing"
+              description="Agent finished"
               checked={sounds.turnComplete}
               soundId={sounds.turnCompleteSound}
               volume={sounds.volume}

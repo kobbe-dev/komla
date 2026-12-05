@@ -144,7 +144,7 @@ reaches a terminal.
   at SSH hosts only, and a create frame that leaves it out gets that too. The desktop sends it once, over
   the encrypted session, and keeps only its SHA-256 in `remote-agent-tokens.json` (mode 600). The
   session that approves it needs no fresh passkey, since it can already type into every terminal.
-- The desktop approves tokens too, in Settings › Remote under Agent access, with the same choices
+- The desktop approves tokens too, in Settings › Remote under Agent tokens, with the same choices
   and the same checks in `agent-token.service.ts`. It is Komla itself, so it needs no passkey, and
   it shows the token once in that window. "SSH hosts and this computer" is offered there only while
   "Allow access to this computer" is on. The desktop refuses to make one while remote control is
@@ -170,9 +170,9 @@ reaches a terminal.
   applies the same checks: `401` without a live token (it compares hashes in constant time),
   `403` for browser requests, and only the token's projects, matched by their folders on the
   host. A project that shares its folder on the host with another, as two projects of the same name
-do, is left out. A failed launch's details stay in the host's log. A changed agent, mode, pinned
-agent launch or host isolation reaches a host Komla is connected to at once, and the others the
-next time it connects. A revoke reaches the host when Komla can
+  do, is left out. A failed launch's details stay in the host's log. A changed agent, mode, pinned
+  agent launch or host isolation reaches a host Komla is connected to at once, and the others the
+  next time it connects. A revoke reaches the host when Komla can
   connect to it, at once if it can now; until then the host keeps taking the token, for at most the
   7-day lease. Requests to the route are plain HTTP behind Tailscale Serve, one per connection, with
   a 16 KiB head and a body of at most 320 KiB.

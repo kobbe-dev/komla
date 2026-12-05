@@ -19,7 +19,7 @@ import { DeleteActionDialog } from './DeleteActionDialog';
 import { ProjectSetupSkillButton } from './ProjectSetupSkillButton';
 import { SettingsCard } from './SettingsCard';
 
-import type { Action } from '@/types';
+import type { Action, Project } from '@/types';
 
 interface ActionsTabProps {
   onClose: () => void;
@@ -53,10 +53,10 @@ export function ActionsTab({ onClose: _onClose }: ActionsTabProps) {
     [actions, projects]
   );
 
-  // Settings has no workspace to imply a project, so new Actions start global with
-  // the scope choice in view.
+  // Settings has no workspace to imply a project, so new Actions start global; the closed
+  // Advanced disclosure says so.
   const handleCreateActionDraft = () => {
-    openActionEditor({ actionId: null, advancedOpen: true });
+    openActionEditor({ actionId: null });
   };
 
   const handleEditAction = (id: string) => {
@@ -103,9 +103,7 @@ export function ActionsTab({ onClose: _onClose }: ActionsTabProps) {
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs text-xs">
-                Create Saved Prompts and Terminal Commands for workflows you trigger often. Saved
-                Prompts are sent to the agent; Terminal Commands open a new terminal. Each quick
-                command can be scoped to specific projects and bound to a preset or launch mode.
+                Saved Prompts go to the agent; Terminal Commands run in a terminal.
               </TooltipContent>
             </Tooltip>
           </div>
@@ -125,7 +123,7 @@ export function ActionsTab({ onClose: _onClose }: ActionsTabProps) {
             className="rounded-lg border-2 border-dashed border-border/60"
             icon={<NotePencil weight="duotone" />}
             title="No quick commands yet"
-            description="Quick Commands are Saved Prompts or Terminal Commands. Saved Prompts are sent to the agent; Terminal Commands open a new terminal. Create your first one to get started."
+            description="Saved Prompts for the agent, or Terminal Commands to run."
             action={
               <Button size="sm" onClick={handleCreateActionDraft}>
                 <Plus className="mr-1.5 size-3.5" />
@@ -144,6 +142,7 @@ export function ActionsTab({ onClose: _onClose }: ActionsTabProps) {
                 )}
                 actions={group.actions}
                 presets={presets}
+                projects={projects}
                 onEdit={handleEditAction}
                 onDelete={requestDelete}
                 deleteDisabled={isSavingAction}
@@ -171,6 +170,7 @@ interface ActionGroupProps {
   colors: string[];
   actions: Action[];
   presets: Parameters<typeof ActionListItem>[0]['presets'];
+  projects: Project[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
   deleteDisabled: boolean;
@@ -181,6 +181,7 @@ function ActionGroup({
   colors,
   actions,
   presets,
+  projects,
   onEdit,
   onDelete,
   deleteDisabled,
@@ -208,6 +209,7 @@ function ActionGroup({
           action={action}
           iconColor={colors.length === 1 ? colors[0] : undefined}
           presets={presets}
+          projects={projects}
           onEdit={onEdit}
           onDelete={onDelete}
           deleteDisabled={deleteDisabled}

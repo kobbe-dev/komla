@@ -13,10 +13,7 @@ export function FilesTab() {
   return (
     <div className="space-y-6">
       <SettingsCard title="File tree">
-        <SettingsRow
-          label="Show file tree by default"
-          description="Open the inline file tree panel when creating new workspaces"
-        >
+        <SettingsRow label="Show file tree by default" description="In new workspaces">
           <Switch
             checked={config?.defaultFileTreeOpen === true}
             onCheckedChange={async (checked) => {
@@ -26,10 +23,7 @@ export function FilesTab() {
             }}
           />
         </SettingsRow>
-        <SettingsRow
-          label="Default mode"
-          description="What new workspaces open on. In a project whose sidebar tabs you've arranged, they open on its first tab instead"
-        >
+        <SettingsRow label="Default mode" description="Unless the project's tabs were arranged">
           <SegmentedControl
             aria-label="Default mode"
             size="md"
@@ -42,8 +36,8 @@ export function FilesTab() {
           />
         </SettingsRow>
         <SettingsRow
-          label="Show changes since target branch by default"
-          description="Show all changes on the current branch since it diverged from the target branch"
+          label="Compare with target branch"
+          description="Show every change since the branch left its target"
         >
           <Switch
             checked={config?.defaultCompareTargetBranch === true}
@@ -54,11 +48,8 @@ export function FilesTab() {
         </SettingsRow>
       </SettingsCard>
 
-      <SettingsCard title="Search">
-        <SettingsRow
-          label="Open search results in"
-          description="Where files from the search picker open. Hold Shift for the other view."
-        >
+      <SettingsCard title="Editor & preview">
+        <SettingsRow label="Open search results in" description="Hold Shift for the other view">
           <SegmentedControl
             aria-label="Open search results in"
             size="md"
@@ -71,10 +62,7 @@ export function FilesTab() {
             ]}
           />
         </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard title="Editor">
-        <SettingsRow label="Vim mode" description="Use vim keybindings in the file viewer editor">
+        <SettingsRow label="Vim mode">
           <Switch
             checked={config?.vimModeEnabled === true}
             onCheckedChange={async (checked) => {
@@ -82,13 +70,7 @@ export function FilesTab() {
             }}
           />
         </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard title="Browser preview">
-        <SettingsRow
-          label="Auto reload"
-          description="Reload browser previews by default when Komla detects workspace changes"
-        >
+        <SettingsRow label="Auto reload previews" description="When files in the workspace change">
           <Switch
             checked={config?.defaultDevServerPreviewAutoReload !== false}
             onCheckedChange={async (checked) => {

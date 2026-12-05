@@ -77,27 +77,28 @@ describe('AppearanceTab', () => {
     vi.mocked(getActivePaletteId).mockReturnValue('default');
   });
 
-  it('resets the theme, zoom, panes, and terminal look, leaving scrollback and right-clicks alone', async () => {
+  it('resets the theme, zoom, panes, and terminal colors, leaving terminal text and behavior alone', async () => {
     const user = userEvent.setup();
     render(<AppearanceTab />, { wrapper: TooltipProvider });
 
-    await user.click(
-      screen.getByRole('button', { name: /Reset theme, zoom, panes and terminal text/ })
-    );
+    await user.click(screen.getByRole('button', { name: /Reset appearance/ }));
     const confirm = screen.getByRole('dialog', { name: 'Reset appearance' });
-    expect(confirm).toHaveTextContent(/pane settings/);
-    expect(confirm).toHaveTextContent(/terminal colors, font, and cursor/);
+    expect(confirm).toHaveTextContent(/panes and terminal colors/);
+    expect(confirm).not.toHaveTextContent(/font|cursor|scrollback/i);
     await user.click(within(confirm).getByRole('button', { name: 'Reset' }));
 
     await waitFor(() => expect(applyPalette).toHaveBeenCalledWith('default'));
     expect(window.api.resetTheme).toHaveBeenCalled();
     expect(window.api.updateConfig).toHaveBeenCalledWith({ zoomLevel: 0 });
     const {
+      font: _font,
+      cursor: _cursor,
       scrollback: _scrollback,
       sendRightClickToPrograms: _sendRightClickToPrograms,
       ...look
     } = DEFAULT_TERMINAL_CONFIG;
     expect(window.api.updateTerminalConfig).toHaveBeenCalledExactlyOnceWith(look);
+    expect(look).toHaveProperty('colors');
   });
 
   it('groups the cards by what they style', () => {
@@ -106,7 +107,7 @@ describe('AppearanceTab', () => {
     // The Status bar card is mocked out here.
     expect(
       screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
-    ).toEqual(['Theme', 'Interface', 'Workspace list', 'Panes', 'Terminal text']);
+    ).toEqual(['Theme', 'Interface', 'Workspace list', 'Panes']);
     expect(screen.getByRole('switch', { name: 'Show pane headers' })).toBeInTheDocument();
   });
 
@@ -138,44 +139,12 @@ describe('AppearanceTab', () => {
     expect(window.api.updateConfig).toHaveBeenCalledWith({ zoomLevel: 0.5 });
   });
 
-  it('starts the activity spinner on Arc and saves another style', async () => {
-    const user = userEvent.setup();
+  it('leaves the activity spinner style to the Notifications page', () => {
     render(<AppearanceTab />, { wrapper: TooltipProvider });
 
-    const styles = screen.getByRole('radiogroup', { name: 'Activity spinner style' });
-    expect(within(styles).getByRole('radio', { name: 'Arc' })).toBeChecked();
-    await user.click(within(styles).getByRole('radio', { name: 'Braille' }));
-    expect(window.api.updateConfig).toHaveBeenCalledWith({ activitySpinner: 'braille' });
-  });
-
-  it('turns off the spinner style while the spinner is hidden', () => {
-    useConfigStore.setState({ config: { zoomLevel: 1, showAgentSpinner: false } as never });
-    render(<AppearanceTab />, { wrapper: TooltipProvider });
-
-    const row = screen.getByRole('radiogroup', { name: 'Activity spinner style' });
-    expect(within(row).getByRole('radio', { name: 'Arc' })).toBeDisabled();
-    expect(screen.getByText(/Turn on the activity spinner/)).toBeInTheDocument();
-  });
-
-  it('keeps the spinner style while the hooks endpoint is off, as agents report status without it', () => {
-    useConfigStore.setState({
-      config: { zoomLevel: 1, disableNotificationEndpoint: true } as never,
-    });
-    render(<AppearanceTab />, { wrapper: TooltipProvider });
-
-    const row = screen.getByRole('radiogroup', { name: 'Activity spinner style' });
-    expect(within(row).getByRole('radio', { name: 'Arc' })).toBeEnabled();
-  });
-
-  it('turns off the spinner style while the hooks endpoint is off on Windows', () => {
-    window.api.platform = 'win32';
-    useConfigStore.setState({
-      config: { zoomLevel: 1, disableNotificationEndpoint: true } as never,
-    });
-    render(<AppearanceTab />, { wrapper: TooltipProvider });
-
-    const row = screen.getByRole('radiogroup', { name: 'Activity spinner style' });
-    expect(within(row).getByRole('radio', { name: 'Arc' })).toBeDisabled();
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Activity spinner style' })
+    ).not.toBeInTheDocument();
   });
 
   it('saves Reduce effects, off unless turned on', async () => {
@@ -188,13 +157,12 @@ describe('AppearanceTab', () => {
     expect(window.api.updateConfig).toHaveBeenCalledWith({ reduceEffects: true });
   });
 
-  it('shows the terminal colors, font, and cursor beside the theme', () => {
+  it('leaves the terminal colors, font, and cursor to the Terminal page', () => {
     render(<AppearanceTab />, { wrapper: TooltipProvider });
 
-    const card = screen.getByRole('heading', { name: 'Terminal text' }).closest('section')!;
-    expect(within(card).getByRole('textbox', { name: 'Background color' })).toBeInTheDocument();
-    expect(within(card).getByRole('spinbutton', { name: 'Font size' })).toHaveValue(18);
-    expect(within(card).getByRole('radiogroup', { name: 'Cursor style' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Terminal text' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Font size' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Cursor style' })).not.toBeInTheDocument();
   });
 
   it('groups the themes into dark and light', () => {

@@ -68,7 +68,7 @@ export function unreadyPinnedHostMessage(
 ): string {
   const where = project
     ? `Where agents here start workspaces in ${project.name}'s settings`
-    : 'Where agents here start workspaces in Settings → Integrations & MCP';
+    : 'Where agents here start workspaces in Settings → Agents';
   return host
     ? `Agents start new workspaces on ${host.name}, which isn't set up yet. Finish setting it up, or change ${where}.`
     : `Agents start new workspaces on an SSH host that isn't in Komla any more. Change ${where}.`;

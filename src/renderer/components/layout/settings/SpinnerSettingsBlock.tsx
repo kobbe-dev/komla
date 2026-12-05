@@ -1,32 +1,52 @@
 import { Warning } from '@phosphor-icons/react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Switch } from '@/components/ui/switch';
+import { ACTIVITY_SPINNERS } from '@/components/workspaces/activity-spinners';
+
+import { DEFAULT_ACTIVITY_SPINNER } from '../../../../shared/lib/activity-spinner';
 
 import type { AppConfig } from '@/types';
 
 interface SpinnerSettingsBlockProps {
   config: AppConfig | null;
   onToggle: (checked: boolean) => void;
+  onStyleChange: (style: NonNullable<AppConfig['activitySpinner']>) => void;
 }
 
-export function SpinnerSettingsBlock({ config, onToggle }: SpinnerSettingsBlockProps) {
+export function SpinnerSettingsBlock({
+  config,
+  onToggle,
+  onStyleChange,
+}: SpinnerSettingsBlockProps) {
+  const on = config?.showAgentSpinner !== false;
   return (
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-medium">Activity spinner</div>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Spins on workspace cards, the Overview and the Command Center while an agent works. For
-            agents with Komla notifications, and ones that report their own status, like Pi and Grok
-            Build.
+            On workspace cards while an agent works
           </p>
         </div>
-        <Switch
-          aria-label="Activity spinner"
-          checked={config?.showAgentSpinner !== false}
-          onCheckedChange={onToggle}
-        />
+        <div className="flex shrink-0 items-center gap-3">
+          {on && (
+            <SegmentedControl
+              aria-label="Activity spinner style"
+              iconOnly
+              size="md"
+              value={config?.activitySpinner ?? DEFAULT_ACTIVITY_SPINNER}
+              onValueChange={onStyleChange}
+              options={ACTIVITY_SPINNERS.map(({ style, name, glyph: Glyph }) => ({
+                value: style,
+                label: name,
+                icon: <Glyph className="size-3.5" />,
+              }))}
+            />
+          )}
+          <Switch aria-label="Activity spinner" checked={on} onCheckedChange={onToggle} />
+        </div>
       </div>
       <Popover>
         <PopoverTrigger asChild>
@@ -35,7 +55,7 @@ export function SpinnerSettingsBlock({ config, onToggle }: SpinnerSettingsBlockP
             className="flex items-center gap-1.5 text-ui text-muted-foreground transition-colors hover:text-foreground"
           >
             <Warning weight="fill" className="size-3 shrink-0 text-warning" />
-            <span>May not always be accurate — read more</span>
+            <span>Why it can be wrong</span>
           </button>
         </PopoverTrigger>
         <PopoverContent side="top" align="start" className="w-80 text-xs">

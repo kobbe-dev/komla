@@ -1,7 +1,9 @@
+import { ClockCounterClockwise } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { SettingsCard } from '@/components/layout/settings/SettingsCard';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { formatRelativeTime } from '@/lib/format-time';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useToastStore } from '@/stores/toast.store';
@@ -92,10 +94,17 @@ export function SettingsHistoryCard() {
   return (
     <SettingsCard
       title="Settings history"
-      description="Changes to Komla's settings files, whether made here, by an agent or by hand. Revert puts a file back the way it was before a change."
+      description="Every change to settings, by you or an agent"
     >
       {entries.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">No changes yet.</p>
+        <EmptyState
+          size="sm"
+          // The card is its frame; this keeps its own padding over a row's.
+          className="py-6!"
+          icon={<ClockCounterClockwise weight="duotone" />}
+          title="No changes yet"
+          description="Changes show here, ready to revert"
+        />
       ) : (
         <ul className="-my-1 divide-y divide-border/30" aria-label="Settings changes">
           {shown.map((entry) => (

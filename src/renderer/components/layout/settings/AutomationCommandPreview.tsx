@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 
+import { skipsPermissionPrompts } from '../../../../shared/lib/launch-mode-permissions';
+
 import type {
   AutomationCommandPreview,
   AutomationCommandPreviewParams,
+  AutomationTarget,
 } from '../../../../shared/types/automation';
 
 const PREVIEW_DELAY_MS = 150;
 
-/** The command a run starts, read again shortly after the agent choice stops changing. */
-function useCommandPreview(
+/**
+ * The command a run starts, read again shortly after the agent choice stops changing. Undefined
+ * params read nothing, e.g. while the extra arguments can't be saved.
+ */
+export function useCommandPreview(
   params: AutomationCommandPreviewParams | undefined
 ): AutomationCommandPreview | undefined {
   const [preview, setPreview] = useState<AutomationCommandPreview>();
@@ -34,24 +40,34 @@ function useCommandPreview(
 }
 
 /**
+ * Whether a run of this command could stop to ask for permission, which nobody is there to give.
+ * Unknown until the command is.
+ */
+export function previewMayAskPermission(preview: AutomationCommandPreview | undefined): boolean {
+  return (
+    !!preview && 'command' in preview && !skipsPermissionPrompts({ arguments: preview.command })
+  );
+}
+
+/**
  * The agent command each run starts, with `<prompt>` for the prompt, so the launch mode, level
- * and extra arguments can be checked together. Undefined params show nothing, e.g. while the
- * extra arguments can't be saved.
+ * and extra arguments can be checked together.
  */
 export function AutomationCommandPreviewLine({
-  params,
+  target,
+  preview,
 }: {
-  params: AutomationCommandPreviewParams | undefined;
+  target: AutomationTarget;
+  preview: AutomationCommandPreview | undefined;
 }) {
-  const preview = useCommandPreview(params);
-  if (!params || !preview) return null;
+  if (!preview) return null;
   if ('problem' in preview) {
     return <p className="text-xs text-muted-foreground">{preview.problem}</p>;
   }
   return (
     <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
       <span className="shrink-0">
-        {params.target.kind === 'ssh' ? 'Each run starts on the host' : 'Each run starts'}
+        {target.kind === 'ssh' ? 'Each run starts on the host' : 'Each run starts'}
       </span>
       <code
         data-testid="automation-command-preview"

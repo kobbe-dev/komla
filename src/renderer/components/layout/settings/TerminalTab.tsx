@@ -15,6 +15,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { getActivePaletteId, subscribePalette } from '@/lib/palette-runtime';
 import { useConfigStore } from '@/stores/config.store';
 import { useCustomizationStore } from '@/stores/customization.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -22,8 +23,12 @@ import { useToastStore } from '@/stores/toast.store';
 import { DEFAULT_TERMINAL_CONFIG } from '../../../../shared/constants/terminal';
 
 import { ResetToDefaultsButton } from './ResetToDefaultsButton';
+import { TerminalAppearanceCard } from './TerminalAppearanceCard';
 
 export function TerminalTab() {
+  // The background row describes the palette showing now, which Match system can change.
+  const [activePaletteId, setActivePaletteId] = useState(getActivePaletteId);
+  useEffect(() => subscribePalette(setActivePaletteId), []);
   const { terminalConfig, updateTerminalConfig } = useCustomizationStore();
   const config = useConfigStore((s) => s.config);
   const updateConfig = useConfigStore((s) => s.updateConfig);
@@ -49,9 +54,20 @@ export function TerminalTab() {
   const handleResetTerminal = async () => {
     setIsResettingTerminal(true);
     try {
-      // The terminal's look and its panes are on the Appearance page, and its reset covers them.
-      const { scrollback, sendRightClickToPrograms } = DEFAULT_TERMINAL_CONFIG;
-      await updateTerminalConfig({ scrollback, sendRightClickToPrograms });
+      // The rest of the terminal's colors and its panes are on the Appearance page, under its reset.
+      const { font, cursor, scrollback, sendRightClickToPrograms, colors } =
+        DEFAULT_TERMINAL_CONFIG;
+      // The background color is on this page too, so it resets here; the rest of the colors
+      // belong to the theme.
+      await updateTerminalConfig({
+        font,
+        cursor,
+        scrollback,
+        sendRightClickToPrograms,
+        ...(terminalConfig && {
+          colors: { ...terminalConfig.colors, background: colors.background },
+        }),
+      });
       addToast('Terminal settings reset to defaults', 'success');
     } finally {
       setIsResettingTerminal(false);
@@ -61,11 +77,10 @@ export function TerminalTab() {
 
   return (
     <div className="space-y-6">
-      <SettingsCard title="Scrollback">
-        <SettingsRow
-          label="Scrollback lines"
-          description="Number of lines kept in terminal history"
-        >
+      <TerminalAppearanceCard activePaletteId={activePaletteId} />
+
+      <SettingsCard title="Behavior">
+        <SettingsRow label="Scrollback lines">
           <Select
             value={String(terminalConfig?.scrollback ?? 5000)}
             onChange={(e) => {
@@ -81,12 +96,9 @@ export function TerminalTab() {
             <option value="100000">100,000</option>
           </Select>
         </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard title="Links">
         <SettingsRow
           label="Open links in"
-          description="Where a click on a link to a web page opens. Automatic opens localhost pages in Komla and other sites in your default browser. Sign-in pages always open in your default browser, where you're signed in. Shift+click opens a link the other way."
+          description="Automatic: localhost in Komla. Shift+click flips it"
         >
           <SegmentedControl
             aria-label="Open links in"
@@ -100,12 +112,9 @@ export function TerminalTab() {
             ]}
           />
         </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard title="Mouse">
         <SettingsRow
           label="Send right-clicks to programs"
-          description="Programs that use the mouse, such as Neovim or Claude Code, get the right-click instead of the terminal menu; Shift+right-click opens the menu. In SSH workspaces Komla's tmux uses the mouse, so a right-click at a shell prompt there does nothing."
+          description="Shift+right-click still opens the terminal menu"
         >
           <Switch
             checked={terminalConfig?.sendRightClickToPrograms === true}
@@ -130,7 +139,7 @@ export function TerminalTab() {
       )}
 
       <ResetToDefaultsButton
-        label="Reset scrollback and mouse"
+        label="Reset terminal"
         isResetting={isResettingTerminal}
         onClick={() => setResetTerminalDialogOpen(true)}
       />
@@ -141,7 +150,7 @@ export function TerminalTab() {
           <DialogHeader>
             <DialogTitle>Reset terminal settings</DialogTitle>
             <DialogDescription>
-              This will reset scrollback and right-click settings to their defaults.
+              Font, cursor, background, scrollback and right-clicks go back to their defaults.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

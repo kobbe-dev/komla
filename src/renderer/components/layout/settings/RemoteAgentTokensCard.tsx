@@ -136,8 +136,8 @@ export function RemoteAgentTokensCard({
 
   return (
     <SettingsCard
-      title="Agent access"
-      description="Outside Agents on your tailnet start workspaces with an Agent Token, only in the projects you choose."
+      title="Agent tokens"
+      description="Let agents on your tailnet start workspaces, per project."
       action={
         view === 'list' && remoteOn ? (
           <Button
@@ -294,7 +294,7 @@ function SshHostNeededWarning() {
   return (
     <p className="text-ui text-warning">
       Agents limited to SSH hosts can't start workspaces until you pick an SSH host under Where
-      agents here start workspaces in Settings › Integrations & MCP, or in their projects' settings.
+      agents here start workspaces in Settings › Agents, or in their projects' settings.
     </p>
   );
 }

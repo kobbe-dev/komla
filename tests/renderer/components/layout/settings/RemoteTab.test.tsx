@@ -141,6 +141,11 @@ describe('RemoteTab direct remote controls', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Pair a device' }));
     await waitFor(() => expect(api.remoteControlDirectStartPairing).toHaveBeenCalledOnce());
+    // Pairing needs remote control, so it turned on first, as the switch would.
+    expect(api.remoteControlDirectStart).toHaveBeenCalledOnce();
+    expect(api.remoteControlDirectStart.mock.invocationCallOrder[0]).toBeLessThan(
+      api.remoteControlDirectStartPairing.mock.invocationCallOrder[0]!
+    );
     expect(await screen.findByText(directOffer.pairUrl)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Copy pair URL' }));
@@ -636,17 +641,73 @@ describe('RemoteTab direct remote controls', () => {
     await waitFor(() => expect(api.pairedDevicesRemove).toHaveBeenCalledWith('credential-1'));
   });
 
-  it('warns that turning it on may ask for the keychain, except on Windows', async () => {
+  it('warns that the keychain may ask only while turning on, except on Windows', async () => {
     expect(secureStoragePromptNote('darwin')).toMatch(
       /macOS may ask for your password.*Always Allow/
     );
     expect(secureStoragePromptNote('linux')).toMatch(/unlock its keyring/);
     expect(secureStoragePromptNote('win32')).toBeNull();
 
-    installApi({ server: null, pairingOffer: null, portChange: null });
+    const api = installApi({ server: null, pairingOffer: null, portChange: null });
+    (api as unknown as { platform: string }).platform = 'linux';
+    let finishStart: (server: typeof directServer) => void = () => {};
+    api.remoteControlDirectStart.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishStart = resolve;
+      })
+    );
+    const user = userEvent.setup();
     render(<RemoteTab />);
-    expect(await screen.findByText(/where Komla keeps its keys/)).toBeInTheDocument();
-    expect(screen.getByText(/end-to-end encrypted between your own devices/)).toBeInTheDocument();
+
+    await screen.findByText('Use Komla from your phone');
+    expect(screen.queryByText(/unlock its keyring/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pair a device' }));
+    expect(await screen.findByText(/unlock its keyring/)).toBeInTheDocument();
+
+    await act(async () => finishStart(directServer));
+    await waitFor(() => expect(screen.queryByText(/unlock its keyring/)).not.toBeInTheDocument());
+  });
+
+  it('explains a missing keyring instead of the raw error, with the details to copy', async () => {
+    const api = installApi({ server: directServer, pairingOffer: null, portChange: null });
+    (api as unknown as { platform: string }).platform = 'linux';
+    const raw =
+      "Error invoking remote method 'remote-control:direct-start-pairing': Error: Cannot access install identity: OS secure storage (Electron safeStorage) is unavailable or has selected the unprotected basic_text backend.";
+    api.remoteControlDirectStartPairing.mockRejectedValueOnce(new Error(raw));
+    const user = userEvent.setup();
+    render(<RemoteTab />);
+
+    await user.click(await screen.findByRole('button', { name: 'Pair a device' }));
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledOnce());
+    const [message, type, options] = mockAddToast.mock.calls[0]!;
+    expect(message).toMatch(/^No keyring found\. .*GNOME Keyring or KWallet/);
+    expect(message).not.toMatch(/Error invoking remote method/);
+    expect(type).toBe('error');
+    expect(options.action.label).toBe('Copy details');
+    options.action.onClick();
+    expect(api.copyToClipboard).toHaveBeenCalledWith(raw);
+  });
+
+  it('does not pair when remote control fails to turn on', async () => {
+    const api = installApi({ server: null, pairingOffer: null, portChange: null });
+    api.remoteControlDirectStart.mockRejectedValueOnce(
+      new Error("Error invoking remote method 'remote-control:direct-start': Error: port in use")
+    );
+    const user = userEvent.setup();
+    render(<RemoteTab />);
+
+    await user.click(await screen.findByRole('button', { name: 'Pair a device' }));
+
+    await waitFor(() =>
+      expect(mockAddToast).toHaveBeenCalledWith(
+        "Couldn't turn on remote control: port in use",
+        'error',
+        undefined
+      )
+    );
+    expect(api.remoteControlDirectStartPairing).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('says Tailscale is needed before remote control is turned on', async () => {
@@ -659,7 +720,7 @@ describe('RemoteTab direct remote controls', () => {
     render(<RemoteTab />);
 
     expect(
-      await screen.findByText(/Tailscale isn't installed on this computer/)
+      await screen.findByText(/Tailscale isn't installed\. Install it here and on each device/)
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Get Tailscale/ }));
     expect(api.openExternal).toHaveBeenCalledWith('https://tailscale.com/download');
@@ -700,12 +761,17 @@ describe('RemoteTab direct remote controls', () => {
     );
   });
 
-  it('asks for nothing but the switch while remote control is off', async () => {
+  it('offers one action before anything is set up', async () => {
     installApi({ server: null, pairingOffer: null, portChange: null });
     render(<RemoteTab />);
 
-    expect(await screen.findByText('Remote control is off')).toBeInTheDocument();
-    expect(screen.getByText('No devices yet')).toBeInTheDocument();
+    expect(await screen.findByText('Use Komla from your phone')).toBeInTheDocument();
+    expect(screen.getByText('Scan, then sign in with a passkey')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Pair a device' })).toHaveLength(1);
+    expect(screen.queryByRole('switch', { name: 'Remote control' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Keep computer awake')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ask for passkey again after')).not.toBeInTheDocument();
+    expect(screen.queryByText(/settings below apply/)).not.toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Network options/ })).toBeInTheDocument()
     );
@@ -714,10 +780,50 @@ describe('RemoteTab direct remote controls', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('hides the settings that apply only while on once devices exist and it is off', async () => {
+    const api = installApi({ server: null, pairingOffer: null, portChange: null });
+    api.pairedDevicesList.mockResolvedValue([pairedDevice('credential-1', 'My phone')]);
+    api.remoteControlHostAccessList.mockResolvedValue([
+      { hostId: 'h1', hostName: 'devbox', enabled: false, state: 'off' },
+    ]);
+    render(<RemoteTab />);
+
+    expect(await screen.findByText('Remote control is off')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Remote control' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Pair a device' })).toBeEnabled();
+    expect(screen.queryByText('Use Komla from your phone')).not.toBeInTheDocument();
+    await waitFor(() => expect(api.remoteControlHostAccessList).toHaveBeenCalled());
+    expect(screen.queryByText('Keep computer awake')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ask for passkey again after')).not.toBeInTheDocument();
+    expect(screen.queryByText('Allow access to this computer')).not.toBeInTheDocument();
+  });
+
+  it('turns remote control on before pairing from the Devices card', async () => {
+    const api = installApi({ server: null, pairingOffer: null, portChange: null });
+    api.pairedDevicesList.mockResolvedValue([pairedDevice('credential-1', 'My phone')]);
+    api.remoteControlDirectStart.mockImplementation(async () => {
+      api.remoteControlDirectGetState.mockResolvedValue({
+        server: directServer,
+        pairingOffer: null,
+        portChange: null,
+      });
+      return directServer;
+    });
+    const user = userEvent.setup();
+    render(<RemoteTab />);
+
+    await screen.findByText('Remote control is off');
+    await user.click(screen.getByRole('button', { name: 'Pair a device' }));
+
+    await waitFor(() => expect(api.remoteControlDirectStartPairing).toHaveBeenCalledOnce());
+    expect(api.remoteControlDirectStart).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Keep computer awake')).toBeInTheDocument();
+  });
+
   it('leaves keep-awake off until it is turned on', async () => {
     const saved = mockConfig.directRemoteKeepAwake;
     delete (mockConfig as { directRemoteKeepAwake?: boolean }).directRemoteKeepAwake;
-    installApi({ server: null, pairingOffer: null, portChange: null });
+    installApi({ server: directServer, pairingOffer: null, portChange: null });
     render(<RemoteTab />);
 
     expect(
@@ -729,7 +835,7 @@ describe('RemoteTab direct remote controls', () => {
   });
 
   it('lets this computer be kept from devices once there is an SSH host', async () => {
-    const api = installApi({ server: null, pairingOffer: null, portChange: null });
+    const api = installApi({ server: directServer, pairingOffer: null, portChange: null });
     api.remoteControlHostAccessList.mockResolvedValue([
       { hostId: 'h1', hostName: 'devbox', enabled: false, state: 'off' },
     ]);
@@ -745,7 +851,7 @@ describe('RemoteTab direct remote controls', () => {
   });
 
   it('hides access to this computer without an SSH host, unless it is off', async () => {
-    installApi({ server: null, pairingOffer: null, portChange: null });
+    installApi({ server: directServer, pairingOffer: null, portChange: null });
     const { unmount } = render(<RemoteTab />);
     await screen.findByRole('switch', { name: 'Remote control' });
     await waitFor(() => expect(window.api.remoteControlHostAccessList).toHaveBeenCalled());
@@ -766,7 +872,7 @@ describe('RemoteTab direct remote controls', () => {
   });
 
   it('persists the keep-awake toggle', async () => {
-    installApi({ server: null, pairingOffer: null, portChange: null });
+    installApi({ server: directServer, pairingOffer: null, portChange: null });
     const user = userEvent.setup();
     render(<RemoteTab />);
 
@@ -779,7 +885,7 @@ describe('RemoteTab direct remote controls', () => {
   });
 
   it('asks for the passkey again after 15 minutes unless changed', async () => {
-    installApi({ server: null, pairingOffer: null, portChange: null });
+    installApi({ server: directServer, pairingOffer: null, portChange: null });
     const user = userEvent.setup();
     render(<RemoteTab />);
 

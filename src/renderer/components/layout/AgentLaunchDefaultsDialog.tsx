@@ -47,7 +47,8 @@ export function AgentLaunchDefaultsDialog() {
     setShowAdvanced(false);
     close();
   };
-  // Advanced, as Settings → Integrations, turns the two launch commands off one by one.
+  // Advanced turns the two launch commands off one by one, so it opens Agent access that way:
+  // their group also holds terminal.run, preview.open and folder.open.
   const launchEnabled = LAUNCH_CAPABILITIES.some((id) =>
     isAgentCapabilityEnabled(id, config ?? {})
   );
@@ -89,9 +90,9 @@ export function AgentLaunchDefaultsDialog() {
                 <KomlaSkillHelp />
               </span>
             ) : launchEnabled ? (
-              'Your agents can now start other agents. Change this anytime in Settings → Integrations.'
+              'Your agents can now start other agents. Change this anytime in Settings → Agent access.'
             ) : (
-              'Your agents can use Komla. Change this anytime in Settings → Integrations.'
+              'Your agents can use Komla. Change this anytime in Settings → Agent access.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -121,9 +122,10 @@ export function AgentLaunchDefaultsDialog() {
           {showAdvanced && (
             <SettingsCard>
               <AgentCapabilitiesBlock
+                startOneByOne
                 config={config}
-                onToggle={(capabilityId, enabled) => {
-                  void updateConfig(agentCapabilitiesUpdate(config ?? {}, [capabilityId], enabled));
+                onToggle={(capabilityIds, enabled) => {
+                  void updateConfig(agentCapabilitiesUpdate(config ?? {}, capabilityIds, enabled));
                 }}
                 onSetServerDisabled={(disabled) => {
                   void updateConfig({ disableMcpServer: disabled });

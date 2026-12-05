@@ -916,7 +916,7 @@ function sshHostsOnlyMessage(project: KomlaOperationProject | undefined): string
   const where =
     project?.agentLaunchEnvironment?.kind === 'local'
       ? `${project.name}'s settings`
-      : 'Settings → Integrations & MCP';
+      : 'Settings → Agents';
   return `Agents start new workspaces on this computer, and this caller may start workspaces only on SSH hosts. Pick an SSH host under Where agents here start workspaces in ${where}.`;
 }
 
@@ -1740,7 +1740,7 @@ export class KomlaOperationService {
     if (this.dependencies.getConfig().disableNotificationEndpoint) {
       throw new KomlaOperationError(
         'NOTIFICATIONS_DISABLED',
-        'Notifications are turned off in Komla. Ask the user to turn on Hooks endpoint in Settings → Integrations & MCP → Notifications.',
+        'Notifications are turned off in Komla. Ask the user to turn on Hooks endpoint in Settings → Notifications.',
         403
       );
     }

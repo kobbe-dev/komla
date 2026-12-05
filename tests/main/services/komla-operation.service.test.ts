@@ -1450,7 +1450,7 @@ describe('KomlaOperationService', () => {
       code: 'SSH_HOST_NOT_READY',
       statusCode: 409,
       message:
-        "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Settings → Integrations & MCP.",
+        "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Settings → Agents.",
     });
     // A pin to a host this computer doesn't have can't be finished, only changed.
     pinnedHostId = 'gone';
@@ -1459,7 +1459,7 @@ describe('KomlaOperationService', () => {
     ).rejects.toMatchObject({
       code: 'SSH_HOST_NOT_READY',
       message:
-        "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents here start workspaces in Settings → Integrations & MCP.",
+        "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents here start workspaces in Settings → Agents.",
     });
     expect(createWorkspace).not.toHaveBeenCalled();
   });
@@ -3098,7 +3098,7 @@ describe('KomlaOperationService', () => {
       code: 'CAPABILITY_DISABLED',
       statusCode: 403,
       message:
-        '`komla tag` is turned off in Komla. Ask the user to turn it on in Settings → Integrations & MCP → MCP and CLI access.',
+        '`komla tag` is turned off in Komla. Ask the user to turn it on in Settings → Agent access.',
     });
     expect(updateWorkspace).not.toHaveBeenCalled();
   });

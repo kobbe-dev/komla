@@ -24,10 +24,7 @@ import type { AgentPreset, LaunchMode, SshHost } from '@/types';
 // through either adapter (the typed `komla` CLI or MCP).
 export function AgentLaunchDefaultsCard() {
   return (
-    <SettingsCard
-      title="Komla CLI launch defaults"
-      description="What agents start with komla launch or Komla's MCP tools."
-    >
+    <SettingsCard title="Komla CLI launch defaults" description="When an agent starts another one">
       <AgentLaunchDefaultsFields />
     </SettingsCard>
   );

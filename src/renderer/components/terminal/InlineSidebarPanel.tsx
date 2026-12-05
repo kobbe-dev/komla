@@ -70,7 +70,7 @@ const MANAGE_PLUGINS = 'Manage plugins…';
 
 /** Settings at its Plugins card, where plugins' panels are turned on, set up or deleted. */
 function openPluginsSettings() {
-  useSettingsDialogStore.getState().openSettings({ tab: 'integrations', card: 'Plugins' });
+  useSettingsDialogStore.getState().openSettings({ tab: 'plugins', card: 'Plugins' });
 }
 
 const TREE_VIEWS: Record<'diff' | 'files', { label: string; title: string }> = {

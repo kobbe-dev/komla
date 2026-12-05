@@ -37,8 +37,24 @@ describe('resolveOpenSettingsTarget', () => {
 
 describe('resolveSettingsPage', () => {
   it('passes current page ids through', () => {
-    expect(resolveSettingsPage('integrations', undefined)).toBe('integrations');
+    expect(resolveSettingsPage('plugins', undefined)).toBe('plugins');
     expect(resolveSettingsPage('ssh', undefined)).toBe('ssh');
+  });
+
+  it('sends links to the old Integrations page where each card lives now', () => {
+    expect(resolveSettingsPage('integrations', undefined)).toBe('agent');
+    expect(resolveSettingsPage('integrations', undefined, 'Agent integrations')).toBe('agent');
+    expect(resolveSettingsPage('integrations', undefined, 'Plugins')).toBe('plugins');
+    expect(resolveSettingsPage('integrations', undefined, undefined, 'settings-plugin-demo')).toBe(
+      'plugins'
+    );
+    expect(resolveSettingsPage('integrations', undefined, 'Notifications')).toBe('notifications');
+    expect(resolveSettingsPage('integrations', undefined, 'MCP and CLI access')).toBe('access');
+  });
+
+  it('sends Terminal text links from Appearance to the Terminal page', () => {
+    expect(resolveSettingsPage('appearance', undefined, 'Terminal text')).toBe('terminal');
+    expect(resolveSettingsPage('appearance', undefined, 'Theme')).toBe('appearance');
   });
 
   it('routes the terminal section to the terminal page', () => {

@@ -59,7 +59,7 @@ describe('GeneralTab AI helper provider', () => {
     renderGeneralTab();
 
     expect(screen.getByRole('option', { name: 'Komla managed' })).toBeDisabled();
-    expect(screen.getByText(/only in official builds/)).toBeInTheDocument();
+    expect(screen.getByText(/Only in official builds: choose Custom endpoint/)).toBeInTheDocument();
   });
 
   it('marks the provider to change in a build without them', () => {
@@ -67,14 +67,16 @@ describe('GeneralTab AI helper provider', () => {
     renderGeneralTab();
 
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveClass('border-warning');
-    expect(screen.getByText(/only in official builds/)).toHaveClass('text-warning');
+    expect(screen.getByText(/Only in official builds: choose Custom endpoint/)).toHaveClass(
+      'text-warning'
+    );
   });
 
   it('leaves the provider unmarked in a build with them', () => {
     renderGeneralTab();
 
     expect(screen.getByRole('combobox', { name: 'Provider' })).not.toHaveClass('border-warning');
-    expect(screen.getByText(/Free, on us/)).not.toHaveClass('text-warning');
+    expect(screen.getByText(/Free. Via OpenRouter/)).not.toHaveClass('text-warning');
   });
 });
 

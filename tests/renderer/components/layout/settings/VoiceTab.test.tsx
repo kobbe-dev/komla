@@ -59,7 +59,18 @@ describe('VoiceTab', () => {
     render(<VoiceTab />);
 
     expect(screen.getByText(/Download a model to start dictating/)).toBeInTheDocument();
-    expect(screen.getByText(/Download a model below, then/)).toBeInTheDocument();
+  });
+
+  it('shows the record shortcut in a row, with a way to change it', () => {
+    const opened = vi.fn();
+    window.addEventListener('open-settings', opened);
+    render(<VoiceTab />);
+
+    expect(screen.getByText('Record shortcut')).toBeInTheDocument();
+    expect(screen.getByText('⌘⇧V')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change shortcut' }));
+    expect((opened.mock.lastCall?.[0] as CustomEvent).detail).toBe('shortcuts');
+    window.removeEventListener('open-settings', opened);
   });
 
   it('says how to record once the current model is downloaded', () => {

@@ -62,7 +62,7 @@ describe('AgentSetupNudgeDialog', () => {
     setConfig({ notificationsNudgePending: true, selfSetupNudgePending: true });
   });
 
-  it('points a one-click agent without hooks at its Integrations section, once', async () => {
+  it('points a one-click agent without hooks at its section of Agent integrations, once', async () => {
     const user = userEvent.setup();
     render(<AgentSetupNudgeDialog />);
 
@@ -73,13 +73,14 @@ describe('AgentSetupNudgeDialog', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'see done only once Claude Code has really finished'
     );
+    expect(screen.getByRole('dialog')).toHaveTextContent('Turn its hooks on in Settings → Agents.');
     expect(api.updateConfig).toHaveBeenCalledWith({ notificationsNudgePending: false });
 
-    await user.click(screen.getByRole('button', { name: 'Open Integrations' }));
+    await user.click(screen.getByRole('button', { name: 'Open agent settings' }));
     expect(useAgentSetupNudgeStore.getState().open).toBe(false);
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      target: { tab: 'integrations', integrationSection: 'claude' },
+      target: { tab: 'agent', card: 'Agent integrations', integrationSection: 'claude' },
     });
 
     await launch('claude');
@@ -136,16 +137,23 @@ describe('AgentSetupNudgeDialog', () => {
     await launch('amp');
 
     expect(screen.getByRole('dialog')).toHaveTextContent('Let Amp connect itself to Komla');
-    expect(screen.getByRole('dialog')).toHaveTextContent('launch the self-integration skill');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'in Settings → Agents, launch the self-integration skill'
+    );
     expect(api.updateConfig).toHaveBeenCalledWith({ selfSetupNudgePending: false });
     // The one-click nudge is still to come.
     expect(useConfigStore.getState().config?.notificationsNudgePending).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Open Integrations' }));
+    await user.click(screen.getByRole('button', { name: 'Open agent settings' }));
     // Its launch button starts Amp rather than New Workspace's default agent.
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      target: { tab: 'integrations', integrationSection: 'generic', selfSetupPresetId: 'amp' },
+      target: {
+        tab: 'agent',
+        card: 'Agent integrations',
+        integrationSection: 'generic',
+        selfSetupPresetId: 'amp',
+      },
     });
   });
 

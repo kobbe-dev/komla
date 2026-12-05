@@ -3913,7 +3913,7 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(409, { 'Content-Type': 'application/json' });
       expect(parseJsonResponse(res)).toMatchObject({
         error:
-          "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Settings → Integrations & MCP.",
+          "Agents start new workspaces on Box, which isn't set up yet. Finish setting it up, or change Where agents here start workspaces in Settings → Agents.",
       });
       expect(mockWorkspaceService.create).not.toHaveBeenCalled();
     });
@@ -3931,7 +3931,7 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(409, { 'Content-Type': 'application/json' });
       expect(parseJsonResponse(res)).toMatchObject({
         error:
-          "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents here start workspaces in Settings → Integrations & MCP.",
+          "Agents start new workspaces on an SSH host that isn't in Komla any more. Change Where agents here start workspaces in Settings → Agents.",
       });
     });
 

@@ -123,7 +123,7 @@ export function isAgentCapabilityEnabled(
 
 /** Why a command the user turned off didn't run, naming it as its Settings toggle does. */
 export function turnedOffCapabilityMessage(id: AgentCapabilityId): string {
-  return `\`${getAgentCapability(id)?.command ?? id}\` is turned off in Komla. Ask the user to turn it on in Settings → Integrations & MCP → MCP and CLI access.`;
+  return `\`${getAgentCapability(id)?.command ?? id}\` is turned off in Komla. Ask the user to turn it on in Settings → Agent access.`;
 }
 
 /** Capabilities of the commands an SSH host queues while Komla is away (ADR 0006). */

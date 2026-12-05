@@ -52,7 +52,7 @@ describe('AgentLaunchDefaultsDialog', () => {
       offerAgentLaunchDefaults();
     });
     const dialog = await screen.findByRole('dialog', { name: 'Komla CLI launch defaults' });
-    expect(dialog).toHaveTextContent(/Settings → Integrations/);
+    expect(dialog).toHaveTextContent(/Settings → Agent access/);
 
     // Its choices save as they change, as in Settings.
     screen.getByRole('button', { name: 'Default agent' }).focus();
@@ -130,7 +130,7 @@ describe('AgentLaunchDefaultsDialog', () => {
     expect(screen.getByRole('button', { name: 'Default agent' })).toBeInTheDocument();
   });
 
-  it('turns each agent action off on its own under Advanced', async () => {
+  it('turns each agent action off on its own under Advanced, one by one', async () => {
     const user = userEvent.setup();
     useConfigStore.setState({
       config: { agentDisabledCapabilities: [] } as unknown as AppConfig,
@@ -148,6 +148,10 @@ describe('AgentLaunchDefaultsDialog', () => {
 
     expect(screen.queryByRole('switch', { name: 'komla launch --here' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Show advanced' }));
+    // Advanced shows each action on its own, since the launch commands share a group.
+    expect(
+      screen.queryByRole('switch', { name: 'Start agents, commands and previews' })
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'komla launch --here' }));
     expect(useConfigStore.getState().config?.agentDisabledCapabilities).toEqual([
       'agent.launch.tab',

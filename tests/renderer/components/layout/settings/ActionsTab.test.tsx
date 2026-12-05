@@ -42,10 +42,7 @@ describe('ActionsTab', () => {
     expect(screen.getByText('No quick commands yet')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'New quick command' }));
 
-    // Settings has no workspace to imply a project, so the scope choice opens in view.
-    expect(useActionEditorStore.getState().request).toEqual({
-      actionId: null,
-      advancedOpen: true,
-    });
+    // A new action starts in all projects, which the closed Advanced disclosure sums up.
+    expect(useActionEditorStore.getState().request).toEqual({ actionId: null });
   });
 });

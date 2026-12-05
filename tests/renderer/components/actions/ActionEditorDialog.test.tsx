@@ -72,6 +72,7 @@ describe('ActionEditorDialog', () => {
   });
 
   it("names the SSH host's shell too when SSH hosts exist", () => {
+    commandShell.current = { kind: 'powershell', name: 'PowerShell 7' };
     useSshHostsStore.setState({
       hosts: [{ id: 'ssh-dev', name: 'Devbox', hostname: 'dev.example.com' }],
       hasLoaded: true,
@@ -80,12 +81,13 @@ describe('ActionEditorDialog', () => {
 
     expect(
       screen.getByText(
-        "Runs in zsh on this computer, and in the SSH host's shell in SSH workspaces."
+        "Runs in PowerShell 7 on this computer, and in the SSH host's shell in SSH workspaces. In PowerShell, cp, mv and rm are cmdlets without their Unix options."
       )
     ).toBeInTheDocument();
   });
 
   it("names only this computer's shell for a command set to run in the Local copy", () => {
+    commandShell.current = { kind: 'powershell', name: 'PowerShell 7' };
     useSshHostsStore.setState({
       hosts: [{ id: 'ssh-dev', name: 'Devbox', hostname: 'dev.example.com' }],
       hasLoaded: true,
@@ -100,7 +102,13 @@ describe('ActionEditorDialog', () => {
       },
     });
 
-    expect(screen.getByText('Runs in zsh.')).toBeInTheDocument();
+    expect(screen.getByText(/^Runs in PowerShell 7\. In PowerShell/)).toBeInTheDocument();
+  });
+
+  it('needs no shell note for bash or zsh', () => {
+    renderEditor({ action: { id: 'a1', title: 'Test', content: 'npm test', type: 'command' } });
+
+    expect(screen.queryByText(/^Runs in/)).not.toBeInTheDocument();
   });
 
   it('names no shell for a Saved Prompt', () => {
@@ -130,8 +138,8 @@ describe('ActionEditorDialog', () => {
     const runOn = screen.getByRole('combobox', { name: 'SSH workspaces' });
     expect(runOn).toHaveValue('');
     await user.selectOptions(runOn, 'remote');
-    expect(screen.getByText(/even when this project runs Terminal Commands/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    expect(screen.getByText('Always on the SSH host.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ sshExecutionLocation: 'remote' })
@@ -151,7 +159,7 @@ describe('ActionEditorDialog', () => {
     expect(screen.getByText('Opens in a new terminal tab')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /Run in background/ }));
     expect(screen.getByText('Runs in the background')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ background: true }));
   });
@@ -192,7 +200,7 @@ describe('ActionEditorDialog', () => {
     });
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'SSH workspaces' }), '');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sshExecutionLocation: null }));
   });
@@ -236,7 +244,7 @@ describe('ActionEditorDialog', () => {
     const onSave = vi.fn();
     renderEditor({ action: null, onSave });
 
-    const save = screen.getByRole('button', { name: /Create quick command/ });
+    const save = screen.getByRole('button', { name: /^Create/ });
     expect(save).toBeDisabled();
     expect(screen.getByLabelText('Title')).toHaveFocus();
 
@@ -266,7 +274,7 @@ describe('ActionEditorDialog', () => {
     );
     await user.clear(screen.getByLabelText('Title'));
     await user.type(screen.getByLabelText('Title'), 'Build all');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ content: 'npm ci\nnpm run build' })
@@ -288,7 +296,7 @@ describe('ActionEditorDialog', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Beta' }));
     await user.type(screen.getByLabelText('Title'), 'Dev');
     await user.type(screen.getByRole('textbox', { name: 'Terminal Command' }), 'npm run dev');
-    await user.click(screen.getByRole('button', { name: /Create quick command/ }));
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ projectIds: ['alpha', 'beta'] }));
   });
@@ -302,7 +310,35 @@ describe('ActionEditorDialog', () => {
     );
     // defaultProjectIds only seeds new actions.
     expect(screen.getByRole('checkbox', { name: 'Alpha' })).not.toBeChecked();
-    expect(screen.getByText(/Available in all projects/)).toBeInTheDocument();
+    expect(screen.getByText('None checked shows it in all projects.')).toBeInTheDocument();
+  });
+
+  it('starts Advanced closed, summing up its scope and SSH location', () => {
+    useSshHostsStore.setState({
+      hosts: [{ id: 'ssh-dev', name: 'Devbox', hostname: 'dev.example.com' }],
+      hasLoaded: true,
+    });
+    const { unmount } = renderEditor({ action: null, projects });
+
+    const advanced = screen.getByRole('button', { name: /Advanced/ });
+    expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    expect(advanced).toHaveTextContent('Advanced· All projects');
+    unmount();
+
+    renderEditor({
+      projects,
+      action: {
+        id: 'a1',
+        title: 'Test',
+        content: 'npm test',
+        type: 'command',
+        projectIds: ['alpha', 'beta'],
+        sshExecutionLocation: 'local-copy',
+      },
+    });
+    expect(screen.getByRole('button', { name: /Advanced/ })).toHaveTextContent(
+      'Advanced· 2 projects · This computer'
+    );
   });
 
   it('picks the preset and launch mode from labelled selects', async () => {
@@ -315,7 +351,7 @@ describe('ActionEditorDialog', () => {
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Agent preset' }), 'p1');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Launch mode' }), 'm1');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ presetId: 'p1', launchModeId: 'm1' })
@@ -328,7 +364,7 @@ describe('ActionEditorDialog', () => {
     renderEditor({ action: { ...baseAction, type: undefined }, onSave });
 
     await user.type(screen.getByRole('textbox', { name: 'Saved Prompt' }), ' updated');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ type: 'prompt' }));
   });
@@ -339,7 +375,7 @@ describe('ActionEditorDialog', () => {
     renderEditor({ presets: [], onSave });
 
     await user.type(screen.getByRole('textbox', { name: 'Saved Prompt' }), '!');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ presetId: 'p1', launchModeId: 'm1' })
@@ -412,7 +448,7 @@ describe('ActionEditorDialog', () => {
     renderEditor({ action: { ...baseAction, launchModeId: 'removed' }, onSave, onClose });
 
     expect(screen.getByRole('combobox', { name: 'Launch mode' })).toHaveValue('');
-    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ launchModeId: undefined }));
 
     await user.keyboard('{Escape}');
