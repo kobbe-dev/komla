@@ -1,5 +1,5 @@
 import { ArrowClockwise, Plug, WarningCircle } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -70,6 +70,8 @@ interface InlineDevServerPreviewPanelProps {
   isSplitResizeActive?: boolean;
   /** Something covers the page, such as the file panel over a browser pane, so it hides. */
   isCovered?: boolean;
+  /** Controls at the toolbar's end, for a browser pane without a header. */
+  toolbarTrailing?: ReactNode;
 }
 
 function appendForwardPath(localUrl: string, pathSuffix?: string): string {
@@ -118,6 +120,7 @@ export function InlineDevServerPreviewPanel({
   isActive = true,
   isSplitResizeActive = false,
   isCovered = false,
+  toolbarTrailing,
 }: InlineDevServerPreviewPanelProps) {
   const reloadKey = useDevServerPreviewStore((s) => s.reloadKeyByWorkspace[browserId] ?? 0);
   const probeKey = useDevServerPreviewStore((s) => s.probeKeyByWorkspace[browserId] ?? 0);
@@ -522,6 +525,7 @@ export function InlineDevServerPreviewPanel({
           key={`toolbar:${tabId}`}
           workspaceId={workspaceId}
           browserId={browserId}
+          trailing={toolbarTrailing}
         />
       )}
       {!tabId ? null : showForwardStarting ? (

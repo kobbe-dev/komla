@@ -285,6 +285,7 @@ export const SurfacePane = React.memo(function SurfacePane({
                 {surface.kind === 'browser' ? (
                   <BrowserSurface
                     paneId={paneId}
+                    isOnlyPane={isOnlyPane}
                     {...surfaceProps}
                     onPageFocus={() => {
                       if (isTabActive && !isFocused) setFocusedPane(paneId);

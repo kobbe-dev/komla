@@ -29,13 +29,13 @@ export function SidebarPanelHeader({
         )}
       </h2>
       {panel.development && onReload && (
-        <IconButton label="Load the page again" size="xs" variant="ghost" onClick={onReload}>
+        <IconButton label="Reload page" size="xs" variant="ghost" onClick={onReload}>
           <ArrowCounterClockwise />
         </IconButton>
       )}
       {panel.development && (
         <IconButton
-          label="Inspect the page"
+          label="Inspect page"
           size="xs"
           variant="ghost"
           onClick={() => void window.api.inspectSidebarPanel()}

@@ -38,16 +38,6 @@ export function BrowserTabList({ browserId, onCloseTab: closeTab }: BrowserTabLi
     [browserId]
   );
 
-  const addTab = useCallback(() => {
-    updatePaneBrowserTabs(browserId, (current) => addBrowserTab(current));
-    // A new tab waits for an address, as in a browser.
-    requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLInputElement>(`[data-browser-address="${CSS.escape(browserId)}"]`)
-        ?.focus();
-    });
-  }, [browserId]);
-
   return (
     <>
       <TabStripScroller
@@ -111,23 +101,40 @@ export function BrowserTabList({ browserId, onCloseTab: closeTab }: BrowserTabLi
         })}
       </TabStripScroller>
       <div className="flex shrink-0 items-center pl-0.5">
-        <Tooltip delayDuration={600}>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={addTab}
-              disabled={tabs.length >= MAX_BROWSER_TABS}
-              aria-label="New browser tab"
-              className="flex h-6 shrink-0 items-center rounded-md px-1.5 text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-35"
-            >
-              <Plus className="size-3.5" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top" avoidCollisions={false}>
-            New browser tab
-          </TooltipContent>
-        </Tooltip>
+        <NewBrowserTabButton browserId={browserId} />
       </div>
     </>
+  );
+}
+
+/** The button that adds a tab to a browser, which then waits for an address, as in a browser. */
+export function NewBrowserTabButton({ browserId }: { browserId: string }) {
+  const tabs = getBrowserTabs(useBrowserTabsSource(browserId));
+  const addTab = useCallback(() => {
+    updatePaneBrowserTabs(browserId, (current) => addBrowserTab(current));
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLInputElement>(`[data-browser-address="${CSS.escape(browserId)}"]`)
+        ?.focus();
+    });
+  }, [browserId]);
+
+  return (
+    <Tooltip delayDuration={600}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={addTab}
+          disabled={tabs.length >= MAX_BROWSER_TABS}
+          aria-label="New browser tab"
+          className="flex h-6 shrink-0 items-center rounded-md px-1.5 text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-35"
+        >
+          <Plus className="size-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" avoidCollisions={false}>
+        New browser tab
+      </TooltipContent>
+    </Tooltip>
   );
 }

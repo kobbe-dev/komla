@@ -256,10 +256,12 @@ test.describe('Work area surface', () => {
     });
     await appWindow.getByRole('button', { name: 'New tab' }).click();
     await appWindow.getByRole('menuitem', { name: 'New browser' }).click();
-    await expect(appWindow.getByRole('button', { name: 'New browser tab' })).toBeVisible();
+    // A lone page has no strip of its own (the workspace tab names it); a second page brings it.
+    await appWindow.getByRole('button', { name: 'New browser tab' }).click();
+    await expect(appWindow.locator('.pane-frame-tabs [aria-label="New browser tab"]')).toBeVisible();
 
     const browser = await appWindow.evaluate(() => {
-      const addButton = document.querySelector('[aria-label="New browser tab"]')!;
+      const addButton = document.querySelector('.pane-frame-tabs [aria-label="New browser tab"]')!;
       const strip = addButton.closest('.pane-frame-tabs')!;
       const activeTab = strip.querySelector('.flat-tab-active.joined-tab')!;
       const probe = document.body.appendChild(document.createElement('div'));

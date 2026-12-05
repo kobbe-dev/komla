@@ -12,7 +12,7 @@ import {
   PlugsConnected,
   StopCircle,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -55,6 +55,7 @@ import {
 import { isLoopbackUrl } from '../../../shared/lib/loopback-url';
 
 import { BrowserLinksList, type BrowserLinkPick } from './BrowserLinksList';
+import { usePaneDragBar } from './PaneDragGrip';
 
 import type { DevPreviewNavigationState, TerminalExecutionLocation } from '../../../shared/types';
 
@@ -115,13 +116,18 @@ interface InlineDevServerPreviewHeaderProps {
   workspaceId: string;
   /** The browser pane's surface id. */
   browserId: string;
+  /** Controls after More, such as the pane's own when it has no header above the toolbar. */
+  trailing?: ReactNode;
 }
 
 /** A browser's toolbar for its active tab: history, address, reload and more. */
 export function InlineDevServerPreviewHeader({
   workspaceId,
   browserId,
+  trailing,
 }: InlineDevServerPreviewHeaderProps) {
+  // Without a header above it, the toolbar drags the pane from the space between its controls.
+  const dragBar = usePaneDragBar();
   const workspaceForward = useDevServerPreviewStore(
     (s) => (s.remoteForwardByWorkspace ?? {})[browserId]
   );
@@ -366,7 +372,10 @@ export function InlineDevServerPreviewHeader({
 
   return (
     <>
-      <div className="flex h-8 shrink-0 items-center gap-1.5 overflow-hidden border-b border-foreground/8 px-2">
+      <div
+        className="flex h-8 shrink-0 items-center gap-1.5 overflow-hidden border-b border-foreground/8 px-2"
+        {...(trailing ? dragBar : undefined)}
+      >
         <div className="flex h-6 shrink-0 items-center">
           {/* Opens over the tab row, so it closes once the pointer leaves the
               button rather than covering the tabs on the way up. */}
@@ -581,6 +590,9 @@ export function InlineDevServerPreviewHeader({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {/* Kept whole in a narrow pane, where the address shrinks instead: with no header left,
+            Close is here only. */}
+        {trailing && <div className="flex shrink-0 items-center gap-0.5">{trailing}</div>}
       </div>
       <Dialog open={remotePortDialogOpen} onOpenChange={setRemotePortDialogOpen}>
         <DialogContent className="sm:max-w-sm">

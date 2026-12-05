@@ -1,19 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useBrowserTabsSource } from '@/hooks/useBrowserTabsSource';
 import { useDraggedPaneId } from '@/hooks/useDraggedPaneId';
 import { closePaneBrowserTab } from '@/lib/pane-surfaces';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
 import { usePaneSurfacesStore } from '@/stores/pane-surfaces.store';
 
-import { getActiveBrowserTab } from '../../../../shared/lib/browser-tabs';
+import { getActiveBrowserTab, getBrowserTabs } from '../../../../shared/lib/browser-tabs';
 import { getPaneSurfaceIdOfTab } from '../../../../shared/lib/pane-surface-id';
-import { BrowserTabList } from '../BrowserTabList';
+import { BrowserTabList, NewBrowserTabButton } from '../BrowserTabList';
 import { InlineDevServerPreviewPanel } from '../InlineDevServerPreviewPanel';
 
 import type { SurfaceBodyProps } from './surface-props';
 
 interface BrowserSurfaceProps extends SurfaceBodyProps {
   paneId: string;
+  /** Alone in its tab, which then names the page. */
+  isOnlyPane: boolean;
   /** Clicking into the page, which the pane's own DOM never hears about. */
   onPageFocus: () => void;
 }
@@ -50,16 +53,24 @@ function useSplitResizeActive(): boolean {
   return active;
 }
 
-/** A browser pane, with its tabs in the pane's header. It finds running servers and forwards SSH ports. */
+/**
+ * A browser pane. With several pages, their tabs fill the pane's header. With one, in a tab of its
+ * own, the workspace tab already names it, so the header goes and its New tab and Close move to the
+ * toolbar's end, and the page's address shows once. Beside other panes, the header names it. It finds running servers and forwards SSH ports.
+ */
 export function BrowserSurface({
   paneId,
+  isOnlyPane,
   surfaceId,
   workspace,
   isTabActive,
   header,
+  closeButton,
   onPageFocus,
 }: BrowserSurfaceProps) {
   const workspaceId = workspace.id;
+  const pageCount = getBrowserTabs(useBrowserTabsSource(surfaceId)).length;
+  const onePage = isOnlyPane && pageCount === 1;
   const coveredByPanel = useRightSlotCoversPanes(workspaceId);
   const isResizing = useSplitResizeActive();
   // The page sits over the window and takes the drag's events, so it hides to let another pane
@@ -94,15 +105,16 @@ export function BrowserSurface({
 
   return (
     <>
-      {header(
-        <div className="flex h-7 min-w-0 flex-1 items-stretch">
-          <BrowserTabList
-            browserId={surfaceId}
-            onCloseTab={(tabId) => closePaneBrowserTab(workspaceId, tabId)}
-          />
-        </div>,
-        { tabs: true }
-      )}
+      {!onePage &&
+        header(
+          <div className="flex h-7 min-w-0 flex-1 items-stretch">
+            <BrowserTabList
+              browserId={surfaceId}
+              onCloseTab={(tabId) => closePaneBrowserTab(workspaceId, tabId)}
+            />
+          </div>,
+          { tabs: true }
+        )}
       <div className="min-h-0 flex-1">
         <InlineDevServerPreviewPanel
           workspaceId={workspaceId}
@@ -110,6 +122,14 @@ export function BrowserSurface({
           isActive={isTabActive}
           isSplitResizeActive={isResizing}
           isCovered={coveredByPanel || isPaneDragActive}
+          toolbarTrailing={
+            onePage ? (
+              <>
+                <NewBrowserTabButton browserId={surfaceId} />
+                {closeButton}
+              </>
+            ) : undefined
+          }
         />
       </div>
     </>
