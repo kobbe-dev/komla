@@ -1,4 +1,4 @@
-import { ChatText, Copy, NotePencil, X } from '@phosphor-icons/react';
+import { ChatText, Copy, DotsThree, NotePencil, X } from '@phosphor-icons/react';
 import {
   type ClipboardEvent as ReactClipboardEvent,
   type HTMLAttributes,
@@ -9,6 +9,12 @@ import {
 } from 'react';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { IconButton, ignoreFocusAfterPointer } from '@/components/ui/icon-button';
 import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -70,8 +76,6 @@ export interface PromptDraftPanelProps {
   viewedFileName: string | null;
   /** What the reference button says without a file to refer to. */
   noFileLabel: string;
-  /** Where the file to refer to is, for the placeholder: "the file you're looking at…". */
-  fileWhere?: string;
   saving: boolean;
   /**
    * Whether files are still copying in, whose references the prompt would miss: it's copied,
@@ -93,7 +97,8 @@ export interface PromptDraftPanelProps {
 
 /**
  * What the prompt draft shows, in a Komla window or popped out of it: its header, with the
- * buttons, and the text, with the keys that edit, copy and close it.
+ * reference chip, a menu for the rest, and Close; the text, with the keys that edit, copy and
+ * close it; and Copy, its one primary button, below.
  */
 export function PromptDraftPanel({
   textareaRef,
@@ -102,7 +107,6 @@ export function PromptDraftPanel({
   onPaste,
   viewedFileName,
   noFileLabel,
-  fileWhere = '',
   saving,
   uploading = false,
   canSaveAsNote,
@@ -115,12 +119,15 @@ export function PromptDraftPanel({
   onOtherShortcut,
 }: PromptDraftPanelProps) {
   const platform = window.api?.platform;
-  const copyShortcut = formatShortcutForDisplay('Cmd+Enter', platform);
+  // The usual copy key, which copies the whole draft with nothing selected; Cmd+Enter does too.
+  const copyShortcut = formatShortcutForDisplay('Cmd+C', platform);
   const insertShortcut = formatShortcutForDisplay('Cmd+Shift+C', platform);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const native = event.nativeEvent;
     if (native.isComposing) return;
+    // Keys in the More menu are the menu's: its Escape closes the menu, not the draft.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -185,15 +192,6 @@ export function PromptDraftPanel({
           onInsert={onInsertReference}
         />
         <IconButton
-          label="Save as note"
-          size="xs"
-          disabled={saving || uploading || !canSaveAsNote || !text.trim()}
-          onMouseDown={keepFocus}
-          onClick={onSaveAsNote}
-        >
-          <NotePencil className="size-3.5" />
-        </IconButton>
-        <IconButton
           label="Copy and close"
           shortcut={copyShortcut}
           size="xs"
@@ -203,15 +201,36 @@ export function PromptDraftPanel({
         >
           <Copy className="size-3.5" />
         </IconButton>
-        <IconButton
-          label={popButton.label}
-          size="xs"
-          disabled={uploading}
-          onMouseDown={keepFocus}
-          onClick={popButton.onClick}
-        >
-          {popButton.icon}
-        </IconButton>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <IconButton label="More" size="xs" onMouseDown={keepFocus}>
+              <DotsThree className="size-3.5" weight="bold" />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            // The menu is the header's child in React, so its presses would reach the header,
+            // which takes the pointer to drag the draft and leaves the items unpicked.
+            onPointerDown={(event) => event.stopPropagation()}
+            // Back to the text, as the header's buttons keep it.
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              textareaRef.current?.focus();
+            }}
+          >
+            <DropdownMenuItem
+              disabled={saving || uploading || !canSaveAsNote || !text.trim()}
+              onSelect={onSaveAsNote}
+            >
+              <NotePencil />
+              Save as note
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={uploading} onSelect={popButton.onClick}>
+              {popButton.icon}
+              {popButton.label}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <IconButton
           label="Close"
           shortcut="Esc"
@@ -231,7 +250,7 @@ export function PromptDraftPanel({
         onPaste={onPaste}
         // Paths and code would be underlined as misspelled.
         spellCheck={false}
-        placeholder={`Draft a prompt to paste into an agent. ${insertShortcut} puts in the file you're looking at${fileWhere}.`}
+        placeholder="Prompt for an agent…"
         className="thin-scrollbar min-h-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-[13px] leading-5 text-foreground outline-hidden placeholder:text-muted-foreground"
       />
     </div>

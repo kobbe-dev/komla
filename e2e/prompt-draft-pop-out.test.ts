@@ -59,7 +59,8 @@ test('pops the prompt draft out into a window of its own, over other apps, and b
   const popped = electronApp.waitForEvent('window', (page) =>
     page.url().includes('prompt-draft.html')
   );
-  await windowDraft.getByRole('button', { name: 'Pop out over other apps' }).click();
+  await windowDraft.getByRole('button', { name: 'More' }).click();
+  await appWindow.getByRole('menuitem', { name: 'Pop out over other apps' }).click();
   const draftPage = await popped;
   await expect(windowDraft).toBeHidden();
   const prompt = draftPage.getByRole('textbox', { name: 'Prompt' });
@@ -96,8 +97,9 @@ test('pops the prompt draft out into a window of its own, over other apps, and b
   await draftPage.keyboard.type('again');
   const closed = draftPage.waitForEvent('close');
   // The click closes the page, which can be before the click returns.
+  await draftPage.getByRole('button', { name: 'More' }).click();
   await draftPage
-    .getByRole('button', { name: 'Put back in Komla' })
+    .getByRole('menuitem', { name: 'Put back in Komla' })
     .click()
     .catch((error: unknown) => {
       if (!draftPage.isClosed()) throw error;

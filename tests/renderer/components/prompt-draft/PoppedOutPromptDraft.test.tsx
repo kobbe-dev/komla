@@ -67,6 +67,14 @@ function renderLoaded(
   return view;
 }
 
+/** An item of the draft's More menu, opening the menu first if it's closed. */
+async function moreItem(name: string): Promise<HTMLElement> {
+  if (!screen.queryByRole('menu')) {
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+  }
+  return screen.getByRole('menuitem', { name });
+}
+
 describe('PoppedOutPromptDraft', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -127,12 +135,12 @@ describe('PoppedOutPromptDraft', () => {
     expect(api.requestPromptDraftWindowReference).toHaveBeenCalledTimes(2);
   });
 
-  it('has no file to refer to, or workspace to save a note in, without a Komla window', () => {
+  it('has no file to refer to, or workspace to save a note in, without a Komla window', async () => {
     renderLoaded(undefined, null);
     expect(
       screen.getByRole('button', { name: 'Open a file in Komla to refer to it' })
     ).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save as note' })).toBeDisabled();
+    expect(await moreItem('Save as note')).toHaveAttribute('data-disabled');
   });
 
   it('copies the prompt and closes, selected for the next prompt to replace', async () => {
@@ -164,7 +172,7 @@ describe('PoppedOutPromptDraft', () => {
 
   it('saves the prompt as a note in Komla, emptying the draft once saved', async () => {
     renderLoaded({ text: 'Keep this plan', selectionStart: 14, selectionEnd: 14 });
-    await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    await userEvent.click(await moreItem('Save as note'));
     expect(api.savePromptDraftWindowAsNote).toHaveBeenCalledWith('Keep this plan');
     // No typing meanwhile, which the note would miss.
     expect(prompt()).toHaveAttribute('readonly');
@@ -173,7 +181,7 @@ describe('PoppedOutPromptDraft', () => {
     expect(prompt()).toHaveValue('Keep this plan');
     expect(prompt()).not.toHaveAttribute('readonly');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    await userEvent.click(await moreItem('Save as note'));
     act(() => main.noteSaved?.(true));
     expect(prompt()).toHaveValue('');
     expect(api.setPromptDraftWindowText).toHaveBeenLastCalledWith({
@@ -185,7 +193,7 @@ describe('PoppedOutPromptDraft', () => {
 
   it('puts the draft back in Komla, with the cursor', async () => {
     renderLoaded({ text: 'Fix the header', selectionStart: 3, selectionEnd: 3 });
-    await userEvent.click(screen.getByRole('button', { name: 'Put back in Komla' }));
+    await userEvent.click(await moreItem('Put back in Komla'));
     expect(api.popInPromptDraft).toHaveBeenCalledWith({
       text: 'Fix the header',
       selectionStart: 3,

@@ -112,7 +112,7 @@ test('opens a note inside the full-screen file and diff viewer, leaving it open'
   const prompt = draft.getByRole('textbox', { name: 'Prompt' });
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveValue('');
-  await expect(prompt).toHaveAttribute('placeholder', /^Draft a prompt/);
+  await expect(prompt).toHaveAttribute('placeholder', 'Prompt for an agent…');
   await draft.getByRole('button', { name: 'Insert @path to server.ts' }).click();
   await expect(prompt).toHaveValue('@server.ts ');
 

@@ -148,7 +148,6 @@ export function PoppedOutPromptDraft() {
           onTextChange={onTextChange}
           viewedFileName={context?.viewedFileName ?? null}
           noFileLabel="Open a file in Komla to refer to it"
-          fileWhere=" in Komla"
           saving={saving}
           canSaveAsNote={!!context?.workspaceId}
           onInsertReference={() => {

@@ -112,6 +112,14 @@ function view(name: string, reference: string) {
   );
 }
 
+/** An item of the draft's More menu, opening the menu first if it's closed. */
+async function moreItem(name: string): Promise<HTMLElement> {
+  if (!screen.queryByRole('menu')) {
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+  }
+  return screen.getByRole('menuitem', { name });
+}
+
 describe('PromptDraft', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -252,9 +260,11 @@ describe('PromptDraft', () => {
   it('saves the prompt as a note in the workspace, emptying the draft', async () => {
     renderDraft();
     act(() => openPromptDraft());
-    expect(screen.getByRole('button', { name: 'Save as note' })).toBeDisabled();
+    expect(await moreItem('Save as note')).toHaveAttribute('data-disabled');
+    // Closed again, back to the text.
+    await userEvent.keyboard('{Escape}');
     await userEvent.type(prompt(), 'A plan to keep');
-    await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    await userEvent.click(await moreItem('Save as note'));
     expect(createNote).toHaveBeenCalledWith('ws-1', 'A plan to keep');
     expect(queryDraft()).toBeNull();
     expect(draftText()).toBe('');
@@ -266,9 +276,9 @@ describe('PromptDraft', () => {
     renderDraft();
     act(() => openPromptDraft());
     await userEvent.type(prompt(), 'A plan');
-    await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    await userEvent.click(await moreItem('Save as note'));
     expect(prompt()).toHaveAttribute('readonly');
-    expect(screen.getByRole('button', { name: 'Save as note' })).toBeDisabled();
+    expect(await moreItem('Save as note')).toHaveAttribute('data-disabled');
     await act(async () => finish(true));
     expect(createNote).toHaveBeenCalledTimes(1);
     expect(queryDraft()).toBeNull();
@@ -279,7 +289,7 @@ describe('PromptDraft', () => {
     renderDraft();
     act(() => openPromptDraft());
     await userEvent.type(prompt(), 'A plan to keep');
-    await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    await userEvent.click(await moreItem('Save as note'));
     expect(queryDraft()).toBeInTheDocument();
     expect(draftText()).toBe('A plan to keep');
   });
@@ -530,7 +540,7 @@ describe('PromptDraft', () => {
       renderDraft();
       act(() => openPromptDraft());
       await userEvent.type(prompt(), 'A plan');
-      await userEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+      await userEvent.click(await moreItem('Save as note'));
       const transfer = osFiles('/Users/ada/cat.png');
       expect(fireEvent.dragOver(prompt(), { dataTransfer: transfer })).toBe(true);
       fireEvent.drop(prompt(), { dataTransfer: transfer });
@@ -591,10 +601,14 @@ describe('PromptDraft', () => {
       act(() => openPromptDraft());
       await userEvent.type(prompt(), 'See');
       fireEvent.drop(prompt(), { dataTransfer: osFiles('/Users/ada/cat.png') });
-      expect(screen.getByRole('button', { name: 'Save as note' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Copy and close' })).toBeDisabled();
+      expect(await moreItem('Save as note')).toHaveAttribute('data-disabled');
       // Their @paths would go into this window's draft, not the one popped out.
-      expect(screen.getByRole('button', { name: 'Pop out over other apps' })).toBeDisabled();
+      expect(await moreItem('Pop out over other apps')).toHaveAttribute('data-disabled');
+      // Escape closes the menu, back to the text, and leaves the draft open.
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(prompt()).toHaveFocus();
       await userEvent.keyboard('{Control>}{Enter}{/Control}');
       expect(api.copyToClipboard).not.toHaveBeenCalled();
       expect(queryDraft()).toBeInTheDocument();
@@ -706,7 +720,7 @@ describe('PromptDraft', () => {
     await userEvent.type(prompt(), 'Fix the header');
     prompt().setSelectionRange(4, 7);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Pop out over other apps' }));
+    await userEvent.click(await moreItem('Pop out over other apps'));
 
     expect(api.popOutPromptDraft).toHaveBeenCalledWith(
       { text: 'Fix the header', selectionStart: 4, selectionEnd: 7 },

@@ -113,7 +113,8 @@ test('drafts a prompt over the full file viewer, referring to the lines selected
   await expect(prompt).toHaveValue('Keep this plan');
 
   // Saved as a note, it opens in the viewer and the draft starts empty.
-  await draft.getByRole('button', { name: 'Save as note' }).click();
+  await draft.getByRole('button', { name: 'More' }).click();
+  await appWindow.getByRole('menuitem', { name: 'Save as note' }).click();
   await expect(draft).toBeHidden();
   await expect(viewer.locator('[contenteditable="true"]')).toHaveText('Keep this plan', {
     timeout: 10_000,
