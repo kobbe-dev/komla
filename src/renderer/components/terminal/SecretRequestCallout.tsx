@@ -1,4 +1,4 @@
-import { Key, X } from '@phosphor-icons/react';
+import { Eye, EyeSlash, Key, X } from '@phosphor-icons/react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -68,6 +68,7 @@ function SecretRequestCallout({
   const titleId = useId();
   const wholeFile = request.name === undefined;
   const where = request.hostName ? `${request.file} on ${request.hostName}` : request.file;
+  const asked = request.name ?? request.file;
   const canSave = value !== '' && (!request.notIgnored || writeAnyway) && !busy;
 
   const answer = async (reply: SecretRequestAnswer): Promise<void> => {
@@ -104,8 +105,9 @@ function SecretRequestCallout({
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p id={titleId} className="text-sm font-medium">
-            {request.asker ? `${request.asker} asks for a value` : 'An agent asks for a value'}
+          <p id={titleId} className="text-sm font-medium break-words">
+            {request.asker ?? 'An agent'} needs{' '}
+            <span className="font-mono text-[0.92em]">{asked}</span>
           </p>
           {request.reason && (
             <p className="text-xs break-words text-muted-foreground">“{request.reason}”</p>
@@ -121,13 +123,10 @@ function SecretRequestCallout({
         </IconButton>
       </div>
 
-      <label
-        htmlFor={SECRET_FIELD_ID}
-        className="mt-3 block font-mono text-xs font-medium break-all"
-      >
-        {request.name ?? request.file}
+      <label htmlFor={SECRET_FIELD_ID} className="sr-only">
+        {asked}
       </label>
-      <div className="mt-1 flex items-start gap-1.5">
+      <div className="relative mt-3">
         {wholeFile ? (
           <textarea
             id={SECRET_FIELD_ID}
@@ -137,7 +136,7 @@ function SecretRequestCallout({
             spellCheck={false}
             placeholder="Paste the file’s contents"
             onChange={(event) => setValue(event.target.value)}
-            className={cn(fieldClass, 'resize-none', !shown && '[-webkit-text-security:disc]')}
+            className={cn(fieldClass, 'resize-none pr-8', !shown && '[-webkit-text-security:disc]')}
           />
         ) : (
           <input
@@ -158,24 +157,31 @@ function SecretRequestCallout({
                 );
               }
             }}
-            className={cn(fieldClass, 'h-8')}
+            className={cn(fieldClass, 'h-8 pr-8')}
           />
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
+        <IconButton
+          label={shown ? 'Hide value' : 'Show value'}
+          size="xs"
           aria-pressed={shown}
-          className="h-8 shrink-0 px-2 text-xs"
+          className="absolute top-1 right-1 rounded-md"
           onClick={() => setShown(!shown)}
         >
-          {shown ? 'Hide' : 'Show'}
-        </Button>
+          {shown ? <EyeSlash className="size-3.5" /> : <Eye className="size-3.5" />}
+        </IconButton>
       </div>
-      <p className="mt-1.5 text-xs break-words text-muted-foreground">
-        Komla writes it to {where}
-        {request.name ? '' : ', replacing what it holds'}.
-      </p>
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="min-w-0 font-mono break-all">
+          → {where}
+          {wholeFile && <span className="font-sans"> (replaces it)</span>}
+        </span>
+        {request.canKeep && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2">
+            <Checkbox checked={keep} onChange={(event) => setKeep(event.target.checked)} />
+            Keep for project
+          </label>
+        )}
+      </div>
 
       {request.notIgnored && (
         <Callout
@@ -192,13 +198,6 @@ function SecretRequestCallout({
             Write it anyway
           </label>
         </Callout>
-      )}
-
-      {request.canKeep && (
-        <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox checked={keep} onChange={(event) => setKeep(event.target.checked)} />
-          Keep for this project
-        </label>
       )}
 
       {error && (

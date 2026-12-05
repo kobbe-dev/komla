@@ -65,18 +65,24 @@ describe('SecretRequestButton', () => {
     renderButton();
     show(request);
 
-    const dialog = screen.getByRole('dialog', { name: 'Claude asks for a value' });
+    const dialog = screen.getByRole('dialog', { name: 'Claude needs STRIPE_SECRET_KEY' });
     expect(dialog).toHaveTextContent('Run the webhook tests');
-    expect(dialog).toHaveTextContent('Komla writes it to .env.');
+    expect(dialog).toHaveTextContent('→ .env');
     const field = screen.getByLabelText('STRIPE_SECRET_KEY');
     expect(field).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show value' }));
+    expect(field).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide value' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     // It never takes focus from what the user is typing in.
     expect(document.activeElement).not.toBe(field);
 
     const save = screen.getByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
     fireEvent.change(field, { target: { value: 'sk_test_1' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep for this project' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Keep for project' }));
     fireEvent.click(save);
 
     await waitFor(() =>
@@ -148,10 +154,9 @@ describe('SecretRequestButton', () => {
       canKeep: false,
     });
     expect(screen.getByLabelText('secrets/gcp.json').tagName).toBe('TEXTAREA');
-    expect(screen.getByRole('dialog')).toHaveTextContent(
-      'Komla writes it to secrets/gcp.json on devbox, replacing what it holds.'
-    );
-    expect(screen.queryByRole('checkbox', { name: 'Keep for this project' })).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'Claude needs secrets/gcp.json' });
+    expect(dialog).toHaveTextContent('→ secrets/gcp.json on devbox (replaces it)');
+    expect(screen.queryByRole('checkbox', { name: 'Keep for project' })).toBeNull();
   });
 
   it('starts a later request afresh', () => {

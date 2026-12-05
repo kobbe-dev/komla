@@ -119,7 +119,7 @@ test.describe('komla preview', () => {
     await expect(ask).toHaveCount(1);
     await expect(ask).toContainText('localhost:5174');
 
-    await ask.getByRole('button', { name: 'Open in Komla' }).click();
+    await ask.getByRole('button', { name: 'Komla', exact: true }).click();
     await expect(appWindow.locator('[data-browser-address]')).toBeVisible();
     await expect(ask).toHaveCount(0);
     await expect(globeDot).toHaveCount(0);

@@ -27,12 +27,16 @@ function shortUrl(url: string): string {
   return url.replace(/^https?:\/\//i, '').replace(/\/$/, '');
 }
 
-function targetLabel(offer: BrowserOffer, target: BrowserOfferTarget): string {
-  if (target === 'external') return 'Open in browser';
-  if (target === 'vnc-app' && offer.kind === 'desktop' && offer.desktop.vncApp) {
-    return `Open in ${offer.desktop.vncApp}`;
-  }
-  return `Open in ${BROWSER_OFFER_PLACES[target]}`;
+/** The first target says what it does; the others, beside it, need only the place. */
+function targetLabel(offer: BrowserOffer, target: BrowserOfferTarget, primary: boolean): string {
+  const place =
+    target === 'external'
+      ? 'browser'
+      : target === 'vnc-app' && offer.kind === 'desktop' && offer.desktop.vncApp
+        ? offer.desktop.vncApp
+        : BROWSER_OFFER_PLACES[target];
+  if (primary) return `Open in ${place}`;
+  return place.charAt(0).toUpperCase() + place.slice(1);
 }
 
 // Each offer the store hands out is a new object, so a repeat of the same page asks afresh.
@@ -176,13 +180,13 @@ function CalloutBody({
             variant={index === 0 ? 'default' : 'secondary'}
             onClick={() => openBrowserOffer(workspaceId, target, { remember })}
           >
-            {targetLabel(offer, target)}
+            {targetLabel(offer, target, index === 0)}
           </Button>
         ))}
       </div>
       <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
         <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} />
-        Remember for this {inProject ? 'project' : 'workspace'}
+        Always for this {inProject ? 'project' : 'workspace'}
       </label>
     </div>
   );

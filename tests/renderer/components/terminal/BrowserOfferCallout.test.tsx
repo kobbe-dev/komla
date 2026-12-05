@@ -40,7 +40,7 @@ function offerPage(workspaceId: string, url: string): void {
 }
 
 function rememberBox(): HTMLInputElement {
-  return screen.getByRole('checkbox', { name: /Remember for this project/ });
+  return screen.getByRole('checkbox', { name: /Always for this project/ });
 }
 
 beforeEach(() => {

@@ -83,9 +83,9 @@ test.describe('komla secret ask', () => {
       file: '.env',
       reason: 'Run the webhook tests',
     });
-    const callout = appWindow.getByRole('dialog', { name: /asks for a value/ });
+    const callout = appWindow.getByRole('dialog', { name: 'An agent needs API_KEY' });
     await expect(callout).toContainText('Run the webhook tests');
-    await expect(callout).toContainText('Komla writes it to .env.');
+    await expect(callout).toContainText('→ .env');
     await expect(callout).not.toContainText('Git would commit');
     await appWindow.screenshot({ path: test.info().outputPath('callout.png') });
 
@@ -111,7 +111,7 @@ test.describe('komla secret ask', () => {
     const port = await readServerPort();
 
     const declined = requestSecret(port, { cwd, name: 'API_KEY', file: 'config/dev.env' });
-    const callout = appWindow.getByRole('dialog', { name: /asks for a value/ });
+    const callout = appWindow.getByRole('dialog', { name: /needs/ });
     await expect(callout).toContainText('Git would commit config/dev.env');
     await callout.getByRole('button', { name: 'Don’t write it' }).click();
     expect(await declined).toMatchObject({
@@ -135,7 +135,7 @@ test.describe('komla secret ask', () => {
 
     const agent = new AbortController();
     const asked = requestSecret(port, { cwd, name: 'API_KEY', file: '.env' }, agent.signal);
-    const callout = appWindow.getByRole('dialog', { name: /asks for a value/ });
+    const callout = appWindow.getByRole('dialog', { name: 'An agent needs API_KEY' });
     await expect(callout).toBeVisible();
     agent.abort();
     await expect(asked).rejects.toThrow();

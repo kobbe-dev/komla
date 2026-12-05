@@ -83,7 +83,9 @@ test('ssh ports', async ({ appWindow: page, electronApp, director }) => {
   director.speed(1);
   await director.camera(offer, { padding: 140, duration: 0.6 });
   await director.hold(1.2);
-  await director.click(offer.getByRole('button', { name: 'Open in Komla' }), { duration: 0.7 });
+  await director.click(offer.getByRole('button', { name: 'Komla', exact: true }), {
+    duration: 0.7,
+  });
   await director.camera('full', { duration: 0.6 });
 
   // It opens beside the agent at localhost, through a tunnel to the devbox.
