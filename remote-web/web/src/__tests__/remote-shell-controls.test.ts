@@ -61,14 +61,16 @@ describe('mobile terminal controls', () => {
   it('offers buffered composer input and raw xterm input by tapping the terminal', () => {
     expect(remoteShellHtml).not.toContain('id="terminal-raw-input"');
     expect(remoteShellHtml).toContain('id="terminal-keys-toggle"');
-    expect(remoteShellHtml).toContain('aria-label="Hide terminal keys"');
-    expect(remoteShellSource).toContain('private terminalKeysOpen = true');
-    expect(remoteShellSource).not.toContain('this.terminalKeysOpen = false');
+    expect(remoteShellHtml).toContain('aria-label="Keys"');
+    expect(remoteShellSource).toContain('private terminalKeysOpen = false');
     expect(remoteShellHtml).toContain('id="mobile-keyboard-bar"');
     expect(remoteShellHtml).toContain('id="voice-use"');
-    expect(remoteShellHtml).toContain('placeholder="Write a command or prompt"');
+    expect(remoteShellHtml).toContain('placeholder="Message"');
+    expect(remoteShellSource).toContain(
+      '`Message ${this.terminalLabel(selectedTerminal, selectedIndex)}`'
+    );
     expect(remoteShellSource).toContain("this.els.terminalComposer.addEventListener('keydown'");
-    expect(remoteShellSource).toContain('this.submitTerminalComposer()');
+    expect(remoteShellSource).toContain('this.submitTerminalComposer(true)');
     expect(remoteShellSource).toContain('this.term.paste(input)');
     expect(remoteShellSource).toContain('this.term.input(TERMINAL_ENTER)');
     expect(remoteShellSource).not.toContain('this.sendTerminalInput(input)');
@@ -77,6 +79,43 @@ describe('mobile terminal controls', () => {
     expect(remoteShellSource).toContain("'touchend'");
     expect(remoteShellSource).toContain('isTerminalTapGesture(');
     expect(remoteShellSource).toContain('this.term.focus()');
+  });
+
+  it('presses Return when Send has nothing to send', () => {
+    expect(remoteShellHtml).toMatch(/id="terminal-send"[\s\S]*class="terminal-send empty"/);
+    expect(remoteShellSource).toContain('this.sendTerminalInput(TERMINAL_ENTER)');
+    expect(remoteShellSource).toContain("empty ? 'Return' : 'Send'");
+    // Only the button presses Return, and not straight after a send (a double tap).
+    expect(remoteShellSource).toContain('this.submitTerminalComposer(false)');
+    expect(remoteShellSource).toContain('this.pendingVoiceRequestId === null &&');
+    expect(remoteShellSource).toContain(
+      'Date.now() - this.composerSentAt > COMPOSER_RETURN_GUARD_MS'
+    );
+  });
+
+  it('drops a latched ctrl or alt once the keys behind ··· are hidden', () => {
+    expect(remoteShellSource).toMatch(
+      /private showMoreKeys[\s\S]*?if \(!more && \(this\.ctrlLatched \|\| this\.altLatched\)\)/
+    );
+  });
+
+  it('still says a terminal has stopped', () => {
+    expect(remoteShellSource).toContain(
+      "terminal.status === 'stopped' ? `${name} (stopped)` : name"
+    );
+  });
+
+  it('never stacks tabs, keys and composer: keys take the tabs row while typing', () => {
+    expect(remoteShellSource).toContain(
+      '(this.terminalKeysOpen || (this.isTyping() && !this.typingKeysHidden))'
+    );
+    // Typing means the soft keyboard is up, not just focus (Android back, desktop browsers).
+    expect(remoteShellSource).toContain('return this.keyboardUp && this.fieldFocused();');
+    expect(remoteShellSource).toContain("window.matchMedia('(pointer: coarse)').matches &&");
+    expect(remoteShellStyles).toMatch(
+      /\.terminal-panel\.bar-keys \.terminal-tabs,[\s\S]*display: none/
+    );
+    expect(remoteShellHtml).toContain('id="mobile-keys-more"');
   });
 
   it('keeps the composer controls compact', () => {
@@ -106,9 +145,10 @@ describe('mobile terminal controls', () => {
 
   it('offers voice transcription with and without submitting the terminal prompt', () => {
     expect(remoteShellHtml).toContain('id="voice-use"');
-    expect(remoteShellHtml).toContain('>Transcribe</button>');
+    expect(remoteShellHtml).toContain('>Edit</button>');
     expect(remoteShellHtml).toContain('id="voice-send"');
-    expect(remoteShellHtml).toMatch(/id="voice-send"[\s\S]*Transcribe &amp; send/);
+    expect(remoteShellHtml).toMatch(/id="voice-send"[^>]*>Send</);
+    expect(remoteShellHtml).toContain('id="voice-time"');
     expect(remoteShellSource).toContain('this.stopAndTranscribeVoice(false)');
     expect(remoteShellSource).toContain('this.stopAndTranscribeVoice(true)');
     expect(remoteShellSource).toContain('this.submitTerminalText(transcript)');
@@ -118,7 +158,7 @@ describe('mobile terminal controls', () => {
 
   it('uses a minimal jump-to-latest affordance', () => {
     expect(remoteShellHtml).toContain('aria-label="Jump to latest"');
-    expect(remoteShellHtml).toMatch(/id="terminal-jump-latest"[\s\S]*>\s*↓\s*<\/button>/);
+    expect(remoteShellHtml).toMatch(/id="terminal-jump-latest"[\s\S]*?<svg[\s\S]*?<\/button>/);
     expect(remoteShellStyles).toMatch(/\.terminal-jump-latest[\s\S]*width: 32px/);
     expect(remoteShellStyles).toMatch(/\.terminal-jump-latest[\s\S]*border-radius: 999px/);
   });
@@ -128,9 +168,7 @@ describe('mobile terminal controls', () => {
     expect(remoteShellSource).toContain(
       "this.els.voiceRecord.addEventListener('click', () => void this.startVoiceRecording())"
     );
-    expect(remoteShellSource).toContain(
-      'Voice unavailable. Install a model in Komla under Settings → General → Voice Input.'
-    );
+    expect(remoteShellSource).toContain('Voice needs a model: Komla › Settings › Voice');
     expect(remoteShellSource).toContain('if (!this.voiceAvailable)');
     expect(remoteShellSource).not.toContain(
       '!voiceReady || this.voiceStarting || this.pendingVoiceRequestId !== null'

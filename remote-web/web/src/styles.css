@@ -1702,7 +1702,8 @@ i.workspace-mark {
   border-bottom-color: var(--brand);
 }
 
-.terminal-tab:disabled {
+.terminal-tab:disabled,
+.terminal-tab.starting {
   opacity: 0.6;
 }
 
@@ -1823,8 +1824,14 @@ i.workspace-mark {
   border: 1px solid var(--line);
   border-radius: 999px;
   box-shadow: 0 10px 24px rgb(0 0 0 / 0.36);
-  font-size: 16px;
-  line-height: 30px;
+  display: grid;
+  place-items: center;
+}
+
+.terminal-jump-latest svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.2;
 }
 
 #terminal {
@@ -1852,21 +1859,22 @@ i.workspace-mark {
   transform-origin: 0 0;
 }
 
+/* Top right, clear of the scroll rail and the jump to latest. */
 .terminal-desktop-size {
   position: absolute;
   z-index: 6;
-  bottom: 14px;
-  left: 50%;
-  padding: 6px 12px;
-  color: var(--muted);
+  top: 10px;
+  right: 36px;
+  height: 32px;
+  padding: 0 14px;
+  color: var(--text);
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: 999px;
   box-shadow: 0 10px 24px rgb(0 0 0 / 0.36);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
-  pointer-events: none;
-  transform: translateX(-50%);
 }
 
 /* xterm.css paints the viewport black; it shows as a line under the last row. */
@@ -1908,9 +1916,278 @@ i.workspace-mark {
 .mobile-keyboard-bar,
 .terminal-selection-actions,
 .terminal-touch-scroll,
-.terminal-scroll-indicator,
-.voice-bar {
+.terminal-scroll-indicator {
   display: none;
+}
+
+/* ── Composer ──
+   One pill holding its own round controls, on the phone and in a wide browser. */
+.voice-bar {
+  position: relative;
+  order: 4;
+  flex: none;
+  display: block;
+  padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+  background: var(--terminal-bg);
+}
+
+.voice-row {
+  height: 52px;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid transparent;
+  border-radius: 26px;
+}
+
+.voice-row:focus-within {
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+.voice-bar button {
+  flex: 0 0 auto;
+  height: 38px;
+  color: var(--text-2);
+  background: rgb(255 255 255 / 0.12);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.voice-bar button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.voice-bar button:active {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.terminal-keys-toggle {
+  width: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.terminal-keys-toggle[aria-pressed='true'] {
+  color: var(--text) !important;
+}
+
+.composer-field {
+  min-width: 0;
+  height: 38px;
+  flex: 1 1 auto;
+  padding: 0 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.terminal-composer {
+  min-width: 0;
+  height: 38px;
+  flex: 1 1 auto;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-size: 16px;
+}
+
+.terminal-composer::placeholder {
+  color: var(--quiet);
+}
+
+.voice-record {
+  width: 34px;
+  height: 34px !important;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent !important;
+}
+
+.voice-record.available:not(:disabled) {
+  color: var(--text) !important;
+}
+
+.voice-record:disabled {
+  opacity: 0.5;
+}
+
+/* White with a charcoal glyph, as in Superset: the one bright control on the screen. */
+.voice-bar .terminal-send,
+.voice-bar .terminal-send:hover:not(:disabled) {
+  width: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #1f2125;
+  background: #fff;
+}
+
+.voice-bar .terminal-send:active {
+  background: #d9dce1;
+}
+
+/* Empty, Send presses Return: a quieter key with the Return glyph. */
+.voice-bar .terminal-send.empty,
+.voice-bar .terminal-send.empty:hover:not(:disabled) {
+  color: var(--text);
+  background: rgb(255 255 255 / 0.16);
+}
+
+.voice-bar .terminal-send.empty:active {
+  background: rgb(255 255 255 / 0.24);
+}
+
+.terminal-send .return-glyph,
+.terminal-send.empty .send-glyph {
+  display: none;
+}
+
+.terminal-send.empty .return-glyph {
+  display: block;
+}
+
+.terminal-send svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.4;
+}
+
+.voice-live {
+  gap: 8px;
+}
+
+.voice-abort {
+  width: 38px;
+  margin-right: auto;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted) !important;
+}
+
+.voice-abort svg {
+  width: 18px;
+  height: 18px;
+}
+
+.voice-use,
+.voice-send {
+  padding: 0 18px;
+  color: #fff !important;
+}
+
+.voice-send {
+  background: var(--brand) !important;
+}
+
+/* Takes the tabs' row while recording: how long, and how loud. */
+.voice-listening {
+  height: 30px;
+  margin-bottom: 8px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.voice-time {
+  flex: none;
+  color: var(--error);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-time::before {
+  content: '● ';
+}
+
+.voice-meter {
+  height: 20px;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.voice-meter i {
+  width: 3px;
+  height: 3px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--error);
+}
+
+.voice-status {
+  position: absolute;
+  top: -40px;
+  right: 10px;
+  left: 10px;
+  padding: 7px 10px;
+  color: var(--text-2);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ── Wide browser ──
+   One header row: the workspace, its tabs, its actions. The sidebar is the way back, and the
+   composer stays narrow enough to read. */
+@media (min-width: 761px) {
+  .terminal-toolbar {
+    padding: 0 6px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .session-header {
+    display: contents;
+  }
+
+  .terminal-home {
+    display: none;
+  }
+
+  .terminal-context {
+    flex: 0 1 auto;
+    max-width: 320px;
+    padding: 8px 0;
+  }
+
+  .terminal-tabs {
+    flex: 1 1 auto;
+    align-self: stretch;
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .session-actions {
+    order: 1;
+    flex: none;
+  }
+
+  .voice-bar {
+    width: min(100%, 792px);
+    margin: 0 auto;
+    padding: 8px 16px 14px;
+  }
+
+  /* A browser has a keyboard of its own. */
+  .terminal-keys-toggle {
+    display: none !important;
+  }
 }
 
 /* ── Sheets and dialogs ──────────────────────────────────────────────── */
@@ -3416,8 +3693,25 @@ svg.agent-icon.generic {
     border-bottom: 1px solid rgb(255 255 255 / 0.06);
   }
 
+  /* The tab dots carry the status: the header is only the name. */
+  .terminal-workspace-status:not(.no-terminals) {
+    display: none !important;
+  }
+
+  /* Unless the tabs are away too: then the header says what needs you. */
+  .terminal-panel:is(.bar-keys, .selecting, .bar-recording) .terminal-workspace-status.attention {
+    display: flex !important;
+  }
+
   .terminal-stage {
     order: 1;
+  }
+
+  /* Keys, Copy or the recording take the tabs' row, so the bottom stays two rows deep. */
+  .terminal-panel.bar-keys .terminal-tabs,
+  .terminal-panel.selecting .terminal-tabs,
+  .terminal-panel.bar-recording .terminal-tabs {
+    display: none;
   }
 
   .terminal-tabs {
@@ -3634,175 +3928,17 @@ svg.agent-icon.generic {
     background: var(--brand);
   }
 
-  .key-divider {
-    width: 1px;
-    height: 15px;
-    margin: 0 4px;
-    flex: none;
-    background: rgb(255 255 255 / 0.16);
+  .key-group {
+    display: contents;
   }
 
-  /* The composer is one pill holding its own round controls. */
-  .voice-bar {
-    position: relative;
-    order: 4;
-    flex: none;
-    display: block;
-    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
-    background: var(--terminal-bg);
+  .mobile-keys:not(.show-more) .key-more,
+  .mobile-keys.show-more .key-main {
+    display: none;
   }
 
-  .voice-row {
-    height: 52px;
-    padding: 0 7px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    background: rgb(255 255 255 / 0.08);
-    border: 1px solid transparent;
-    border-radius: 26px;
-  }
-
-  .voice-row:focus-within {
-    border-color: rgb(255 255 255 / 0.1);
-  }
-
-  .voice-bar button {
-    flex: 0 0 auto;
-    height: 38px;
-    color: var(--text-2);
+  .mobile-keys .mobile-keys-more[aria-expanded='true'] {
     background: rgb(255 255 255 / 0.12);
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 650;
-  }
-
-  .voice-bar button:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.12);
-  }
-
-  .voice-bar button:active {
-    background: rgb(255 255 255 / 0.2);
-  }
-
-  .terminal-keys-toggle {
-    width: 38px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-  }
-
-  .terminal-keys-toggle[aria-pressed='true'] {
-    color: var(--text) !important;
-  }
-
-  .composer-field {
-    min-width: 0;
-    height: 38px;
-    flex: 1 1 auto;
-    padding: 0 0 0 4px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .terminal-composer {
-    min-width: 0;
-    height: 38px;
-    flex: 1 1 auto;
-    padding: 0;
-    color: var(--text);
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    font-size: 16px;
-  }
-
-  .terminal-composer::placeholder {
-    color: var(--quiet);
-  }
-
-  .voice-record {
-    width: 34px;
-    height: 34px !important;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    background: transparent !important;
-  }
-
-  .voice-record.available:not(:disabled) {
-    color: var(--text) !important;
-  }
-
-  .voice-record:disabled {
-    opacity: 0.5;
-  }
-
-  /* White with a charcoal glyph, as in Superset: the one bright control on the screen. */
-  .voice-bar .terminal-send,
-  .voice-bar .terminal-send:hover:not(:disabled) {
-    width: 38px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    color: #1f2125;
-    background: #fff;
-  }
-
-  .voice-bar .terminal-send:active {
-    background: #d9dce1;
-  }
-
-  .terminal-send svg {
-    width: 18px;
-    height: 18px;
-    stroke-width: 2.4;
-  }
-
-  .voice-live {
-    justify-content: center;
-    gap: 10px;
-  }
-
-  .voice-abort {
-    width: 38px;
-    color: var(--muted) !important;
-    font-size: 18px;
-  }
-
-  .voice-use,
-  .voice-send {
-    padding: 0 16px;
-    color: #fff !important;
-  }
-
-  .voice-send {
-    background: var(--brand) !important;
-  }
-
-  .voice-meter {
-    flex: 1 1 auto;
-    color: var(--error);
-    font-family: var(--mono);
-    font-size: 16px;
-    letter-spacing: 2px;
-    text-align: center;
-  }
-
-  .voice-status {
-    position: absolute;
-    top: -40px;
-    right: 10px;
-    left: 10px;
-    padding: 7px 10px;
-    color: var(--text-2);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    font-size: 12px;
-    text-align: center;
-    pointer-events: none;
   }
 
   /* Bottom sheets sit on the visible viewport, so the keyboard never covers a prompt. */

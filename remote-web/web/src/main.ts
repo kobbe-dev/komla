@@ -357,7 +357,10 @@ interface RemoteUI {
   terminalScrollThumb: HTMLElement;
   mobileKeyboardBar: HTMLElement;
   mobileKeys: HTMLElement;
+  mobileKeysMore: HTMLButtonElement;
   voiceBar: HTMLElement;
+  voiceListening: HTMLElement;
+  voiceTime: HTMLElement;
   voiceIdle: HTMLElement;
   voiceLive: HTMLElement;
   terminalComposer: HTMLInputElement;
@@ -501,7 +504,10 @@ function remoteUi(): RemoteUI {
     terminalScrollThumb: byId('terminal-scroll-thumb'),
     mobileKeyboardBar: byId('mobile-keyboard-bar'),
     mobileKeys: byId('mobile-keys'),
+    mobileKeysMore: byId('mobile-keys-more') as HTMLButtonElement,
     voiceBar: byId('voice-bar'),
+    voiceListening: byId('voice-listening'),
+    voiceTime: byId('voice-time'),
     voiceIdle: byId('voice-idle'),
     voiceLive: byId('voice-live'),
     terminalComposer: byId('terminal-composer') as HTMLInputElement,
@@ -515,6 +521,19 @@ function remoteUi(): RemoteUI {
     voiceStatus: byId('voice-status'),
   };
 }
+
+const VOICE_METER_BARS = 24;
+
+/** Elapsed recording time as m:ss. */
+function formatVoiceTime(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** How long after a send an empty Send stays a no-op rather than pressing Return. */
+const COMPOSER_RETURN_GUARD_MS = 1000;
+/** A viewport this much shorter than the window means the soft keyboard is up. */
+const KEYBOARD_MIN_HEIGHT = 120;
 
 function byId(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -896,7 +915,14 @@ class RemoteAppClient {
   private pendingWorkspaceVoiceAction: 'launch' | 'edit' | null = null;
   private workspaceVoiceEditsPrompt = false;
   private voiceTarget: 'terminal' | 'workspace' | null = null;
-  private terminalKeysOpen = true;
+  /** Keys without the keyboard; while typing they show anyway, in the tabs' place. */
+  private terminalKeysOpen = false;
+  private typingKeys = false;
+  private composerSentAt = 0;
+  private keyboardUp = false;
+  private tallestViewport = 0;
+  /** The Keys button hid the keys for this stretch of typing. */
+  private typingKeysHidden = false;
   private ctrlLatched = false;
   private altLatched = false;
   private mobileTouchScrollDriving = false;
@@ -1704,7 +1730,7 @@ class RemoteAppClient {
           this.finishTerminalSnapshot();
           return;
         }
-        if (!this.paintedFromCache) this.setTerminalLoading('Restoring terminal...');
+        if (!this.paintedFromCache) this.setTerminalLoading('Restoring…');
         return;
       case 'app:terminal:created':
         this.workspaces = sortWorkspaces([
@@ -1819,7 +1845,7 @@ class RemoteAppClient {
           this.pendingVoiceRequestId = null;
           this.pendingVoiceSubmit = false;
           this.pendingWorkspaceVoiceAction = null;
-          this.setVoiceStatus('Dictation failed', 2500);
+          this.setVoiceStatus('Couldn’t transcribe. Try again.', 2500);
           this.setWorkspaceVoiceStatus('Dictation failed');
           this.updateVoiceUi();
           this.updateWorkspaceVoiceUi();
@@ -2038,7 +2064,7 @@ class RemoteAppClient {
     this.attachedTerminalId = null;
     this.lastSentTerminalSize = null;
     this.pendingAttachWorkspaceId = null;
-    this.prepareTerminalTransition('Starting workspace...');
+    this.prepareTerminalTransition('Starting…');
     this.renderWorkspaces();
     this.renderTerminalToolbar();
     const requestId = this.requestId();
@@ -2061,7 +2087,7 @@ class RemoteAppClient {
     this.attachedTerminalId = null;
     this.lastSentTerminalSize = null;
     this.pendingAttachWorkspaceId = null;
-    this.prepareTerminalTransition('Restarting workspace...');
+    this.prepareTerminalTransition('Restarting…');
     this.showTerminal();
     this.renderWorkspaces();
     this.renderTerminalToolbar();
@@ -2398,7 +2424,7 @@ class RemoteAppClient {
     if (this.heldInput?.terminalId !== terminalId) this.heldInput = null;
     if (this.attachedTerminalId !== terminalId) this.rememberTerminalScreen();
     const resume = this.prepareTerminalTransition(
-      'Attaching terminal...',
+      'Attaching…',
       this.terminalScreens.read(terminalId)
     );
     this.renderWorkspaces();
@@ -3393,6 +3419,12 @@ class RemoteAppClient {
     this.els.terminalEnvironment.textContent = environment?.name ?? '';
     this.els.terminalEnvironment.className = `terminal-environment ${environment?.kind ?? ''}`;
     this.els.terminalWorkspaceStatus.innerHTML = this.renderSessionStatus(workspace, terminals);
+    this.els.terminalWorkspaceStatus.classList.toggle('no-terminals', terminals.length === 0);
+    this.els.terminalWorkspaceStatus.classList.toggle('attention', Boolean(workspace.attention));
+    const selectedIndex = selectedTerminal ? terminals.indexOf(selectedTerminal) : -1;
+    this.els.terminalComposer.placeholder = selectedTerminal
+      ? `Message ${this.terminalLabel(selectedTerminal, selectedIndex)}`
+      : 'Message';
     const switching = Boolean(this.pendingAttachWorkspaceId);
     const tabs = terminals.flatMap((terminal, index) => {
       const tab = document.createElement('button');
@@ -3402,6 +3434,12 @@ class RemoteAppClient {
       tab.dataset.terminalId = terminal.id;
       tab.setAttribute('aria-selected', String(terminal.id === selectedTerminalId));
       tab.disabled = switching && terminal.id !== selectedTerminalId;
+      // A terminal still starting is dimmed rather than labelled.
+      tab.classList.toggle('starting', terminal.status === 'starting');
+      if (terminal.status === 'starting') {
+        tab.title = 'Starting';
+        tab.setAttribute('aria-label', `${this.terminalLabel(terminal, index)}, starting`);
+      }
       const marker = terminal.attention
         ? attentionClassName(terminal.attention.kind)
         : terminal.agentActive
@@ -3436,28 +3474,20 @@ class RemoteAppClient {
     workspace: RemoteWorkspaceSummary,
     terminals: RemoteTerminalSummary[]
   ): string {
-    const count =
-      terminals.length === 0
-        ? workspace.provisioning
-          ? 'Preparing'
-          : 'No running terminals'
-        : terminals.length === 1
-          ? '1 terminal'
-          : `${terminals.length} terminals`;
+    // The tabs show how many terminals there are; this says only what needs saying.
     if (workspace.attention) {
       return `<i class="${attentionClassName(workspace.attention.kind)}" aria-hidden="true"></i>${escapeHtml(
-        `${attentionLabel(workspace.attention)} · ${count}`
+        attentionLabel(workspace.attention)
       )}`;
     }
-    if (workspace.agentActive) {
-      return `<i class="working" aria-hidden="true"></i>${escapeHtml(`Working · ${count}`)}`;
-    }
-    return `<i aria-hidden="true"></i>${escapeHtml(count)}`;
+    if (workspace.agentActive) return '<i class="working" aria-hidden="true"></i>Working';
+    if (terminals.length > 0) return '';
+    return `<i aria-hidden="true"></i>${workspace.provisioning ? 'Preparing…' : 'No terminals'}`;
   }
 
   private terminalLabel(terminal: RemoteTerminalSummary, index: number): string {
-    const status = terminal.status === 'running' ? '' : ` (${terminal.status})`;
-    return `${terminal.name || `Terminal ${index + 1}`}${status}`;
+    const name = terminal.name || `Terminal ${index + 1}`;
+    return terminal.status === 'stopped' ? `${name} (stopped)` : name;
   }
 
   private waitForWorkspace(workspaceId: string): void {
@@ -3466,7 +3496,7 @@ class RemoteAppClient {
     this.selectedWorkspaceId = workspaceId;
     this.attachedTerminalId = null;
     this.pendingAttachWorkspaceId = null;
-    const status = workspace.provisioning ? 'Preparing workspace...' : 'Waiting for terminal...';
+    const status = workspace.provisioning ? 'Preparing workspace…' : 'Starting terminal…';
     this.prepareTerminalTransition(status);
     this.renderWorkspaces();
     this.renderTerminalToolbar();
@@ -3848,9 +3878,24 @@ class RemoteAppClient {
     this.els.terminalComposer.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
-      this.submitTerminalComposer();
+      this.submitTerminalComposer(false);
     });
-    this.els.terminalSend.addEventListener('click', () => this.submitTerminalComposer());
+    this.els.terminalComposer.addEventListener('input', () => this.updateTerminalSend());
+    // Sending keeps the keyboard up, so the keys row doesn't drop out and come back.
+    this.els.terminalSend.addEventListener('pointerdown', (event) => {
+      if (this.fieldFocused()) event.preventDefault();
+    });
+    this.els.terminalSend.addEventListener('click', () => this.submitTerminalComposer(true));
+    // Typing in the terminal or the composer brings the keys up in the tabs' place.
+    this.els.terminalPanel.addEventListener('focusin', () => this.updateTypingKeys());
+    this.els.terminalPanel.addEventListener('focusout', () =>
+      window.setTimeout(() => this.updateTypingKeys(), 0)
+    );
+    this.els.terminalDesktopSize.addEventListener('click', () => this.claimTerminalSize());
+    // Like Send, it leaves the keyboard up.
+    this.els.terminalKeysToggle.addEventListener('pointerdown', (event) => {
+      if (this.fieldFocused()) event.preventDefault();
+    });
     this.els.terminalKeysToggle.addEventListener('click', () => this.toggleTerminalKeys());
     this.els.voiceRecord.addEventListener('click', () => void this.startVoiceRecording());
     this.els.voiceAbort.addEventListener('click', () => this.cancelVoiceRecording());
@@ -3858,12 +3903,33 @@ class RemoteAppClient {
     this.els.voiceSend.addEventListener('click', () => this.stopAndTranscribeVoice(true));
   }
 
-  private submitTerminalComposer(): void {
+  /**
+   * Sends what is written. With nothing written, the Send button presses Return, but not
+   * straight after a send or while dictation is on its way, so a double tap can't answer a
+   * prompt nobody read.
+   */
+  private submitTerminalComposer(fromButton: boolean): void {
     const input = this.els.terminalComposer.value;
-    if (!input) return;
+    if (!input) {
+      const settled =
+        this.pendingVoiceRequestId === null &&
+        Date.now() - this.composerSentAt > COMPOSER_RETURN_GUARD_MS;
+      if (fromButton && settled) {
+        this.sendTerminalInput(TERMINAL_ENTER);
+      }
+      return;
+    }
     this.submitTerminalText(input);
+    this.composerSentAt = Date.now();
     this.els.terminalComposer.value = '';
+    this.updateTerminalSend();
     this.els.terminalComposer.focus();
+  }
+
+  private updateTerminalSend(): void {
+    const empty = this.els.terminalComposer.value.length === 0;
+    this.els.terminalSend.classList.toggle('empty', empty);
+    this.els.terminalSend.setAttribute('aria-label', empty ? 'Return' : 'Send');
   }
 
   private submitTerminalText(input: string): void {
@@ -3877,8 +3943,11 @@ class RemoteAppClient {
     }, 50);
   }
 
+  /** Hides the keys if they're showing, for the keyboard too, or shows them. */
   private toggleTerminalKeys(): void {
-    this.terminalKeysOpen = !this.terminalKeysOpen;
+    const shown = this.els.terminalPanel.classList.contains('bar-keys');
+    this.terminalKeysOpen = !shown;
+    this.typingKeysHidden = shown && this.isTyping();
     this.updateVoiceUi();
     this.fitAfterLayout();
   }
@@ -3890,14 +3959,11 @@ class RemoteAppClient {
   private async startVoiceRecording(): Promise<void> {
     if (this.voiceStarting || this.isRecordingVoice) return;
     if (!this.voiceAvailable) {
-      this.setVoiceStatus(
-        'Voice unavailable. Install a model in Komla under Settings → General → Voice Input.',
-        4000
-      );
+      this.setVoiceStatus('Voice needs a model: Komla › Settings › Voice', 4000);
       return;
     }
     if (!this.attachedTerminalId) {
-      this.setVoiceStatus('Open a terminal first', 2500);
+      this.setVoiceStatus('No terminal yet', 2500);
       return;
     }
     this.voiceTarget = 'terminal';
@@ -3908,8 +3974,7 @@ class RemoteAppClient {
       this.voiceCapture = await startAudioCapture();
     } catch (err) {
       console.warn('Mic capture failed', err);
-      const detail = err instanceof Error && err.name ? err.name : 'unavailable';
-      this.setVoiceStatus(`Mic ${detail}`, 4000);
+      this.setVoiceStatus(micErrorText(err), 4000);
       this.voiceStarting = false;
       this.voiceTarget = null;
       this.updateVoiceUi();
@@ -3918,10 +3983,20 @@ class RemoteAppClient {
     }
     this.voiceStarting = false;
     this.setVoiceStatus('', 0);
+    const startedAt = Date.now();
+    const levels: number[] = Array.from({ length: VOICE_METER_BARS }, () => 0);
+    const bars = levels.map(() => document.createElement('i'));
+    this.els.voiceMeter.replaceChildren(...bars);
+    this.els.voiceTime.textContent = '0:00';
     this.voiceLevelTimer = window.setInterval(() => {
+      // The newest level enters on the right and the older ones move left.
       const level = this.voiceCapture?.getLevel() ?? 0;
-      const text = `● ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.round(level * 14))]}`;
-      this.els.voiceMeter.textContent = text;
+      levels.shift();
+      levels.push(level);
+      for (const [index, bar] of bars.entries()) {
+        bar.style.height = `${Math.max(3, Math.min(20, (levels[index] ?? 0) * 40))}px`;
+      }
+      this.els.voiceTime.textContent = formatVoiceTime(Date.now() - startedAt);
       this.els.workspaceVoiceMeter.style.setProperty('--level', level.toFixed(2));
     }, 100);
     this.updateVoiceUi();
@@ -3960,14 +4035,13 @@ class RemoteAppClient {
     this.setWorkspaceVoiceStatus('Listening');
     this.voiceLevelTimer = window.setInterval(() => {
       const level = this.voiceCapture?.getLevel() ?? 0;
-      const text = `● ${'▁▂▃▄▅▆▇█'[Math.min(7, Math.round(level * 14))]}`;
-      this.els.voiceMeter.textContent = text;
       this.els.workspaceVoiceMeter.style.setProperty('--level', level.toFixed(2));
     }, 100);
     this.updateWorkspaceVoiceUi();
   }
 
   private stopAndTranscribeVoice(submit: boolean): void {
+    this.composerSentAt = Date.now();
     const capture = this.voiceCapture;
     this.clearVoiceLevelTimer();
     this.voiceCapture = null;
@@ -3978,7 +4052,7 @@ class RemoteAppClient {
     }
     const samples = capture.stop();
     if (!this.attachedTerminalId || samples.length === 0) {
-      this.setVoiceStatus('No audio', 2000);
+      this.setVoiceStatus('Didn’t catch that', 2000);
       this.updateVoiceUi();
       return;
     }
@@ -3998,7 +4072,7 @@ class RemoteAppClient {
         if (this.pendingVoiceRequestId === requestId) {
           this.pendingVoiceRequestId = null;
           this.pendingVoiceSubmit = false;
-          this.setVoiceStatus('Transcription timed out', 2500);
+          this.setVoiceStatus('Couldn’t transcribe. Try again.', 2500);
           this.updateVoiceUi();
         }
       }, 30_000);
@@ -4067,8 +4141,10 @@ class RemoteAppClient {
     if (transcript) {
       if (this.pendingVoiceSubmit) {
         this.submitTerminalText(transcript);
+        this.composerSentAt = Date.now();
       } else {
         this.els.terminalComposer.value = transcript;
+        this.updateTerminalSend();
         this.els.terminalComposer.focus();
       }
     }
@@ -4156,21 +4232,21 @@ class RemoteAppClient {
     const voiceReady = this.voiceAvailable && hasTerminal;
     const terminalRecording = this.isRecordingVoice && this.voiceTarget === 'terminal';
     const panel = this.els.terminalPanel.classList;
+    const keys = hasTerminal && !terminalRecording && (this.terminalKeysOpen || (this.isTyping() && !this.typingKeysHidden));
     panel.toggle('bar-controls', hasTerminal);
-    panel.toggle('bar-keys', hasTerminal && this.terminalKeysOpen && !terminalRecording);
+    panel.toggle('bar-keys', keys);
+    panel.toggle('bar-recording', hasTerminal && terminalRecording);
+    if (!keys) this.showMoreKeys(false);
     this.updateMobileKeysFade();
     this.els.voiceBar.hidden = !hasTerminal;
     if (!hasTerminal) return;
     this.els.voiceIdle.hidden = terminalRecording;
     this.els.voiceLive.hidden = !terminalRecording;
-    this.els.terminalKeysToggle.setAttribute('aria-pressed', String(this.terminalKeysOpen));
-    this.els.terminalKeysToggle.setAttribute(
-      'aria-label',
-      this.terminalKeysOpen ? 'Hide terminal keys' : 'Show terminal keys'
-    );
+    this.els.voiceListening.hidden = !terminalRecording;
+    this.els.terminalKeysToggle.setAttribute('aria-pressed', String(keys));
     const voiceLabel = this.voiceAvailable
       ? 'Start voice dictation'
-      : 'Voice dictation requires HTTPS and a downloaded voice model';
+      : 'Voice needs HTTPS and a model';
     this.els.voiceRecord.disabled =
       !hasTerminal || this.voiceStarting || this.pendingVoiceRequestId !== null;
     this.els.voiceRecord.classList.toggle('available', voiceReady);
@@ -4185,6 +4261,39 @@ class RemoteAppClient {
       this.els.createWorkspaceError.hidden = false;
     } else {
       this.showRemoteNotice(text);
+    }
+  }
+
+  /** The phone keyboard is up for the terminal or the composer. */
+  private isTyping(): boolean {
+    return this.keyboardUp && this.fieldFocused();
+  }
+
+  private fieldFocused(): boolean {
+    const active = document.activeElement;
+    return (
+      active !== null && (active === this.term.textarea || active === this.els.terminalComposer)
+    );
+  }
+
+  /** The keys and the tabs share a row: the keys come up with the keyboard, the tabs after. */
+  private updateTypingKeys(): void {
+    const typing = this.isTyping();
+    if (typing === this.typingKeys) return;
+    this.typingKeys = typing;
+    if (!typing) this.typingKeysHidden = false;
+    this.updateVoiceUi();
+    this.fitAfterLayout();
+  }
+
+  private showMoreKeys(more: boolean): void {
+    this.els.mobileKeys.classList.toggle('show-more', more);
+    this.els.mobileKeysMore.setAttribute('aria-expanded', String(more));
+    // ctrl and alt live behind ···, so a latch can't outlast them being on screen.
+    if (!more && (this.ctrlLatched || this.altLatched)) {
+      this.ctrlLatched = false;
+      this.altLatched = false;
+      this.updateModifierButtons();
     }
   }
 
@@ -4763,6 +4872,13 @@ class RemoteAppClient {
       });
       button.addEventListener('click', (event) => event.preventDefault());
     }
+    this.els.mobileKeysMore.addEventListener('pointerdown', (event) => {
+      // Like the keys, it leaves the keyboard up.
+      event.preventDefault();
+      this.showMoreKeys(!this.els.mobileKeys.classList.contains('show-more'));
+      this.updateMobileKeysFade();
+    });
+    this.els.mobileKeysMore.addEventListener('click', (event) => event.preventDefault());
     this.els.mobileKeys.addEventListener('scroll', () => this.updateMobileKeysFade(), {
       passive: true,
     });
@@ -4803,7 +4919,10 @@ class RemoteAppClient {
     this.updateVisualViewportSize();
     window.visualViewport?.addEventListener('resize', () => this.updateVisualViewportSize());
     window.visualViewport?.addEventListener('scroll', () => this.updateVisualViewportSize());
-    window.addEventListener('orientationchange', () => this.fitAfterLayout());
+    window.addEventListener('orientationchange', () => {
+      this.tallestViewport = 0;
+      this.fitAfterLayout();
+    });
   }
 
   private updateVisualViewportSize(): void {
@@ -4812,6 +4931,16 @@ class RemoteAppClient {
     const offsetTop = viewport?.offsetTop ?? 0;
     document.documentElement.style.setProperty('--remote-viewport-height', `${height}px`);
     document.documentElement.style.setProperty('--remote-viewport-top', `${offsetTop}px`);
+    // Focus alone isn't typing: Android's back gesture closes the keyboard and keeps focus, and
+    // a mouse and hardware keyboard bring none up. The keys follow the soft keyboard itself.
+    // Most keyboards shrink only the visual viewport; some (Firefox on Android) shrink the
+    // window too, so measure against the tallest it has been. A pinch zoom isn't a keyboard.
+    this.tallestViewport = Math.max(this.tallestViewport, window.innerHeight, height);
+    this.keyboardUp =
+      window.matchMedia('(pointer: coarse)').matches &&
+      (viewport?.scale ?? 1) < 1.05 &&
+      this.tallestViewport - height > KEYBOARD_MIN_HEIGHT;
+    this.updateTypingKeys();
     this.fitAfterLayout();
   }
 

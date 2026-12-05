@@ -262,11 +262,18 @@
             title="Jump to latest"
             hidden
           >
-            ↓
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
           </button>
-          <div id="terminal-desktop-size" class="terminal-desktop-size" hidden>
-            Sized for the desktop. Touch to fit.
-          </div>
+          <!-- The desktop's size, scaled down: any touch takes it back, and this says so. -->
+          <button
+            id="terminal-desktop-size"
+            type="button"
+            class="terminal-desktop-size"
+            aria-label="Fit to this screen"
+            hidden
+          >
+            Fit
+          </button>
           <div id="terminal">
             <div id="terminal-touch-scroll" class="terminal-touch-scroll" aria-hidden="true">
               <div id="terminal-touch-scroll-spacer" class="terminal-touch-scroll-spacer"></div>
@@ -285,35 +292,46 @@
             </div>
           </div>
         </div>
-        <!-- After Superset Mobile's quick keys: one panel, the keys scroll inside it, and
-             hairlines split them into groups. -->
+        <!-- After Superset Mobile's quick keys: one panel of keys that fit a phone's width, and
+             ··· swaps in the rest. They take the tabs' row while typing, so the bottom never
+             stacks more than two rows over the keyboard. -->
         <nav class="mobile-keyboard-bar" id="mobile-keyboard-bar" aria-label="Terminal shortcuts">
           <div class="mobile-keys" id="mobile-keys">
-            <button type="button" data-terminal-key="esc" aria-label="Escape">esc</button>
-            <button type="button" data-terminal-key="enter" aria-label="Return">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v7H6M10 8l-4 4 4 4" /></svg>
+            <span class="key-group key-main">
+              <button type="button" data-terminal-key="esc" aria-label="Escape">esc</button>
+              <button type="button" data-terminal-key="tab" aria-label="Tab">tab</button>
+              <button type="button" data-terminal-key="shift-tab" aria-label="Shift Tab">⇧tab</button>
+              <button type="button" data-terminal-key="up" aria-label="Up arrow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+              </button>
+              <button type="button" data-terminal-key="down" aria-label="Down arrow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+              </button>
+              <button type="button" data-terminal-key="left" aria-label="Left arrow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+              </button>
+              <button type="button" data-terminal-key="right" aria-label="Right arrow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+              <button type="button" data-terminal-key="ctrl-c" aria-label="Control C">^C</button>
+            </span>
+            <span class="key-group key-more">
+              <button type="button" data-terminal-key="enter" aria-label="Return">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v7H6M10 8l-4 4 4 4" /></svg>
+              </button>
+              <button type="button" data-terminal-key="ctrl-d" aria-label="Control D">^D</button>
+              <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">ctrl</button>
+              <button type="button" data-terminal-modifier="alt" aria-pressed="false">alt</button>
+            </span>
+            <button
+              type="button"
+              id="mobile-keys-more"
+              class="mobile-keys-more"
+              aria-label="More keys"
+              aria-expanded="false"
+            >
+              ···
             </button>
-            <button type="button" data-terminal-key="tab" aria-label="Tab">tab</button>
-            <button type="button" data-terminal-key="shift-tab" aria-label="Shift Tab">⇧tab</button>
-            <span class="key-divider" aria-hidden="true"></span>
-            <button type="button" data-terminal-key="up" aria-label="Up arrow">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-            </button>
-            <button type="button" data-terminal-key="down" aria-label="Down arrow">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-            </button>
-            <button type="button" data-terminal-key="left" aria-label="Left arrow">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-            </button>
-            <button type="button" data-terminal-key="right" aria-label="Right arrow">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-            </button>
-            <span class="key-divider" aria-hidden="true"></span>
-            <button type="button" data-terminal-key="ctrl-c" aria-label="Control C">^C</button>
-            <button type="button" data-terminal-key="ctrl-d" aria-label="Control D">^D</button>
-            <span class="key-divider" aria-hidden="true"></span>
-            <button type="button" data-terminal-modifier="ctrl" aria-pressed="false">ctrl</button>
-            <button type="button" data-terminal-modifier="alt" aria-pressed="false">alt</button>
           </div>
           <div class="terminal-selection-actions" id="terminal-selection-actions">
             <button type="button" id="terminal-copy" class="terminal-copy">Copy</button>
@@ -327,12 +345,13 @@
               id="terminal-keys-toggle"
               type="button"
               class="terminal-keys-toggle"
-              aria-label="Hide terminal keys"
-              aria-pressed="true"
+              aria-label="Keys"
+              aria-pressed="false"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="6" width="18" height="12" rx="2" />
-                <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+                <path
+                  d="M12 3v5M12 16v5M3 12h5M16 12h5M10 5l2-2 2 2M10 19l2 2 2-2M5 10l-2 2 2 2M19 10l2 2-2 2"
+                />
               </svg>
             </button>
             <div class="composer-field">
@@ -340,7 +359,7 @@
                 id="terminal-composer"
                 class="terminal-composer"
                 type="text"
-                placeholder="Write a command or prompt"
+                placeholder="Message"
                 enterkeyhint="send"
                 autocomplete="off"
                 autocapitalize="off"
@@ -360,9 +379,21 @@
                 </svg>
               </button>
             </div>
-            <button id="terminal-send" type="button" class="terminal-send" aria-label="Send">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            <!-- Empty, it presses Return, so a prompt can be answered without the keyboard. -->
+            <button
+              id="terminal-send"
+              type="button"
+              class="terminal-send empty"
+              aria-label="Return"
+            >
+              <svg class="send-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+              <svg class="return-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v7H6M10 8l-4 4 4 4" /></svg>
             </button>
+          </div>
+          <div class="voice-listening" id="voice-listening" hidden>
+            <span class="voice-time" id="voice-time">0:00</span>
+            <span class="voice-meter" id="voice-meter" aria-hidden="true"></span>
+            <span class="voice-listening-label">Listening</span>
           </div>
           <div class="voice-row voice-live" id="voice-live" hidden>
             <button
@@ -371,11 +402,10 @@
               class="voice-abort"
               aria-label="Discard recording"
             >
-              ✕
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>
             </button>
-            <span class="voice-meter" id="voice-meter" aria-hidden="true">●</span>
-            <button id="voice-use" type="button" class="voice-use">Transcribe</button>
-            <button id="voice-send" type="button" class="voice-send">Transcribe &amp; send</button>
+            <button id="voice-use" type="button" class="voice-use">Edit</button>
+            <button id="voice-send" type="button" class="voice-send">Send</button>
           </div>
         </div>
       </section>
