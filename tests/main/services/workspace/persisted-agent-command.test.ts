@@ -68,4 +68,13 @@ describe('a launch’s agent command', () => {
     expect(kept?.agentCommand).toEqual(['claude', 'fix it']);
     expect(dropped).not.toHaveProperty('agentCommand');
   });
+
+  it('keeps a quiet command quiet on an SSH workspace’s tab after a relaunch', () => {
+    const [quiet, other] = normalizePersistedSshTerminals([
+      { id: 't1', name: 'dev', createdAt: 1, quietCommand: true },
+      { id: 't2', name: 'Other', createdAt: 2, quietCommand: 'yes' as never },
+    ]);
+    expect(quiet?.quietCommand).toBe(true);
+    expect(other).not.toHaveProperty('quietCommand');
+  });
 });

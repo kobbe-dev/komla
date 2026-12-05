@@ -127,7 +127,7 @@ export interface TerminalWaitRequest {
   timeoutMs?: number;
 }
 
-/** Runs a command in a new terminal of the workspace the user can watch, showing it working until it ends. */
+/** Runs a command, such as tests or a dev server, in a new terminal of the workspace the user can watch. Its tab shows that it runs and how it ended, never as an agent working. */
 export interface TerminalRunRequest {
   type: 'terminal.run';
   /**
@@ -153,6 +153,8 @@ export interface TerminalRunRequest {
    * @maximum 3600000
    */
   timeoutMs?: number;
+  /** Shows the tab working until the command ends, then Done or Failed with a notification, as for an agent. Only for a command that ends, such as a long build. */
+  notify?: boolean;
 }
 
 /** Where the call comes from: its workspace, project, terminal and agent. */
@@ -199,7 +201,7 @@ export interface AgentLaunchRequest {
   /** @maxLength 65536 */
   prompt?: string;
   /**
-   * A new workspace's name.
+   * A new workspace's name, or a tab's name, which terminal operations also take.
    * @minLength 1
    * @maxLength 256
    */

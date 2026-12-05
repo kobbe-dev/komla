@@ -1064,6 +1064,39 @@ describe('agent replies', () => {
     expect(harness.terminal('term-2').attention).not.toHaveProperty('exitCode');
   });
 
+  it('keeps a quiet command’s run on its terminal, never as an agent working or a done', async () => {
+    const harness = createAttentionHarness([
+      workspaceWith([createTerminal({ id: 'term-1', quietCommand: true })]),
+    ]);
+
+    await harness.attention.hook(harness.toTerminal('term-1'), {
+      kind: 'prompt-submit',
+      source: 'command',
+      hookInput: { hook_event_name: 'UserPromptSubmit' },
+    });
+    // A dev server runs on without a spinner, as the computer is left to sleep.
+    expect(harness.terminal('term-1')).toMatchObject({ commandRun: { running: true } });
+    expect(harness.terminal('term-1').agentActive).toBeFalsy();
+    expect(harness.workspace('ws-1').agentActive).toBeFalsy();
+
+    await harness.attention.hook(harness.toTerminal('term-1'), {
+      kind: 'error',
+      source: 'command',
+      title: 'Failed',
+      body: 'npm test failed with exit code 1 after 3s',
+      hookInput: { hook_event_name: 'StopFailure', exit_code: 1 },
+    });
+    expect(harness.terminal('term-1')).toMatchObject({
+      commandRun: {
+        running: false,
+        exitCode: 1,
+        message: 'npm test failed with exit code 1 after 3s',
+      },
+    });
+    expect(harness.terminal('term-1').attention).toBeUndefined();
+    expect(harness.terminal('term-1').agentActive).toBeFalsy();
+  });
+
   it('leaves a copied done to the attached installation', async () => {
     const harness = createAttentionHarness([workspaceWith([createTerminal({ id: 'term-1' })])]);
 

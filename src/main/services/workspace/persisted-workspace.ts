@@ -91,6 +91,8 @@ export type PersistedWorkspace = {
     lastAcceptedHookDeliveryId?: string;
     lastJournalDeliveryId?: string;
     agentCommand?: string[];
+    /** A command `komla run` started quietly, whose end must stay quiet after a relaunch. */
+    quietCommand?: boolean;
   }>;
   terminalLayout?: Workspace['terminalLayout'];
   windowId: string | null;
@@ -214,6 +216,7 @@ export function normalizePersistedSshTerminals(value: PersistedWorkspace['termin
       lastJournalDeliveryId:
         typeof item.lastJournalDeliveryId === 'string' ? item.lastJournalDeliveryId : undefined,
       ...(isCommandWords(item.agentCommand) ? { agentCommand: item.agentCommand } : {}),
+      ...(item.quietCommand === true ? { quietCommand: true } : {}),
     });
   }
   return terminals;
@@ -599,6 +602,7 @@ export function serializeWorkspace(
             lastAcceptedHookDeliveryId: terminal.lastAcceptedHookDeliveryId,
             lastJournalDeliveryId: terminal.lastJournalDeliveryId,
             agentCommand: terminal.agentCommand,
+            ...(terminal.quietCommand ? { quietCommand: true } : {}),
             activeAgentSources,
             agentActiveSince: activeAgentSources ? terminal.agentActiveSince : undefined,
           };

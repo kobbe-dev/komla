@@ -227,6 +227,31 @@ describe('agent.launch from a command', () => {
     expect(unmatched).not.toHaveProperty('agent');
   });
 
+  it('names a tab as asked, from a command or a preset', async () => {
+    const dependencies = createDependencies();
+    const service = new KomlaOperationService(dependencies);
+
+    await launch(
+      service,
+      { workspaceId: 'w-local' },
+      { destination: 'tab', name: 'fixer', command: ['claude', 'fix it'] }
+    );
+    await launch(service, { workspaceId: 'w-local' }, { destination: 'tab', name: 'reviewer' });
+
+    expect(dependencies.addAgentCommandTab).toHaveBeenCalledWith(
+      'w-local',
+      ['claude', 'fix it'],
+      'fixer'
+    );
+    expect(dependencies.addAgentTab).toHaveBeenCalledWith(
+      'w-local',
+      undefined,
+      undefined,
+      'codex',
+      expect.objectContaining({ name: 'reviewer' })
+    );
+  });
+
   it('refuses the options that pick or prompt a preset beside a command', async () => {
     const service = new KomlaOperationService(createDependencies());
     for (const extra of [

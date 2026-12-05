@@ -230,10 +230,16 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
       timeoutMs: terminalWaitTimeoutSchema
         .optional()
         .describe('How long to wait, in milliseconds.'),
+      notify: z
+        .boolean()
+        .optional()
+        .describe(
+          'Shows the tab working until the command ends, then Done or Failed with a notification, as for an agent. Only for a command that ends, such as a long build.'
+        ),
     })
     .strict()
     .describe(
-      'Runs a command in a new terminal of the workspace the user can watch, showing it working until it ends.'
+      'Runs a command, such as tests or a dev server, in a new terminal of the workspace the user can watch. Its tab shows that it runs and how it ended, never as an agent working.'
     ),
   z
     .object({ type: z.literal('context.get') })
@@ -284,7 +290,12 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
         .optional()
         .describe("The agent's effort level, by an id or name `agent.presets` lists."),
       prompt: z.string().max(MAX_PROMPT_LEN).optional(),
-      name: z.string().min(1).max(MAX_NAME_LEN).optional().describe("A new workspace's name."),
+      name: z
+        .string()
+        .min(1)
+        .max(MAX_NAME_LEN)
+        .optional()
+        .describe("A new workspace's name, or a tab's name, which terminal operations also take."),
       description: z
         .string()
         .max(MAX_DESCRIPTION_LEN)

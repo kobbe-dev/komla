@@ -236,6 +236,7 @@ const COMMANDS: &[Command] = &[
         description: &[
             "Starts an agent in a new isolated workspace, or in a new tab of this one with --here, with the prompt as its first message.",
             "After --, it starts the agent from that command instead of a preset, its words as typed, with the agent's own options and prompt in it. Komla treats it as an agent: its turns show in the tab, and `komla wait` and `send --wait` follow them. It takes no prompt, --preset, --mode, --effort or --draft. A restart resumes it as the preset that starts the same program, or runs the command again.",
+            "For tests, builds and dev servers, which are no agents, use `komla run`.",
         ],
         options: &[
             ("--here", "Open a tab in the current workspace instead."),
@@ -245,7 +246,7 @@ const COMMANDS: &[Command] = &[
             ("--effort <id-or-name>", "One of that agent's effort levels, or without --preset those of the agent the launch starts, such as this workspace's; without it, the agent's default. A level marked isolated SSH host starts only on an SSH host the user marked isolated."),
             ("--prompt-file <path|->", "Read the prompt from a file, or stdin with -."),
             ("--project <name-or-id>", "The project for the new workspace. Outside every workspace, such as in an SSH host's shell, it's required, and leaving it out lists the projects."),
-            ("--name <name>", "The new workspace's title."),
+            ("--name <name>", "The new workspace's title, or with --here the tab's name, which read, send and wait also take."),
             ("--description <text>", "The new workspace's description."),
             ("--branch <name>", "The new workspace's branch. A branch the project already has, locally or as origin/<name> from the last fetch, is checked out instead of starting a new one; any other name starts a new branch. The project's branch prefix goes before a name without it. A workspace on an SSH host only starts new branches: when the host already has the name, or another workspace there has it open, a number goes on its end, and `komla workspace list` shows the branch it got."),
             ("--from-current-branch", "Branch from this workspace's branch instead of the base branch."),
@@ -257,8 +258,8 @@ const COMMANDS: &[Command] = &[
             "komla launch --here --preset codex \"Review the diff\"",
             "komla launch --draft \"Fix the flaky login test\"",
             "komla launch --branch feature/login \"Continue the login work\"",
-            "komla launch --here -- claude --model opus \"Fix the flaky test\"",
-            "komla launch --project api --host build-box -- codex exec \"Upgrade the SDK\"",
+            "komla launch --here --name fixer -- claude --model opus \"Fix the flaky test\"",
+            "komla launch --project api --host build-box -- codex \"Upgrade the SDK\"",
         ],
     },
     Command {
@@ -350,10 +351,10 @@ const COMMANDS: &[Command] = &[
         group: Group::Agents,
         name: "run",
         index: "-- <command>",
-        usages: &["[--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--json] -- <command> [arguments]"],
+        usages: &["[--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--notify] [--json] -- <command> [arguments]"],
         summary: "Run a command in a new tab or pane the user can watch",
         description: &[
-            "Opens a terminal in the current workspace that runs the command, in a new tab, or with --split in a pane beside the one this runs in, and prints its id. Its tab shows working while the command runs, then Done or Failed with the exit code, as `komla notify --` does, and stays open with a shell. Use it for tests, builds and dev servers the user should see, rather than running them unseen in your own terminal.",
+            "Opens a terminal in the current workspace that runs the command, in a new tab, or with --split in a pane beside the one this runs in, and prints its id. Its tab shows that the command runs, and then its exit code if it failed, and stays open with a shell. It never shows as an agent working, so a dev server can run as long as it likes. Use it for tests, builds and dev servers the user should see, rather than running them unseen in your own terminal. To start an AI agent, use `komla launch`.",
             "The words after -- are the command and its arguments, run without a shell: for pipes, && or variables, run one, as in -- sh -c '<script>'.",
             "With --wait it then waits for the command to end, and exits with its exit code, or 124 on a timeout, with the command still running: wait again with `komla wait <id>`, which also exits with the command's code. read and send work on its terminal as on any other.",
         ],
@@ -362,10 +363,12 @@ const COMMANDS: &[Command] = &[
             ("--split <side>", "Open it in a pane to the right of, or below, this terminal's."),
             ("--wait", "Wait for the command to end, and exit as it did."),
             ("--timeout <seconds>", "With --wait, how long before checking in, up to 3600; 180 by default."),
+            ("--notify", "Show the tab working until the command ends, then notify Done or Failed, as `komla notify --` does. Only for a command that ends, such as a long build you hand the user."),
             JSON,
         ],
         examples: &[
             "komla run --name tests --split below --wait -- npm test",
+            "komla run --name build --notify -- make release",
             "komla run --name server -- npm run dev",
         ],
     },

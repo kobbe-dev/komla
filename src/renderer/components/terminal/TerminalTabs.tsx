@@ -66,6 +66,7 @@ import { useElementWidth } from '@/hooks/useElementWidth';
 import { useSidebarPanelChoice } from '@/hooks/useSidebarPanels';
 import { useWindowFocused } from '@/hooks/useWindowFocused';
 import { closeTerminalPane } from '@/lib/close-terminal-pane';
+import { commandRunMarker, commandRunMarkerLabel } from '@/lib/command-run-marker';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { findNode, getAllLeaves } from '@/lib/layout-utils';
 import { UNTITLED_NOTE, useNoteTitle } from '@/lib/notes';
@@ -2250,6 +2251,7 @@ export const TerminalTabs = memo(function TerminalTabs({
                       closingTerminalIds.has(terminal.id)
                     );
                     const attentionAppearance = getWorkspaceAttentionAppearance(terminalAttention);
+                    const runMarker = commandRunMarker(tabTerminals);
                     const tabName = getTabName(terminalId);
                     const tabLabel = getTerminalTabLabel(
                       tabName,
@@ -2355,6 +2357,21 @@ export const TerminalTabs = memo(function TerminalTabs({
                                   <Spinner
                                     size="xs"
                                     className="text-muted-foreground transition-opacity group-focus-within/tab:opacity-0 group-hover/tab:opacity-0"
+                                  />
+                                )}
+                                {/* A command `komla run` started: quiet, since it may never end. */}
+                                {runMarker && !showTerminalSpinner && !attentionAppearance && (
+                                  <span
+                                    role="img"
+                                    aria-label={commandRunMarkerLabel(runMarker)}
+                                    title={commandRunMarkerLabel(runMarker)}
+                                    data-command-run={runMarker.kind}
+                                    className={cn(
+                                      'size-2 rounded-full transition-opacity group-hover/tab:opacity-0 group-focus-within/tab:opacity-0',
+                                      runMarker.kind === 'running'
+                                        ? 'bg-muted-foreground/60'
+                                        : 'bg-destructive'
+                                    )}
                                   />
                                 )}
                                 <button

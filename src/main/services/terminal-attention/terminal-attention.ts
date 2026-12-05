@@ -405,6 +405,10 @@ export class TerminalAttention {
    * changes has been written.
    */
   async hook(target: HookTarget, hook: AgentHook): Promise<HookOutcome> {
+    return this.quietCommandHook(target, hook) ?? this.agentHook(target, hook);
+  }
+
+  private async agentHook(target: HookTarget, hook: AgentHook): Promise<HookOutcome> {
     // Not one of the agent's hooks, so not the newest copy its journal holds of them either.
     if (hook.kind === 'seen') {
       if (hook.copy && target.terminalId) this.seenElsewhere(target.terminalId, hook);
@@ -2335,6 +2339,46 @@ export class TerminalAttention {
       }
     }
     this.deps.windows.badge(count);
+  }
+
+  /**
+   * Takes what `komla notify --` reports about a command `komla run` started quietly as the
+   * Terminal's command run, never as an agent working, a done or a notification: it may be a
+   * server that never ends. Undefined for any other hook.
+   */
+  private quietCommandHook(target: HookTarget, hook: AgentHook): HookOutcome | undefined {
+    if (
+      hook.kind === 'seen' ||
+      hook.source !== COMMAND_ATTENTION_SOURCE ||
+      !target.workspace ||
+      !target.terminalId
+    ) {
+      return undefined;
+    }
+    const terminal = target.workspace.terminals.find(({ id }) => id === target.terminalId);
+    if (!terminal?.quietCommand) return undefined;
+    const now = Date.now();
+    if (hook.kind === 'prompt-submit') {
+      terminal.commandRun = { running: true, startedAt: now };
+    } else if (
+      hook.kind === 'turn-complete' ||
+      hook.kind === 'error' ||
+      hook.kind === 'interrupted'
+    ) {
+      const exitCode = hook.hookInput?.exit_code;
+      const message = hook.body || hook.message;
+      terminal.commandRun = {
+        running: false,
+        startedAt: terminal.commandRun?.startedAt ?? now,
+        endedAt: now,
+        ...(Number.isSafeInteger(exitCode) ? { exitCode: exitCode as number } : {}),
+        ...(message ? { message } : {}),
+      };
+    } else {
+      return 'ignored';
+    }
+    this.deps.store.broadcast(target.workspace);
+    return 'taken';
   }
 
   // ── Spinner ──────────────────────────────────────────────────────────────

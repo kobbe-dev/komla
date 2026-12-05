@@ -188,9 +188,9 @@ to the Filtered shelf while nothing there needs the user. The list belongs to th
 takes no `--workspace` and works the same through an SSH host's tunnel.
 
 `komla launch [prompt]` starts agents: it creates a workspace and launches exactly one agent there.
-`--here` opens a tab in the calling workspace instead, and refuses the options that only a new
-workspace takes (`--project`, `--name`, `--description`, `--branch`, `--from-current-branch`,
-`--host`). `komla agent launch`, its older form that opens a tab unless `--new-workspace` is given,
+`--here` opens a tab in the calling workspace instead, where `--name` names the tab, and refuses
+the options that only a new workspace takes (`--project`, `--description`, `--branch`,
+`--from-current-branch`, `--host`). `komla agent launch`, its older form that opens a tab unless `--new-workspace` is given,
 still works for scripts that use it, but help and the guides no longer name it. Use
 `--prompt-file` for longer instructions or stdin, and `--preset` with an optional `--mode` and
 `--effort` after discovering canonical IDs through `komla agent presets --json`. `--effort`
@@ -259,7 +259,7 @@ the branch in its branch picker.
 
 `komla launch [options] -- <command> [arguments]` starts the agent from that command instead of a
 preset, as `komla launch --here -- claude --model opus "fix the flaky test"` or `komla launch
---project api -- codex exec "…"`. The words after `--` go to the terminal's shell quoted, as
+--project api -- codex "…"`. The words after `--` go to the terminal's shell quoted, as
 typed: Komla fills in no `{{branchName}}` or other variable in them. Everything else a launch does
 still applies: a new workspace or tab, its branch and setup, and the tab is an agent, whose turns
 show from its hooks, so `komla wait` and `send --wait` follow it. The command names its own agent
@@ -335,14 +335,20 @@ komla send --wait b2 "Recheck the error path"
 komla wait server --output "ready in" && komla preview http://localhost:5173
 ```
 
-`komla run [--name <name>] [--split right|below] [--wait] -- <command> [arguments]` opens a terminal
-in the calling workspace that runs a command where the user can watch it, such as tests or a dev
-server (`terminal.run`, behind the `terminal.run` capability). The words after `--` are a program
-and its arguments: Komla quotes each for the terminal's shell (POSIX, or PowerShell on Windows
-outside WSL) and starts `komla notify -- <command>` there as a Terminal Command, so the tab shows
-working, then Done or Failed with the exit code, and the shell stays open after it. `notify --`
-puts the code in its done's or error's hook input (`exit_code`), which the terminal's Attention
-keeps as `exitCode` for a `command` source only, and a wait's result returns. The tab is named
+`komla run [--name <name>] [--split right|below] [--wait] [--notify] -- <command> [arguments]` opens
+a terminal in the calling workspace that runs a command where the user can watch it, such as tests
+or a dev server (`terminal.run`, behind the `terminal.run` capability). It is for programs, not
+agents: `komla launch` starts those. The words after `--` are a program and its arguments: Komla
+quotes each for the terminal's shell (POSIX, or PowerShell on Windows outside WSL) and starts
+`komla notify -- <command>` there as a Terminal Command, and the shell stays open after it. Many
+such commands never end, such as a dev server or a watcher, so the tab never shows as an agent
+working, raises no done or notification, and doesn't keep the computer awake: Komla takes what
+`notify --` reports as the terminal's `commandRun` (running, then its `exitCode`), which only its
+tab shows, as a dot while it runs and the exit code once it failed. `--notify` shows it as
+`komla notify --` alone does instead, working and then Done or Failed with a notification, for a
+command that ends and that the user should hear about, such as a long build. Either way,
+`notify --` puts the code in its done's or error's hook input (`exit_code`), and a wait's result
+returns it. The tab is named
 `--name`, or after the command, cut to 40 characters. With `--split`, the windows split the pane
 showing the calling terminal, keeping that pane focused, and open a tab when no window shows it;
 without it, they open and select a tab as for `launch --here`. With `--wait` it then waits as

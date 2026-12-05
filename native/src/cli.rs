@@ -1397,7 +1397,6 @@ fn run_command_with_hook_input(
                     matches!(
                         arg,
                         "--project"
-                            | "--name"
                             | "--description"
                             | "--branch"
                             | "--from-current-branch"
@@ -1406,7 +1405,7 @@ fn run_command_with_hook_input(
                 })
             {
                 usage!(
-                    "--project, --name, --description, --branch, --from-current-branch, and --draft \
+                    "--project, --description, --branch, --from-current-branch, and --draft \
 cannot be used with --here"
                 );
             }
@@ -2374,14 +2373,13 @@ fn agent_command(
             }
             if destination == "tab"
                 && (project.is_some()
-                    || name.is_some()
                     || description.is_some()
                     || branch.is_some()
                     || from_current_branch
                     || draft)
             {
                 usage!(
-                    "--project, --name, --description, --branch, --from-current-branch, and --draft \
+                    "--project, --description, --branch, --from-current-branch, and --draft \
 require --new-workspace"
                 );
             }
@@ -2496,7 +2494,7 @@ const SEND_USAGE: &str =
     "usage: komla send <terminal> <text> [--file <path|->] [--force] [--wait] [--timeout <seconds>] [--json]";
 const WAIT_USAGE: &str =
     "usage: komla wait <terminal> [--output <text>] [--timeout <seconds>] [--json]";
-const RUN_USAGE: &str = "usage: komla run [--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--json] -- <command> [arguments]";
+const RUN_USAGE: &str = "usage: komla run [--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--notify] [--json] -- <command> [arguments]";
 /// The longest `komla wait` waits before checking in, as Komla allows.
 const MAX_WAIT_SECONDS: u64 = 3600;
 
@@ -2693,6 +2691,7 @@ fn terminal_run_command(
     let mut options = args[..separator].to_vec();
     let json_output = take_flag(&mut options, "--json")?;
     let wait = take_flag(&mut options, "--wait")?;
+    let notify = take_flag(&mut options, "--notify")?;
     let timeout = timeout_ms(&mut options)?;
     if timeout.is_some() && !wait {
         usage!("--timeout works with --wait");
@@ -2709,6 +2708,9 @@ fn terminal_run_command(
     insert_json_optional(&mut operation, "split", split);
     if wait {
         operation["wait"] = true.into();
+    }
+    if notify {
+        operation["notify"] = true.into();
     }
     if let Some(timeout) = timeout {
         operation["timeoutMs"] = timeout.into();
@@ -5647,6 +5649,8 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
                 vec![
                     "launch",
                     "--here",
+                    "--name",
+                    "fixer",
                     "--",
                     "claude",
                     "--model",
@@ -5654,7 +5658,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
                     "fix {{branchName}}",
                 ],
                 json!({
-                    "type": "agent.launch", "destination": "tab",
+                    "type": "agent.launch", "destination": "tab", "name": "fixer",
                     "command": ["claude", "--model", "opus", "fix {{branchName}}"],
                 }),
             ),
@@ -5889,7 +5893,6 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     fn short_launch_rejects_conflicting_destinations_and_workspace_options() {
         for args in [
             vec!["launch", "--here", "--new-workspace"],
-            vec!["launch", "--here", "--name", "Task"],
             vec!["launch", "--here", "--branch", "task"],
             vec!["launch", "--here", "--from-current-branch"],
             vec!["agent", "launch", "--from-current-branch"],
@@ -6310,6 +6313,10 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             (
                 vec!["run", "--", "npm", "test"],
                 json!({"type": "terminal.run", "command": ["npm", "test"]}),
+            ),
+            (
+                vec!["run", "--notify", "--", "make", "release"],
+                json!({"type": "terminal.run", "command": ["make", "release"], "notify": true}),
             ),
             (
                 vec![
@@ -7852,7 +7859,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         let error = run_with(&mut api, &["agent", "launch", "--branch", "other"], "").unwrap_err();
 
         assert!(error.to_string().contains(
-            "--project, --name, --description, --branch, --from-current-branch, and --draft require --new-workspace"
+            "--project, --description, --branch, --from-current-branch, and --draft require --new-workspace"
         ));
         assert!(api.requests.is_empty());
     }

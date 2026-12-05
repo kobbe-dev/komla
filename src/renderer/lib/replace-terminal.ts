@@ -144,7 +144,7 @@ function findTerminal(terminalId: string) {
 // Callers await prompts and IPC first, so this reads the live stores rather than a render's value.
 function interruptionOf(terminalId: string): string | null {
   const terminal = findTerminal(terminalId)?.terminal;
-  if (terminal?.commandActive) {
+  if (terminal?.commandActive || terminal?.commandRun?.running) {
     return 'The command in this pane is still running. Replacing it stops the command';
   }
   if (terminal?.agentActive === true) {

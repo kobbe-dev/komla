@@ -30,6 +30,7 @@ import {
   type WorkspaceTagDefinition,
 } from '../../../src/shared/lib/workspace-tags';
 
+import type { CommandRun } from '../../../src/shared/types/terminal';
 import type { WorkspaceAttention } from '../../../src/shared/types/workspace';
 
 /** The progress the workspace shows, as `komla progress` set it. */
@@ -5529,6 +5530,66 @@ describe('KomlaOperationService terminals', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('waits for a quiet command to end, which raises no attention, with its exit code', async () => {
+      vi.useFakeTimers({ now: 10_000 });
+      try {
+        const updates = new Set<(workspaceId: string) => void>();
+        const { service, workspace } = runService({
+          onWorkspaceUpdated: (listener) => {
+            updates.add(listener);
+            return () => updates.delete(listener);
+          },
+        });
+        const changed = (commandRun: CommandRun) => {
+          Object.assign(
+            workspace.terminals.find(({ id }) => id === 'run-1')!,
+            { commandRun }
+          );
+          for (const listener of updates) listener('workspace-1');
+        };
+
+        const result = service.execute(
+          { terminalId: 'lead' },
+          { type: 'terminal.run', command: ['npm', 'run', 'dev'], wait: true }
+        );
+        await vi.advanceTimersByTimeAsync(1_000);
+        changed({ running: true, startedAt: Date.now() });
+        await vi.advanceTimersByTimeAsync(60_000);
+        changed({
+          running: false,
+          startedAt: Date.now() - 60_000,
+          endedAt: Date.now(),
+          exitCode: 1,
+          message: 'npm run dev failed with exit code 1 after 1m',
+        });
+
+        await expect(result).resolves.toMatchObject({
+          reason: 'error',
+          exitCode: 1,
+          message: 'npm run dev failed with exit code 1 after 1m',
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('asks for the working spinner and notifications only with notify', async () => {
+      const { service, addCommandTerminal } = runService();
+
+      await service.execute(
+        { terminalId: 'lead' },
+        { type: 'terminal.run', command: ['make', 'release'], notify: true }
+      );
+
+      expect(addCommandTerminal).toHaveBeenLastCalledWith(
+        'workspace-1',
+        ['make', 'release'],
+        'make release',
+        undefined,
+        { notify: true }
+      );
     });
 
     it('counts a failure the command raised before the wait began', async () => {

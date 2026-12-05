@@ -36,6 +36,13 @@ export interface Terminal {
    * A restart resumes it as the agent preset that runs the same program, else runs it again.
    */
   agentCommand?: string[];
+  /**
+   * A command `komla run` started without --notify: how it goes shows on its tab only, never as
+   * an agent working, a done or a notification, since it may be a server that never ends.
+   */
+  quietCommand?: boolean;
+  /** How the quiet command `komla run` started is going, once it reported. */
+  commandRun?: CommandRun;
   /** Where this terminal executes. Undefined means the workspace's normal location. */
   executionLocation?: TerminalExecutionLocation;
   /** Startup failure shown in the terminal pane when no PTY could be created. */
@@ -70,4 +77,16 @@ export interface CommandShell {
   kind: 'powershell' | 'windows-powershell' | 'wsl' | 'posix';
   /** Such as "PowerShell 7", "Windows PowerShell 5.1", "WSL (Ubuntu)" or "zsh". */
   name: string;
+}
+
+/** How a command `komla run` started is going, as `komla notify --` reports it. */
+export interface CommandRun {
+  running: boolean;
+  startedAt: number;
+  /** When it ended, once it did. */
+  endedAt?: number;
+  /** How it ended; none when stopped with Ctrl-C or when it couldn't say. */
+  exitCode?: number;
+  /** What `komla notify --` said about its end, such as "npm test failed with exit code 1". */
+  message?: string;
 }

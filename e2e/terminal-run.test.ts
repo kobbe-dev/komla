@@ -82,6 +82,28 @@ test.describe('komla run', () => {
     await expect(panes).toHaveCount(2);
     const [above, below] = [await panes.nth(0).boundingBox(), await panes.nth(1).boundingBox()];
     expect(below!.y).toBeGreaterThan(above!.y + above!.height / 2);
+    // Only the tab says it failed: no done, notification or agent working for a command.
+    await expect(appWindow.locator('[data-command-run="failed"]')).toHaveAttribute(
+      'title',
+      /exit code 3/
+    );
     await appWindow.screenshot({ path: test.info().outputPath('terminal-run-split.png') });
+
+    // A command that never ends, such as a dev server, never shows as working.
+    await panes.first().locator('.xterm-screen').click();
+    await appWindow.keyboard.type(`"$KOMLA_CLI" run --name server -- sleep 600`);
+    await appWindow.keyboard.press('Enter');
+    await expect(appWindow.locator('[data-command-run="running"]')).toBeVisible({
+      timeout: 15_000,
+    });
+    const server = (await terminals()).find(({ name }) => name === 'server')!;
+    expect(server).toMatchObject({ state: 'working' });
+    expect(
+      await appWindow.evaluate(
+        async (id) => (await window.api.getWorkspaces()).find((w) => w.id === id)!.agentActive,
+        workspace
+      )
+    ).toBeFalsy();
+    await appWindow.screenshot({ path: test.info().outputPath('terminal-run-server.png') });
   });
 });

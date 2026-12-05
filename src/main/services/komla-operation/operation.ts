@@ -70,6 +70,7 @@ import {
   terminalAgentState,
   waitForTerminal,
   type TerminalAgentState,
+  type TerminalWaitAttention,
   type TerminalWaitOptions,
   type TerminalWaitReason,
   type TerminalWaitResult,
@@ -94,7 +95,7 @@ import type {
   StatusItemTone,
   StatusItemSegment,
 } from '../../../shared/types/status-items';
-import type { TerminalStatus } from '../../../shared/types/terminal';
+import type { CommandRun, TerminalStatus } from '../../../shared/types/terminal';
 import type {
   AddAgentTabOptions,
   CreateWorkspaceParams,
@@ -179,6 +180,20 @@ function attentionText(
 ): string | undefined {
   // `komla notify --` sends an empty message, and its body says how the command ended.
   return attention?.message || attention?.body || attention?.title;
+}
+
+/**
+ * A quiet command's end, as the done or error a wait ends on; none while it runs, or once it
+ * stopped with Ctrl-C, which says nothing of how it went.
+ */
+function commandRunAttention(run: CommandRun): TerminalWaitAttention | undefined {
+  if (run.running || run.exitCode === undefined) return undefined;
+  return {
+    kind: run.exitCode === 0 ? 'turn-complete' : 'error',
+    updatedAt: run.endedAt ?? run.startedAt,
+    exitCode: run.exitCode,
+    ...(run.message ? { message: run.message } : {}),
+  };
 }
 
 function callerTerminal(context: KomlaOperationContext): string | undefined {
@@ -399,6 +414,8 @@ export interface KomlaOperationWorkspace {
     status?: TerminalStatus;
     agentActive?: boolean;
     attention?: WorkspaceAttention;
+    /** How a command `komla run` started quietly is going, which shows on its tab only. */
+    commandRun?: CommandRun;
     /** Where an SSH workspace's terminal runs; `local-copy` is on this computer. */
     executionLocation?: string;
   }>;
@@ -519,7 +536,8 @@ export interface KomlaOperationDependencies {
     workspaceId: string,
     command: readonly string[],
     name: string,
-    split?: 'right' | 'below'
+    split?: 'right' | 'below',
+    options?: { notify?: boolean }
   ): { id: string } | Promise<{ id: string }>;
   updateWorkspace(
     id: string,
@@ -789,6 +807,7 @@ export type KomlaOperation =
       split?: 'right' | 'below';
       wait?: boolean;
       timeoutMs?: number;
+      notify?: boolean;
     }
   /**
    * Asks the user for a value in the workspace, and writes it to `file` there: as `name`'s value in
@@ -2083,14 +2102,13 @@ export class KomlaOperationService {
   ): Promise<AgentLaunchResult> {
     if (
       operation.destination === 'tab' &&
-      (operation.name !== undefined ||
-        operation.description !== undefined ||
+      (operation.description !== undefined ||
         operation.branch !== undefined ||
         operation.fromCurrentBranch === true)
     ) {
       throw new KomlaOperationError(
         'INVALID_AGENT_DESTINATION_OPTIONS',
-        'Workspace name, description, and branch options are only valid for workspace launches.',
+        'Workspace description and branch options are only valid for workspace launches.',
         400
       );
     }
@@ -2110,7 +2128,9 @@ export class KomlaOperationService {
     if (operation.destination === 'workspace') {
       return this.launchAgentInWorkspace(context, workspace, operation);
     }
-    if (operation.command) return this.launchCommandTab(workspace!, operation.command);
+    if (operation.command) {
+      return this.launchCommandTab(workspace!, operation.command, operation.name);
+    }
     const selection = this.resolveAgentSelection(
       workspace,
       operation,
@@ -2126,6 +2146,7 @@ export class KomlaOperationService {
       {
         keepWorkspaceAgent: true,
         ...(selection.effort ? { reasoningLevelId: selection.effort.id } : {}),
+        ...(operation.name ? { name: operation.name } : {}),
       }
     );
     this.dependencies.publish(IPC.WORKSPACE_AGENT_TAB_ADDED, {
@@ -2608,14 +2629,15 @@ export class KomlaOperationService {
   /** A tab in `workspace` that starts the agent from `command`, as typed. */
   private async launchCommandTab(
     workspace: KomlaOperationWorkspace,
-    command: string[]
+    command: string[],
+    name: string | undefined
   ): Promise<AgentLaunchResult> {
-    // Named as the agent the command runs, else as the command, as `komla run` names its tab.
+    // Unless named, as the agent the command runs, else as the command, as `komla run` names its tab.
     const preset = this.presetForCommand(command, workspace);
     const terminal = await this.dependencies.addAgentCommandTab(
       workspace.id,
       command,
-      preset?.name ?? commandTabName(command)
+      name ?? preset?.name ?? commandTabName(command)
     );
     this.dependencies.publish(IPC.WORKSPACE_AGENT_TAB_ADDED, {
       workspaceId: workspace.id,
@@ -3567,7 +3589,8 @@ export class KomlaOperationService {
       workspace.id,
       operation.command,
       name,
-      operation.split
+      operation.split,
+      ...(operation.notify ? [{ notify: true }] : [])
     );
     this.dependencies.publish(IPC.WORKSPACE_AGENT_TAB_ADDED, {
       workspaceId: workspace.id,
@@ -3659,10 +3682,13 @@ export class KomlaOperationService {
   }
 
   private snapshotOf(terminal: OperationTerminal | undefined): TerminalWaitSnapshot {
+    const run = terminal?.commandRun;
+    // A command `komla run` started quietly raises no attention, but waits end on it as on one.
+    const attention = run ? commandRunAttention(run) : terminal?.attention;
     return {
       running: terminal !== undefined && this.isTerminalRunning(terminal),
-      working: terminal?.agentActive === true,
-      ...(terminal?.attention ? { attention: terminal.attention } : {}),
+      working: terminal?.agentActive === true || run?.running === true,
+      ...(attention ? { attention } : {}),
     };
   }
 

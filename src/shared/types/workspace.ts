@@ -134,6 +134,8 @@ export interface AddAgentTabOptions {
   keepWorkspaceAgent?: boolean;
   /** One of the agent's reasoning levels for this tab; absent, the agent's default. */
   reasoningLevelId?: string;
+  /** The tab's name, which terminal operations also take. */
+  name?: string;
 }
 
 export const WORKSPACE_ATTENTION_KINDS = [

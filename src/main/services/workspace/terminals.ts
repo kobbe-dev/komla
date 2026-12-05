@@ -167,10 +167,13 @@ export class WorkspaceTerminals {
     {
       keepOutOfHistory = false,
       restoredFrom,
+      prepare,
     }: {
       keepOutOfHistory?: boolean;
       /** The saved layout's terminal whose place it takes. */
       restoredFrom?: string;
+      /** Sets up the terminal before it starts, so its program's first report finds it so. */
+      prepare?: (terminal: Terminal) => void;
     } = {}
   ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
@@ -226,6 +229,7 @@ export class WorkspaceTerminals {
       ...(setupStepId ? { setupStepId } : {}),
       ...(restoredFrom ? { restoredFrom } : {}),
     };
+    prepare?.(terminal);
 
     workspace.terminals.push(terminal);
     // Starting it, however it starts, answers an offer to restart it from the last quit.
@@ -367,7 +371,7 @@ export class WorkspaceTerminals {
     prompt?: string,
     launchModeId?: string,
     presetId?: string,
-    { keepWorkspaceAgent = false, reasoningLevelId }: AddAgentTabOptions = {}
+    { keepWorkspaceAgent = false, reasoningLevelId, name }: AddAgentTabOptions = {}
   ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     const resolvedPresetId = presetId ?? workspace?.presetId;
@@ -423,7 +427,7 @@ export class WorkspaceTerminals {
     };
 
     try {
-      const terminal = this.addTerminal(workspaceId, undefined, command);
+      const terminal = this.addTerminal(workspaceId, name, command);
       return terminal instanceof Promise ? terminal.then(finish, rollback) : finish(terminal);
     } catch (err) {
       return rollback(err);
@@ -461,7 +465,8 @@ export class WorkspaceTerminals {
     workspaceId: string,
     command: readonly string[],
     name: string,
-    split?: 'right' | 'below'
+    split?: 'right' | 'below',
+    { notify = false }: { notify?: boolean } = {}
   ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) throw new Error(`Workspace ${workspaceId} not found`);
@@ -474,6 +479,7 @@ export class WorkspaceTerminals {
     });
     const layoutHint =
       split === 'right' ? 'split-right' : split === 'below' ? 'split-bottom' : undefined;
+    // A command may be a server that never ends, so unless asked to, it never shows as working.
     // The agent ran it, not the user, so up arrow in their shells doesn't bring back the wrapper.
     return this.addTerminal(
       workspaceId,
@@ -484,7 +490,12 @@ export class WorkspaceTerminals {
       'workspace',
       undefined,
       undefined,
-      { keepOutOfHistory: true }
+      {
+        keepOutOfHistory: true,
+        prepare: (terminal) => {
+          if (!notify) terminal.quietCommand = true;
+        },
+      }
     );
   }
 

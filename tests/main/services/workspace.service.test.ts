@@ -9299,6 +9299,39 @@ describe('WorkspaceService', () => {
       }
     );
 
+    it('keeps a command quiet unless asked to notify, since it may never end', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+      const server = await workspaceService.addCommandTerminal(
+        'ws-1',
+        ['npm', 'run', 'dev'],
+        'dev'
+      );
+      const build = await workspaceService.addCommandTerminal('ws-1', ['make'], 'make', undefined, {
+        notify: true,
+      });
+
+      expect(server.quietCommand).toBe(true);
+      expect(build.quietCommand).toBeUndefined();
+    });
+
     it.each([
       ['linux', `claude '--model' 'opus' 'fix {''{branchName}}' ''`],
       [
