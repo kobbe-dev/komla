@@ -7,7 +7,6 @@ import {
   parseCollapsedSections,
   searchWorkspaces,
   workspaceProject,
-  workspaceSectionCounts,
   workspaceSectionId,
   workspaceSectionLabel,
 } from '../workspace-sections';
@@ -135,25 +134,6 @@ describe('workspace sections', () => {
 
     expect(sections[0]?.workspaces.map((w) => w.id)).toEqual(['new-attention', 'old-attention']);
     expect(sections[1]?.workspaces.map((w) => w.id)).toEqual(['recent', 'quiet']);
-  });
-
-  it('filters to one section and counts every section before filtering', () => {
-    const all = [
-      workspace('a', { attention: attention(1) }),
-      workspace('b', { agentActive: true }),
-      workspace('c', { agentActive: true }),
-    ];
-
-    expect(buildWorkspaceSections(all, { filter: 'working' }).map((s) => s.id)).toEqual([
-      'working',
-    ]);
-    expect(workspaceSectionCounts(all)).toEqual({
-      'needs-you': 1,
-      working: 2,
-      idle: 0,
-      stopped: 0,
-      trash: 0,
-    });
   });
 
   it('matches every search word, in any order and with one typo, against what the desktop searches', () => {

@@ -26,3 +26,24 @@ export function attentionLabel(attention: RemoteWorkspaceAttention): string {
       return 'Notice';
   }
 }
+
+/** What a workspace that needs the user is waiting for, as the list's second line says it. */
+export function attentionAsk(attention: RemoteWorkspaceAttention): string {
+  return attention.message?.trim() || attentionKindAsk(attention.kind);
+}
+
+/** The kind of wait in words, for when the agent sent no message. */
+export function attentionKindAsk(kind: RemoteWorkspaceAttention['kind']): string {
+  switch (kind) {
+    case 'input-required':
+      return 'Needs input';
+    case 'turn-complete':
+      return 'Ready for review';
+    case 'error':
+      return 'Failed';
+    case 'idle':
+      return 'Idle';
+    default:
+      return 'Notice';
+  }
+}

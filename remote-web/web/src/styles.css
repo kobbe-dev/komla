@@ -353,11 +353,13 @@ ol.handoff-text {
 .workspace-header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   padding: max(12px, env(safe-area-inset-top)) 16px 6px;
 }
 
 .brand {
+  min-width: 0;
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -417,6 +419,21 @@ ol.handoff-text {
   color: var(--brand);
 }
 
+/* How many agents wait on each computer in the computer sheet. */
+.endpoint-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.endpoint-status.waiting {
+  color: var(--warn);
+}
+
+.sheet [role='menu'] button:has(.endpoint-status)[aria-current='true']::after {
+  margin-left: 12px;
+}
+
 .offline-hosts {
   margin-top: 16px;
   display: flex;
@@ -435,29 +452,33 @@ ol.handoff-text {
   stroke-linecap: round;
 }
 
-.connection-pill {
-  margin-left: auto;
-  height: 26px;
-  padding: 0 10px;
-  display: inline-flex;
+/* Shown only while the list can't be trusted: offline, or open in another tab. */
+.connection-banner {
+  margin: 0 16px 6px;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  background: var(--raised);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 550;
+  gap: 8px;
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+  border-radius: var(--radius-row);
+  font-size: 13px;
 }
 
-.connection-pill i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
+.connection-banner button {
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+  color: var(--text);
+  background: transparent;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.connection-pill.offline i {
-  background: var(--error);
+.connection-banner button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
 }
 
 .header-icon {
@@ -518,54 +539,23 @@ ol.handoff-text {
   filter: invert(0.6);
 }
 
-.workspace-filters {
-  display: flex;
-  gap: 6px;
-  padding: 8px 16px 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.workspace-filters::-webkit-scrollbar {
-  display: none;
-}
-
-.workspace-filters button {
-  flex: none;
-  height: 30px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 550;
-}
-
-.workspace-filters button:hover:not(:disabled) {
-  background: var(--panel);
-}
-
-.workspace-filters button[aria-pressed='true'] {
-  color: var(--bg);
-  background: var(--text);
-  border-color: var(--text);
-}
-
-.workspace-filters button b {
-  font-weight: 500;
-  opacity: 0.7;
-}
-
 .workspace-list {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 8px calc(96px + env(safe-area-inset-bottom));
+}
+
+/* Offline: the list is what was last heard, so it reads as paused. */
+.workspace-list.stale > *,
+.workspace-pane.stale > * {
+  opacity: 0.55;
+}
+
+.workspace-list.stale .workspace-glyph.working,
+.workspace-list.stale .workspace-notice i {
+  animation: none;
 }
 
 .workspace-group {
@@ -575,22 +565,27 @@ ol.handoff-text {
 
 .workspace-group h2 {
   margin: 0;
-  padding: 0;
+  padding: 16px 10px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.workspace-group h2:has(.workspace-group-toggle) {
+  padding: 10px 4px 2px;
 }
 
 .workspace-group-toggle {
-  width: 100%;
-  padding: 16px 10px 6px;
-  display: flex;
+  height: 32px;
+  padding: 0 6px;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--quiet);
+  color: var(--muted);
   background: none;
-  border-radius: 0;
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  font-weight: 600;
   text-align: left;
 }
 
@@ -600,13 +595,18 @@ ol.handoff-text {
 }
 
 .workspace-group-toggle span {
-  font-weight: 550;
-  letter-spacing: 0;
+  color: var(--quiet);
+  font-weight: 500;
 }
 
 .workspace-group-toggle svg {
   width: 12px;
   height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   transition: transform 120ms ease;
 }
 
@@ -614,11 +614,53 @@ ol.handoff-text {
   transform: rotate(90deg);
 }
 
+/* Stopped and the Trash, folded: one row of pills under the live workspaces. */
+.workspace-folds {
+  padding: 14px 10px 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace-folds .workspace-group-toggle {
+  height: 32px;
+  padding: 0 12px;
+  color: var(--text-2);
+  background: var(--raised);
+  border-radius: 999px;
+}
+
+.workspace-folds .workspace-group-toggle:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+
+.workspace-folds .workspace-group-toggle svg {
+  display: none;
+}
+
 .workspace-empty {
   margin: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
   font-size: 14px;
   text-align: center;
+}
+
+.workspace-empty p {
+  margin: 0 0 4px;
+}
+
+.workspace-empty button {
+  min-width: 200px;
+  height: 44px;
+  color: var(--text);
+  background: var(--raised);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 550;
 }
 
 .workspace {
@@ -630,18 +672,19 @@ ol.handoff-text {
   background: var(--panel);
 }
 
+/* A row is one line: state, name with its project, time. */
 .workspace-open {
   width: 100%;
-  padding: 11px 44px 11px 10px;
+  min-height: 44px;
+  padding: 10px 44px 10px 10px;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   grid-template-areas:
     'status title time'
-    '. meta meta'
     '. preview preview';
-  column-gap: 10px;
+  column-gap: 12px;
   row-gap: 3px;
-  align-items: start;
+  align-items: center;
   color: var(--text);
   background: transparent;
   border-radius: var(--radius-row);
@@ -672,103 +715,142 @@ ol.handoff-text {
 
 .workspace-status {
   grid-area: status;
-  height: 21px;
   display: grid;
   place-items: center;
 }
 
-.workspace-mark {
-  width: 18px;
-  height: 18px;
-  flex: none;
+/* What the workspace waits for, or its state, ahead of its name. */
+.workspace-glyph {
+  width: 22px;
+  height: 22px;
   display: grid;
   place-items: center;
-  border-radius: 5px;
-  object-fit: contain;
-}
-
-i.workspace-mark {
-  color: var(--workspace-accent, var(--brand));
-  background: color-mix(in srgb, var(--workspace-accent, var(--brand)) 20%, transparent);
-  font-size: 10.5px;
+  border-radius: 7px;
+  font-size: 12px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1;
 }
 
-.workspace.stopped .workspace-status .workspace-mark {
-  opacity: 0.45;
-  filter: grayscale(0.5);
+.workspace-glyph.attention-input {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.workspace-glyph.attention-done {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+}
+.workspace-glyph.attention-error {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 18%, transparent);
+}
+.workspace-glyph.attention-idle,
+.workspace-glyph.attention-generic {
+  color: var(--brand);
+  background: var(--brand-subtle);
 }
 
-.workspace-spinner {
+.workspace-glyph.working::after,
+.workspace-glyph.idle::after,
+.workspace-glyph.stopped::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.workspace-glyph.working::after {
   width: 11px;
   height: 11px;
-  flex: none;
   border: 2px solid var(--brand-subtle);
   border-top-color: var(--brand);
-  border-radius: 999px;
   animation: spin 800ms linear infinite;
+}
+
+.workspace-glyph.idle::after {
+  background: var(--ok);
+}
+
+.workspace-glyph.stopped::after {
+  box-shadow: inset 0 0 0 1.5px var(--quiet);
 }
 
 .workspace-title {
   grid-area: title;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 21px;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 22px;
 }
 
 .workspace-name {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .workspace.stopped .workspace-name {
   color: var(--text-2);
+  font-weight: 500;
 }
 
-.workspace-badge,
-.workspace-environment {
+/* Name and project share a line; a project that doesn't fit wraps out of sight, not to a sliver. */
+.workspace-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  overflow: hidden;
+}
+
+.workspace-label .workspace-name {
+  max-width: 100%;
+}
+
+.workspace-project {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.workspace-project i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--workspace-accent, var(--brand));
+}
+
+.workspace-environment,
+.workspace-tag {
+  flex: none;
+  max-width: 128px;
   height: 19px;
   padding: 0 6px;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
   border-radius: 5px;
   font-size: 11px;
   font-weight: 650;
   line-height: 19px;
-}
-
-/* Custom agent titles become the label, so keep a long one from pushing the name out. */
-.workspace-badge {
-  max-width: 128px;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.workspace-badge.attention-input {
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
-}
-.workspace-badge.attention-done {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
-}
-.workspace-badge.attention-error {
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 16%, transparent);
-}
-.workspace-badge.attention-idle,
-.workspace-badge.attention-generic {
-  color: var(--brand);
-  background: var(--brand-subtle);
+  align-self: center;
 }
 
 .workspace-environment {
@@ -780,22 +862,8 @@ i.workspace-mark {
 /* A workspace's tag, colored as on the desktop. */
 .workspace-tag {
   --tag-tone: var(--muted);
-  flex: none;
-  max-width: 128px;
-  height: 19px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
   color: var(--tag-tone);
   background: color-mix(in srgb, var(--tag-tone) 15%, transparent);
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 19px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .workspace-tag.tone-info {
   --tag-tone: var(--brand);
@@ -823,34 +891,192 @@ i.workspace-mark {
   animation: spin 800ms linear infinite;
 }
 
-.workspace-signed-out {
-  margin: 20px 10px 8px;
+.workspace-time {
+  grid-area: time;
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.workspace-preview {
+  grid-area: preview;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Needs you: a card that leads with what the agent asks. */
+.workspace.needs-you {
+  margin: 4px 0 8px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+}
+
+.workspace.needs-you.attention-input {
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.workspace.needs-you.attention-error {
+  border-color: color-mix(in srgb, var(--error) 35%, transparent);
+}
+
+.workspace.needs-you.active {
+  border-color: var(--brand);
+}
+
+.workspace.needs-you .workspace-open {
+  padding: 12px 44px 12px 12px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'status name time'
+    '. ask ask'
+    '. context context';
+  column-gap: 11px;
+  align-items: start;
+  border-radius: var(--radius-card);
+}
+
+.workspace.needs-you .workspace-open:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.workspace.needs-you .workspace-name {
+  grid-area: name;
+  display: -webkit-box;
+  line-height: 21px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.workspace.needs-you .workspace-time {
+  line-height: 21px;
+}
+
+.workspace-ask {
+  grid-area: ask;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.attention-input .workspace-ask {
+  color: var(--warn);
+}
+.attention-done .workspace-ask {
+  color: var(--ok);
+}
+.attention-error .workspace-ask {
+  color: var(--error);
+}
+.attention-idle .workspace-ask,
+.attention-generic .workspace-ask {
+  color: var(--brand);
+}
+
+.workspace-context {
+  grid-area: context;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.workspace-context:empty {
+  display: none;
+}
+
+.workspace-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn);
+}
+
+.workspace-notice i {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border-top-color: var(--warn);
+  border-radius: 999px;
+  animation: spin 800ms linear infinite;
+}
+
+.workspace-menu-trigger {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+
+.workspace.needs-you .workspace-menu-trigger {
+  top: 6px;
+}
+
+.workspace-menu-trigger:hover:not(:disabled),
+.workspace-menu-trigger:active {
+  color: var(--text);
+  background: var(--raised);
+}
+
+.workspace-menu-trigger svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Computers whose workspaces are missing: one row each, with the one thing that brings them back. */
+.workspace-endpoint {
+  min-height: 48px;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.workspace-endpoint span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-endpoint small {
+  flex: none;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
-.workspace-signed-out p {
-  width: 100%;
-  margin: 0;
-}
-
-.workspace-signed-out button {
-  height: 30px;
-  padding: 0 12px;
+.workspace-endpoint button {
+  flex: none;
+  height: 34px;
+  margin-left: auto;
+  padding: 0 14px;
   color: var(--text);
   background: var(--raised);
   border-radius: 999px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
 }
 
-/* The long-press sheet: what the workspace is, above what can be done with it. */
+/* The details: what the workspace is, above what can be done with it. */
 #workspace-row-title {
-  padding-bottom: 4px;
+  padding-bottom: 6px;
   color: var(--text);
   font-size: 17px;
   font-weight: 650;
@@ -878,6 +1104,10 @@ i.workspace-mark {
   gap: 6px;
 }
 
+.workspace-detail-chips:empty {
+  display: none;
+}
+
 .workspace-detail-chip,
 .workspace-detail-state {
   height: 22px;
@@ -896,32 +1126,67 @@ i.workspace-mark {
   padding-left: 8px;
 }
 
-.workspace-detail-chip .workspace-mark {
+.workspace-mark {
   width: 16px;
   height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  object-fit: contain;
+}
+
+i.workspace-mark {
+  color: var(--workspace-accent, var(--brand));
+  background: color-mix(in srgb, var(--workspace-accent, var(--brand)) 20%, transparent);
   font-size: 9.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
 }
 
-.workspace-detail h3 {
-  margin: 0 0 3px;
-  color: var(--quiet);
-  font-size: 11px;
+.workspace-detail-ask {
+  --ask-tone: var(--brand);
+  padding: 10px 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--ask-tone) 12%, transparent);
+  border-radius: var(--radius-row);
+  font-size: 14px;
+}
+.workspace-detail-ask.attention-input {
+  --ask-tone: var(--warn);
+}
+.workspace-detail-ask.attention-done {
+  --ask-tone: var(--ok);
+}
+.workspace-detail-ask.attention-error {
+  --ask-tone: var(--error);
+}
+
+.workspace-detail-ask b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--ask-tone);
+  font-size: 12px;
   font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
-.workspace-detail p {
+.workspace-detail-ask p,
+.workspace-detail-text,
+.workspace-detail-prompt,
+.workspace-detail-times {
   margin: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.workspace-detail.attention p {
-  color: var(--text);
+.workspace-detail-prompt {
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
 }
 
 .workspace-detail-place {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -932,90 +1197,6 @@ i.workspace-mark {
   overflow-wrap: anywhere;
   font-family: var(--mono);
   font-size: 12px;
-}
-
-.workspace-detail-place .workspace-stats {
-  margin-left: auto;
-}
-
-.workspace-detail-tabs {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  list-style: none;
-}
-
-.workspace-detail-tabs li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace-detail-tabs i {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--ok);
-}
-
-.workspace-detail-tabs i.working {
-  background: var(--brand);
-}
-
-.workspace-detail-tabs i.stopped {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--quiet);
-}
-
-.workspace-detail-times {
-  margin: 0;
-  color: var(--quiet);
-  font-size: 12px;
-}
-
-.workspace-time {
-  grid-area: time;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--quiet);
-  font-size: 12px;
-  line-height: 21px;
-}
-
-.workspace-meta {
-  grid-area: meta;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.workspace-project {
-  flex: none;
-  max-width: 45%;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  color: var(--text-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-branch {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .workspace-stats {
@@ -1042,60 +1223,153 @@ i.workspace-mark {
   color: var(--muted);
 }
 
-.workspace-preview {
-  grid-area: preview;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--quiet);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.workspace-detail-tabs {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
 }
 
-.workspace-preview.attention {
-  color: var(--text-2);
-}
-
-.workspace-notice {
+.workspace-detail-tabs li {
+  height: 26px;
+  padding: 0 10px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  background: var(--raised);
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.workspace-detail-tabs i {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.workspace-detail-tabs i.working {
+  background: var(--brand);
+}
+
+.workspace-detail-tabs i.stopped {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--quiet);
+}
+
+.workspace-detail-times {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.workspace-row-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-row-actions [role='menu'] + [role='menu'],
+.workspace-primary + [role='menu'] {
+  margin-top: 10px;
+}
+
+.workspace-primary {
+  width: 100%;
+  height: 48px;
+  color: #fff;
+  background: var(--brand);
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.workspace-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+/* Wide screens, no terminal open: details beside the list instead of in a sheet. */
+.workspace-pane {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+.workspace-pane-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.workspace-pane-empty b {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.workspace-pane-empty span {
   color: var(--warn);
 }
 
-.workspace-notice i {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border: 1.5px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  border-top-color: var(--warn);
-  border-radius: 999px;
-  animation: spin 800ms linear infinite;
+.workspace-pane-body {
+  max-width: 640px;
+  padding: 40px 48px;
 }
 
-.workspace-menu-trigger {
-  position: absolute;
-  top: 8px;
-  right: 4px;
-  width: 36px;
-  height: 36px;
+.workspace-pane-body h2 {
+  margin: 0 0 12px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.workspace-pane .workspace-details {
+  max-height: none;
   padding: 0;
-  display: grid;
-  place-items: center;
-  color: var(--quiet);
-  background: transparent;
-  border-radius: var(--radius-control);
+  margin-bottom: 20px;
+  font-size: 14px;
 }
 
-.workspace-menu-trigger:hover:not(:disabled),
-.workspace-menu-trigger:active {
-  color: var(--text);
+.workspace-pane [role='menu'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--raised);
+  border-radius: 12px;
 }
 
-.workspace-menu-trigger svg {
-  width: 18px;
-  height: 18px;
+.workspace-pane [role='menu'] button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  color: var(--text);
+  background: transparent;
+  border-radius: 0;
+  font-size: 15px;
+  font-weight: 450;
+  text-align: left;
+}
+
+.workspace-pane [role='menu'] button + button {
+  border-top: 1px solid var(--line);
+}
+
+.workspace-pane [role='menu'] button:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+
+.workspace-pane [role='menu'] button.danger {
+  color: var(--error);
 }
 
 .workspace-actions {
@@ -1577,6 +1851,11 @@ i.workspace-mark {
 .sheet::backdrop,
 .create-dialog::backdrop {
   background: rgb(0 0 0 / 0.55);
+}
+
+/* A sheet that takes focus itself, so its first action doesn't open with a focus ring. */
+.sheet:focus {
+  outline: none;
 }
 
 .sheet {
@@ -2262,12 +2541,38 @@ svg.agent-icon.generic {
   }
 
   .workspace-open {
-    padding: 12px 48px 12px 16px;
+    padding: 11px 48px 11px 16px;
     border-radius: 0;
   }
 
-  .workspace-group-toggle {
+  .workspace-group h2 {
     padding: 16px 16px 6px;
+  }
+
+  .workspace-group h2:has(.workspace-group-toggle) {
+    padding: 10px 10px 2px;
+  }
+
+  .workspace-folds {
+    padding: 14px 16px 4px;
+  }
+
+  .workspace-endpoint {
+    padding: 6px 16px;
+  }
+
+  .workspace.needs-you {
+    margin: 4px 12px 8px;
+    border-radius: var(--radius-card);
+  }
+
+  .workspace.needs-you .workspace-open {
+    padding: 12px 44px 12px 12px;
+    border-radius: var(--radius-card);
+  }
+
+  .workspace-pane {
+    display: none;
   }
 
   .workspace-menu-trigger {

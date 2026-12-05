@@ -7,7 +7,6 @@ import type { RemoteProjectSummary, RemoteWorkspaceSummary } from '@komla/remote
 // stablyai/orca, MIT.)
 
 export type WorkspaceSectionId = 'needs-you' | 'working' | 'idle' | 'stopped' | 'trash';
-export type WorkspaceFilter = 'all' | 'needs-you' | 'working';
 
 export interface WorkspaceSection {
   id: WorkspaceSectionId;
@@ -110,31 +109,15 @@ export function searchWorkspaces(
   );
 }
 
-export function workspaceSectionCounts(
-  workspaces: RemoteWorkspaceSummary[]
-): Record<WorkspaceSectionId, number> {
-  const counts: Record<WorkspaceSectionId, number> = {
-    'needs-you': 0,
-    working: 0,
-    idle: 0,
-    stopped: 0,
-    trash: 0,
-  };
-  for (const workspace of workspaces) counts[workspaceSectionId(workspace)] += 1;
-  return counts;
-}
-
 export function buildWorkspaceSections(
   workspaces: RemoteWorkspaceSummary[],
-  options: { query?: string; filter?: WorkspaceFilter } = {}
+  options: { query?: string } = {}
 ): WorkspaceSection[] {
-  const filter = options.filter ?? 'all';
   const found = searchWorkspaces(workspaces, options.query ?? '');
   const grouped = new Map<WorkspaceSectionId, RemoteWorkspaceSummary[]>();
   for (const workspace of workspaces) {
     if (found && !found.has(workspace.id)) continue;
     const id = workspaceSectionId(workspace);
-    if (filter !== 'all' && filter !== id) continue;
     grouped.set(id, [...(grouped.get(id) ?? []), workspace]);
   }
   return SECTION_ORDER.flatMap((id) => {

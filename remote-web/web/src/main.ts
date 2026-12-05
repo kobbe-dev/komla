@@ -51,7 +51,12 @@ import '@xterm/xterm/css/xterm.css';
 import { AgentAccessPanel, type AgentAccessElements } from './agent-access';
 import { floatToPcm16, startAudioCapture, type AudioCaptureHandle } from './audio-capture';
 import { agentIconSvg } from './agent-icons';
-import { attentionLabel, attentionMessageIsLabel } from './attention';
+import {
+  attentionAsk,
+  attentionKindAsk,
+  attentionLabel,
+  attentionMessageIsLabel,
+} from './attention';
 import { ConnectionWatchdog, reconnectDelayMs } from './connection-watchdog';
 import { ReconnectLoop, type ReconnectOutcome } from './reconnect-loop';
 import {
@@ -123,12 +128,11 @@ import { TerminalSizeOwner, type TerminalSizeWord } from './terminal-size-owner'
 import { splitTerminalInput, TerminalStreamCursor, WorkspacePages } from './terminal-stream';
 import {
   buildWorkspaceSections,
-  hasLiveTerminal,
   parseCollapsedSections,
   workspaceProject,
-  workspaceSectionCounts,
+  workspaceSectionId,
   workspaceSectionLabel,
-  type WorkspaceFilter,
+  type WorkspaceSection,
   type WorkspaceSectionId,
 } from './workspace-sections';
 import {
@@ -156,6 +160,8 @@ const REMOTE_LAUNCH_PREFERENCES_KEY = 'komla.remote.launchPreferences';
 const REMOTE_RECONNECT_ATTEMPT_KEY = 'komla.remote.reconnectAttempt';
 const REMOTE_RESUME_GRANT_KEY = 'komla.remote.resumeGrant';
 const REMOTE_COLLAPSED_SECTIONS_KEY = 'komla.remote.collapsedSections.v2';
+/** Sections that fold away: what is finished. */
+const FOLDABLE_SECTIONS = new Set<WorkspaceSectionId>(['stopped', 'trash']);
 const REMOTE_REQUEST_TIMEOUT_MS = 15_000;
 const TERMINAL_ENTER = '\r';
 const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
@@ -279,7 +285,10 @@ interface RemoteUI {
   pushHint: HTMLElement;
   agentAccess: AgentAccessElements;
   workspaceSearch: HTMLInputElement;
-  workspaceFilters: HTMLElement;
+  workspaceSearchToggle: HTMLButtonElement;
+  workspaceSearchField: HTMLElement;
+  connectionRetry: HTMLButtonElement;
+  workspacePane: HTMLElement;
   workspaceList: HTMLElement;
   openCreateWorkspace: HTMLButtonElement;
   voiceCreateWorkspace: HTMLButtonElement;
@@ -438,7 +447,10 @@ function remoteUi(): RemoteUI {
       hint: byId('agent-token-hint'),
     },
     workspaceSearch: byId('workspace-search') as HTMLInputElement,
-    workspaceFilters: byId('workspace-filters'),
+    workspaceSearchToggle: byId('toggle-workspace-search') as HTMLButtonElement,
+    workspaceSearchField: byId('workspace-search-field'),
+    connectionRetry: byId('connection-retry') as HTMLButtonElement,
+    workspacePane: byId('workspace-pane'),
     workspaceList: byId('workspace-list'),
     openCreateWorkspace: byId('open-create-workspace') as HTMLButtonElement,
     voiceCreateWorkspace: byId('voice-create-workspace') as HTMLButtonElement,
@@ -937,7 +949,10 @@ class RemoteAppClient {
   } | null = null;
   private noticeTimer: number | null = null;
   private workspaceQuery = '';
-  private workspaceFilter: WorkspaceFilter = 'all';
+  /** Every workspace the list shows, this endpoint's and those only others list. */
+  private listedWorkspaces: RemoteWorkspaceSummary[] = [];
+  /** The workspace whose details show beside the list on a wide screen. */
+  private paneWorkspaceId: string | null = null;
   private pushConfig: RemotePushConfig | null = null;
   private pushRequestId: string | null = null;
   private pushNote = '';
@@ -1078,6 +1093,11 @@ class RemoteAppClient {
       this.workspaceQuery = this.els.workspaceSearch.value;
       this.renderWorkspaces();
     });
+    this.els.workspaceSearchToggle.addEventListener('click', () => this.toggleWorkspaceSearch());
+    this.els.workspaceSearch.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') this.toggleWorkspaceSearch(false);
+    });
+    this.els.connectionRetry.addEventListener('click', () => this.reconnectLoop.wake());
     this.els.endpointSwitch.addEventListener('click', () => this.openEndpointSheet());
     this.els.endpointSheet.addEventListener('click', (event) => {
       if (event.target === this.els.endpointSheet) this.els.endpointSheet.close();
@@ -1111,13 +1131,6 @@ class RemoteAppClient {
       }
       this.pendingOpen = target;
       this.openPendingTarget();
-    });
-    this.els.workspaceFilters.addEventListener('click', (event) => {
-      const filter = (event.target as Element).closest<HTMLButtonElement>('button')?.dataset
-        .workspaceFilter as WorkspaceFilter | undefined;
-      if (!filter) return;
-      this.workspaceFilter = filter;
-      this.renderWorkspaces();
     });
     this.els.cancelTerminalLaunch.addEventListener('click', () =>
       this.els.terminalLaunchDialog.close()
@@ -1216,8 +1229,8 @@ class RemoteAppClient {
     if (typeof result === 'string') return result;
     this.bindConnection(result);
     this.disconnected = false;
-    this.els.connectionPill.classList.remove('offline');
-    this.els.connectionLabel.textContent = 'Connected';
+    this.els.connectionPill.hidden = true;
+    this.els.workspaceList.classList.remove('stale');
     this.els.remoteNotice.hidden = true;
     resetPageReconnectAttempts();
     this.bootstrap();
@@ -1352,7 +1365,7 @@ class RemoteAppClient {
   }
 
   private renderEndpoint(): void {
-    this.els.endpointName.textContent = this.endpoint.host?.name ?? 'Komla';
+    this.els.endpointName.textContent = this.endpointLabel(this.endpoint.host?.id ?? null);
     this.els.endpointSwitch.disabled = this.hosts().length === 0;
   }
 
@@ -1380,12 +1393,41 @@ class RemoteAppClient {
   }
 
   private openEndpointSheet(): void {
+    const paused = new Map(this.endpointLists.paused().map((item) => [item.hostId, item.reason]));
+    const lists = new Map(this.endpointLists.lists().map((list) => [list.hostId, list.workspaces]));
+    const currentId = this.endpoint.host?.id ?? null;
+    // How many agents wait on each computer, so the sheet says where to go.
+    const status = (hostId: string | null): { text: string; waiting: boolean } => {
+      const reason = paused.get(hostId);
+      if (reason) {
+        return {
+          text: reason === 'signed-out' ? 'Signed out' : 'Open elsewhere',
+          waiting: false,
+        };
+      }
+      const list = hostId === currentId ? this.workspaces : lists.get(hostId);
+      const count =
+        list?.filter((workspace) => workspaceSectionId(workspace) === 'needs-you').length ?? 0;
+      return {
+        text: count ? `${count} need${count === 1 ? 's' : ''} you` : '',
+        waiting: count > 0,
+      };
+    };
     const item = (label: string, hostId: string | null) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'menuitem');
-      button.textContent = label;
-      const current = (this.endpoint.host?.id ?? null) === hostId;
+      const name = document.createElement('span');
+      name.textContent = label;
+      button.append(name);
+      const { text, waiting } = status(hostId);
+      if (text) {
+        const note = document.createElement('small');
+        note.className = waiting ? 'endpoint-status waiting' : 'endpoint-status';
+        note.textContent = text;
+        button.append(note);
+      }
+      const current = currentId === hostId;
       if (current) button.setAttribute('aria-current', 'true');
       button.addEventListener('click', () => {
         this.els.endpointSheet.close();
@@ -1396,10 +1438,31 @@ class RemoteAppClient {
       return button;
     };
     this.els.endpointList.replaceChildren(
-      ...this.hosts().map((host) => item(host.name, host.id)),
-      item('This computer', null)
+      item('This computer', null),
+      ...this.hosts().map((host) => item(host.name, host.id))
     );
-    if (!this.els.endpointSheet.open) this.els.endpointSheet.showModal();
+    if (!this.els.endpointSheet.open) {
+      this.els.endpointSheet.showModal();
+      // The sheet takes focus itself, so its first action opens without a focus ring.
+      this.els.endpointSheet.focus();
+    }
+  }
+
+  /** Search hides behind its button until asked for; closing it clears the query. */
+  private toggleWorkspaceSearch(open = this.els.workspaceSearchField.hidden): void {
+    this.els.workspaceSearchField.hidden = !open;
+    this.els.workspaceSearchToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.els.workspaceSearch.focus();
+      return;
+    }
+    if (document.activeElement === this.els.workspaceSearch) {
+      this.els.workspaceSearchToggle.focus();
+    }
+    if (!this.workspaceQuery) return;
+    this.workspaceQuery = '';
+    this.els.workspaceSearch.value = '';
+    this.renderWorkspaces();
   }
 
   private listWorkspaces(): void {
@@ -2342,128 +2405,133 @@ class RemoteAppClient {
       this.endpointLists.lists()
     );
     this.elsewhere = elsewhere;
-    this.renderWorkspaceFilters(workspaces);
-    const searching = this.workspaceQuery.trim().length > 0;
-    const sections = buildWorkspaceSections(workspaces, {
-      query: this.workspaceQuery,
-      filter: this.workspaceFilter,
-    });
-    const nodes: HTMLElement[] = sections.map((section) =>
-      this.renderWorkspaceGroup(
-        section.id,
-        section.label,
-        section.workspaces,
-        !searching && this.collapsedSections.has(section.id)
-      )
+    this.listedWorkspaces = workspaces;
+    const query = this.workspaceQuery.trim();
+    const sections = buildWorkspaceSections(workspaces, { query });
+    // Only what is finished folds away; what needs the user, or is working, always shows.
+    const folded = sections.filter(
+      (section) =>
+        !query && FOLDABLE_SECTIONS.has(section.id) && this.collapsedSections.has(section.id)
     );
-    if (nodes.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'workspace-empty';
-      empty.textContent =
-        workspaces.length > 0
-          ? 'No matches.'
-          : this.desktopWithheld()
-            ? this.hosts().length > 0
-              ? "This computer isn't shared with your devices. Open an SSH host from the menu above."
-              : "This computer isn't shared with your devices, and no SSH host is set up for them yet."
-            : 'No workspaces yet.';
-      nodes.push(empty);
-    }
+    const nodes: HTMLElement[] = sections
+      .filter((section) => !folded.includes(section))
+      .map((section) => this.renderWorkspaceGroup(section));
+    if (folded.length > 0) nodes.push(this.renderFoldedSections(folded));
+    if (nodes.length === 0) nodes.push(this.renderWorkspaceEmpty(workspaces.length > 0, query));
     const signedOut = this.renderSignedOutEndpoints();
     if (signedOut) nodes.push(signedOut);
+    this.els.workspaceList.classList.toggle('stale', this.disconnected);
+    this.els.workspacePane.classList.toggle('stale', this.disconnected);
     this.els.workspaceList.replaceChildren(...nodes);
+    this.renderWorkspacePane();
+  }
+
+  private renderWorkspaceEmpty(hasWorkspaces: boolean, query: string): HTMLElement {
+    const empty = document.createElement('div');
+    empty.className = 'workspace-empty';
+    const text = document.createElement('p');
+    empty.append(text);
+    if (hasWorkspaces) {
+      text.textContent = `No matches for “${query}”`;
+    } else if (this.desktopWithheld()) {
+      const hosts = this.hosts();
+      text.textContent =
+        hosts.length > 0
+          ? 'This computer isn’t shared. Open another computer:'
+          : 'This computer isn’t shared with your devices.';
+      empty.append(
+        ...hosts.map((host) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = host.name;
+          button.addEventListener('click', () => {
+            rememberLastEndpoint(localStorage, host.id);
+            location.assign(endpointHref(location.href, host.id));
+          });
+          return button;
+        })
+      );
+    } else {
+      text.textContent = 'No workspaces yet.';
+    }
+    return empty;
   }
 
   /** Endpoints whose workspaces are missing until the user asks for them again. */
   private renderSignedOutEndpoints(): HTMLElement | null {
     const paused = this.endpointLists.paused();
     if (paused.length === 0) return null;
-    const note = document.createElement('div');
-    note.className = 'workspace-signed-out';
-    const group = (reason: EndpointPause, explanation: string, tapped: (id: string | null) => void) => {
-      const endpoints = paused.filter((item) => item.reason === reason);
-      if (endpoints.length === 0) return;
-      const text = document.createElement('p');
-      text.textContent = explanation;
-      note.append(
-        text,
-        ...endpoints.map(({ hostId, takingOver }) => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          const name = this.endpointName(hostId);
-          button.textContent = `${name.charAt(0).toUpperCase()}${name.slice(1)}${takingOver ? '…' : ''}`;
-          button.disabled = takingOver;
-          button.addEventListener('click', () => tapped(hostId));
-          return button;
-        })
-      );
-    };
-    // Signing in takes the passkey, which only that endpoint's page asks for.
-    group('signed-out', 'Not listed here until you sign in to them again:', (hostId) =>
-      location.assign(endpointHref(location.href, hostId))
-    );
-    group(
-      'replaced',
-      'Open on another device or tab. Tap one to list it here, which closes it there:',
-      (hostId) => this.endpointLists.retry(hostId)
-    );
-    return note;
-  }
-
-  private renderWorkspaceFilters(workspaces: RemoteWorkspaceSummary[]): void {
-    const counts = workspaceSectionCounts(workspaces);
-    const filters: Array<{ id: WorkspaceFilter; label: string; count: number }> = [
-      { id: 'all', label: 'All', count: workspaces.length },
-      { id: 'needs-you', label: 'Needs you', count: counts['needs-you'] },
-      { id: 'working', label: 'Working', count: counts.working },
-    ];
-    // A filter whose last workspace was dealt with falls back to All instead of an empty list.
-    if (filters.find((filter) => filter.id === this.workspaceFilter)?.count === 0) {
-      this.workspaceFilter = 'all';
-    }
-    const visible = filters.filter((filter) => filter.id === 'all' || filter.count > 0);
-    this.els.workspaceFilters.hidden = visible.length < 2;
-    this.els.workspaceFilters.replaceChildren(
-      ...visible.map((filter) => {
+    const group = document.createElement('section');
+    group.className = 'workspace-group workspace-signed-out';
+    const heading = document.createElement('h2');
+    heading.textContent = 'Other computers';
+    group.append(
+      heading,
+      ...paused.map(({ hostId, reason, takingOver }) => {
+        const row = document.createElement('div');
+        row.className = 'workspace-endpoint';
+        const name = document.createElement('span');
+        name.textContent = this.endpointLabel(hostId);
+        const status = document.createElement('small');
+        status.textContent = reason === 'signed-out' ? 'Signed out' : 'Open elsewhere';
         const button = document.createElement('button');
         button.type = 'button';
-        button.dataset.workspaceFilter = filter.id;
-        button.setAttribute('aria-pressed', String(filter.id === this.workspaceFilter));
-        button.innerHTML = `${escapeHtml(filter.label)} <b>${filter.count}</b>`;
-        return button;
+        button.textContent =
+          reason === 'signed-out' ? 'Sign in' : takingOver ? 'Showing…' : 'Show here';
+        button.disabled = takingOver;
+        button.addEventListener('click', () => {
+          // Signing in takes the passkey, which only that endpoint's page asks for.
+          if (reason === 'signed-out') location.assign(endpointHref(location.href, hostId));
+          // Listing it here closes it on the other device or tab.
+          else this.endpointLists.retry(hostId);
+        });
+        row.append(name, status, button);
+        return row;
       })
     );
-  }
-
-  private renderWorkspaceGroup(
-    id: WorkspaceSectionId,
-    label: string,
-    workspaces: RemoteWorkspaceSummary[],
-    collapsed: boolean
-  ): HTMLElement {
-    const group = document.createElement('section');
-    group.className = 'workspace-group';
-    const heading = document.createElement('h2');
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'workspace-group-toggle';
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>${escapeHtml(label)} <span>${workspaces.length}</span>`;
-    toggle.addEventListener('click', () => {
-      if (this.collapsedSections.has(id)) this.collapsedSections.delete(id);
-      else this.collapsedSections.add(id);
-      writeCollapsedSections(this.collapsedSections);
-      this.renderWorkspaces();
-    });
-    heading.append(toggle);
-    group.append(heading);
-    if (!collapsed) {
-      group.append(...workspaces.map((workspace) => this.renderWorkspaceCard(workspace)));
-    }
     return group;
   }
 
-  private renderWorkspaceCard(workspace: RemoteWorkspaceSummary): HTMLElement {
+  private renderWorkspaceGroup(section: WorkspaceSection): HTMLElement {
+    const group = document.createElement('section');
+    group.className = `workspace-group ${section.id}`;
+    const heading = document.createElement('h2');
+    if (FOLDABLE_SECTIONS.has(section.id)) heading.append(this.renderSectionToggle(section, true));
+    else heading.textContent = section.label;
+    group.append(
+      heading,
+      ...section.workspaces.map((workspace) => this.renderWorkspaceCard(workspace, section.id))
+    );
+    return group;
+  }
+
+  /** Stopped and the Trash, folded into one row of buttons that unfold them. */
+  private renderFoldedSections(sections: WorkspaceSection[]): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'workspace-folds';
+    row.append(...sections.map((section) => this.renderSectionToggle(section, false)));
+    return row;
+  }
+
+  private renderSectionToggle(section: WorkspaceSection, expanded: boolean): HTMLButtonElement {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'workspace-group-toggle';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.innerHTML = `${escapeHtml(section.label)} <span>${section.workspaces.length}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>`;
+    toggle.addEventListener('click', () => {
+      if (expanded) this.collapsedSections.add(section.id);
+      else this.collapsedSections.delete(section.id);
+      writeCollapsedSections(this.collapsedSections);
+      this.renderWorkspaces();
+    });
+    return toggle;
+  }
+
+  private renderWorkspaceCard(
+    workspace: RemoteWorkspaceSummary,
+    section: WorkspaceSectionId
+  ): HTMLElement {
     const row = document.createElement('article');
     const away = this.elsewhere.get(workspace.id);
     const isSelected =
@@ -2473,9 +2541,11 @@ class RemoteAppClient {
     const isRunnable = Boolean(this.terminalIdForWorkspace(workspace));
     const isStopped = !isRunnable && !workspace.provisioning;
     const pendingMessage = away ? '' : this.pendingMessageForWorkspace(workspace);
+    const needsYou = section === 'needs-you' && workspace.attention;
     row.className = [
       'workspace',
-      isSelected ? 'active' : '',
+      needsYou ? `needs-you ${attentionClassName(workspace.attention!.kind)}` : '',
+      isSelected || workspace.id === this.paneWorkspaceId ? 'active' : '',
       isRunnable ? 'running' : 'stopped',
       pendingMessage ? 'pending' : '',
     ]
@@ -2490,13 +2560,21 @@ class RemoteAppClient {
     button.className = 'workspace-open';
     button.disabled = workspace.id === this.pendingCreateWorkspace?.id;
     const attentionTooltip = this.workspaceAttentionTooltip(workspace);
-    button.title = attentionTooltip || (isStopped && !away ? 'Tap to start this workspace' : '');
+    button.title = attentionTooltip || (isStopped && !away ? 'Tap to start' : '');
     const activity = workspace.lastActivityAt ? formatRelativeTime(workspace.lastActivityAt) : '';
-    const working =
-      workspace.agentActive || workspace.provisioning || pendingMessage
-        ? '<i class="workspace-spinner" aria-label="Agent processing"></i>'
-        : '';
-    button.innerHTML = `<span class="workspace-status">${this.renderProjectMark(workspace)}</span><span class="workspace-title"><span class="workspace-name">${escapeHtml(workspace.name)}</span>${this.renderWorkspaceEnvironment(workspace)}${this.renderWorkspaceAdornment(workspace)}</span><small class="workspace-time">${working}${escapeHtml(activity)}</small><span class="workspace-meta">${this.renderWorkspaceMeta(workspace)}</span>${this.renderWorkspacePreview(workspace, pendingMessage)}`;
+    const status = `<span class="workspace-status">${this.renderWorkspaceGlyph(workspace, section, Boolean(pendingMessage))}</span>`;
+    const time = `<small class="workspace-time">${escapeHtml(activity)}</small>`;
+    const project = workspace.projectName
+      ? `<span class="workspace-project"><i aria-hidden="true"></i>${escapeHtml(workspace.projectName)}</span>`
+      : '';
+    const tag =
+      workspace.tag && !workspace.agentActive ? this.renderWorkspaceTag(workspace.tag) : '';
+    const notice = pendingMessage
+      ? `<span class="workspace-notice"><i aria-hidden="true"></i>${escapeHtml(pendingMessage)}</span>`
+      : '';
+    button.innerHTML = needsYou
+      ? `${status}<span class="workspace-name">${escapeHtml(workspace.name)}</span>${time}<span class="workspace-ask">${notice || escapeHtml(attentionAsk(workspace.attention!))}</span><span class="workspace-context">${project}${this.renderWorkspaceEnvironment(workspace)}${tag}</span>`
+      : `${status}<span class="workspace-title"><span class="workspace-label"><span class="workspace-name">${escapeHtml(workspace.name)}</span>${project}</span>${this.renderWorkspaceEnvironment(workspace)}${tag}</span>${time}${notice ? `<small class="workspace-preview">${notice}</small>` : ''}`;
 
     let suppressNextClick = false;
     let longPress: { timer: number; x: number; y: number } | null = null;
@@ -2564,6 +2642,31 @@ class RemoteAppClient {
     return row;
   }
 
+  /** Where the workspace stands, in the slot ahead of its name: what it waits for, or its state. */
+  private renderWorkspaceGlyph(
+    workspace: RemoteWorkspaceSummary,
+    section: WorkspaceSectionId,
+    pending: boolean
+  ): string {
+    if (pending || workspace.provisioning || (section === 'working' && workspace.agentActive)) {
+      return '<i class="workspace-glyph working" role="img" aria-label="Working"></i>';
+    }
+    if (section === 'needs-you' && workspace.attention) {
+      const kind = workspace.attention.kind;
+      const mark =
+        kind === 'input-required'
+          ? '?'
+          : kind === 'turn-complete'
+            ? '✓'
+            : kind === 'error'
+              ? '!'
+              : '•';
+      return `<i class="workspace-glyph ${attentionClassName(kind)}" aria-hidden="true">${mark}</i>`;
+    }
+    const state = section === 'idle' ? 'idle' : 'stopped';
+    return `<i class="workspace-glyph ${state}" role="img" aria-label="${state === 'idle' ? 'Idle' : 'Stopped'}"></i>`;
+  }
+
   /** Opens a workspace only another endpoint lists on that endpoint's page. */
   private openElsewhere(workspace: RemoteWorkspaceSummary, away: EndpointWorkspaces): void {
     location.assign(endpointHref(location.href, away.hostId, workspace.id));
@@ -2575,93 +2678,177 @@ class RemoteAppClient {
       : 'this computer';
   }
 
+  private endpointLabel(hostId: string | null): string {
+    return hostId ? this.endpointName(hostId) : 'This computer';
+  }
+
+  /** On a wide screen with no terminal open, details show beside the list instead of in a sheet. */
+  private workspacePaneShown(): boolean {
+    return !this.mobileWorkspaceQuery.matches && !this.els.workspacePane.hidden;
+  }
+
   private openWorkspaceRowSheet(workspace: RemoteWorkspaceSummary, isRunnable: boolean): void {
+    if (this.workspacePaneShown()) {
+      this.paneWorkspaceId = workspace.id;
+      this.renderWorkspaces();
+      return;
+    }
+    this.els.workspaceRowTitle.textContent = workspace.name;
+    this.els.workspaceRowDetails.innerHTML = this.renderWorkspaceDetails(workspace);
+    this.setWorkspaceAccent(this.els.workspaceRowDetails, workspace);
+    this.els.workspaceRowActions.replaceChildren(
+      ...this.renderWorkspaceActionGroups(workspace, isRunnable, () =>
+        this.els.workspaceRowSheet.close()
+      )
+    );
+    if (!this.els.workspaceRowSheet.open) {
+      this.els.workspaceRowSheet.showModal();
+      // The sheet takes focus itself, so its first action opens without a focus ring.
+      this.els.workspaceRowSheet.focus();
+    }
+  }
+
+  private renderWorkspacePane(): void {
+    const pane = this.els.workspacePane;
+    if (pane.hidden) return;
+    const workspace = this.listedWorkspaces.find(
+      (candidate) => candidate.id === this.paneWorkspaceId
+    );
+    if (!workspace) {
+      this.paneWorkspaceId = null;
+      const waiting = this.listedWorkspaces.filter(
+        (candidate) => workspaceSectionId(candidate) === 'needs-you'
+      ).length;
+      pane.innerHTML = `<div class="workspace-pane-empty"><b>Pick a workspace</b>${waiting ? `<span>${waiting} need${waiting === 1 ? 's' : ''} you</span>` : ''}</div>`;
+      return;
+    }
+    const body = document.createElement('div');
+    body.className = 'workspace-pane-body';
+    const title = document.createElement('h2');
+    title.textContent = workspace.name;
+    const details = document.createElement('div');
+    details.className = 'workspace-details';
+    details.innerHTML = this.renderWorkspaceDetails(workspace);
+    this.setWorkspaceAccent(details, workspace);
+    const actions = document.createElement('div');
+    actions.className = 'workspace-row-actions';
+    actions.append(
+      ...this.renderWorkspaceActionGroups(
+        workspace,
+        Boolean(this.terminalIdForWorkspace(workspace)),
+        () => {}
+      )
+    );
+    body.append(title, details, actions);
+    // Lists update often; rebuilding unchanged details would drop keyboard focus.
+    if (!pane.firstElementChild?.isEqualNode(body)) pane.replaceChildren(body);
+  }
+
+  private setWorkspaceAccent(element: HTMLElement, workspace: RemoteWorkspaceSummary): void {
+    const accent = workspace.projectColor ?? this.workspaceProjectOf(workspace)?.color;
+    if (accent) element.style.setProperty('--workspace-accent', accent);
+    else element.style.removeProperty('--workspace-accent');
+  }
+
+  /** Open first, then what changes the workspace, with Stop set apart. */
+  private renderWorkspaceActionGroups(
+    workspace: RemoteWorkspaceSummary,
+    isRunnable: boolean,
+    done: () => void
+  ): HTMLElement[] {
     const away = this.elsewhere.get(workspace.id);
+    const own = !away;
     const action = (label: string, run: () => void, options: { danger?: boolean } = {}) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('role', 'menuitem');
       button.textContent = label;
-      button.disabled = workspace.provisioning;
+      button.disabled = Boolean(workspace.provisioning);
       if (options.danger) button.className = 'danger';
       button.addEventListener('click', () => {
-        this.els.workspaceRowSheet.close();
+        done();
         run();
       });
       return button;
     };
-    this.els.workspaceRowTitle.textContent = workspace.name;
-    this.els.workspaceRowDetails.innerHTML = this.renderWorkspaceDetails(workspace);
-    const accent = workspace.projectColor ?? this.workspaceProjectOf(workspace)?.color;
-    if (accent) this.els.workspaceRowDetails.style.setProperty('--workspace-accent', accent);
-    else this.els.workspaceRowDetails.style.removeProperty('--workspace-accent');
-    // Tapping the row opens or starts it, so the sheet doesn't repeat that.
-    const own = !away;
-    this.els.workspaceRowActions.replaceChildren(
-      ...(own && isRunnable
-        ? [
-            action('Restart', () => this.restartWorkspace(workspace.id)),
-            action('Stop', () => this.stopWorkspace(workspace.id), { danger: true }),
-          ]
-        : []),
+    const menu = (items: HTMLButtonElement[]) => {
+      const group = document.createElement('div');
+      group.setAttribute('role', 'menu');
+      group.append(...items);
+      return group;
+    };
+    const open = action(
+      away ? `Open on ${this.endpointName(away.hostId)}` : isRunnable ? 'Open' : 'Start',
+      () => (away ? this.openElsewhere(workspace, away) : this.openWorkspace(workspace.id))
+    );
+    open.removeAttribute('role');
+    open.className = 'workspace-primary';
+    const changes = [
+      ...(own && isRunnable ? [action('Restart', () => this.restartWorkspace(workspace.id))] : []),
       // Titles come from the desktop's naming model.
       ...(own && !this.endpoint.host
-        ? [action('Regenerate title', () => this.regenerateWorkspaceTitle(workspace.id))]
-        : [])
-    );
-    this.els.workspaceRowActions.hidden = this.els.workspaceRowActions.childElementCount === 0;
-    if (!this.els.workspaceRowSheet.open) this.els.workspaceRowSheet.showModal();
+        ? [action('Retitle', () => this.regenerateWorkspaceTitle(workspace.id))]
+        : []),
+    ];
+    const stop =
+      own && isRunnable
+        ? [action('Stop', () => this.stopWorkspace(workspace.id), { danger: true })]
+        : [];
+    // Stop gets a group of its own, away from what a thumb reaches for first.
+    return [open, ...[changes, stop].filter((items) => items.length > 0).map(menu)];
   }
 
-  /** What the long-press sheet says about a workspace, above its actions. */
+  /** What the details say about a workspace, above its actions. */
   private renderWorkspaceDetails(workspace: RemoteWorkspaceSummary): string {
     const away = this.elsewhere.get(workspace.id);
-    const chips = [
+    const attention = workspace.attention;
+    const context = [
+      attention
+        ? ''
+        : `<b class="workspace-detail-state">${escapeHtml(workspaceSectionLabel(workspace))}</b>`,
       workspace.projectName
         ? `<span class="workspace-detail-chip">${this.renderProjectMark(workspace)}${escapeHtml(workspace.projectName)}</span>`
         : '',
       this.renderWorkspaceEnvironment(workspace),
-      workspace.attention
-        ? this.renderWorkspaceAdornment(workspace)
-        : `<b class="workspace-detail-state">${escapeHtml(workspaceSectionLabel(workspace))}</b>`,
-      workspace.tag && workspace.attention ? this.renderWorkspaceTag(workspace.tag) : '',
+      away
+        ? `<b class="workspace-detail-state">On ${escapeHtml(this.endpointName(away.hostId))}</b>`
+        : '',
+      workspace.tag ? this.renderWorkspaceTag(workspace.tag) : '',
     ].join('');
-    const block = (label: string, text: string | undefined, className = '') =>
-      text?.trim()
-        ? `<section class="workspace-detail ${className}"><h3>${escapeHtml(label)}</h3><p>${escapeHtml(text.trim())}</p></section>`
-        : '';
-    const attention = workspace.attention?.message?.trim();
+    // The kind of wait heads the agent's message; without a message the kind is the message.
+    const kind = attention ? attentionKindAsk(attention.kind) : '';
+    const ask = attention ? attentionAsk(attention) : '';
     const place = workspace.branchName ?? workspace.workingDirectory;
     const terminals = workspace.terminals.map(
       (terminal, index) =>
         `<li><i class="${terminal.status === 'stopped' ? 'stopped' : terminal.agentActive ? 'working' : 'running'}" aria-hidden="true"></i>${escapeHtml(terminal.name || `Terminal ${index + 1}`)}</li>`
     );
+    const ago = (timestamp: number) => {
+      const time = formatRelativeTime(timestamp);
+      return time === 'now' ? 'just now' : time;
+    };
     const times = [
-      workspace.lastActivityAt
-        ? `Active ${formatRelativeTime(workspace.lastActivityAt)} ago`
-        : '',
-      workspace.createdAt ? `created ${formatRelativeTime(workspace.createdAt)} ago` : '',
+      workspace.lastActivityAt ? `Active ${ago(workspace.lastActivityAt)}` : '',
+      workspace.createdAt ? `created ${ago(workspace.createdAt)}` : '',
     ]
       .filter(Boolean)
-      .join(', ')
-      .replace('now ago', 'just now');
+      .join(' · ');
+    const description = workspace.description?.trim();
+    const prompt = workspace.lastPrompt?.trim();
     return [
-      `<div class="workspace-detail-chips">${chips}</div>`,
-      attention && workspace.attention && !attentionMessageIsLabel(workspace.attention)
-        ? block(attentionLabel(workspace.attention), attention, 'attention')
+      `<div class="workspace-detail-chips">${context}</div>`,
+      attention
+        ? `<div class="workspace-detail-ask ${attentionClassName(attention.kind)}">${ask !== kind ? `<b>${escapeHtml(kind)}</b>` : ''}<p>${escapeHtml(ask)}</p></div>`
         : '',
-      block('Description', workspace.description),
-      block('Last prompt', workspace.lastPrompt),
+      description ? `<p class="workspace-detail-text">${escapeHtml(description)}</p>` : '',
+      prompt
+        ? `<blockquote class="workspace-detail-prompt" title="Last prompt">${escapeHtml(prompt)}</blockquote>`
+        : '',
       place
-        ? `<section class="workspace-detail"><h3>${workspace.branchName ? 'Branch' : 'Folder'}</h3><p class="workspace-detail-place"><code>${escapeHtml(place)}</code>${this.renderWorkspaceStats(workspace)}</p></section>`
+        ? `<p class="workspace-detail-place"><code>${escapeHtml(place)}</code>${this.renderWorkspaceStats(workspace)}</p>`
         : '',
-      terminals.length
-        ? `<section class="workspace-detail"><h3>Tabs</h3><ul class="workspace-detail-tabs">${terminals.join('')}</ul></section>`
-        : '',
+      terminals.length ? `<ul class="workspace-detail-tabs">${terminals.join('')}</ul>` : '',
       times ? `<p class="workspace-detail-times">${escapeHtml(times)}</p>` : '',
-      away
-        ? `<p class="workspace-detail-times">On ${escapeHtml(this.endpointName(away.hostId))}: tapping it opens it there.</p>`
-        : '',
     ].join('');
   }
 
@@ -2680,15 +2867,6 @@ class RemoteAppClient {
     return `<i class="workspace-mark" aria-hidden="true">${escapeHtml(initial)}</i>`;
   }
 
-  private renderWorkspaceMeta(workspace: RemoteWorkspaceSummary): string {
-    const project = workspace.projectName
-      ? `<span class="workspace-project">${escapeHtml(workspace.projectName)}</span>`
-      : '';
-    const place =
-      workspace.branchName ?? workspace.workingDirectory.split(/[\\/]/).pop() ?? 'Provisioning';
-    return `${project}<span class="workspace-branch">${escapeHtml(place)}</span>${this.renderWorkspaceStats(workspace)}`;
-  }
-
   private renderWorkspaceStats(workspace: RemoteWorkspaceSummary): string {
     const git = workspace.git;
     const badges: string[] = [];
@@ -2701,33 +2879,6 @@ class RemoteAppClient {
       badges.push(`<b class="git-behind">↓${git.behindTargetBranch}</b>`);
     }
     return badges.length ? `<small class="workspace-stats">${badges.join('')}</small>` : '';
-  }
-
-  private renderWorkspacePreview(
-    workspace: RemoteWorkspaceSummary,
-    pendingMessage: string
-  ): string {
-    if (pendingMessage) {
-      return `<small class="workspace-preview"><span class="workspace-notice"><i aria-hidden="true"></i>${escapeHtml(pendingMessage)}</span></small>`;
-    }
-    const message = workspace.attention?.message?.trim();
-    if (workspace.attention && message && !attentionMessageIsLabel(workspace.attention)) {
-      return `<small class="workspace-preview attention">${escapeHtml(message)}</small>`;
-    }
-    if (!hasLiveTerminal(workspace)) return '';
-    const terminals = this.attachableTerminals(workspace);
-    const names = terminals.map((terminal, index) => terminal.name || `Terminal ${index + 1}`);
-    const count = terminals.length === 1 ? '1 terminal' : `${terminals.length} terminals`;
-    return `<small class="workspace-preview">${escapeHtml([count, names.join(', ')].join(' · '))}</small>`;
-  }
-
-  /** What needs the user, or else the workspace's tag while no agent is busy, as on the desktop. */
-  private renderWorkspaceAdornment(workspace: RemoteWorkspaceSummary): string {
-    if (workspace.attention) {
-      const label = attentionLabel(workspace.attention);
-      return `<b class="workspace-badge ${attentionClassName(workspace.attention.kind)}">${escapeHtml(label)}</b>`;
-    }
-    return workspace.tag && !workspace.agentActive ? this.renderWorkspaceTag(workspace.tag) : '';
   }
 
   private renderWorkspaceTag(tag: RemoteWorkspaceTag): string {
@@ -3097,6 +3248,10 @@ class RemoteAppClient {
       ? (this.attachedTerminalId ?? this.terminalIdForWorkspace(workspace))
       : undefined;
     this.els.terminalToolbar.hidden = !workspace;
+    this.els.workspacePane.hidden = Boolean(workspace);
+    // A terminal replaces the pane, so closing it comes back to "Pick a workspace".
+    if (workspace) this.paneWorkspaceId = null;
+    else this.renderWorkspacePane();
     this.els.terminalPanel.classList.toggle('has-terminal-toolbar', Boolean(workspace));
     this.renderWorkspaceActions();
     if (!workspace) {
@@ -4562,8 +4717,12 @@ class RemoteAppClient {
     if (this.disconnected) return;
     this.disconnected = true;
     this.watchdog?.stop();
-    this.els.connectionPill.classList.add('offline');
-    this.els.connectionLabel.textContent = replaced ? 'Open elsewhere' : 'Reconnecting';
+    this.els.connectionPill.hidden = false;
+    this.els.connectionLabel.textContent = replaced
+      ? 'Open elsewhere'
+      : 'Reconnecting… list paused';
+    // A replaced page must not reconnect, so it offers no retry.
+    this.els.connectionRetry.hidden = replaced;
     this.cancelVoiceRecording();
     this.clearWorkspaceRefreshTimer();
     this.pendingAttachWorkspaceId = null;

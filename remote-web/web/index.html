@@ -109,15 +109,25 @@
               aria-controls="endpoint-sheet"
               disabled
             >
-              <span id="endpoint-name">Komla</span>
+              <span id="endpoint-name">This computer</span>
               <svg class="endpoint-caret" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m7 10 5 5 5-5" />
               </svg>
             </button>
           </div>
-          <span id="connection-pill" class="connection-pill" role="status">
-            <i aria-hidden="true"></i><span id="connection-label">Connected</span>
-          </span>
+          <button
+            id="toggle-workspace-search"
+            type="button"
+            class="header-icon"
+            aria-label="Search"
+            aria-expanded="false"
+            aria-controls="workspace-search-field"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+          </button>
           <button
             id="open-settings"
             type="button"
@@ -134,7 +144,11 @@
             </svg>
           </button>
         </header>
-        <div class="workspace-search">
+        <div id="connection-pill" class="connection-banner" role="status" hidden>
+          <span id="connection-label">Reconnecting…</span>
+          <button id="connection-retry" type="button">Retry</button>
+        </div>
+        <div id="workspace-search-field" class="workspace-search" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -142,7 +156,7 @@
           <input
             id="workspace-search"
             type="search"
-            placeholder="Search workspaces"
+            placeholder="Search"
             aria-label="Search workspaces"
             autocomplete="off"
             autocapitalize="off"
@@ -150,8 +164,6 @@
             enterkeyhint="search"
           />
         </div>
-        <nav id="workspace-filters" class="workspace-filters" aria-label="Filter workspaces"></nav>
-
         <section id="workspace-list" class="workspace-list"></section>
 
         <section class="workspace-actions">
@@ -159,7 +171,7 @@
             id="voice-create-workspace"
             type="button"
             class="voice-create"
-            aria-label="Create workspace from voice prompt"
+            aria-label="New workspace by voice"
             hidden
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -224,6 +236,7 @@
           </div>
           <nav id="terminal-tabs" class="terminal-tabs" aria-label="Terminals"></nav>
         </header>
+        <section id="workspace-pane" class="workspace-pane"></section>
         <div class="terminal-stage">
           <div class="terminal-status-overlay" id="terminal-status-overlay" hidden>
             <span class="terminal-status-spinner" aria-hidden="true"></span>
@@ -504,20 +517,20 @@
       </div>
     </dialog>
 
-    <dialog id="endpoint-sheet" class="sheet" aria-labelledby="endpoint-sheet-title">
+    <dialog id="endpoint-sheet" class="sheet" tabindex="-1" aria-labelledby="endpoint-sheet-title">
       <div class="sheet-body">
         <div class="sheet-grab" aria-hidden="true"></div>
-        <h2 id="endpoint-sheet-title" class="sheet-title">Open</h2>
+        <h2 id="endpoint-sheet-title" class="sheet-title">Computers</h2>
         <div id="endpoint-list" role="menu"></div>
       </div>
     </dialog>
 
-    <dialog id="workspace-row-sheet" class="sheet" aria-labelledby="workspace-row-title">
+    <dialog id="workspace-row-sheet" class="sheet" tabindex="-1" aria-labelledby="workspace-row-title">
       <div class="sheet-body">
         <div class="sheet-grab" aria-hidden="true"></div>
         <h2 id="workspace-row-title" class="sheet-title"></h2>
         <div id="workspace-row-details" class="workspace-details"></div>
-        <div id="workspace-row-actions" role="menu"></div>
+        <div id="workspace-row-actions" class="workspace-row-actions"></div>
       </div>
     </dialog>
 

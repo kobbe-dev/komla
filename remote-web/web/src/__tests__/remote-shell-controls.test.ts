@@ -218,12 +218,15 @@ describe('workspace actions', () => {
     );
   });
 
-  it('does not repeat the stopped-workspace Start action in the overflow sheet', () => {
-    expect(remoteShellSource).not.toContain("action('Start'");
+  it('leads the details with Open and keeps Stop apart from the other actions', () => {
+    expect(remoteShellSource).toContain("open.className = 'workspace-primary'");
     expect(remoteShellSource).toContain(
       "action('Restart', () => this.restartWorkspace(workspace.id))"
     );
-    expect(remoteShellSource).toContain('buildWorkspaceSections(workspaces, {');
+    expect(remoteShellSource).toContain(
+      "action('Stop', () => this.stopWorkspace(workspace.id), { danger: true })"
+    );
+    expect(remoteShellSource).toContain('buildWorkspaceSections(workspaces, { query })');
   });
 
   it('opens workspace and row actions as modal sheets', () => {
@@ -233,10 +236,20 @@ describe('workspace actions', () => {
     expect(remoteShellSource).toContain('this.els.workspaceRowSheet.showModal()');
   });
 
-  it('searches and filters the workspace list', () => {
+  it('searches the workspace list from a header button, with sections as the only filter', () => {
     expect(remoteShellHtml).toContain('id="workspace-search"');
-    expect(remoteShellHtml).toContain('id="workspace-filters"');
-    expect(remoteShellSource).toContain('query: this.workspaceQuery');
-    expect(remoteShellSource).toContain('filter: this.workspaceFilter');
+    expect(remoteShellHtml).toContain('id="toggle-workspace-search"');
+    expect(remoteShellHtml).not.toContain('id="workspace-filters"');
+    expect(remoteShellSource).toContain('this.workspaceQuery = this.els.workspaceSearch.value');
+  });
+
+  it('shows the connection only while the list cannot be trusted', () => {
+    expect(remoteShellHtml).toMatch(
+      /id="connection-pill" class="connection-banner" role="status" hidden/
+    );
+    expect(remoteShellSource).toContain('this.els.connectionPill.hidden = true');
+    expect(remoteShellSource).toContain(
+      "this.els.workspaceList.classList.toggle('stale', this.disconnected)"
+    );
   });
 });

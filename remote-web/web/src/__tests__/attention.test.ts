@@ -3,9 +3,23 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { attentionLabel, attentionMessageIsLabel } from '../attention';
+import { attentionAsk, attentionLabel, attentionMessageIsLabel } from '../attention';
 
 describe('remote workspace attention', () => {
+  it("asks with the agent's message, or says what kind of wait it is", () => {
+    const base = { source: 'custom-hook', updatedAt: 123 };
+    expect(
+      attentionAsk({
+        ...base,
+        kind: 'input-required',
+        message: ' Allow Bash? ',
+      })
+    ).toBe('Allow Bash?');
+    expect(attentionAsk({ ...base, kind: 'input-required' })).toBe('Needs input');
+    expect(attentionAsk({ ...base, kind: 'turn-complete' })).toBe('Ready for review');
+    expect(attentionAsk({ ...base, kind: 'error', message: '  ' })).toBe('Failed');
+  });
+
   it('uses marked custom titles as the badge label for every kind', () => {
     const attention = {
       kind: 'error' as const,
@@ -30,13 +44,11 @@ describe('remote workspace attention', () => {
     expect(attentionMessageIsLabel(attention)).toBe(false);
   });
 
-  it('bounds long badge labels with an ellipsis', () => {
+  it('clamps a long ask, such as a custom title, to two lines', () => {
     const styles = readFileSync(fileURLToPath(new URL('../styles.css', import.meta.url)), 'utf8');
-    const badgeRule = styles.match(/\.workspace-badge\s*\{([^}]*)\}/)?.[1] ?? '';
+    const askRule = styles.match(/\.workspace-ask\s*\{([^}]*)\}/)?.[1] ?? '';
 
-    expect(badgeRule).toContain('max-width: 128px');
-    expect(badgeRule).toContain('overflow: hidden');
-    expect(badgeRule).toContain('text-overflow: ellipsis');
-    expect(badgeRule).toContain('white-space: nowrap');
+    expect(askRule).toContain('overflow: hidden');
+    expect(askRule).toContain('-webkit-line-clamp: 2');
   });
 });
