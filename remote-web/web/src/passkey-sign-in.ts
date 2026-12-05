@@ -23,9 +23,9 @@ export function passkeyErrorMessage(err: unknown): string {
   switch (name) {
     case 'NotAllowedError':
     case 'AbortError':
-      return 'The passkey request was cancelled or timed out.';
+      return 'Passkey cancelled or timed out.';
     case 'SecurityError':
-      return "This address isn't the one this device paired on. Open Komla from the link you paired with.";
+      return 'Wrong address. Open Komla from the link you paired with.';
     case 'InvalidStateError':
     case 'NotSupportedError':
       return "This device couldn't use the passkey it paired with.";
@@ -76,6 +76,46 @@ export function signInRejection(
       };
     default:
       return { message: capitalize(message), retry: true };
+  }
+}
+
+export interface PairFailure {
+  title: string;
+  message: string;
+  /** Pairing again with the same code may work; false when it needs a new code. */
+  retry: boolean;
+}
+
+/** A `pair:rejected` while pairing, as a title and the fix, for the person. */
+export function pairRejection(reason: string, message: string): PairFailure {
+  const newCode = {
+    title: 'This code has expired',
+    message: 'Show a new one in Komla › Settings › Remote.',
+    retry: false,
+  };
+  switch (reason) {
+    case 'unsupported-mode':
+    case 'pairing-secret-invalid':
+      return newCode;
+    case 'duplicate-credential':
+      return {
+        title: 'Already paired',
+        message: 'This browser is already paired. Open Komla to sign in.',
+        retry: false,
+      };
+    case 'internal':
+      if (message === 'pairing was cancelled or restarted') return newCode;
+      // Past a timeout the code may already be used, so only a timeout tries it again.
+      if (message === 'ceremony timeout') {
+        return {
+          title: "Couldn't pair",
+          message: 'Komla stopped waiting for your passkey.',
+          retry: true,
+        };
+      }
+      return { title: "Couldn't pair", message: capitalize(message), retry: false };
+    default:
+      return { title: "Couldn't pair", message: capitalize(message), retry: true };
   }
 }
 

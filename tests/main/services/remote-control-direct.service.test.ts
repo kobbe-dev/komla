@@ -20,6 +20,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockElectron } from '../../mocks/electron';
+import { fakeRegister } from '../../helpers/fake-authenticator';
 
 vi.mock('electron', () => mockElectron());
 vi.mock('node-pty', () => ({
@@ -321,6 +322,50 @@ async function startResumablePhone(webAssetDir: string) {
       }).token;
       resumption.release(resumeToken);
     }
+    const connection = await connect();
+    await connection.peer.sendEncryptedJson({
+      type: 'pair:hello',
+      protocolVersion: 2,
+      mode: 'resume',
+      deviceId: device.deviceId,
+      resumeToken,
+      ...(capabilities ? { capabilities } : {}),
+    });
+    return { ...connection, reply: await connection.nextFrame() };
+  }
+
+  /** Pairs a new browser installation with the desktop's open offer, as the pair page does. */
+  async function pair(device: Awaited<ReturnType<typeof makeDevice>>) {
+    const offer = await service.startPairing();
+    const connection = await connect();
+    await connection.peer.sendEncryptedJson({
+      type: 'pair:hello',
+      protocolVersion: 2,
+      mode: 'register',
+      pairingSecret: offer.pairingSecret,
+      proposedLabel: device.label,
+      devicePublicKey: encodeBase64(device.publicKey),
+    });
+    const challenge = await connection.nextFrame();
+    const passkey = fakeRegister({
+      rpId: String(challenge.rpId),
+      origin: String(challenge.origin),
+      challenge: String(challenge.challenge),
+    });
+    const proof = await signDeviceProof(
+      device.keys.privateKey,
+      buildDeviceProof('register', String(challenge.challenge), connection.peer.getChannelBinding())
+    );
+    await connection.peer.sendEncryptedJson({
+      type: 'pair:registration-response',
+      attestationResponse: passkey.response,
+      deviceSignature: encodeBase64(proof),
+    });
+    const registered = await connection.nextFrame();
+    return { registered, closed: connection.closed };
+  }
+
+  async function connect() {
     // Browsers send Origin themselves; Node's WebSocket takes it as a header.
     const NodeWebSocket = WebSocket as unknown as new (
       url: string,
@@ -368,23 +413,7 @@ async function startResumablePhone(webAssetDir: string) {
     const established = new Promise<void>((resolve) => peer.onEstablished(resolve));
     void peer.connect();
     await established;
-
-    await peer.sendEncryptedJson({
-      type: 'pair:hello',
-      protocolVersion: 2,
-      mode: 'resume',
-      deviceId: device.deviceId,
-      resumeToken,
-      ...(capabilities ? { capabilities } : {}),
-    });
-    return {
-      peer,
-      nextFrame,
-      binaryFrames,
-      reply: await nextFrame(),
-      close: () => ws.close(),
-      closed,
-    };
+    return { peer, nextFrame, binaryFrames, close: () => ws.close(), closed };
   }
 
   return {
@@ -397,6 +426,8 @@ async function startResumablePhone(webAssetDir: string) {
     credentialId,
     resume,
     hello,
+    pair,
+    makeDevice,
     tablet,
     deviceKeys: phone.keys,
     advanceClock: (ms: number) => {
@@ -858,6 +889,26 @@ describe('RemoteControlDirectService', () => {
 
     // A reload would otherwise reconnect silently, without the passkey.
     expect(phone.resumption.consume(phone.deviceId, resumeToken)).toBeNull();
+    await phone.service.stop();
+  });
+
+  it('signs a newly paired browser in without asking for its passkey again', async () => {
+    const phone = await startResumablePhone(webAssetDir);
+    const laptop = await phone.makeDevice('unused', 'Laptop');
+    const { registered, closed } = await phone.pair(laptop);
+    expect(registered).toMatchObject({ type: 'pair:registered', deviceId: laptop.deviceId });
+    expect(registered.resumeToken).toEqual(expect.any(String));
+    await closed;
+
+    // The pair page reloads into sign-in, which redeems the grant instead of the passkey.
+    const pairedCredential = String(registered.credentialId);
+    await phone.resume(String(registered.resumeToken), {
+      ...laptop,
+      credentialId: pairedCredential,
+    });
+    await vi.waitFor(() =>
+      expect(phone.service.getState().connectedDevice?.credentialId).toBe(pairedCredential)
+    );
     await phone.service.stop();
   });
 

@@ -288,7 +288,11 @@ class DirectPeerSession {
       servedBuild: this.opts.servedBuild,
       onPairVerifying: () => {},
       onAuthenticating: () => {},
-      onPairCompleted: (label, credentialId) => {
+      onPairCompleted: (label, credentialId, resumeToken) => {
+        // Disposing starts the grant's window, which the reloaded page signs in within. A
+        // connection that already closed while the reply was sent starts it now.
+        this.resumeToken = resumeToken;
+        if (this.disposed && resumeToken) this.opts.resumption.release(resumeToken);
         this.opts.onPairCompleted(label, credentialId);
         this.dispose();
       },

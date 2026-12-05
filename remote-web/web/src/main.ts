@@ -74,6 +74,7 @@ import { deriveDefaultDeviceLabel } from './device-label';
 import { parsePairUrl, PairUrlError, pastedPairUrl } from './pair-url';
 import {
   mayPromptWithoutTap,
+  pairRejection,
   passkeyErrorMessage,
   signInRejection,
   type PromptEnvironment,
@@ -250,20 +251,23 @@ interface UI {
   title: HTMLElement;
   subtitle: HTMLElement;
   status: HTMLElement;
-  fingerprintRow: HTMLElement;
-  fingerprint: HTMLElement;
   form: HTMLElement;
   label: HTMLInputElement;
+  rename: HTMLButtonElement;
   register: HTMLButtonElement;
   error: HTMLElement;
   success: HTMLElement;
   offlineHosts: HTMLElement;
+  placeChoice: HTMLFieldSetElement;
+  choosePlace: HTMLButtonElement;
   homeScreenHandoff: HTMLElement;
   copyPairLink: HTMLButtonElement;
   pairLinkForm: HTMLElement;
   pairLink: HTMLInputElement;
   pastePairLink: HTMLButtonElement;
   unlock: HTMLButtonElement;
+  /** The quiet link under the button: the one other way forward, when there is one. */
+  altAction: HTMLButtonElement;
 }
 
 interface RemoteUI {
@@ -395,20 +399,22 @@ function ui(): UI {
     title: byId('page-title'),
     subtitle: byId('page-subtitle'),
     status: byId('status'),
-    fingerprintRow: byId('fingerprint-row'),
-    fingerprint: byId('fingerprint'),
     form: byId('register-form'),
     label: byId('label') as HTMLInputElement,
+    rename: byId('rename') as HTMLButtonElement,
     register: byId('register') as HTMLButtonElement,
     error: byId('error'),
     success: byId('success'),
     offlineHosts: byId('offline-hosts'),
+    placeChoice: byId('place-choice') as HTMLFieldSetElement,
+    choosePlace: byId('choose-place') as HTMLButtonElement,
     homeScreenHandoff: byId('home-screen-handoff'),
     copyPairLink: byId('copy-pair-link') as HTMLButtonElement,
     pairLinkForm: byId('pair-link-form'),
     pairLink: byId('pair-link') as HTMLInputElement,
     pastePairLink: byId('paste-pair-link') as HTMLButtonElement,
     unlock: byId('unlock') as HTMLButtonElement,
+    altAction: byId('alt-action') as HTMLButtonElement,
   };
 }
 
@@ -552,25 +558,44 @@ type StatusKind =
 
 type RemoteTerminalSummary = RemoteWorkspaceSummary['terminals'][number];
 
+/** Progress (connecting, verifying) shows in the button's place; other kinds show nothing. */
 function setStatus(el: HTMLElement, kind: StatusKind, text: string): void {
-  el.className = `value status status-${kind}`;
+  el.className = `status status-${kind}`;
   el.textContent = text;
+}
+
+/** The screen's title, and at most one line under it. */
+function setHeading(els: UI, title: string, subtitle: string | null = null): void {
+  els.title.textContent = title;
+  els.title.hidden = title.length === 0;
+  els.subtitle.textContent = subtitle ?? '';
+  els.subtitle.hidden = !subtitle;
+}
+
+/** The link under the button, or none. */
+function setAltAction(els: UI, label: string | null, onTap: (() => void) | null = null): void {
+  els.altAction.textContent = label ?? '';
+  els.altAction.onclick = onTap;
+  els.altAction.hidden = !label;
 }
 
 function showError(els: UI, message: string): void {
   els.error.textContent = message;
+  els.error.classList.add('message-error');
   els.error.hidden = false;
   els.success.hidden = true;
+}
+
+/** Shows a message in the error slot that isn't a failure, like a session open elsewhere. */
+function showNotice(els: UI, message: string): void {
+  showError(els, message);
+  els.error.classList.remove('message-error');
 }
 
 function showSuccess(els: UI, message: string): void {
   els.success.textContent = message;
   els.success.hidden = false;
   els.error.hidden = true;
-}
-
-function shortFp(fp: string): string {
-  return `${fp.slice(0, 12)}…${fp.slice(-4)}`;
 }
 
 function readDirectRemoteConfig(): DirectRemoteConfig | null {
@@ -688,21 +713,47 @@ function adoptAuthenticated(peer: Peer, frame: PairAuthenticated, fromDesktop: b
 }
 
 /**
- * Offers this pairing link to the Home Screen app. On iPhone and iPad that app keeps its own
- * storage, separate from Safari's, so a key paired here is no use there, and a scanned QR code
- * always opens Safari.
+ * On iPhone and iPad Safari, asks where Komla will live before pairing. The Home Screen app keeps
+ * its own storage, separate from Safari's, so a key paired here is no use there, and a scanned QR
+ * code always opens Safari. Resolves once this tab is the one to pair.
  */
-function offerHomeScreenHandoff(els: UI): void {
+function choosePlace(els: UI): Promise<void> {
   const env = currentPushEnvironment();
-  if (!isAppleTouchDevice(env) || env.standalone) return;
-  els.homeScreenHandoff.hidden = false;
-  els.copyPairLink.addEventListener('click', () => {
-    void navigator.clipboard.writeText(location.href).then(
-      () => {
-        els.copyPairLink.textContent = 'Copied';
-      },
-      () => showError(els, "Couldn't copy the link. Copy it from the address bar instead.")
-    );
+  if (!isAppleTouchDevice(env) || env.standalone) return Promise.resolve();
+  return new Promise((resolve) => {
+    const pairHere = () => {
+      els.placeChoice.hidden = true;
+      els.homeScreenHandoff.hidden = true;
+      els.choosePlace.hidden = true;
+      els.copyPairLink.hidden = true;
+      els.error.hidden = true;
+      setAltAction(els, null);
+      resolve();
+    };
+    setHeading(els, 'Where will you use Komla?');
+    els.placeChoice.hidden = false;
+    els.choosePlace.hidden = false;
+    els.choosePlace.onclick = () => {
+      const place = els.placeChoice.querySelector<HTMLInputElement>('input:checked')?.value;
+      if (place !== 'home') {
+        pairHere();
+        return;
+      }
+      setHeading(els, 'Add to Home Screen');
+      els.placeChoice.hidden = true;
+      els.choosePlace.hidden = true;
+      els.homeScreenHandoff.hidden = false;
+      els.copyPairLink.hidden = false;
+      setAltAction(els, 'Pair in Safari instead', pairHere);
+    };
+    els.copyPairLink.onclick = () => {
+      void navigator.clipboard.writeText(location.href).then(
+        () => {
+          els.copyPairLink.textContent = 'Copied';
+        },
+        () => showError(els, "Couldn't copy. Copy the address bar instead.")
+      );
+    };
   });
 }
 
@@ -722,28 +773,34 @@ function showPairLinkForm(els: UI): void {
   els.pairLink.addEventListener('input', () => open(els.pairLink.value, false));
   els.pairLink.addEventListener('change', () => open(els.pairLink.value, true));
   els.pastePairLink.addEventListener('click', () => {
-    const pasteHere = () => {
-      showError(els, 'Paste the link into the field above.');
+    // Where the page can't read the clipboard, the field takes a long-press paste.
+    const pasteByHand = () => {
+      showNotice(els, 'Long-press the field and tap Paste.');
       els.pairLink.focus();
     };
     if (!navigator.clipboard?.readText) {
-      pasteHere();
+      pasteByHand();
       return;
     }
     void navigator.clipboard.readText().then((text) => {
       els.pairLink.value = text;
       open(text, true);
-    }, pasteHere);
+    }, pasteByHand);
   });
 }
 
+/** Shown in the open remote app when a newer sign-in takes the session. */
 const REPLACED_MESSAGE =
   'Remote control is now open on another device or tab. Reload or reopen Komla to use it here.';
 
 /** A newer sign-in, on this device or another, now has the session. */
 function showReplaced(els: UI): void {
   setStatus(els.status, 'idle', 'Open elsewhere');
-  showError(els, REPLACED_MESSAGE);
+  setHeading(els, 'Open somewhere else');
+  setAltAction(els, null);
+  els.offlineHosts.hidden = true;
+  showNotice(els, 'Komla is in use on another device or tab.');
+  offerButton(els, 'Use here', null, () => location.reload(), { keepMessage: true });
 }
 
 function socketUrlForFingerprint(fingerprint: string): string {
@@ -5309,13 +5366,18 @@ function attentionClassName(kind: RemoteWorkspaceAttention['kind']): string {
 // Entry — dispatch on URL fragment.
 // ────────────────────────────────────────────────────────────────────────
 
+/** On the page a pairing opens: it signs in to the desktop that paired it. */
+const JUST_PAIRED_PARAM = 'paired';
+
 async function start(): Promise<void> {
   const els = ui();
+  const justPaired = new URL(location.href).searchParams.has(JUST_PAIRED_PARAM);
+  if (justPaired) history.replaceState(null, '', `${location.origin}/remote/`);
   registerServiceWorker();
   await loadDirectRemoteConfig();
   const hostId = selectedHostId(location.href);
   // A plain launch reopens the SSH host this app last used; links and pairing keep their endpoint.
-  if (!hostId && !location.search && !location.hash) {
+  if (!hostId && !justPaired && !location.search && !location.hash) {
     const lastHostId = startingHostId(
       localStorage,
       readDirectRemoteConfig()?.fingerprint ?? rememberedDesktopFingerprint(localStorage)
@@ -5331,10 +5393,9 @@ async function start(): Promise<void> {
     return;
   }
   if (directRemoteUnreachable) {
-    els.title.textContent = 'Komla';
-    els.subtitle.textContent =
-      "Can't reach your Komla desktop. Check that Komla is open and this phone is on your tailnet.";
+    setHeading(els, "Can't reach your computer", 'Is Komla open, and this phone on your tailnet?');
     showOfflineHosts(els);
+    setAltAction(els, 'Retry now', () => location.reload());
     scheduleAuthReconnect(els, 'Retrying');
     return;
   }
@@ -5352,35 +5413,31 @@ async function start(): Promise<void> {
 // ────────────────────────────────────────────────────────────────────────
 
 async function runRegisterFlow(els: UI): Promise<void> {
-  els.title.textContent = 'Pair a new device';
-  els.subtitle.textContent =
-    'Trust this browser for this Komla desktop. The one-time QR secret, this browser key, and your passkey are all required.';
-  els.fingerprintRow.hidden = false;
-  els.label.value = deriveDefaultDeviceLabel(navigator.userAgent);
-
   let parsed: ReturnType<typeof parsePairUrl>;
   try {
     parsed = parsePairUrl(location.href);
   } catch (err) {
-    if (err instanceof PairUrlError) {
-      setStatus(els.status, 'error', 'Bad pair URL');
-      showError(els, err.message);
-    } else {
-      setStatus(els.status, 'error', 'Bad URL');
-      showError(els, (err as Error).message);
-    }
+    setHeading(els, "This link doesn't work");
+    setStatus(els.status, 'error', 'Bad pair URL');
+    showError(els, err instanceof PairUrlError ? err.message : (err as Error).message);
     return;
   }
 
-  els.fingerprint.textContent = shortFp(parsed.fingerprint);
-  els.fingerprint.title = parsed.fingerprint;
   const direct = readDirectRemoteConfig();
   if (!direct || direct.fingerprint !== parsed.fingerprint) {
+    setHeading(els, "This link doesn't work");
     setStatus(els.status, 'error', 'Direct remote unavailable');
-    showError(els, 'Open the one-time QR URL served by your Komla desktop.');
+    showError(els, 'Scan the QR code in Komla › Settings › Remote.');
     return;
   }
-  offerHomeScreenHandoff(els);
+  await choosePlace(els);
+  setHeading(els, 'Pair this device', "You'll sign in with a passkey.");
+  els.label.value = deriveDefaultDeviceLabel(navigator.userAgent);
+  els.form.hidden = false;
+  els.rename.onclick = () => {
+    els.label.focus();
+    els.label.select();
+  };
   let pendingDevice: PendingDeviceIdentity;
   let previousDeviceIdentity: StoredDeviceIdentity | null = null;
   try {
@@ -5392,7 +5449,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
     showError(els, (err as Error).message);
     return;
   }
-  setStatus(els.status, 'connecting', 'Connecting to desktop…');
+  setStatus(els.status, 'connecting', 'Connecting…');
 
   const ws = new WebSocket(socketUrlForFingerprint(parsed.fingerprint));
 
@@ -5408,6 +5465,15 @@ async function runRegisterFlow(els: UI): Promise<void> {
   let pendingChallenge: PairRegistrationChallenge | null = null;
   let stagedIdentity: StoredDeviceIdentity | null = null;
   let terminalFrameProcessed = false;
+  // This page ended the ceremony itself; the desktop echoes the close without its reason.
+  let aborted = false;
+
+  /** A failed pairing starts over with the same code, while it hasn't expired or been used. */
+  const offerPairAgain = (message: string) => {
+    els.register.hidden = true;
+    els.form.hidden = true;
+    offerButton(els, 'Try again', message, () => location.reload());
+  };
 
   peer.onMessage((msg) => {
     if (msg.kind !== 'json') {
@@ -5430,8 +5496,15 @@ async function runRegisterFlow(els: UI): Promise<void> {
           stagedIdentity = identity;
         });
       } catch (err) {
-        showError(els, (err as Error).message);
         setStatus(els.status, 'error', 'Pair failed');
+        // Only a cancelled or timed-out passkey sheet is worth another try with the same code.
+        const name = (err as { name?: unknown } | null)?.name;
+        if (name === 'NotAllowedError' || name === 'AbortError') {
+          offerPairAgain('Passkey cancelled or timed out.');
+        } else {
+          showError(els, (err as Error).message || "This browser couldn't make a passkey.");
+        }
+        aborted = true;
         ws.close(1000, 'browser-aborted');
       }
       return;
@@ -5439,31 +5512,51 @@ async function runRegisterFlow(els: UI): Promise<void> {
     if (frame.type === 'pair:registered') {
       terminalFrameProcessed = true;
       if (frame.deviceId !== pendingDevice.deviceId) {
+        setStatus(els.status, 'error', 'Pair failed');
+        els.form.hidden = true;
         showError(els, 'Desktop registered a different browser installation key.');
         ws.close(1000, 'device-id-mismatch');
         return;
       }
       if (!stagedIdentity || frame.credentialId !== stagedIdentity.credentialId) {
+        setStatus(els.status, 'error', 'Pair failed');
+        els.form.hidden = true;
         showError(els, 'Desktop registered a different passkey credential.');
         ws.close(1000, 'credential-id-mismatch');
         return;
       }
+      // Registering verified the passkey: the grant lets the page below sign in without it.
+      if (frame.resumeToken && frame.resumeExpiresAt) {
+        writeResumeGrant({
+          fingerprint: parsed.fingerprint,
+          deviceId: frame.deviceId,
+          token: frame.resumeToken,
+          expiresAt: frame.resumeExpiresAt,
+        });
+      }
       setStatus(els.status, 'registered', 'Paired');
       els.form.hidden = true;
       els.register.hidden = true;
-      showSuccess(
-        els,
-        `${frame.label} is paired. Continue with your passkey to open Komla Remote.`
-      );
+      showSuccess(els, 'Paired. Opening Komla…');
       ws.close(1000, 'ceremony-complete');
-      location.assign(`${location.origin}/remote/`);
+      // The desktop, where the grant works, even if the app would otherwise open an SSH host.
+      location.assign(`${location.origin}/remote/?${JUST_PAIRED_PARAM}`);
       return;
     }
     if (frame.type === 'pair:rejected') {
       terminalFrameProcessed = true;
       await discardRejectedEnrollmentIdentity(stagedIdentity, previousDeviceIdentity);
-      setStatus(els.status, 'error', `Pair rejected (${frame.reason})`);
-      showError(els, frame.message);
+      setStatus(els.status, 'error', 'Pair rejected');
+      const failure = pairRejection(frame.reason, frame.message);
+      els.form.hidden = true;
+      els.register.hidden = true;
+      setHeading(els, failure.title);
+      if (failure.retry) offerPairAgain(failure.message);
+      else if (frame.reason === 'duplicate-credential') {
+        offerButton(els, 'Open Komla', failure.message, () =>
+          location.assign(`${location.origin}/remote/`)
+        );
+      } else showError(els, failure.message);
       ws.close(1000, 'ceremony-complete');
       return;
     }
@@ -5475,17 +5568,11 @@ async function runRegisterFlow(els: UI): Promise<void> {
   });
 
   ws.addEventListener('close', (evt) => {
-    const wasReady = peer.state === 'established';
     afterPeerClosed(peer, evt, () => {
       const reason = evt.reason ?? '';
-      if (terminalFrameProcessed || reason === 'browser-aborted') return;
-      if (wasReady && (evt.code === 1000 || evt.code === 1001)) {
-        setStatus(els.status, 'idle', 'Disconnected');
-      } else {
-        setStatus(els.status, 'error', 'Disconnected');
-        showError(els, reason ? `Closed: ${evt.code} ${reason}` : `Closed: ${evt.code}`);
-      }
-      els.register.disabled = true;
+      if (terminalFrameProcessed || aborted || reason === 'browser-aborted') return;
+      setStatus(els.status, 'error', 'Disconnected');
+      offerPairAgain('Lost the connection to Komla.');
     });
   });
 
@@ -5495,10 +5582,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
 
   peer.onEstablished(() => {
     setStatus(els.status, 'ready', 'Ready to pair');
-    els.form.hidden = false;
     els.register.hidden = false;
-    els.register.disabled = false;
-    els.label.focus();
   });
 
   ws.addEventListener('open', () => {
@@ -5513,13 +5597,13 @@ async function runRegisterFlow(els: UI): Promise<void> {
     if (pendingChallenge) return; // double-click
     const labelText = els.label.value.trim();
     if (labelText.length === 0) {
-      showError(els, 'Device name is required.');
+      showError(els, 'Name this device.');
       els.label.focus();
       return;
     }
-    els.register.disabled = true;
+    els.register.hidden = true;
     els.error.hidden = true;
-    setStatus(els.status, 'verifying', 'Sending pair request…');
+    setStatus(els.status, 'verifying', 'Pairing…');
     void peer
       .sendEncryptedJson({
         type: 'pair:hello',
@@ -5531,7 +5615,7 @@ async function runRegisterFlow(els: UI): Promise<void> {
       })
       .catch((err) => {
         showError(els, `Send failed: ${(err as Error).message}`);
-        els.register.disabled = false;
+        els.register.hidden = false;
       });
   });
 }
@@ -5583,7 +5667,7 @@ async function runRegistration(
     })),
     timeout: 60_000,
   };
-  setStatus(els.status, 'verifying', 'Waiting for biometric…');
+  setStatus(els.status, 'verifying', 'Waiting for your passkey…');
   const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
   if (!cred) throw new Error('Authenticator returned no credential.');
   const deviceSignature = await signDeviceProof(
@@ -5599,7 +5683,7 @@ async function runRegistration(
     attestationResponse: attestationToJSON(cred),
     deviceSignature: encodeBase64(deviceSignature),
   });
-  setStatus(els.status, 'verifying', 'Verifying with desktop…');
+  setStatus(els.status, 'verifying', 'Pairing…');
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -5624,27 +5708,38 @@ function showOfflineHosts(els: UI, currentHostId: string | null = null): void {
     return button;
   };
   const choices = [
-    ...hosts
-      .filter((host) => host.id !== currentHostId)
-      .map((host) => choice(`Open ${host.name}`, host.id)),
-    ...(currentHostId ? [choice('Open this computer', null)] : []),
+    ...hosts.filter((host) => host.id !== currentHostId).map((host) => choice(host.name, host.id)),
+    ...(currentHostId ? [choice('This computer', null)] : []),
   ];
   if (choices.length === 0) return;
-  els.offlineHosts.replaceChildren(...choices);
+  const label = document.createElement('div');
+  label.className = 'host-list-label';
+  label.textContent = 'Or open';
+  els.offlineHosts.replaceChildren(label, ...choices);
   els.offlineHosts.hidden = false;
 }
 
-/** Shows the sign-in card's one button. `onTap` runs inside the tap, as a passkey request must. */
-function offerButton(els: UI, label: string, message: string | null, onTap: () => void): void {
+/**
+ * Shows the card's one button. `onTap` runs inside the tap, as a passkey request must. With
+ * `keepMessage`, a message already showing stays.
+ */
+function offerButton(
+  els: UI,
+  label: string,
+  message: string | null,
+  onTap: () => void,
+  { keepMessage = false }: { keepMessage?: boolean } = {}
+): void {
   els.unlock.textContent = label;
   els.unlock.onclick = () => {
     els.unlock.hidden = true;
     els.error.hidden = true;
+    setAltAction(els, null);
     onTap();
   };
   els.unlock.hidden = false;
   if (message) showError(els, message);
-  else els.error.hidden = true;
+  else if (!keepMessage) els.error.hidden = true;
 }
 
 function promptEnvironment(): PromptEnvironment {
@@ -5661,29 +5756,29 @@ async function runAuthFlow(
   hostId: string | null = null,
   notice: string | null = null
 ): Promise<void> {
-  els.title.textContent = 'Komla';
-  els.subtitle.textContent = 'Signing in…';
-  els.fingerprintRow.hidden = true;
+  setHeading(els, '');
+  setAltAction(els, null);
   els.register.hidden = true;
   els.form.hidden = true;
   els.unlock.hidden = true;
+  els.pairLinkForm.hidden = true;
   els.error.hidden = true;
   if (notice) showError(els, notice);
 
   if (typeof window.PublicKeyCredential === 'undefined' || !navigator.credentials?.get) {
     setStatus(els.status, 'error', 'WebAuthn not available');
-    showError(els, "This browser doesn't support WebAuthn passkeys.");
+    showError(els, "This browser can't use passkeys. Try Safari or Chrome.");
     return;
   }
 
-  setStatus(els.status, 'connecting', 'Looking up paired install…');
+  setStatus(els.status, 'connecting', 'Connecting…');
   const direct = readDirectRemoteConfig();
   // The device key belongs to the desktop that paired this phone, whichever endpoint it opens.
   const pairedDesktop =
     direct?.fingerprint ?? (hostId ? rememberedDesktopFingerprint(localStorage) : null);
   if (!pairedDesktop) {
     setStatus(els.status, 'error', 'Direct remote unavailable');
-    showError(els, 'This client must be served directly by a Komla desktop.');
+    showError(els, 'Open this page from Komla on your computer.');
     return;
   }
   const desktopFingerprint: string = pairedDesktop;
@@ -5692,7 +5787,7 @@ async function runAuthFlow(
     : null;
   if (hostId && !host) {
     setStatus(els.status, 'error', 'Host unavailable');
-    showError(els, 'This phone can no longer open that host. Open Komla on your computer first.');
+    showError(els, "This host isn't available. Open Komla on your computer.");
     return;
   }
   if (host) showOfflineHosts(els, host.id);
@@ -5724,13 +5819,7 @@ async function runAuthFlow(
   const trustedDevice = device;
   const resumeGrant = readResumeGrant(fingerprint, trustedDevice.deviceId);
 
-  els.fingerprint.textContent = shortFp(fingerprint);
-  els.fingerprint.title = fingerprint;
-  setStatus(
-    els.status,
-    'connecting',
-    host ? `Connecting to ${host.name}…` : 'Connecting to desktop…'
-  );
+  setStatus(els.status, 'connecting', host ? `Connecting to ${host.name}…` : 'Connecting…');
 
   const target: SessionTarget = {
     url: host ? host.url : socketUrlForFingerprint(fingerprint),
@@ -5777,14 +5866,29 @@ async function runAuthFlow(
       return;
     }
     setStatus(els.status, 'idle', 'Locked');
-    // Without a passkey for Komla here, pairing makes one.
-    if (trustedDevice.signedIn && !host) showPairLinkForm(els);
-    els.subtitle.textContent = host
-      ? `Unlock to open ${host.name}.`
-      : trustedDevice.signedIn
-        ? 'Unlock with a passkey you use for Komla, or pair this browser with a link.'
-        : 'Unlock to open your workspaces.';
-    offerButton(els, 'Unlock with passkey', notice, () => usePasskey(challenge, signedChallenge));
+    const unlock = () => usePasskey(challenge, signedChallenge);
+    // Not paired here. An iPhone's Home Screen app has no passkey of its own yet, so it pairs
+    // from a link; a browser may sign in with a passkey it syncs, so it leads with Unlock.
+    if (trustedDevice.signedIn && !host) {
+      const env = currentPushEnvironment();
+      if (isAppleTouchDevice(env) && env.standalone) {
+        setHeading(els, 'Pair this app', 'Paste the link you copied in Safari.');
+        showPairLinkForm(els);
+        els.unlock.hidden = true;
+        if (notice) showError(els, notice);
+        setAltAction(els, 'Unlock with a passkey', () => {
+          setAltAction(els, null);
+          els.error.hidden = true;
+          unlock();
+        });
+        return;
+      }
+      setAltAction(els, 'Pair with a link', () => {
+        setAltAction(els, null);
+        showPairLinkForm(els);
+      });
+    }
+    offerButton(els, host ? `Unlock ${host.name}` : 'Unlock', notice, unlock);
   };
 
   peer.onMessage((msg) => {
@@ -5900,7 +6004,7 @@ async function runAuthFlow(
       } else if (passkeyRequested) {
         offerRetry('Lost the connection to Komla.');
       } else if (wasReady && (evt.code === 1000 || evt.code === 1001)) {
-        setStatus(els.status, 'idle', 'Disconnected');
+        offerRetry('Lost the connection to Komla.');
       } else {
         scheduleAuthReconnect(els);
       }

@@ -21,75 +21,84 @@
   </head>
   <body>
     <main class="card" id="pair-card">
-      <h1 id="page-title">Remote control</h1>
-      <p class="subtitle" id="page-subtitle">Connecting...</p>
+      <div class="pair-brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect width="24" height="24" rx="6" />
+          <path d="M7.5 16.5 16.5 7.5" />
+        </svg>
+        Komla
+      </div>
 
-      <section class="row">
-        <span class="label">Status</span>
-        <span id="status" class="value status status-idle">Loading...</span>
-      </section>
+      <div class="pair-body">
+        <h1 id="page-title" hidden></h1>
+        <p class="subtitle" id="page-subtitle" hidden></p>
 
-      <section class="row" id="fingerprint-row" hidden>
-        <span class="label">Fingerprint</span>
-        <code id="fingerprint" class="value mono">-</code>
-      </section>
+        <!-- iPhone Safari: a Home Screen app keeps its own keys, so it pairs itself. -->
+        <fieldset id="place-choice" class="choices" hidden>
+          <legend class="visually-hidden">Where will you use Komla?</legend>
+          <label class="choice">
+            <input type="radio" name="place" value="home" checked />
+            <span>Home Screen app<small>Notifications, full screen</small></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="place" value="safari" />
+            <span>This Safari tab<small>Quickest</small></span>
+          </label>
+        </fieldset>
 
-      <!-- Registration form (shown only for a one-time QR enrollment URL). -->
-      <section id="register-form" class="form" hidden>
-        <label class="field">
-          <span class="field-label">Device name</span>
-          <input id="label" type="text" maxlength="120" />
-          <span class="field-hint">How this device shows up in your paired-devices list.</span>
-        </label>
-      </section>
-
-      <section class="actions">
-        <button id="register" type="button" hidden disabled>Pair this device</button>
-        <!-- Signing in: the passkey request runs inside this tap, which Safari needs. -->
-        <button id="unlock" type="button" hidden>Unlock with passkey</button>
-      </section>
-
-      <!-- On an iPhone's Safari page: a Home Screen app keeps its own keys, so it pairs itself. -->
-      <section id="home-screen-handoff" class="handoff" hidden>
-        <p class="handoff-title">Using Komla from your Home Screen?</p>
-        <p class="handoff-text">
-          The Home Screen app keeps its own keys, separate from Safari, so pair it from inside the
-          app instead:
-        </p>
-        <ol class="handoff-text">
-          <li>Tap Copy pairing link.</li>
-          <li>Tap Share, then Add to Home Screen.</li>
-          <li>Open Komla from your Home Screen and tap Paste pairing link.</li>
+        <ol id="home-screen-handoff" class="handoff-steps" hidden>
+          <li>Tap Copy link</li>
+          <li>Share › Add to Home Screen</li>
+          <li>Open Komla there and tap Paste</li>
         </ol>
-        <button id="copy-pair-link" type="button" class="secondary">Copy pairing link</button>
-      </section>
 
-      <!-- Pairing from a pasted link, for an app the QR code can't open. -->
-      <section id="pair-link-form" class="form" hidden>
-        <label class="field">
-          <span class="field-label">Pairing link</span>
-          <input
-            id="pair-link"
-            type="url"
-            inputmode="url"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            placeholder="https://…/remote/pair#…"
-          />
-          <span class="field-hint">
-            In Komla › Settings › Remote, pair a device, scan the code with the Camera and tap Copy
-            pairing link on the page it opens. Or copy the link on your computer.
-          </span>
-        </label>
-        <div class="actions">
-          <button id="paste-pair-link" type="button">Paste pairing link</button>
-        </div>
-      </section>
+        <!-- Registration form (shown only for a one-time QR enrollment URL). -->
+        <section id="register-form" hidden>
+          <div class="name-row">
+            <input
+              id="label"
+              type="text"
+              maxlength="120"
+              aria-label="Device name"
+              enterkeyhint="done"
+            />
+            <button id="rename" type="button" class="text-button">Rename</button>
+          </div>
+        </section>
 
-      <p id="error" class="error" hidden></p>
-      <p id="success" class="success" hidden></p>
-      <div id="offline-hosts" class="offline-hosts" hidden></div>
+        <!-- Pairing from a pasted link, for an app the QR code can't open. -->
+        <section id="pair-link-form" hidden>
+          <div class="name-row">
+            <input
+              id="pair-link"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Pairing link"
+              aria-label="Pairing link"
+            />
+            <button id="paste-pair-link" type="button" class="text-button">Paste</button>
+          </div>
+        </section>
+
+        <p id="error" class="message message-error" role="alert" hidden></p>
+        <p id="success" class="message message-success" hidden></p>
+
+        <div id="offline-hosts" class="host-list" hidden></div>
+
+        <section class="actions">
+          <!-- Progress shows in the button's place while no button is offered. -->
+          <span id="status" class="status status-connecting" role="status">Connecting…</span>
+          <button id="choose-place" type="button" hidden>Continue</button>
+          <button id="copy-pair-link" type="button" hidden>Copy link</button>
+          <button id="register" type="button" hidden>Pair</button>
+          <!-- Signing in: the passkey request runs inside this tap, which Safari needs. -->
+          <button id="unlock" type="button" hidden>Unlock</button>
+        </section>
+        <button id="alt-action" type="button" class="text-button alt-action" hidden></button>
+      </div>
     </main>
 
     <main class="remote-shell workspace-view" id="remote-shell" hidden>

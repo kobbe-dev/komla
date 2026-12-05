@@ -73,85 +73,6 @@ body.remote-active {
 
 /* ── Pairing and reconnect card ─────────────────────────────────────── */
 
-.card {
-  width: min(480px, calc(100vw - 32px));
-  padding: 28px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.subtitle {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 12px;
-  align-items: baseline;
-  font-size: 13px;
-}
-
-.label {
-  color: var(--muted);
-}
-
-.value {
-  color: var(--text);
-  word-break: break-all;
-}
-
-.mono {
-  font-family: var(--mono);
-  font-size: 12px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--raised);
-}
-
-.status {
-  display: inline-block;
-  width: fit-content;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 550;
-  background: var(--raised);
-}
-
-.status-idle {
-  color: var(--muted);
-}
-.status-connecting {
-  color: var(--warn);
-}
-.status-ready {
-  color: var(--brand);
-}
-.status-verifying {
-  color: var(--warn);
-}
-.status-registered {
-  color: var(--ok);
-}
-.status-error {
-  color: var(--error);
-}
-
 .form {
   display: flex;
   flex-direction: column;
@@ -199,18 +120,6 @@ textarea:focus {
   border-color: var(--brand);
 }
 
-.success {
-  margin: 0;
-  color: var(--ok);
-  font-size: 13px;
-}
-
-.error {
-  margin: 0;
-  color: var(--error);
-  font-size: 13px;
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;
@@ -255,13 +164,6 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* A thumb-sized target: signing in waits on this tap. */
-#unlock {
-  flex: 1;
-  padding: 14px 18px;
-  font-size: 16px;
-}
-
 .icon-button,
 button.secondary {
   color: var(--text);
@@ -273,40 +175,285 @@ button.secondary:hover:not(:disabled) {
   background: var(--raised-hover);
 }
 
-.handoff {
+/* One screen per state: a title, at most one line under it, and one full-width button. On a
+   phone the card fills the screen and its content sits at the bottom, in thumb reach. */
+.card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 28px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  gap: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.pair-brand {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 14px 16px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.pair-brand .brand-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.pair-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#pair-card h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+#pair-card .subtitle {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* A field and its one action share a row: "Safari on iOS · Rename", "Pairing link · Paste". */
+.name-row {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding-right: 6px;
   background: var(--raised);
-  border-radius: var(--radius-row);
+  border: 1px solid transparent;
+  border-radius: 12px;
 }
 
-.handoff-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+.name-row:focus-within {
+  border-color: var(--brand);
 }
 
-.handoff-text {
+#pair-card .name-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
+  background: transparent;
+  border: 0;
+  font-size: 16px;
+}
+
+.text-button {
+  padding: 10px 10px;
+  color: var(--brand);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.text-button:hover:not(:disabled) {
+  color: var(--brand-hover);
+  background: transparent;
+}
+
+/* Tapping the name edits it in place; the keyboard stays down until then. */
+.name-row:has(input:focus) #rename {
+  display: none;
+}
+
+.message {
   margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--raised);
   color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.message-error {
+  color: #ffd2cc;
+  background: rgb(240 116 106 / 0.12);
+}
+
+.message-success {
+  color: var(--ok);
+  background: rgb(79 211 138 / 0.1);
+}
+
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: var(--raised);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-subtle);
+}
+
+.choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.choice small {
+  display: block;
+  color: var(--muted);
   font-size: 13px;
-  line-height: 1.5;
 }
 
-ol.handoff-text {
-  padding-left: 20px;
+.handoff-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 16px;
 }
 
-.handoff button.secondary {
-  margin-top: 4px;
-  background: var(--line);
+.host-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--raised);
 }
 
-.handoff button.secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--line) 70%, var(--quiet));
+.host-list-label {
+  padding: 10px 14px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#pair-card .host-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 50px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  background: transparent;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+
+#pair-card .host-list .host-list-label + button {
+  border-top: 0;
+}
+
+#pair-card .host-list button::after {
+  content: '›';
+  color: var(--muted);
+}
+
+#pair-card .host-list button:hover {
+  background: var(--raised-hover);
+}
+
+#pair-card .actions {
+  display: flex;
+  flex-direction: column;
+}
+
+/* No button and no progress: the row would only leave a gap. */
+#pair-card .actions:not(:has(> button:not([hidden]), > .status-connecting, > .status-verifying)) {
+  display: none;
+}
+
+#pair-card .actions button,
+#pair-card .status {
+  min-height: 52px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+/* Progress stands in for the button while nothing can be tapped yet. */
+#pair-card .status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-2);
+  background: var(--raised);
+  font-weight: 550;
+}
+
+#pair-card .status::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: pair-spin 0.9s linear infinite;
+}
+
+#pair-card .status:not(.status-connecting, .status-verifying),
+#pair-card .actions:has(> button:not([hidden])) .status {
+  display: none;
+}
+
+@keyframes pair-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pair-card .status::before {
+    animation: none;
+  }
+}
+
+.alt-action {
+  align-self: center;
+  min-height: 44px;
+}
+
+@media (max-width: 760px) {
+  .card {
+    width: 100%;
+    min-height: var(--remote-viewport-height, 100dvh);
+    align-self: stretch;
+    padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    background: var(--bg);
+    border: 0;
+    border-radius: 0;
+  }
+
+  .pair-body {
+    margin-top: auto;
+  }
 }
 
 /* ── Shell ───────────────────────────────────────────────────────────── */
@@ -432,13 +579,6 @@ ol.handoff-text {
 
 .sheet [role='menu'] button:has(.endpoint-status)[aria-current='true']::after {
   margin-left: 12px;
-}
-
-.offline-hosts {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .brand-mark rect {

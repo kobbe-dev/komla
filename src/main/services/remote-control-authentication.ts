@@ -92,7 +92,8 @@ export interface RemoteControlCeremonyOptions {
   };
   onPairVerifying: (deviceLabel: string) => void;
   onAuthenticating: () => void;
-  onPairCompleted: (deviceLabel: string, credentialId: string) => void;
+  /** `resumeToken` is the grant the new device signs in with, held until this connection ends. */
+  onPairCompleted: (deviceLabel: string, credentialId: string, resumeToken?: string) => void;
   /** `resumeToken` is the grant this connection holds until it ends. */
   onAuthCompleted: (
     deviceLabel: string,
@@ -454,11 +455,23 @@ export class RemoteControlCeremony {
       this.fail('internal', err instanceof Error ? err.message : String(err));
       return;
     }
+    // Registering verified the passkey, so the page it reloads into signs in without asking again.
+    let grant: { token: string; expiresAt: number } | undefined;
+    try {
+      grant = this.opts.resumption?.issue({
+        deviceId: this.registeringDeviceId,
+        devicePublicKey: encodeBase64(this.registeringDevicePublicKey),
+        credentialId: result.credential.credentialId,
+      });
+    } catch (err) {
+      logger.warn('failed to issue remote session resumption grant after pairing', err);
+    }
     const registered: PairRegistered = {
       type: 'pair:registered',
       deviceId: this.registeringDeviceId,
       credentialId: result.credential.credentialId,
       label: this.deviceLabel,
+      ...(grant ? { resumeToken: grant.token, resumeExpiresAt: grant.expiresAt } : {}),
     };
     try {
       await this.send(registered);
@@ -469,7 +482,7 @@ export class RemoteControlCeremony {
       logger.warn('failed to send pair:registered after persistence', err);
     }
     this.complete();
-    this.opts.onPairCompleted(this.deviceLabel, result.credential.credentialId);
+    this.opts.onPairCompleted(this.deviceLabel, result.credential.credentialId, grant?.token);
   }
 
   private async handleAuthResponse(frame: PairFrame): Promise<void> {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { mayPromptWithoutTap, passkeyErrorMessage, signInRejection } from '../passkey-sign-in';
+import {
+  mayPromptWithoutTap,
+  pairRejection,
+  passkeyErrorMessage,
+  signInRejection,
+} from '../passkey-sign-in';
 
 describe('mayPromptWithoutTap', () => {
   it('asks on its own only right after a tap on a page in front', () => {
@@ -60,6 +65,46 @@ describe('signInRejection', () => {
     });
     expect(signInRejection('unknown-device', 'this browser installation is not paired')).toEqual({
       message: 'This browser installation is not paired.',
+      retry: false,
+    });
+  });
+});
+
+describe('pairRejection', () => {
+  it('asks for a new code when this one can no longer pair', () => {
+    const expired: Array<[string, string]> = [
+      ['pairing-secret-invalid', 'pairing secret did not match'],
+      ['unsupported-mode', 'registration is not currently offered'],
+      ['internal', 'pairing was cancelled or restarted'],
+    ];
+    for (const [reason, message] of expired) {
+      expect(pairRejection(reason, message)).toEqual({
+        title: 'This code has expired',
+        message: 'Show a new one in Komla › Settings › Remote.',
+        retry: false,
+      });
+    }
+  });
+
+  it('offers another try when the same code may still work', () => {
+    expect(pairRejection('internal', 'ceremony timeout')).toEqual({
+      title: "Couldn't pair",
+      message: 'Komla stopped waiting for your passkey.',
+      retry: true,
+    });
+    expect(pairRejection('attestation-invalid', 'bad attestation')).toMatchObject({
+      message: 'Bad attestation.',
+      retry: true,
+    });
+  });
+
+  it('asks for a new code when the desktop failed after using this one', () => {
+    expect(pairRejection('internal', 'disk full')).toMatchObject({ retry: false });
+  });
+
+  it('says an already paired browser can sign in', () => {
+    expect(pairRejection('duplicate-credential', 'already paired')).toMatchObject({
+      title: 'Already paired',
       retry: false,
     });
   });

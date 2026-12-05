@@ -197,6 +197,12 @@ export const PairRegisteredSchema = z
     credentialId: z.string().min(1).max(1024),
     /** Final label as persisted (may differ from the proposedLabel if normalized). */
     label: z.string().min(1).max(120),
+    /**
+     * A grant the new device redeems to sign in without a second passkey prompt: registering
+     * already verified the passkey.
+     */
+    resumeToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+    resumeExpiresAt: z.number().int().positive().optional(),
   })
   .strict();
 

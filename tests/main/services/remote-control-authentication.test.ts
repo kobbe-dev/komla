@@ -118,6 +118,8 @@ describe('RemoteControlCeremony', () => {
     const devicePublicKey = await exportDevicePublicKey(deviceKeys.publicKey);
     const deviceId = await deviceIdFromPublicKey(devicePublicKey);
     const completed = vi.fn();
+    const grant = { token: 'C'.repeat(43), expiresAt: Date.now() + 120_000 };
+    const resumption = { peek: vi.fn(), consume: vi.fn(), issue: vi.fn(() => grant) };
 
     new RemoteControlCeremony({
       peer: desktop,
@@ -127,6 +129,7 @@ describe('RemoteControlCeremony', () => {
       authCeremonyTimeoutMs: 5_000,
       passkeyTimeoutMs: 5_000,
       registry: paired,
+      resumption,
       generateChallenge: () => CHALLENGE,
       getPairingOffer: offer,
       claimPairingOffer: () => true,
@@ -169,7 +172,18 @@ describe('RemoteControlCeremony', () => {
     });
     const registered = (await registeredPromise) as { type: string; deviceId: string };
 
-    expect(registered).toMatchObject({ type: 'pair:registered', deviceId });
+    // Registering verified the passkey, so the new device signs in without a second prompt.
+    expect(registered).toMatchObject({
+      type: 'pair:registered',
+      deviceId,
+      resumeToken: grant.token,
+      resumeExpiresAt: grant.expiresAt,
+    });
+    expect(resumption.issue).toHaveBeenCalledWith({
+      deviceId,
+      devicePublicKey: encodeBase64(devicePublicKey),
+      credentialId: passkey.response.id,
+    });
     expect(paired.records[0]).toMatchObject({
       deviceId,
       devicePublicKey: encodeBase64(devicePublicKey),
@@ -177,7 +191,7 @@ describe('RemoteControlCeremony', () => {
       rpId: RP_ID,
       origin: ORIGIN,
     });
-    expect(completed).toHaveBeenCalledWith('Phone', passkey.response.id);
+    expect(completed).toHaveBeenCalledWith('Phone', passkey.response.id, grant.token);
   });
 
   it('reconnects only when the browser key and exact passkey both prove possession', async () => {
