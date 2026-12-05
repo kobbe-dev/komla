@@ -46,14 +46,31 @@ after a restart, each in its terminal's place.
   that don't report, or starts a new session when another tab resumes a session of the same agent,
   which the continue command could reopen. The primary Terminal's record is marked when saved, since a local workspace
   keeps no Terminals across a relaunch.
-- **Layout.** A local workspace saves its tabs and splits with each terminal besides the agent's
-  and the Setup steps' by its id and name, as it saved the places of its browsers and notes. A
-  restart starts a terminal for each one whose agent reported how to resume it, and records which
-  one it stands in for, so the window puts it in that place and saves the layout again with it; a
-  record the layout doesn't show gets a tab of its own. A terminal without one, as a shell, doesn't
-  come back, and the split it was in closes up: an empty shell has lost what made it worth keeping,
-  and what ran in it isn't run again, as Komla can't tell a dev server from a `rm`.
+- **Layout.** A workspace saves its tabs and splits with each terminal besides the agent's and the
+  Setup steps' by its id and name, as it saved the places of its browsers and notes. A restart
+  starts a terminal for each one whose agent reported how to resume it, and records which one it
+  stands in for, so the window puts it in that place and saves the layout again with it; a record
+  the layout doesn't show gets a tab of its own. A terminal without one, as a shell, doesn't come
+  back, and the split it was in closes up: an empty shell has lost what made it worth keeping, and
+  what ran in it isn't run again, as Komla can't tell a dev server from a `rm`. Local and SSH
+  workspaces do the same.
 
-Not yet: SSH workspaces, whose programs run under tmux on the host, would need the Remote
-Companion's PTY proxy to offer the token and keep records there; and WSL terminals, whose pids
-belong to the WSL VM.
+- **SSH workspaces.** Their programs run under tmux on the host, which drops OSC sequences it
+  doesn't know, and Komla can't see the host's processes. The Remote Companion's PTY proxy, which
+  already carries OSC 7501 past tmux, offers the token the session script exports, passes on in
+  tmux passthrough only a report signed with it, within a minute of the host's clock, by a
+  running program of the user's, and sends a signed `clear` once that program has been gone for
+  the grace while the shell runs on. A killed session takes the proxy with it and sends none, so
+  stopping the workspace keeps its records, as does a session that died, as when the host ran out of memory. tmux
+  passes passthrough only to an attached client, so when Komla attaches again the proxy repeats
+  each running program's latest report and the clears it sent meanwhile, signed again with the
+  time then; it holds the token, so this asks no more trust of it than of the shell it starts.
+  Each terminal's token is derived from its id with a key of the installation's, so it is the
+  same at every attach without being saved with the workspace or sent to the window. Like the
+  installation key, it reaches the host in the script of the ssh session that starts tmux, whose
+  command line the host's other users can read while it runs: briefly when it starts an agent,
+  but for as long as Komla is attached when it attaches to a session that was already running. A
+  report still counts only when it comes through the pane, which only the user's own processes
+  write to, with a time within a minute and the pid of one of the user's running programs.
+
+Not yet: WSL terminals, whose pids belong to the WSL VM.

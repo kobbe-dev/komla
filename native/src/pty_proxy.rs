@@ -1,4 +1,5 @@
-//! The PTY Proxy carries OSC 7501 program statuses out of a Managed Remote Terminal Session.
+//! The PTY Proxy carries OSC 7501 program statuses out of a Managed Remote Terminal Session, and
+//! OSC 7577 resume reports too (see `program_resume`).
 //! tmux drops OSC sequences it doesn't know, and it answers the Device Attributes query that
 //! Claude Code sends right behind its 7501 query, so an answer from outside the pane always
 //! arrives too late. The proxy runs the pane's shell on a pty of its own and reads its output
@@ -34,6 +35,8 @@ use anyhow::{bail, Context};
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use base64::engine::DecodePaddingMode;
 use base64::Engine;
+
+use crate::program_resume::{self, ResumeRelay, MAX_REPORT_BYTES, RESUME_PREFIX};
 
 const STATUS_PREFIX: &[u8] = b"\x1b]7501;";
 const QUERY_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
@@ -84,14 +87,25 @@ pub(crate) struct Filtered {
     pub reports: Vec<ProgramReport>,
 }
 
-/// Finds OSC 7501 sequences in output that arrives in arbitrary chunks.
+/// Finds OSC 7501 and OSC 7577 sequences in output that arrives in arbitrary chunks.
 #[derive(Default)]
 pub(crate) struct StatusFilter {
     carry: Vec<u8>,
 }
 
 impl StatusFilter {
+    /// With no OSC 7577 report passed on.
+    #[cfg(test)]
     pub fn feed(&mut self, chunk: &[u8]) -> Filtered {
+        self.feed_with(chunk, &mut |_| false)
+    }
+
+    /// `take_resume` says of each OSC 7577 report's body whether to pass it on to Komla.
+    pub fn feed_with(
+        &mut self,
+        chunk: &[u8],
+        take_resume: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Filtered {
         let data: Cow<[u8]> = if self.carry.is_empty() {
             Cow::Borrowed(chunk)
         } else {
@@ -105,7 +119,8 @@ impl StatusFilter {
         };
         let mut position = 0;
         while position < data.len() {
-            let Some(start) = find(&data[position..], STATUS_PREFIX).map(|index| position + index)
+            let Some((start, prefix)) =
+                find_sequence(&data[position..]).map(|(index, prefix)| (position + index, prefix))
             else {
                 // A chunk can end partway through the prefix.
                 let keep = partial_prefix_len(&data[position..]);
@@ -116,8 +131,21 @@ impl StatusFilter {
                 return filtered;
             };
             filtered.output.extend_from_slice(&data[position..start]);
-            let body_start = start + STATUS_PREFIX.len();
+            let body_start = start + prefix.len();
             match sequence_end(&data[body_start..]) {
+                SequenceEnd::Complete { body, length } if prefix == RESUME_PREFIX => {
+                    let sequence = &data[start..body_start + length];
+                    let body = &data[body_start..body_start + body];
+                    // One tmux would drop, it gets as it came.
+                    if sequence.len() <= MAX_REPORT_BYTES && take_resume(body) {
+                        filtered
+                            .output
+                            .extend_from_slice(&tmux_passthrough(sequence));
+                    } else {
+                        filtered.output.extend_from_slice(sequence);
+                    }
+                    position = body_start + length;
+                }
                 SequenceEnd::Complete { body, length } => {
                     let body = &data[body_start..body_start + body];
                     if body.starts_with(b"?") {
@@ -209,11 +237,24 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
-/// How many bytes at the end of `data` could begin the prefix.
+/// Where the first OSC 7501 or OSC 7577 sequence starts, and its prefix.
+fn find_sequence(data: &[u8]) -> Option<(usize, &'static [u8])> {
+    [STATUS_PREFIX, RESUME_PREFIX]
+        .into_iter()
+        .filter_map(|prefix| find(data, prefix).map(|index| (index, prefix)))
+        .min_by_key(|&(index, _)| index)
+}
+
+/// How many bytes at the end of `data` could begin a prefix.
 fn partial_prefix_len(data: &[u8]) -> usize {
-    (1..STATUS_PREFIX.len().min(data.len() + 1))
-        .rev()
-        .find(|&length| data.ends_with(&STATUS_PREFIX[..length]))
+    [STATUS_PREFIX, RESUME_PREFIX]
+        .into_iter()
+        .filter_map(|prefix| {
+            (1..prefix.len().min(data.len() + 1))
+                .rev()
+                .find(|&length| data.ends_with(&prefix[..length]))
+        })
+        .max()
         .unwrap_or(0)
 }
 
@@ -364,6 +405,7 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
     // `working` or `blocked` is repeated to a client that attaches.
     let mut latest: Option<ProgramReport> = None;
     let mut session_status = SessionStatus::from_environment();
+    let mut resume = ResumeRelay::from_environment();
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut buffer = vec![0; READ_BYTES];
@@ -376,18 +418,30 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
             output.flush()?;
             carry_since = None;
         }
-        let timeout = filter.has_carry().then(|| {
+        let carry_timeout = filter.has_carry().then(|| {
             let since = *carry_since.get_or_insert_with(Instant::now);
             CARRY_FLUSH_DELAY.saturating_sub(since.elapsed())
         });
-        let Some(ready) = wait(
+        let timeout = match (carry_timeout, resume.next_poll()) {
+            (Some(carry), Some(poll)) => Some(carry.min(poll)),
+            (carry, poll) => carry.or(poll),
+        };
+        let ready = wait(
             master_fd,
             signals,
             pending_input.len() < MAX_PENDING_INPUT_BYTES,
             !pending_input.is_empty(),
             timeout,
-        )?
-        else {
+        )?;
+        // A program that reported its resume command and exited while the shell runs on.
+        let clears = resume.poll(Instant::now(), program_resume::unix_time());
+        if !clears.is_empty() {
+            for clear in clears {
+                output.write_all(&tmux_passthrough(&clear))?;
+            }
+            output.flush()?;
+        }
+        let Some(ready) = ready else {
             continue;
         };
         if ready.signals {
@@ -397,18 +451,26 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
             if signal.contains(&(libc::SIGWINCH as u8)) {
                 copy_window_size(master_fd);
             }
-            if let Some(ProgramReport::Ongoing(report)) = latest
-                .as_ref()
-                .filter(|_| signal.contains(&(libc::SIGCONT as u8)))
-            {
-                output.write_all(&tmux_passthrough(report))?;
+            if signal.contains(&(libc::SIGCONT as u8)) {
+                if let Some(ProgramReport::Ongoing(report)) = &latest {
+                    output.write_all(&tmux_passthrough(report))?;
+                }
+                for report in resume.repeat(program_resume::unix_time()) {
+                    output.write_all(&tmux_passthrough(&report))?;
+                }
                 output.flush()?;
             }
             if signal.contains(&(libc::SIGCHLD as u8)) {
                 session_status.update();
                 if let Some(status) = child.try_wait()? {
                     // Anything the shell wrote before it exited is still to be read.
-                    drain(master_fd, &mut filter, &mut output, &mut buffer)?;
+                    drain(
+                        master_fd,
+                        &mut filter,
+                        &mut resume,
+                        &mut output,
+                        &mut buffer,
+                    )?;
                     return Ok(status);
                 }
             }
@@ -436,7 +498,9 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
                     return Ok(child.wait()?);
                 }
             };
-            let filtered = filter.feed(&buffer[..count]);
+            let filtered = filter.feed_with(&buffer[..count], &mut |body| {
+                resume.take(body, program_resume::unix_time())
+            });
             // Ahead of the output that follows the query, which tmux answers itself.
             for _ in 0..filtered.queries {
                 pending_input.push(QUERY_REPLY);
@@ -576,11 +640,15 @@ fn option_value(report: &[u8]) -> Option<&[u8]> {
 fn drain(
     master_fd: RawFd,
     filter: &mut StatusFilter,
+    resume: &mut ResumeRelay,
     output: &mut impl Write,
     buffer: &mut [u8],
 ) -> anyhow::Result<()> {
     while let Ok(Some(count)) = read_nonblocking(master_fd, buffer) {
-        output.write_all(&filter.feed(&buffer[..count]).output)?;
+        let filtered = filter.feed_with(&buffer[..count], &mut |body| {
+            resume.take(body, program_resume::unix_time())
+        });
+        output.write_all(&filtered.output)?;
     }
     output.write_all(&filter.flush())?;
     output.flush()?;

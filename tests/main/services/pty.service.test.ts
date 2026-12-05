@@ -1927,6 +1927,30 @@ describe('PtyService', () => {
       expect(resumes).toEqual([['term-1', { argv: ['pi', '--session', 'abc 1'] }]]);
     });
 
+    it("takes an SSH host's reports with the token its PTY proxy offers, which checks their pids", async () => {
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+      const { programResumeMac } = await import('../../../src/main/lib/program-resume-osc');
+      const resumes: Array<[string, unknown]> = [];
+      ptyService.onProgramResume((terminalId, resume) => resumes.push([terminalId, resume]));
+      ptyService.setRemoteProgramResumeTokens((terminalId) =>
+        terminalId === 'remote-1' ? 'remote-token-of-the-host-session' : null
+      );
+      try {
+        ptyService.spawn('remote-1', '/home/user', null);
+        // The ssh client gets no token: the session script offers it on the host.
+        expect(mockSpawn.mock.calls[0]?.[2]?.env?.OSC7577_TOKEN).toBeUndefined();
+        const fields = `pid=31337:time=${NOW}:argv=${argv}`;
+        const sequence = `\x1b]7577;${fields}:mac=${programResumeMac(fields, 'remote-token-of-the-host-session')}\x1b\\`;
+        // Its pid is the host's, which isn't running here, and isn't watched.
+        spawnedPtys[0]._simulateData(sequence);
+        vi.advanceTimersByTime(10_000);
+
+        expect(resumes).toEqual([['remote-1', { argv: ['pi', '--session', 'abc 1'] }]]);
+      } finally {
+        ptyService.setRemoteProgramResumeTokens(null);
+      }
+    });
+
     it('forgets the command when the program clears it', async () => {
       const { pty, report, resumes } = await spawnTerminal();
       pty._simulateData(report(`pid=4242:time=${NOW}:argv=${argv}`));

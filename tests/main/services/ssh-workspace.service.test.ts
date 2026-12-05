@@ -1924,6 +1924,72 @@ describe('sshWorkspaceService', () => {
   });
 
   itWithPosixShell(
+    "offers the session's programs its resume token (OSC 7577) through the PTY proxy",
+    async () => {
+      Object.defineProperty(process, 'platform', {
+        value: 'linux',
+        configurable: true,
+      });
+      const { sshWorkspaceService } =
+        await import('../../../src/main/services/ssh-workspace.service');
+      const { remoteProgramResumeToken } =
+        await import('../../../src/main/services/program-resume-keys');
+      const root = mkdtempSync(join(tmpdir(), 'komla-inline-resume-token-'));
+      const logPath = join(root, 'log.txt');
+      createInlineTerminalHarness(root);
+      mkdirSync(join(root, 'helpers'));
+      writeFileSync(
+        join(root, 'helpers', 'komla'),
+        [
+          '#!/bin/sh',
+          '[ "$1" = __pty-proxy ] || exit 1',
+          '[ "$2" = --check ] && exit 0',
+          `printf 'proxy:%s\\n' "$OSC7577_TOKEN" >> '${logPath}'`,
+          'shift',
+          'exec "$@"',
+          '',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+
+      try {
+        const launch = sshWorkspaceService.buildTerminalLaunchCommand(
+          {
+            kind: 'ssh',
+            hostId: 'ssh-dev',
+            remoteDirectory: root,
+            remoteRepoPath: join(root, 'repo.git'),
+            remoteProjectRoot: join(root, 'projects', 'repo'),
+            gitUrl: 'git@example.com:repo.git',
+          },
+          `printf 'agent:%s\\n' "$OSC7577_TOKEN" >> '${logPath}'`,
+          'term-resume-token',
+          'ws-resume-token',
+          'start'
+        );
+        const result = spawnSync('/bin/sh', ['-c', launch.command], {
+          env: {
+            ...process.env,
+            PATH: `${root}:${process.env.PATH ?? ''}`,
+            SHELL: '/bin/sh',
+          },
+          encoding: 'utf8',
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        const token = remoteProgramResumeToken('term-resume-token');
+        expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        expect(readFileSync(logPath, 'utf8')).toBe(`proxy:${token}\nagent:${token}\n`);
+        // The attach that outlives an agent's launch runs in a shell without the token in its
+        // command line.
+        expect(launch.command).toContain('komla-attach');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  );
+
+  itWithPosixShell(
     'rejects replacement when the existing managed session survives termination',
     async () => {
       Object.defineProperty(process, 'platform', {

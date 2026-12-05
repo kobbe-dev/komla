@@ -565,6 +565,11 @@ export class WorkspaceTerminals {
     if (!terminal) {
       throw new Error(`Terminal ${terminalId} not found`);
     }
+    // What runs next replaces the program that reported how to resume it (OSC 7577), also on an
+    // SSH host, whose terminal's reset otherwise keeps it; a reconnect finds it still running.
+    if (options.sshAction !== 'reconnect' && forgetProgramResume(workspace, terminalId)) {
+      workspaceStore.saveWorkspaces();
+    }
     if (options.executionLocation === 'local-copy') {
       return this.restartTerminalInLocalCopy(workspace, terminal, cols, rows);
     }

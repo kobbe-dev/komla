@@ -159,6 +159,9 @@ interface PtyProcess {
   answersConptyStartupQuery: boolean;
   // The OSC7577_TOKEN this PTY's programs sign resume reports with; null where none is offered.
   resumeToken: string | null;
+  // Whether its programs run on an SSH host, whose PTY proxy checks their pids and clears the
+  // record of one that exits, as this computer can't see them.
+  resumeRemote: boolean;
   // The programs whose resume commands the terminal took (OSC 7577), by pid, each watched so its
   // record goes when it exits by itself.
   resumeOwners: Map<number, NodeJS.Timeout>;
@@ -384,6 +387,7 @@ class PtyService {
   private programResumeListeners: Array<
     (terminalId: string, resume: ProgramResume | null, pid: number) => void
   > = [];
+  private remoteProgramResumeToken: ((terminalId: string) => string | null) | null = null;
   private errorListeners: Array<(terminalId: string, message: string) => void> = [];
   // PTYs in the 'exiting' phase: their terminals let go of them, and node-pty hasn't reported
   // their exit yet. Kept in step with the phase by advance().
@@ -518,6 +522,14 @@ class PtyService {
   }
 
   /**
+   * Tells the token of each terminal whose programs run on an SSH host, which the host's PTY
+   * proxy offers them; null for a terminal of this computer, whose PTY offers one of its own.
+   */
+  setRemoteProgramResumeTokens(tokenFor: ((terminalId: string) => string | null) | null): void {
+    this.remoteProgramResumeToken = tokenFor;
+  }
+
+  /**
    * Hears a program in a terminal, by its pid, report the command that resumes it (OSC 7577), and
    * null once it has none: it cleared it, or exited by itself while its PTY ran on. A PTY that
    * ends, or that Komla kills, keeps what its programs last reported.
@@ -632,7 +644,8 @@ class PtyService {
     if (env.KOMLA_API_URL) {
       env.KOMLA_API_URL = buildTerminalApiUrl(env.KOMLA_API_URL, terminalId);
     }
-    const resumeToken = offerProgramResume(env);
+    const remoteResumeToken = this.remoteProgramResumeToken?.(terminalId) ?? null;
+    const resumeToken = remoteResumeToken ?? offerProgramResume(env);
 
     const { initialSize, sized } = this.takeSpawnSize(terminalId, cols, rows);
     const spawnOptions = {
@@ -672,6 +685,7 @@ class PtyService {
       answersStatusQueries: process.platform !== 'win32' || bundledConpty,
       answersConptyStartupQuery: bundledConpty,
       resumeToken,
+      resumeRemote: remoteResumeToken !== null,
       resumeOwners: new Map(),
       lastResumeReports: new Map(),
     };
@@ -1080,8 +1094,9 @@ class PtyService {
     const last = proc.lastResumeReports.get(pid);
     // An older report, or the same one printed again, as by `cat` of a log, changes nothing.
     if (last && (time < last.time || (time === last.time && last.bodies.has(body)))) return;
-    // The pid is advisory, but a report from a program that is gone would never be cleared.
-    if (!isProgramRunning(pid)) return;
+    // The pid is advisory, but a report from a program that is gone would never be cleared. An
+    // SSH host's PTY proxy passes on only reports from a running program.
+    if (!proc.resumeRemote && !isProgramRunning(pid)) return;
     if (last?.time === time) last.bodies.add(body);
     else proc.lastResumeReports.set(pid, { time, bodies: new Set([body]) });
     if ('clear' in report) {
@@ -1089,7 +1104,7 @@ class PtyService {
       this.emitProgramResume(proc.terminalId, null, pid);
       return;
     }
-    if (!proc.resumeOwners.has(pid)) this.watchResumeOwner(proc, pid);
+    if (!proc.resumeRemote && !proc.resumeOwners.has(pid)) this.watchResumeOwner(proc, pid);
     this.emitProgramResume(
       proc.terminalId,
       { argv: report.argv, ...(report.cwd !== undefined && { cwd: report.cwd }) },

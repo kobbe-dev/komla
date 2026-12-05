@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../../src/main/lib/wsl', () => ({ isWslMode: () => false }));
 
@@ -7,11 +7,15 @@ import {
   isResumableProgram,
   planRestoredTerminals,
   programResumeCommand,
+  remoteProgramResumeCommand,
   readRestartResumes,
   recordProgramResume,
   restoreProgramResume,
+  resumeHost,
+  runsOnSshHost,
   takeRestartResumes,
 } from '../../../../src/main/services/workspace/program-resumes';
+import { pinPlatform } from '../../../helpers/platform';
 
 import type { Workspace } from '../../../../src/shared/types';
 
@@ -76,10 +80,53 @@ describe('program resumes', () => {
     expect(ws.programResumes).toBeUndefined();
   });
 
-  it('records nothing for an SSH workspace or a Terminal it lacks', () => {
-    const ssh = workspace({ backend: { kind: 'ssh' } as Workspace['backend'] });
-    expect(recordProgramResume(ssh, 't1', { argv: ['pi'] }, PRESETS)).toBe(false);
+  it('records nothing for a Terminal it lacks', () => {
     expect(recordProgramResume(workspace(), 'gone', { argv: ['pi'] }, PRESETS)).toBe(false);
+  });
+
+  describe('in an SSH workspace', () => {
+    const ssh = (overrides: Partial<Workspace> = {}) =>
+      workspace({
+        backend: { kind: 'ssh' } as Workspace['backend'],
+        terminals: [
+          { id: 't1', name: 'One', status: 'running', createdAt: 1 },
+          {
+            id: 'copy',
+            name: 'Copy',
+            status: 'running',
+            createdAt: 2,
+            executionLocation: 'local-copy',
+          },
+        ],
+        ...overrides,
+      });
+
+    beforeEach(() => pinPlatform('win32'));
+
+    it("records an agent on the host, matched and quoted as the host's, and not a Local copy's", () => {
+      const ws = ssh();
+      expect(runsOnSshHost(ws, 't1')).toBe(true);
+      expect(runsOnSshHost(ws, 'copy')).toBe(false);
+      // Matched as the Linux host names it, not as this Windows computer would.
+      expect(recordProgramResume(ws, 't1', { argv: ['pi'] }, ['PI.CMD'])).toBe(false);
+      expect(
+        recordProgramResume(ws, 't1', { argv: ['pi', '-c', 'a b'], cwd: '/srv/app' }, PRESETS)
+      ).toBe(true);
+      expect(recordProgramResume(ws, 'copy', { argv: ['pi'] }, PRESETS)).toBe(false);
+      expect(resumeHost(ws)).toEqual({ platform: 'linux', wsl: false, remote: true });
+      expect(programResumeCommand(ws.programResumes!.t1, 'linux', false)).toBe(
+        "cd -- '/srv/app' && 'pi' '-c' 'a b'"
+      );
+    });
+
+    it("restarts with commands whose folders are on the host, which this computer can't check", () => {
+      const ws = ssh({ programResumes: { t1: { argv: ['pi'], cwd: '/srv/app' } } });
+      const taken = readRestartResumes(ws, 't1', PRESETS, () => false);
+      expect(taken.primary).toEqual({
+        terminalId: 't1',
+        resume: { argv: ['pi'], cwd: '/srv/app' },
+      });
+    });
   });
 
   it('forgets a closed tab’s command only', () => {
@@ -225,5 +272,18 @@ describe('planRestoredTerminals', () => {
     expect(planRestoredTerminals(undefined, [pi('agent-c')])).toEqual([
       { restoredFrom: 'agent-c', resume: pi('agent-c') },
     ]);
+  });
+});
+
+describe('remoteProgramResumeCommand', () => {
+  it("runs the fallback in a folder gone from the SSH host, which Komla can't check first", () => {
+    const resume = { argv: ['claude', '--resume', 'a b'], cwd: '/home/dev/sub' };
+    expect(remoteProgramResumeCommand(resume, 'claude --continue')).toBe(
+      "if cd -- '/home/dev/sub'; then 'claude' '--resume' 'a b'; else claude --continue; fi"
+    );
+    expect(remoteProgramResumeCommand(resume, null)).toBe(
+      "cd -- '/home/dev/sub' && 'claude' '--resume' 'a b'"
+    );
+    expect(remoteProgramResumeCommand({ argv: ['claude'] }, 'claude --continue')).toBe("'claude'");
   });
 });

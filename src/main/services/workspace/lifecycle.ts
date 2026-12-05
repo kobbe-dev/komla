@@ -40,9 +40,12 @@ import {
   isResumableProgram,
   planRestoredTerminals,
   programResumeCommand,
+  remoteProgramResumeCommand,
   restoreProgramResume,
+  resumeHost,
   takeRestartResumes,
   type RestartResumes,
+  type ResumeHost,
   type RestoredTerminal,
 } from './program-resumes';
 import { moveFolderIntoProject, workspaceProject } from './projects';
@@ -70,15 +73,40 @@ export interface WorkspaceLifecycleDeps {
 /**
  * The primary agent's own resume command, else the continue command from the workspace's preset.
  * When another tab resumes a session of the preset's agent, the continue command could reopen that
- * same session, the folder's newest, so the primary agent starts a new one instead.
+ * same session, the folder's newest, so the primary agent starts a new one instead. On an SSH
+ * host, whose folders are checked only as the command runs, a resume command whose folder is gone
+ * runs the preset's instead.
  */
 function primaryAgentCommand(workspace: Workspace, resumes: RestartResumes): string | null {
-  if (resumes.primary) return programResumeCommand(resumes.primary.resume);
+  const host = resumeHost(workspace);
+  if (resumes.primary) {
+    return host.remote
+      ? remoteProgramResumeCommand(
+          resumes.primary.resume,
+          presetAgentCommand(workspace, resumes, host)
+        )
+      : programResumeCommand(resumes.primary.resume, host.platform, host.wsl);
+  }
+  return presetAgentCommand(workspace, resumes, host);
+}
+
+/**
+ * The preset's command for a primary agent with nothing to resume: its continue command, or a new
+ * session when another tab resumes a session of the same agent, which the continue command could
+ * reopen.
+ */
+function presetAgentCommand(
+  workspace: Workspace,
+  resumes: RestartResumes,
+  host: ResumeHost
+): string | null {
   const preset = resolvePreset(null, workspace);
   const executable = templateExecutable(preset?.openCommand ?? '');
   const sameAgentResumes =
     executable !== null &&
-    resumes.others.some(({ resume }) => isResumableProgram(resume.argv, [executable]));
+    resumes.others.some(({ resume }) =>
+      isResumableProgram(resume.argv, [executable], host.platform)
+    );
   return sameAgentResumes
     ? resolveAgentCommand(preset ?? null, undefined, workspace.launchModeId ?? undefined)
     : resolveContinueCommand(preset, workspace, workspace.launchModeId);
@@ -272,12 +300,8 @@ export class WorkspaceLifecycle {
     const command = primaryAgentCommand(workspace, resumes);
     // The commands taken are saved as gone, unless they fail to start.
     workspaceStore.saveWorkspaces();
-    // A local workspace's other agents start again, each in its saved place; an SSH
-    // workspace's live on in their tmux sessions.
-    const restored = planRestoredTerminals(
-      isSshWorkspace(workspace) ? undefined : workspace.savedLayout,
-      resumes.others
-    );
+    // The other agents start again, each in its saved place.
+    const restored = planRestoredTerminals(workspace.savedLayout, resumes.others);
     const startOtherResumes = <T>(primary: T): T => {
       this.startRestoredTerminals(workspace, restored);
       return primary;
@@ -324,12 +348,13 @@ export class WorkspaceLifecycle {
       restoreProgramResume(workspace, resume);
       workspaceStore.saveWorkspaces();
     };
+    const host = resumeHost(workspace);
     for (const entry of terminals) {
       try {
         const started = this.deps.terminals.addTerminal(
           workspace.id,
           entry.name,
-          programResumeCommand(entry.resume.resume),
+          programResumeCommand(entry.resume.resume, host.platform, host.wsl),
           'tab',
           undefined,
           undefined,

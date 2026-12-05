@@ -51,6 +51,7 @@ describe('Workspace Stale Cleanup', () => {
         onSshTerminalPoolAssignment: vi.fn(),
         onManagedRemoteTerminalSessionReplaced: vi.fn(),
         onProgramResume: vi.fn(),
+        setRemoteProgramResumeTokens: vi.fn(),
         onStatus: vi.fn(),
       },
     }));

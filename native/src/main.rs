@@ -16,6 +16,8 @@ mod mailbox;
 mod offline_workspace;
 mod outbox;
 #[cfg(unix)]
+mod program_resume;
+#[cfg(unix)]
 mod pty_proxy;
 #[cfg(unix)]
 mod remote_control;

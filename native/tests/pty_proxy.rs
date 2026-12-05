@@ -94,3 +94,65 @@ exec sleep 60",
     touch(&steps.join("stop"));
     tmux.wait_for_status("komla-t1", "");
 }
+
+/// Runs the proxy on a pty of `script`'s, which copies what it writes.
+#[cfg(target_os = "linux")]
+fn proxy_output(token: &str, program: &str) -> Option<String> {
+    let has = |tool: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("command -v {tool}")])
+            .output()
+            .is_ok_and(|output| output.status.success())
+    };
+    if !has("script") || !has("sha256sum") {
+        eprintln!("skipped: no script or sha256sum");
+        return None;
+    }
+    let proxy = format!(
+        "{} __pty-proxy sh -c {}",
+        env!("CARGO_BIN_EXE_komla"),
+        shell_word(program)
+    );
+    let output = Command::new("script")
+        .args(["-qfec", &proxy, "/dev/null"])
+        .env("OSC7577_TOKEN", token)
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .output()
+        .unwrap();
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn passes_on_a_signed_resume_report_and_clears_it_once_its_program_exits() {
+    // A program signs its report with the token and exits a moment later; its shell runs on.
+    let report = r#"body="pid=$$:time=$(date +%s):argv=cGk="
+mac=$(printf '%s' "$body:secret" | sha256sum | cut -d' ' -f1)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+printf '\033]7577;pid=1:time=1:argv=cGk=:mac=%064d\033\\' 0
+echo "reporter $$"
+sleep 0.3"#;
+    let program = format!("sh -c {}; sleep 4", shell_word(report));
+    let Some(output) = proxy_output("secret", &program) else {
+        return;
+    };
+    let pid = output
+        .split("reporter ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("the program printed its pid");
+    let wrapped = format!("\x1bPtmux;\x1b\x1b]7577;pid={pid}:time=");
+    let reports: Vec<&str> = output.split(&wrapped).skip(1).collect();
+    assert_eq!(reports.len(), 2, "a report and a clear in {output:?}");
+    assert!(reports[0].contains(":argv=cGk=:mac="), "{output:?}");
+    assert!(reports[1].contains(":clear=1:mac="), "{output:?}");
+    // One signed otherwise goes as it came, for tmux to drop.
+    assert!(output.contains("\x1b]7577;pid=1:time=1:argv=cGk=:mac=000"));
+    assert!(!output.contains("\x1bPtmux;\x1b\x1b]7577;pid=1:"));
+}

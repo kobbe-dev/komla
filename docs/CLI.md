@@ -509,10 +509,17 @@ report. Quitting Komla, stopping the workspace, or the terminal ending keeps it.
 workspace runs the primary terminal's saved command in the primary terminal, marked as the primary's
 when saved, and every other saved command in its terminal's place in the workspace's saved layout,
 or a tab of its own, with each argument quoted whole. Its other terminals, as shells, don't come
-back, and the splits they were in close up. A primary agent without one, or whose `cwd` no longer
-exists, runs its preset's continue command, or a new session when another tab resumes a session of
-the same agent; other commands whose `cwd` is gone, or whose preset was removed, are skipped. A
-command that fails to start is kept for the next restart. SSH workspaces don't take reports yet. See
+back, and the splits they were in close up; local and SSH workspaces do the same. A primary agent
+without one, or whose `cwd` no longer exists, runs its preset's continue command, or a new session
+when another tab resumes a session of the same agent; other commands whose `cwd` is gone, or whose
+preset was removed, are skipped, though on an SSH host, whose folders are checked as the command
+runs there, such a terminal starts and says the folder is gone. A command that fails to start is kept for the next restart. In an
+SSH workspace, the companion's PTY proxy, which runs each terminal's shell on the host, offers the
+token, passes on only the reports signed with it by a running program, and sends a signed `clear`
+once that program exits while the shell runs on; it repeats the latest ones, signed with the time
+then, whenever a client attaches. The token is derived from the terminal's id with a key of the
+installation's, `program-resume.key`, readable by the user alone, and the commands run on the host.
+The host's clock has to be within a minute of this computer's. See
 `docs/adr/0014-resume-agents-from-the-commands-they-report.md`.
 
 Codex 0.161 and later run every session's hooks in one shared `codex app-server` process, with the

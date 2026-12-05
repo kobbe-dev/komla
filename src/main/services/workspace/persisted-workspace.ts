@@ -446,8 +446,7 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   const workspace: Workspace = {
     ...persisted,
     promptSubmits: normalizePromptSubmits(persisted.promptSubmits),
-    programResumes:
-      backend?.kind === 'ssh' ? undefined : normalizeProgramResumes(persisted.programResumes),
+    programResumes: normalizeProgramResumes(persisted.programResumes),
     tag:
       typeof persisted.tag === 'string'
         ? normalizeWorkspaceTagName(persisted.tag) || undefined
@@ -599,9 +598,7 @@ export function serializeWorkspace(
     lastActivityAt: w.lastActivityAt,
     lastStoppedAt: w.lastStoppedAt,
     runningAtQuit: runningAtQuit || undefined,
-    programResumes: isSshWorkspace(w)
-      ? undefined
-      : markPrimaryProgramResume(w.programResumes, w.primaryTerminalId),
+    programResumes: markPrimaryProgramResume(w.programResumes, w.primaryTerminalId),
     order: w.order,
     unread: w.unread,
     pinned: w.pinned,

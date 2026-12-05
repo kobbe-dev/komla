@@ -252,6 +252,7 @@ const mockPtyService = {
   readText: vi.fn(() => Promise.resolve(undefined)),
   onManagedRemoteTerminalSessionReplaced: vi.fn(),
   onProgramResume: vi.fn(),
+  setRemoteProgramResumeTokens: vi.fn(),
   onSshTerminalPoolAssignment: vi.fn(),
   onStatus: vi.fn(
     (listener: (terminalId: string, status: 'starting' | 'running' | 'stopped') => void) => {
@@ -13489,6 +13490,134 @@ describe('WorkspaceService', () => {
         expect(commands.get(terminals[1].id)).toBe("'claude' '--resume' 'review'");
       });
 
+      it("resumes an SSH workspace's agents in their saved places too", async () => {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...localWorkspace,
+              workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
+              backend: {
+                kind: 'ssh',
+                hostId: 'ssh-dev',
+                remoteDirectory: '/home/dev/worktree',
+                remoteRepoPath: '/home/dev/repo.git',
+                remoteProjectRoot: '/home/dev',
+                gitUrl: 'git@example.com:repo.git',
+              },
+              terminals: [],
+              savedLayout: {
+                tabs: [
+                  { type: 'leaf', pane: { kind: 'agent' } },
+                  {
+                    type: 'leaf',
+                    pane: { kind: 'terminal', terminalId: 'old-shell', name: 'Build' },
+                  },
+                  {
+                    type: 'leaf',
+                    pane: { kind: 'terminal', terminalId: 'old-agent', name: 'Reviewer' },
+                  },
+                ],
+              },
+              programResumes: {
+                'old-agent': { argv: ['claude', '--resume', 'review'], cwd: '/home/dev/worktree' },
+              },
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        await workspaceService.restart('ws-1');
+
+        await vi.waitFor(() =>
+          expect(
+            workspaceService
+              .get('ws-1')!
+              .terminals.map(({ name, restoredFrom }) => ({ name, restoredFrom }))
+          ).toContainEqual({ name: 'Reviewer', restoredFrom: 'old-agent' })
+        );
+        expect(workspaceService.get('ws-1')!.terminals.map(({ name }) => name)).not.toContain(
+          'Build'
+        );
+      });
+
+      it("keeps an SSH host's record as its terminal attaches again, and gives it the host's token", async () => {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...localWorkspace,
+              workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
+              backend: {
+                kind: 'ssh',
+                hostId: 'ssh-dev',
+                remoteDirectory: '/home/dev/worktree',
+                remoteRepoPath: '/home/dev/repo.git',
+                remoteProjectRoot: '/home/dev',
+                gitUrl: 'git@example.com:repo.git',
+              },
+              terminals: [{ id: 'remote-1', name: 'One', status: 'running', createdAt: 1 }],
+              programResumes: { 'remote-1': { argv: ['claude', '--resume', 'abc'] } },
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const { remoteProgramResumeToken } =
+          await import('../../../src/main/services/program-resume-keys');
+        const reset = mockPtyService.onReset.mock.calls.at(-1)?.[0] as (terminalId: string) => void;
+        const tokenFor = mockPtyService.setRemoteProgramResumeTokens.mock.calls.at(-1)?.[0] as (
+          terminalId: string
+        ) => string | null;
+
+        reset('remote-1');
+
+        expect(workspaceService.get('ws-1')!.programResumes).toEqual({
+          'remote-1': { argv: ['claude', '--resume', 'abc'] },
+        });
+        expect(tokenFor('remote-1')).toBe(remoteProgramResumeToken('remote-1'));
+        expect(tokenFor('unknown')).toBeNull();
+      });
+
+      it("forgets an SSH host's record when the user replaces its session, but not on reconnect", async () => {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              ...localWorkspace,
+              workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
+              backend: {
+                kind: 'ssh',
+                hostId: 'ssh-dev',
+                remoteDirectory: '/home/dev/worktree',
+                remoteRepoPath: '/home/dev/repo.git',
+                remoteProjectRoot: '/home/dev',
+                gitUrl: 'git@example.com:repo.git',
+              },
+              terminals: [{ id: 'remote-1', name: 'One', status: 'running', createdAt: 1 }],
+              programResumes: { 'remote-1': { argv: ['claude', '--resume', 'abc'] } },
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const restart = (sshAction: 'reconnect' | 'replace') =>
+          Promise.resolve()
+            .then(() =>
+              workspaceService.restartTerminal('remote-1', undefined, undefined, 80, 24, {
+                plainShell: true,
+                sshAction,
+              })
+            )
+            .catch(() => {});
+
+        await restart('reconnect');
+        expect(workspaceService.get('ws-1')!.programResumes).toEqual({
+          'remote-1': { argv: ['claude', '--resume', 'abc'] },
+        });
+
+        await restart('replace');
+        expect(workspaceService.get('ws-1')!.programResumes).toBeUndefined();
+      });
+
       it('saves them, so a restart after Komla quits resumes them too', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([localWorkspace]));
         const { workspaceService } = await import('../../../src/main/services/workspace.service');
@@ -18256,10 +18385,15 @@ describe('WorkspaceService', () => {
           terminalId: string
         ) => void;
       expect(replacementHandler).toBeTypeOf('function');
+      workspace.programResumes = { [terminal.id]: { argv: ['codex', 'resume', 'abc'] } };
       replacementHandler(terminal.id);
 
       expect(terminal.agentActive).toBe(false);
       expect(workspace.agentActive).toBe(false);
+      // Its agent died with the old session, and comes back at the next restart.
+      expect(workspace.programResumes).toEqual({
+        [terminal.id]: { argv: ['codex', 'resume', 'abc'] },
+      });
     });
 
     it('keeps the SSH data tunnel when the remote session survives a pty exit', async () => {

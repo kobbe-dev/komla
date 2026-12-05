@@ -50,6 +50,7 @@ import {
   managedRemoteTerminalLifecycleService,
 } from './managed-remote-terminal-lifecycle.service';
 import { ensureKomlaBasePath, getKomlaBasePath } from './paths';
+import { remoteProgramResumeToken } from './program-resume-keys';
 import { projectService } from './project.service';
 import { ptyService } from './pty.service';
 import { remoteCompanionService, resolveRemoteCompanionRuntime } from './remote-companion.service';
@@ -95,7 +96,11 @@ import {
 } from './workspace/local-copy';
 import { WorkspaceNaming } from './workspace/naming';
 import { hydrateWorkspace } from './workspace/persisted-workspace';
-import { forgetProgramResume, recordProgramResume } from './workspace/program-resumes';
+import {
+  forgetProgramResume,
+  recordProgramResume,
+  runsOnSshHost,
+} from './workspace/program-resumes';
 import {
   managedWorktree,
   moveFolderIntoProject,
@@ -603,7 +608,17 @@ class WorkspaceService {
     });
     ptyService.onReset((terminalId) => {
       const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
-      if (workspace && forgetProgramResume(workspace, terminalId)) workspaceStore.saveWorkspaces();
+      // An SSH host's terminal attaches again to its session, where its agent runs on.
+      if (!workspace || runsOnSshHost(workspace, terminalId)) return;
+      if (forgetProgramResume(workspace, terminalId)) workspaceStore.saveWorkspaces();
+    });
+    // A terminal on an SSH host gets its token from the host's PTY proxy, which carries its
+    // reports past tmux, as the session script offers it there.
+    ptyService.setRemoteProgramResumeTokens((terminalId) => {
+      const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
+      return workspace && runsOnSshHost(workspace, terminalId)
+        ? remoteProgramResumeToken(terminalId)
+        : null;
     });
 
     ptyService.onManagedRemoteTerminalSessionReplaced((terminalId) => {
@@ -618,6 +633,8 @@ class WorkspaceService {
       }
       this.attention.replaced(terminalId);
       terminal.dynamicTitle = undefined;
+      // Its record stays: the agent died with the old session, as when the host ran out of
+      // memory, and its command brings it back at the next restart.
     });
 
     // Clear only the exited terminal's spinner.

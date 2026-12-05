@@ -60,6 +60,7 @@ import {
 import { PUBLISHED_GIT_HOST_KEYS, publishedKeyHostForGitUrl } from './git-host-keys';
 import { buildOpenCodeNotifyPlugin } from './opencode-settings.service';
 import { getKomlaBasePath } from './paths';
+import { remoteProgramResumeToken } from './program-resume-keys';
 import { sshConnectionService } from './ssh-connection.service';
 import { isSshTimeout } from './ssh-host-status.service';
 import { sshHostService } from './ssh-host.service';
@@ -852,7 +853,8 @@ function remoteTerminalCreationCommand(
   action: Exclude<SshTerminalSessionAction, 'reconnect'>,
   keepShellOpenAfterCommand: boolean,
   agentLink: string | null,
-  reportReplacement = false
+  reportReplacement = false,
+  programResumeToken: string | null = null
 ): string {
   const sessionName = managedTmuxSessionName(terminalId);
   const target = `=${sessionName}`;
@@ -888,6 +890,11 @@ function remoteTerminalCreationCommand(
       ...before,
       `tmux -L ${TMUX_SOCKET_NAME} set-option -t ${shellQuotePosix(sessionName)} @komla_installation_key ${shellQuotePosix(String(environment.KOMLA_INSTALLATION_KEY ?? ''))} 2>/dev/null || true`,
       `cd ${shellQuotePosix(backend.remoteDirectory)} || exit 1`,
+      // The PTY proxy checks the session's programs' resume reports (OSC 7577) with it and passes
+      // it on to the shell, as a local terminal offers one.
+      ...(programResumeToken
+        ? [`OSC7577_TOKEN=${shellQuotePosix(programResumeToken)}; export OSC7577_TOKEN`]
+        : []),
       'remote_shell=${SHELL:-/bin/bash}',
       chooseLoginShellFlags,
       ...(ptyProxy
@@ -966,7 +973,10 @@ function remoteTerminalCreationCommand(
       : [`tmux -L ${TMUX_SOCKET_NAME} has-session -t "$target" 2>/dev/null || exit 1`]),
     REMOTE_READY_SHELL_COMMAND,
     ...(mayFinishBeforeAttachment
-      ? [`${TMUX_ATTACH} "$target" || exit 0`, 'exit 0']
+      ? // Not in this shell, whose command line, with the session's token, the host's others see.
+        [
+          `exec /bin/sh -c ${shellQuotePosix(`${TMUX_ATTACH} "$1" || exit 0`)} komla-attach "$target"`,
+        ]
       : [`exec ${TMUX_ATTACH} "$target"`])
   );
   return lines.join('\n');
@@ -3339,7 +3349,8 @@ class SshWorkspaceService {
       action === 'reconnect' ? 'start' : action,
       options.keepShellOpenAfterCommand ?? false,
       agentLink,
-      action === 'reconnect'
+      action === 'reconnect',
+      remoteProgramResumeToken(terminalId)
     );
     const remoteCommand =
       action === 'reconnect'

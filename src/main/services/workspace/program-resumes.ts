@@ -78,6 +78,29 @@ export function isResumableProgram(
   return executables.some((executable) => programName(executable, platform) === name);
 }
 
+/** Where a workspace's agents run, which decides how their commands are matched and quoted. */
+export interface ResumeHost {
+  platform: NodeJS.Platform;
+  /** Whether this computer's terminals run in WSL. */
+  wsl: boolean;
+  /** Whether the agents run on an SSH host, where this computer can't see their folders. */
+  remote: boolean;
+}
+
+/** An SSH workspace's agents run in a POSIX shell on its host; the rest run here. */
+export function resumeHost(workspace: Workspace): ResumeHost {
+  return isSshWorkspace(workspace)
+    ? { platform: 'linux', wsl: false, remote: true }
+    : { platform: process.platform, wsl: isWslMode(), remote: false };
+}
+
+/** Whether a terminal's programs run on its workspace's SSH host, in a managed tmux session. */
+export function runsOnSshHost(workspace: Workspace, terminalId: string): boolean {
+  if (!isSshWorkspace(workspace)) return false;
+  const terminal = workspace.terminals.find((candidate) => candidate.id === terminalId);
+  return !!terminal && terminal.executionLocation !== 'local-copy';
+}
+
 // The pid of the program each recorded command came from, while Komla runs: a record from disk
 // has none. Kept apart from the workspace, which is saved and sent to the renderer.
 const recordedPids = new WeakMap<Workspace, Map<string, number>>();
@@ -85,8 +108,8 @@ const recordedPids = new WeakMap<Workspace, Map<string, number>>();
 /**
  * Records what program `pid` in one of the workspace's Terminals reported; null forgets it, when
  * it is that program's. A report from a program no preset starts, such as an editor the agent
- * opened, leaves the agent's record alone. Returns whether the workspace changed. Only local
- * Terminals of local workspaces keep one: an SSH host's programs don't hold this computer's tokens.
+ * opened, leaves the agent's record alone. Returns whether the workspace changed. A Local copy of
+ * an SSH workspace keeps none: its programs run here, and the workspace restarts on the host.
  */
 export function recordProgramResume(
   workspace: Workspace,
@@ -103,9 +126,12 @@ export function recordProgramResume(
     pids.delete(terminalId);
     return forgetProgramResume(workspace, terminalId);
   }
-  if (isSshWorkspace(workspace) || !isResumableProgram(resume.argv, executables)) return false;
+  const host = resumeHost(workspace);
+  if (!isResumableProgram(resume.argv, executables, host.platform)) return false;
   const terminal = workspace.terminals.find((candidate) => candidate.id === terminalId);
   if (!terminal) return false;
+  // A Local copy terminal of an SSH workspace runs here, where its restart starts nothing.
+  if (host.remote && terminal.executionLocation === 'local-copy') return false;
   // A setup step starts its program again itself when the workspace restarts.
   if (terminal.setupStepId !== undefined) return forgetProgramResume(workspace, terminalId);
   if (pid !== undefined) pids.set(terminalId, pid);
@@ -161,13 +187,15 @@ export function readRestartResumes(
   directoryExists: (path: string) => boolean = existsSync
 ): RestartResumes {
   const resumes = workspace.programResumes;
-  if (!resumes || isSshWorkspace(workspace)) return { others: [], unusable: [] };
+  if (!resumes) return { others: [], unusable: [] };
+  const host = resumeHost(workspace);
   const entries = Object.entries(resumes).map(([terminalId, resume]) => ({ terminalId, resume }));
   // A preset removed since, or a hand-edited file, doesn't get a program run.
   const usable = entries.filter(
     ({ resume }) =>
-      isResumableProgram(resume.argv, executables) &&
-      (resume.cwd === undefined || directoryExists(resume.cwd))
+      isResumableProgram(resume.argv, executables, host.platform) &&
+      // An SSH host's folders are checked as the command runs there.
+      (resume.cwd === undefined || host.remote || directoryExists(resume.cwd))
   );
   const primaryIsLive = workspace.terminals.some((terminal) => terminal.id === primaryTerminalId);
   const primary = primaryIsLive
@@ -278,4 +306,14 @@ export function programResumeCommand(
   }
   const run = resume.argv.map(posixWord).join(' ');
   return resume.cwd ? `cd -- ${posixWord(resume.cwd)} && ${run}` : run;
+}
+
+/**
+ * The command line that runs a resume command on an SSH host, whose folders Komla can't check
+ * beforehand: in a `cwd` gone from the host, it runs `fallback` instead, if any.
+ */
+export function remoteProgramResumeCommand(resume: ProgramResume, fallback: string | null): string {
+  if (!resume.cwd || fallback === null) return programResumeCommand(resume, 'linux', false);
+  const run = resume.argv.map(posixWord).join(' ');
+  return `if cd -- ${posixWord(resume.cwd)}; then ${run}; else ${fallback}; fi`;
 }
