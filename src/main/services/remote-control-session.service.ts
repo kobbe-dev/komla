@@ -1,3 +1,5 @@
+import { hostname } from 'os';
+
 import { BrowserWindow } from 'electron';
 
 import {
@@ -1722,6 +1724,10 @@ class RemoteControlAppSession implements RemoteControlSession {
       ...(this.device?.capabilities?.includes(REMOTE_CAPABILITIES.SCRATCH_WORKSPACES)
         ? { scratch: true as const }
         : {}),
+      // The phone calls this computer by name, if it knows the field.
+      ...(this.device?.capabilities?.includes(REMOTE_CAPABILITIES.DESKTOP_NAME) && desktopName()
+        ? { desktopName: desktopName() }
+        : {}),
     };
     if (this.device?.capabilities?.includes(REMOTE_CAPABILITIES.PROJECT_ICONS)) {
       const icons = new Map(projects.map((project) => [project.id, project.icon]));
@@ -1917,3 +1923,8 @@ export class RemoteControlSessionService {
 }
 
 export const remoteControlSessionService = new RemoteControlSessionService();
+
+/** What the phone calls this computer: its hostname, without a domain such as `.local`. */
+function desktopName(): string {
+  return hostname().split('.')[0].trim().slice(0, MAX_NAME_CHARS);
+}

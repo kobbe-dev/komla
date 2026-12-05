@@ -204,6 +204,8 @@ export const RemoteLaunchOptionsSchema = z
     defaultLaunchModeId: IdSchema.optional(),
     /** A workspace may start in a new Scratch folder, outside any project. */
     scratch: z.literal(true).optional(),
+    /** The desktop's own name, such as its hostname, for the phone to call it by. */
+    desktopName: NameSchema.optional(),
   })
   .strict();
 

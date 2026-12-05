@@ -78,6 +78,8 @@ export const REMOTE_CAPABILITIES = {
   AGENT_TOKENS: 'agent-tokens',
   /** Scratch workspaces in launch options, which an older page's strict schema would reject. */
   SCRATCH_WORKSPACES: 'scratch-workspaces',
+  /** The desktop's name in launch options, which an older page's strict schema would reject. */
+  DESKTOP_NAME: 'desktop-name',
 } as const;
 
 const CapabilitiesSchema = z.array(z.string().min(1).max(64)).max(32);

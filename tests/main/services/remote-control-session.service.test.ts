@@ -3,6 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMockBrowserWindow, mockElectron } from '../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
+vi.mock('os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('os')>();
+  const hostname = vi.fn(() => 'studio-mac.local');
+  return { ...actual, default: { ...actual, hostname }, hostname };
+});
 vi.mock('node-pty', () => ({
   spawn: vi.fn(),
 }));
@@ -888,6 +893,21 @@ describe('RemoteControlSessionService', () => {
     expect(agreed.peer.sent[0]).toMatchObject({ type: 'app:launch-options', scratch: true });
     expect(older.peer.sent[0]).toMatchObject({ type: 'app:launch-options' });
     expect(older.peer.sent[0]).not.toHaveProperty('scratch');
+  });
+
+  it('names the desktop by its hostname, only to a page that agreed to it', async () => {
+    const agreed = makeFixture({
+      device: { credentialId: 'phone', capabilities: [REMOTE_CAPABILITIES.DESKTOP_NAME] },
+    });
+    const older = makeFixture({ device: { credentialId: 'phone' } });
+
+    agreed.peer.emitJson({ type: 'app:launch-options:get', requestId: 'r1' });
+    older.peer.emitJson({ type: 'app:launch-options:get', requestId: 'r1' });
+    await flush();
+
+    // Without its domain: the phone says "studio-mac", not "studio-mac.local".
+    expect(agreed.peer.sent[0]).toMatchObject({ desktopName: 'studio-mac' });
+    expect(older.peer.sent[0]).not.toHaveProperty('desktopName');
   });
 
   it('lists Quick Commands most recently run or pasted first, as the desktop does', async () => {

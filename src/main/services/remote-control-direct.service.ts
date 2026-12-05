@@ -284,6 +284,7 @@ class DirectPeerSession {
         REMOTE_CAPABILITIES.BACKGROUND_SESSION,
         REMOTE_CAPABILITIES.AGENT_TOKENS,
         REMOTE_CAPABILITIES.SCRATCH_WORKSPACES,
+        REMOTE_CAPABILITIES.DESKTOP_NAME,
       ],
       servedBuild: this.opts.servedBuild,
       onPairVerifying: () => {},
