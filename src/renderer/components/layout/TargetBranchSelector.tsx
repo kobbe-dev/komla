@@ -26,7 +26,7 @@ import {
   useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
-import { UnpushedCount } from '@/components/layout/UnpushedCount';
+import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -55,6 +55,17 @@ import { projectRepoPath } from '../../../shared/lib/project-repo-path';
 
 import type { RemoteWriteAction } from '../../../shared/lib/ahead-action';
 import type { BranchInfo } from '@/types';
+
+/** What the target is for, and where it stands against origin when it differs. */
+function targetTooltip(target: string, ahead: number, behind: number): string {
+  return [
+    `Target branch: diffs, PRs and ↑/↓ compare with ${target}`,
+    ahead > 0 && `${ahead} commit${ahead === 1 ? '' : 's'} of ${target} not pushed to origin`,
+    behind > 0 && `${behind} commit${behind === 1 ? '' : 's'} on origin's ${target} to pull`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 interface TargetBranchSelectorProps {
   /** In the status bar, the trigger takes the status bar's compact item style. */
@@ -413,13 +424,11 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
                 className={branchTriggerClass(inStatusBar)}
                 style={noDrag}
               >
+                {/* Only the name: ↑/↓ belong to the workspace's branch, and the target's own
+                    state against origin is in the menu. */}
                 <span className="max-w-[120px] truncate font-mono text-ui" title={currentTarget}>
                   {currentTarget}
                 </span>
-                {targetBranchBehindRemote > 0 && (
-                  <span className="text-xs text-behind">↓{targetBranchBehindRemote}</span>
-                )}
-                {targetBranchAheadRemote > 0 && <UnpushedCount count={targetBranchAheadRemote} />}
                 {isPullingTargetBranch || isPushingTargetBranch ? (
                   <Spinner size="xs" />
                 ) : (
@@ -428,8 +437,8 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent side={tooltipSide}>
-            Target branch for diffs, PRs, and sync status
+          <TooltipContent side={tooltipSide} className="whitespace-pre-line">
+            {targetTooltip(currentTarget, targetBranchAheadRemote, targetBranchBehindRemote)}
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent
@@ -442,41 +451,18 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
           }}
           onKeyDownCapture={(e) => handleMenuKeyDownAroundFilter(e, filterRef.current)}
         >
-          {/* Remote section: Publish for a target not on origin; otherwise Sync unless a specific
-              Pull replaces it, plus Merge/Push when counts are known */}
-          {showRemoteSection && (
-            <TargetRemoteSection
-              target={currentTarget}
-              publishOnly={showPublishTarget}
-              ahead={targetBranchAheadRemote}
-              behind={targetBranchBehindRemote}
-              writeAction={targetBranchWriteAction}
-              isPulling={isPullingTargetBranch}
-              isPushing={isPushingTargetBranch}
-              onPull={handlePullTargetBranch}
-              onMergeRemote={handleMergeTargetBranchFromRemote}
-              onPush={handlePushTargetBranch}
-            />
-          )}
-          {/* Change target branch section: the menu's header, unless sync goes first */}
-          {showRemoteSection ? (
-            <DropdownMenuLabel className="flex items-center gap-1.5">
-              <GitBranch className="size-3" />
-              Target branch for this workspace
-            </DropdownMenuLabel>
-          ) : (
-            <MenuHeader title="Target branch">for this workspace</MenuHeader>
-          )}
-          <div className="px-2 pb-1.5">
+          {/* Picking the target is what this menu is for, so it comes first */}
+          <MenuHeader title="Target branch">for this workspace</MenuHeader>
+          <div className="-mx-1 mb-1 border-b border-foreground/10 px-1 pb-1">
             <BranchFilterInput
               ref={filterRef}
               value={filter}
               onValueChange={setFilter}
               onEnter={showCreateOption ? () => void handleCreateBranch(trimmedFilter) : undefined}
-              className="w-full rounded-md border border-foreground/10 bg-transparent px-2 py-1 text-[13px] placeholder:text-muted-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             />
           </div>
-          {activeWorkspace.baseBranch && (
+          {/* Only when it changes the target: a workspace can name the one it would follow anyway */}
+          {activeWorkspace.baseBranch && activeWorkspace.baseBranch !== followedTarget && (
             <DropdownMenuItem
               className="gap-1.5 text-xs font-medium text-muted-foreground"
               onClick={(e) => {
@@ -520,7 +506,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
                 return (
                   <DropdownMenuItem disabled>
                     <Spinner />
-                    <span>Loading...</span>
+                    <span>Loading…</span>
                   </DropdownMenuItem>
                 );
               }
@@ -626,6 +612,22 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
               );
             })()}
           </div>
+          {/* The target against origin: Publish for a target not on it; otherwise Sync unless a
+              specific Pull replaces it, plus Merge/Push when counts are known */}
+          {showRemoteSection && (
+            <TargetRemoteSection
+              target={currentTarget}
+              publishOnly={showPublishTarget}
+              ahead={targetBranchAheadRemote}
+              behind={targetBranchBehindRemote}
+              writeAction={targetBranchWriteAction}
+              isPulling={isPullingTargetBranch}
+              isPushing={isPushingTargetBranch}
+              onPull={handlePullTargetBranch}
+              onMergeRemote={handleMergeTargetBranchFromRemote}
+              onPush={handlePushTargetBranch}
+            />
+          )}
           {/* Publish repo when no origin remote, or one with none of the branches: last, as
               picking the target is what this menu is for. */}
           {showPublishRepo && (
@@ -697,9 +699,12 @@ function TargetRemoteSection({
   const pullReplacesSync = behind > 0 && ahead === 0;
   return (
     <>
+      <DropdownMenuSeparator />
       <DropdownMenuLabel className="flex items-center gap-1.5">
         <Cloud className="size-3" />
-        <span className="min-w-0 font-mono leading-4 break-all whitespace-normal">{target}</span>
+        <span className="min-w-0 leading-4 break-all whitespace-normal">
+          <span className="font-mono">{target}</span> on origin
+        </span>
       </DropdownMenuLabel>
       {publishOnly ? (
         <DropdownMenuItem onClick={onPush} disabled={isPushing}>
@@ -723,19 +728,22 @@ function TargetRemoteSection({
             >
               {isPulling ? <Spinner /> : ahead > 0 ? <GitMerge /> : <ArrowLineDown />}
               <span>{ahead > 0 ? 'Merge remote' : 'Pull'}</span>
-              <span className="ml-auto text-xs text-behind">↓{behind}</span>
+              <span className="ml-auto">
+                <BehindRemoteCount count={behind} />
+              </span>
             </DropdownMenuItem>
           )}
           {ahead > 0 && (
             <DropdownMenuItem onClick={onPush} disabled={isPushing}>
               {isPushing ? <Spinner /> : <CloudArrowUp />}
               <span>{writeAction === 'publish' ? 'Publish' : 'Push'}</span>
-              <span className="ml-auto text-xs text-ahead">{ahead}</span>
+              <span className="ml-auto">
+                <UnpushedCount count={ahead} />
+              </span>
             </DropdownMenuItem>
           )}
         </>
       )}
-      <DropdownMenuSeparator />
     </>
   );
 }

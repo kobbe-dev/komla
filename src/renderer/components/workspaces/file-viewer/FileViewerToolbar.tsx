@@ -270,11 +270,8 @@ function HistoryHeader({
   historySelectedFile,
   commitFiles,
 }: HistoryHeaderProps) {
-  if (!selectedCommitHash) {
-    return (
-      <span className="px-3 text-xs text-muted-foreground">Select a commit to view changes</span>
-    );
-  }
+  // The pane below says to pick one.
+  if (!selectedCommitHash) return null;
   const file = historySelectedFile
     ? commitFiles?.find((f) => f.path === historySelectedFile)
     : undefined;

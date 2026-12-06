@@ -25,6 +25,7 @@ const contentSearchOptionsSchema = z
 export const getDirectoryInfoArgsSchema = z.tuple([safePathSchema]);
 export const repoPathArgsSchema = z.tuple([safePathSchema]);
 export const worktreePathArgsSchema = z.tuple([safePathSchema]);
+export const resumeRebaseArgsSchema = z.tuple([safePathSchema, z.enum(['continue', 'skip'])]);
 export const inspectCommitScopeArgsSchema = z.tuple([safePathSchema]);
 const commitScopeSchema = z.enum(['staged', 'all']);
 export const generateCommitDraftArgsSchema = z.tuple([

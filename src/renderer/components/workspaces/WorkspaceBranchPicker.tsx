@@ -247,7 +247,7 @@ export function WorkspaceBranchPicker({
             ref={filterInputRef}
             type="text"
             aria-label="Search branches"
-            placeholder="Search branches…"
+            placeholder="Find branch"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.stopPropagation()}
@@ -339,7 +339,8 @@ function BranchRowAction({
       </DropdownMenuItem>
     );
   }
-  if (isUsed) return <span className="shrink-0 px-2 text-2xs text-muted-foreground">in use</span>;
+  if (isUsed)
+    return <span className="shrink-0 px-2 text-2xs text-muted-foreground">checked out</span>;
   if (!canOpen) return null;
   return (
     <DropdownMenuItem

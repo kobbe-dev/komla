@@ -45,6 +45,8 @@ export interface ResolveAheadActionParams {
   remoteDefaultBranch?: string | null;
   /** Whether the repo has an "origin" remote (not whether the branch tracks a remote) */
   hasOriginRemote: boolean;
+  /** Whether origin has the target branch, so a PR can be opened against it */
+  targetOnOrigin?: boolean;
 }
 
 /**
@@ -54,11 +56,16 @@ export interface ResolveAheadActionParams {
  * - Auto mode (or undefined): returns per-branch-type action based on target branch
  */
 export function resolveAheadAction(params: ResolveAheadActionParams): SimpleAheadAction {
-  const { project, targetBranch, remoteDefaultBranch, hasOriginRemote } = params;
+  const { project, targetBranch, remoteDefaultBranch, hasOriginRemote, targetOnOrigin } = params;
   const explicit = project?.aheadTargetAction;
   const isDefaultTarget = isDefaultBranchTarget(targetBranch, remoteDefaultBranch);
-  // auto-default / unconfigured: always PR for the default branch, fast-forward others (no custom overrides)
-  if (!explicit || explicit === 'auto-default' || explicit === 'unconfigured') {
+  // Not chosen yet: a PR page is safe, as it only opens a page, when origin has the target to
+  // open it against. Otherwise ↑N asks first (see GitStatusIndicator) and the menu fast-forwards.
+  if (explicit === 'unconfigured') {
+    return hasOriginRemote && (isDefaultTarget || targetOnOrigin) ? 'pr' : 'merge';
+  }
+  // auto-default: always PR for the default branch, fast-forward others (no custom overrides)
+  if (!explicit || explicit === 'auto-default') {
     if (isDefaultTarget) return hasOriginRemote ? 'pr' : 'merge';
     return 'merge';
   }

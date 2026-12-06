@@ -6,9 +6,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGitStatusStore } from '../../../src/renderer/stores/git-status.store';
 import { useRebaseAbortStore } from '../../../src/renderer/stores/rebase-abort.store';
 import { useToastStore } from '../../../src/renderer/stores/toast.store';
+import { useGitProgressStore } from '../../../src/renderer/stores/git-progress.store';
 import {
   abortWorkspaceRebase,
   addRebaseFailureToast,
+  resumeWorkspaceRebase,
 } from '../../../src/renderer/utils/rebase-abort';
 
 const workspace = { id: 'ws-1', workingDirectory: '/repo/feature', projectId: 'project-1' };
@@ -134,5 +136,31 @@ describe('rebase abort helpers', () => {
       message: 'fatal: No rebase in progress?',
       type: 'error',
     });
+  });
+
+  it('holds back an abort while a continue runs, and retires the old conflict toast after it', async () => {
+    setStatus(true);
+    addRebaseFailureToast('Rebase stopped on 1 conflicted file', workspace);
+    let finish: (result: { success: boolean; message: string }) => void = () => {};
+    Object.assign(window.api, {
+      resumeRebase: vi.fn(() => new Promise((resolve) => (finish = resolve))),
+    });
+
+    const resuming = resumeWorkspaceRebase(workspace, 'continue');
+    // Shown in the branch button while it runs.
+    expect([...useGitProgressStore.getState().operations.values()]).toEqual([
+      expect.objectContaining({ operation: 'rebase', repoPath: workspace.workingDirectory }),
+    ]);
+    await abortWorkspaceRebase(workspace);
+    expect(window.api.abortRebase).not.toHaveBeenCalled();
+
+    finish({ success: true, message: 'Rebase finished' });
+    await resuming;
+    expect(useGitProgressStore.getState().operations.size).toBe(0);
+    // The old conflict toast is gone; the user heard why the abort waited.
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+      'Wait for the rebase to stop, then abort it',
+      'Rebase finished',
+    ]);
   });
 });

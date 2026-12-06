@@ -396,6 +396,8 @@ export interface GitBranchQuickStatus {
   targetBranchBehindRemote: number;
   /** Git stopped mid-rebase (usually on conflicts) and is waiting to continue or abort. */
   rebaseInProgress?: boolean;
+  /** Files left conflicted by the paused rebase. */
+  rebaseConflicts?: number;
 }
 
 export interface BranchInfo {

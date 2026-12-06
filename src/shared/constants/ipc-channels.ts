@@ -152,6 +152,7 @@ export const IPC = {
   GIT_REBASE_ON_TARGET_BRANCH: 'git:rebase-on-target-branch',
   GIT_REBASE_ON_BRANCH: 'git:rebase-on-branch',
   GIT_ABORT_REBASE: 'git:abort-rebase',
+  GIT_RESUME_REBASE: 'git:resume-rebase',
   GIT_MERGE_TO_TARGET_BRANCH: 'git:merge-to-target-branch',
   GIT_SWITCH_BRANCH: 'git:switch-branch',
   GIT_DELETE_BRANCH: 'git:delete-branch',

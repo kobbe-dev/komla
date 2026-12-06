@@ -318,7 +318,6 @@ export function BranchActionPicker({
             value={filter}
             onValueChange={setFilter}
             onEnter={showCreateOption ? () => onCreate(trimmedFilter) : undefined}
-            className="w-full bg-transparent px-2 py-1.5 text-[13px] outline-hidden placeholder:text-muted-foreground"
           />
         </div>
 
@@ -340,7 +339,7 @@ export function BranchActionPicker({
           {isLoading ? (
             <DropdownMenuItem disabled>
               <Spinner />
-              <span>Loading...</span>
+              <span>Loading…</span>
             </DropdownMenuItem>
           ) : filteredBranches.length === 0 && !showCreateOption ? (
             <DropdownMenuItem disabled>

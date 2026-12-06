@@ -284,6 +284,13 @@ class GitService {
   abortRebase(worktreePath: string): Promise<{ success: boolean; message: string }> {
     return gitBranchService.abortRebase(worktreePath);
   }
+
+  resumeRebase(
+    worktreePath: string,
+    how: 'continue' | 'skip'
+  ): Promise<{ success: boolean; message: string }> {
+    return gitBranchService.resumeRebase(worktreePath, how);
+  }
   push(
     worktreePath: string,
     onProgress?: GitProgressCallback

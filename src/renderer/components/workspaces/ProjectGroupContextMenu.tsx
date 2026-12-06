@@ -702,13 +702,13 @@ export function ProjectGroupContextMenu({ project, children }: ProjectGroupConte
           {hasActiveWorkspace && (
             <ContextMenuItem onClick={() => setWorkspaceCleanupOpen(true)}>
               <Broom />
-              Clean Up Workspaces...
+              Clean Up Workspaces…
             </ContextMenuItem>
           )}
           {!isDirectoryProject && (
             <ContextMenuItem onClick={() => setBranchCleanupOpen(true)}>
               <Broom />
-              Clean Up Branches...
+              Clean Up Branches…
             </ContextMenuItem>
           )}
           <ContextMenuItem

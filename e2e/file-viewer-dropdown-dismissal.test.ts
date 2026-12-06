@@ -49,7 +49,7 @@ test('dropdowns do not dismiss the fullscreen diff viewer', async ({ appWindow }
   const branchButtons = dialog.getByRole('button', { name: 'main', exact: true });
 
   await branchButtons.first().click();
-  await expect(appWindow.getByRole('menuitem', { name: 'Commit changes…' })).toBeVisible();
+  await expect(appWindow.getByRole('menuitem', { name: 'Commit…' })).toBeVisible();
   await dismissMenuInsideViewer();
 
   await branchButtons.nth(1).click();

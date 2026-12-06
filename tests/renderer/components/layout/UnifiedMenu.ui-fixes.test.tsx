@@ -44,6 +44,9 @@ vi.mock('../../../../src/renderer/components/ui/dropdown-menu', () => ({
   ),
   DropdownMenuLabel: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
+  DropdownMenuSub: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuSubContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  DropdownMenuSubTrigger: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock('../../../../src/renderer/components/ui/tooltip', () => ({
   Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -54,6 +57,7 @@ vi.mock('../../../../src/renderer/components/ui/tooltip', () => ({
 }));
 
 const state = {
+  aheadTargetAction: 'merge' as string | undefined,
   projectId: 'project-1' as string | null,
   backend: undefined as object | undefined,
   behindTargetBranch: 0,
@@ -74,6 +78,7 @@ vi.mock('../../../../src/renderer/stores/projects.store', () => ({
           repositoryPath: '/repo',
           kind: 'git',
           autoPushAfterMerge: state.autoPushAfterMerge,
+          aheadTargetAction: state.aheadTargetAction,
         },
       ],
     }),
@@ -184,11 +189,11 @@ describe('UnifiedMenu', () => {
     render(<UnifiedMenu />);
 
     expect(screen.getByTestId('tooltip')).toHaveTextContent(
-      'Branch actions 2 commits not pushed to origin'
+      "Branch actions ↑ 5 commits develop doesn't have 2 commits not pushed to origin"
     );
   });
 
-  it('shows unpushed commits as a cloud count, keeping ↑N for ahead of target', () => {
+  it('shows unpushed commits as a cloud count, beside ↑N for ahead of target', () => {
     state.hasOriginRemote = true;
     state.hasRemote = true;
     state.unpushedCommits = 2;
@@ -196,8 +201,7 @@ describe('UnifiedMenu', () => {
     render(<UnifiedMenu />);
 
     const trigger = screen.getAllByTitle('feature')[0].closest('button')!;
-    expect(trigger).toHaveTextContent('2 not pushed');
-    expect(trigger).not.toHaveTextContent('↑');
+    expect(trigger).toHaveTextContent('feature↑52 not pushed');
   });
 
   it('shows no cloud count for a branch not yet published to origin', () => {

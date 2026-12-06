@@ -68,9 +68,7 @@ const test = base.extend({
 test.describe('Workspace cleanup', () => {
   test.describe.configure({ timeout: 90_000 });
 
-  test('trashes workspaces with nothing to lose, but not ones in use', async ({
-    appWindow,
-  }) => {
+  test('trashes workspaces with nothing to lose, but not ones in use', async ({ appWindow }) => {
     const mergedDir = await createWorkspace(appWindow, 'workspace-cleanup/merged');
     const wipDir = await createWorkspace(appWindow, 'workspace-cleanup/wip');
     commitFile(mergedDir, 'merged.txt');
@@ -83,7 +81,7 @@ test.describe('Workspace cleanup', () => {
       .getByRole('button', { name: 'seed-repo' })
       .first()
       .click({ button: 'right' });
-    await appWindow.getByRole('menuitem', { name: 'Clean Up Workspaces...' }).click();
+    await appWindow.getByRole('menuitem', { name: 'Clean Up Workspaces…' }).click();
 
     const dialog = appWindow.getByRole('dialog', { name: 'Clean up workspaces' });
     const landed = dialog.getByRole('region', { name: 'Already in main' });

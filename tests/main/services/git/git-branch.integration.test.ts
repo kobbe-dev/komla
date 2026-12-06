@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const execFileAsync = promisify(execFile);
 
@@ -765,9 +765,11 @@ describe('GitBranchService integration', () => {
 
     const rebase = await gitBranchService.rebaseOnBranch(repoPath, baseBranch);
     expect(rebase.message).toContain('paused');
+    // The branch being rebased, not the detached HEAD, with the files left to resolve.
     expect(await gitBranchService.getBranchQuickStatus(repoPath)).toMatchObject({
       rebaseInProgress: true,
-      currentBranch: 'HEAD',
+      rebaseConflicts: 1,
+      currentBranch: 'topic',
     });
 
     const abort = await gitBranchService.abortRebase(repoPath);
@@ -777,6 +779,108 @@ describe('GitBranchService integration', () => {
     expect(await runGit(repoPath, ['branch', '--show-current'])).toBe('topic');
     expect(await runGit(repoPath, ['rev-parse', 'HEAD'])).toBe(topicHead);
     expect(await runGit(repoPath, ['status', '--porcelain'])).toBe('');
+  });
+
+  async function pauseRebaseOnConflict(): Promise<{
+    gitBranchService: typeof import('../../../../src/main/services/git/git-branch').gitBranchService;
+    baseBranch: string;
+  }> {
+    const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
+    await runGit(repoPath, ['checkout', '-b', 'topic']);
+    writeFileSync(join(repoPath, 'conflict.txt'), 'topic\n');
+    await runGit(repoPath, ['commit', '-am', 'topic change']);
+    await runGit(repoPath, ['checkout', baseBranch]);
+    writeFileSync(join(repoPath, 'conflict.txt'), 'base branch\n');
+    await runGit(repoPath, ['commit', '-am', 'base change']);
+    await runGit(repoPath, ['checkout', 'topic']);
+    const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
+    const rebase = await gitBranchService.rebaseOnBranch(repoPath, baseBranch);
+    expect(rebase.message).toContain('paused');
+    return { gitBranchService, baseBranch };
+  }
+
+  it("won't continue a paused rebase until its conflicts are resolved", async () => {
+    const { gitBranchService } = await pauseRebaseOnConflict();
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'continue');
+
+    expect(result).toEqual({ success: false, message: 'Resolve 1 conflicted file first' });
+    expect((await gitBranchService.getBranchQuickStatus(repoPath)).rebaseInProgress).toBe(true);
+  });
+
+  it("continues a resolved rebase with git's message, whatever editor the environment names", async () => {
+    const { gitBranchService, baseBranch } = await pauseRebaseOnConflict();
+    writeFileSync(join(repoPath, 'conflict.txt'), 'resolved\n');
+    await runGit(repoPath, ['add', 'conflict.txt']);
+    vi.stubEnv('GIT_EDITOR', 'false');
+    onTestFinished(() => vi.unstubAllEnvs());
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'continue');
+
+    expect(result).toEqual({ success: true, message: 'Rebase finished' });
+    expect(await runGit(repoPath, ['branch', '--show-current'])).toBe('topic');
+    expect(await runGit(repoPath, ['log', '-1', '--format=%s'])).toBe('topic change');
+    expect(await runGit(repoPath, ['merge-base', '--is-ancestor', baseBranch, 'topic'])).toBe('');
+  });
+
+  it("stages a conflict resolved without git add, as Komla's editor leaves it, and continues", async () => {
+    const { gitBranchService } = await pauseRebaseOnConflict();
+    writeFileSync(join(repoPath, 'conflict.txt'), 'resolved in the editor\n');
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'continue');
+
+    expect(result).toEqual({ success: true, message: 'Rebase finished' });
+    expect(readFileSync(join(repoPath, 'conflict.txt'), 'utf8')).toBe('resolved in the editor\n');
+    expect(await runGit(repoPath, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('leaves a modify/delete conflict for the user rather than staging it on continue', async () => {
+    const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
+    await runGit(repoPath, ['checkout', '-b', 'topic']);
+    writeFileSync(join(repoPath, 'conflict.txt'), 'topic\n');
+    await runGit(repoPath, ['commit', '-am', 'topic change']);
+    await runGit(repoPath, ['checkout', baseBranch]);
+    await runGit(repoPath, ['rm', '-q', 'conflict.txt']);
+    await runGit(repoPath, ['commit', '-m', 'base deletes']);
+    await runGit(repoPath, ['checkout', 'topic']);
+    const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
+    expect((await gitBranchService.rebaseOnBranch(repoPath, baseBranch)).message).toContain(
+      'paused'
+    );
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'continue');
+
+    expect(result).toEqual({ success: false, message: 'Resolve 1 conflicted file first' });
+    expect(await runGit(repoPath, ['ls-files', '--unmerged'])).not.toBe('');
+  });
+
+  it('leaves an interactive rebase with messages still to write to the terminal', async () => {
+    const { gitBranchService } = await pauseRebaseOnConflict();
+    const todo = await runGit(repoPath, [
+      'rev-parse',
+      '--git-path',
+      'rebase-merge/git-rebase-todo',
+    ]);
+    writeFileSync(join(repoPath, todo), 'reword 0000000 later commit\n');
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'skip');
+
+    expect(result).toEqual({
+      success: false,
+      message: 'This rebase has commit messages to write. Continue it in the terminal.',
+    });
+    expect((await gitBranchService.getBranchQuickStatus(repoPath)).rebaseInProgress).toBe(true);
+  });
+
+  it('skips the commit a rebase stopped on', async () => {
+    const { gitBranchService, baseBranch } = await pauseRebaseOnConflict();
+
+    const result = await gitBranchService.resumeRebase(repoPath, 'skip');
+
+    expect(result).toEqual({ success: true, message: 'Rebase finished' });
+    expect(await runGit(repoPath, ['rev-parse', 'topic'])).toBe(
+      await runGit(repoPath, ['rev-parse', baseBranch])
+    );
   });
 
   it('refuses to merge a paused rebase into the target branch', async () => {

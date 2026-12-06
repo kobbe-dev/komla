@@ -111,6 +111,8 @@ interface ContentAreaProps {
   onRefreshMissingDiff?: () => void;
   onDiffEditorMount?: (editor: monacoEditor.IStandaloneDiffEditor) => void;
   hasFiles?: boolean;
+  /** What the diff pane says with no file to show, in place of its own wording. */
+  emptyDiffTitle?: string;
   isDirty?: boolean;
   // Diff-mode browser toggle: when the selected diff file can render directly and its
   // working-copy version still exists (i.e. not a deleted file), surface a
@@ -566,6 +568,7 @@ export function ContentArea({
   onRefreshMissingDiff,
   onDiffEditorMount,
   hasFiles = true,
+  emptyDiffTitle,
   isDirty = false,
   diffBrowserPreviewFilePath = null,
   diffBrowserPreviewVersion = null,
@@ -686,6 +689,7 @@ export function ContentArea({
           onRefreshMissing={onRefreshMissingDiff}
           onEditorMount={onDiffEditorMount}
           hasFiles={hasFiles}
+          emptyTitle={emptyDiffTitle}
           isDirty={isDirty}
           readOnly={readOnly}
         />

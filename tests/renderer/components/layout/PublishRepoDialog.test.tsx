@@ -130,7 +130,7 @@ describe('PublishRepoDialog', () => {
       target: { value: 'https://example.com/repo.git' },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add Remote' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }));
     });
 
     const error = await screen.findByRole('alert');

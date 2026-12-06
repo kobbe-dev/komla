@@ -258,7 +258,7 @@ describe('ProjectGroupContextMenu action wiring', () => {
       </ProjectGroupContextMenu>
     );
 
-    await user.click(screen.getByRole('menuitem', { name: 'Clean Up Branches...' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Clean Up Branches…' }));
 
     expect(branchCleanupProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ projectId: project.id, open: true })

@@ -38,7 +38,7 @@ interface PublishRepoDialogProps {
 }
 
 function getGhTabTooltip(ghAuth: GhAuthState): string | undefined {
-  if (!ghAuth.checked) return 'Checking...';
+  if (!ghAuth.checked) return 'Checking…';
   if (ghAuth.checkError) return "Couldn't check the GitHub CLI";
   if (!ghAuth.installed) return 'GitHub CLI not installed';
   if (!ghAuth.authenticated) return 'Not authenticated';
@@ -74,7 +74,7 @@ function UrlTabHint({ ghAuth }: { ghAuth: GhAuthState }) {
     return (
       <p className="text-xs text-muted-foreground">
         Run <code className="rounded bg-muted px-1.5 py-0.5 text-xs">gh auth login</code> to create
-        repos directly from here.
+        the repo from here.
       </p>
     );
   }
@@ -178,10 +178,6 @@ function UrlTabPanel({
         placeholder="https://github.com/user/repo.git"
         autoComplete="off"
       />
-      <p className="text-xs text-muted-foreground">
-        Create the repository on your Git host first. Its URL will be added as &quot;origin&quot;,
-        and you can then push your branch.
-      </p>
       <UrlTabHint ghAuth={ghAuth} />
     </div>
   );
@@ -194,8 +190,8 @@ export function PublishRepoDialog({
   repoName,
   replacesOrigin = false,
   description = replacesOrigin
-    ? 'The origin remote has none of these branches, so nothing is published yet. Publishing replaces it.'
-    : 'No remote is configured. Add a remote to push your code.',
+    ? 'Origin has none of these branches. Publishing replaces it.'
+    : 'No remote yet. Its URL becomes origin.',
   onPublished,
 }: PublishRepoDialogProps) {
   // null while the gh auth check runs and the user hasn't picked a tab yet.
@@ -315,7 +311,7 @@ export function PublishRepoDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Publish Repository</DialogTitle>
+          <DialogTitle>Publish repository</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
@@ -376,12 +372,12 @@ export function PublishRepoDialog({
             {isSubmitting ? (
               <>
                 <Spinner className="mr-2" />
-                {tab === 'github' ? 'Creating...' : 'Adding...'}
+                {tab === 'github' ? 'Creating…' : 'Adding…'}
               </>
             ) : tab === 'github' ? (
-              'Create & Push'
+              'Create and push'
             ) : (
-              'Add Remote'
+              'Add remote'
             )}
           </Button>
         </DialogFooter>

@@ -184,18 +184,19 @@ describe('TargetBranchSelector', () => {
     gitStatus.overrides = { targetBranchAheadRemote: 0, targetBranchBehindRemote: 2 };
     await openMenu();
 
-    expect(screen.getByRole('menuitem', { name: /Pull/ })).toHaveTextContent('↓2');
+    expect(screen.getByRole('menuitem', { name: /Pull/ })).toHaveTextContent('2 to pull');
     expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
   });
 
-  it('shows target commits origin lacks as a cloud count, not ↑N', async () => {
+  it('shows target commits origin lacks as a cloud count on Push, keeping the button to the name', async () => {
     gitStatus.overrides = { targetBranchAheadRemote: 2, targetBranchBehindRemote: 0 };
     await openMenu();
 
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent('2 not pushed');
-    expect(trigger).not.toHaveTextContent('↑');
-    expect(screen.getByRole('menuitem', { name: /Push/ })).not.toHaveTextContent('↑');
+    expect(trigger).toHaveTextContent(/^main$/);
+    const push = screen.getByRole('menuitem', { name: /Push/ });
+    expect(push).toHaveTextContent('2 not pushed');
+    expect(push).not.toHaveTextContent('↑');
   });
 
   it('keeps Sync when the target is up to date with its remote', async () => {
@@ -269,7 +270,7 @@ describe('TargetBranchSelector', () => {
       fireEvent.click(screen.getByRole('button', { name: 'open menu' }));
       await waitFor(() => expect(branches).toHaveBeenCalled());
 
-      fireEvent.change(screen.getByPlaceholderText('Filter or create branch...'), {
+      fireEvent.change(screen.getByPlaceholderText('Find or create branch'), {
         target: { value: 'release' },
       });
       fireEvent.click(screen.getByRole('menuitem', { name: /Create release/ }));
@@ -406,7 +407,7 @@ describe('TargetBranchSelector', () => {
     } as unknown as typeof window.api;
     await openMenu();
 
-    fireEvent.change(screen.getByPlaceholderText('Filter or create branch...'), {
+    fireEvent.change(screen.getByPlaceholderText('Find or create branch'), {
       target: { value: 'release' },
     });
     fireEvent.click(screen.getByRole('menuitem', { name: /Create release/ }));
@@ -463,7 +464,7 @@ describe('TargetBranchSelector', () => {
       screen.getAllByRole('menuitem').find((item) => item.textContent?.startsWith('topic'));
     expect(topicRow()).toBeUndefined();
 
-    fireEvent.change(screen.getByPlaceholderText('Filter or create branch...'), {
+    fireEvent.change(screen.getByPlaceholderText('Find or create branch'), {
       target: { value: 'top' },
     });
 
@@ -481,7 +482,7 @@ describe('TargetBranchSelector', () => {
       updateWorkspace,
     } as unknown as typeof window.api;
     await openMenu();
-    const input = screen.getByPlaceholderText('Filter or create branch...');
+    const input = screen.getByPlaceholderText('Find or create branch');
 
     fireEvent.change(input, { target: { value: 'release' } });
     fireEvent.click(screen.getByRole('menuitem', { name: /Create release/ }));

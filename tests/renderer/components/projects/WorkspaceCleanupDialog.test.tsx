@@ -263,7 +263,7 @@ describe('WorkspaceCleanupDialog', () => {
     );
 
     expect(await screen.findByRole('checkbox', { name: /^old/ })).not.toBeChecked();
-    expect(screen.getByText(/^Workspaces not used in 30 days\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Restorable from the Trash/)).toBeInTheDocument();
     expect(screen.queryByText(/target branch|Not checked/)).not.toBeInTheDocument();
   });
 
@@ -347,7 +347,7 @@ describe('WorkspaceCleanupDialog', () => {
     expect(screen.queryByText('remote-old')).not.toBeInTheDocument();
 
     await user.click(within(location).getByRole('radio', { name: 'Build box' }));
-    expect(screen.getByText(/^Checking which workspaces/)).toBeInTheDocument();
+    expect(screen.getByText(/^Checking workspaces/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Move to Trash' })).toBeDisabled();
     // This computer is checked again, as its workspaces may have changed, but going back to the
     // host waits on the check it hasn't answered yet rather than starting another.

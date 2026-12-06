@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -115,8 +115,32 @@ describe('BranchCleanupDialog', () => {
       null
     );
     expect(screen.queryByRole('radiogroup', { name: 'Clone' })).not.toBeInTheDocument();
-    expect(addToast).toHaveBeenCalledWith('Deleted 3 branches', 'success');
+    expect(addToast).toHaveBeenCalledWith('Deleted 3 branches', 'success', {
+      action: expect.objectContaining({ label: 'Copy restore command' }),
+    });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  // A branch name may hold ; | $ and backticks, which would run as commands when pasted.
+  it('quotes branch names in the restore command it copies', async () => {
+    const user = userEvent.setup();
+    const name = 'fix;rm$IFS-rf$IFS~';
+    listLeftoverBranches.mockResolvedValue({
+      targetBranch: 'main',
+      branches: [branch(name, 2, true)],
+    });
+    deleteLeftoverBranches.mockResolvedValue({ deleted: [name], failed: [] });
+    const copyToClipboard = vi.fn();
+    Object.assign(window.api, { copyToClipboard, platform: 'linux' });
+    renderDialog();
+
+    await user.click(await screen.findByRole('button', { name: 'Delete 1 branch' }));
+    await waitFor(() => expect(addToast).toHaveBeenCalled());
+    addToast.mock.calls[0][2].action.onClick();
+
+    expect(copyToClipboard).toHaveBeenCalledWith(
+      `git branch -- 'fix;rm$IFS-rf$IFS~' ${branch(name, 2, true).commit}`
+    );
   });
 
   it('checks and unchecks a whole group from its header', async () => {
@@ -145,7 +169,9 @@ describe('BranchCleanupDialog', () => {
 
     expect(await screen.findByText('Kept 1 branch')).toBeInTheDocument();
     expect(screen.getByText(/The branch has new commits\./)).toBeInTheDocument();
-    expect(addToast).toHaveBeenCalledWith('Deleted 1 branch', 'success');
+    expect(addToast).toHaveBeenCalledWith('Deleted 1 branch', 'success', {
+      action: expect.objectContaining({ label: 'Copy restore command' }),
+    });
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(listLeftoverBranches).toHaveBeenCalledTimes(2);
   });

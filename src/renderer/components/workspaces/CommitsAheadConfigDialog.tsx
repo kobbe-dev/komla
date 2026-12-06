@@ -563,7 +563,7 @@ export function CommitsAheadConfigDialog({
           </Button>
           <Button className="min-w-0" disabled={!canSave || saving} onClick={handleSave}>
             <span className="truncate">
-              {saving ? 'Saving...' : saveLabel(toRun?.action, targetBranch)}
+              {saving ? 'Saving…' : saveLabel(toRun?.action, targetBranch)}
             </span>
           </Button>
         </DialogFooter>

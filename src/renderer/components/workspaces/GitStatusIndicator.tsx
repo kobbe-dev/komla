@@ -22,6 +22,7 @@ import { useFileListStore } from '@/stores/file-list.store';
 import { useGitProgressStore } from '@/stores/git-progress.store';
 import { useGitStatusStore } from '@/stores/git-status.store';
 import { useProjectsStore } from '@/stores/projects.store';
+import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspaceObservationStore } from '@/stores/workspace-observation.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
@@ -44,6 +45,9 @@ import {
   hasGitStatusToShow,
   type WorkspaceChangePill,
 } from './git-status-summary';
+
+/** Projects already told, this session, where to change what ↑N does. */
+const toldWhereToChangeAhead = new Set<string>();
 
 function getSshCreatePrUrl(
   backend: SshWorkspaceBackend,
@@ -161,8 +165,13 @@ export function GitStatusIndicator({
     targetBranch,
     remoteDefaultBranch,
     hasOriginRemote,
+    targetOnOrigin: targetBranchHasRemote,
   });
-  const isUnconfigured = project?.aheadTargetAction === 'unconfigured';
+  // Not chosen yet: where origin has the target, ↑N opens the PR page, which only opens a page,
+  // and says once where to change it. Elsewhere the choice is what happens to the target, so it
+  // asks.
+  const notChosen = project?.aheadTargetAction === 'unconfigured';
+  const isUnconfigured = notChosen && aheadAction !== 'pr';
   const targetBranchWriteAction = resolveRemoteWriteAction({
     hasOriginRemote,
     hasRemote: targetBranchHasRemote,
@@ -378,13 +387,14 @@ export function GitStatusIndicator({
     }
   };
 
-  const handleCreatePr = async (e?: React.MouseEvent) => {
+  /** Opens the PR page, or the dialog to publish the branch first; true when the page opened. */
+  const handleCreatePr = async (e?: React.MouseEvent): Promise<boolean> => {
     e?.stopPropagation();
     try {
       // If the branch isn't published yet, show dialog to publish first
       if (!hasRemote) {
         setPublishDialogOpen(true);
-        return;
+        return false;
       }
 
       const url = sshBackend
@@ -392,12 +402,29 @@ export function GitStatusIndicator({
         : await window.api.getCreatePrUrl(workingDirectory);
       if (url) {
         await window.api.openExternal(url);
-      } else {
-        addToast('Could not determine PR URL', 'error');
+        return true;
       }
+      addToast('Could not determine PR URL', 'error');
     } catch {
       addToast('Failed to open PR page', 'error');
     }
+    return false;
+  };
+
+  // ↑N's PR page before anyone chose what ↑N does: says once per project where to change it.
+  const tellWhereToChangeAhead = () => {
+    if (!notChosen || !projectId || toldWhereToChangeAhead.has(projectId)) return;
+    toldWhereToChangeAhead.add(projectId);
+    addToast('↑N opens the PR page', 'success', {
+      action: {
+        label: 'Change',
+        onClick: () => useSettingsDialogStore.getState().openSettings({ tab: 'git' }),
+      },
+    });
+  };
+  const handleAheadCreatePr = async (e: React.MouseEvent) => {
+    // An unpublished branch opens the publish dialog instead, which tells once the page opens.
+    if (await handleCreatePr(e)) tellWhereToChangeAhead();
   };
 
   const handlePublishAndCreatePr = async () => {
@@ -417,6 +444,7 @@ export function GitStatusIndicator({
         : await window.api.getCreatePrUrl(workingDirectory);
       if (url) {
         await window.api.openExternal(url);
+        tellWhereToChangeAhead();
       } else {
         addToast('Could not determine PR URL', 'error');
       }
@@ -479,7 +507,12 @@ export function GitStatusIndicator({
       >
         {changePills.length > 0 && <DiffSummaryStats pills={changePills} muted={muteStats} />}
         {/* Shortcuts would act on the half-rebased branch, so the pill replaces them. */}
-        {rebaseInProgress && <RebasePausedPill />}
+        {rebaseInProgress && (
+          <RebasePausedPill
+            conflicts={cached.status.rebaseConflicts ?? 0}
+            canResume={!sshBackend}
+          />
+        )}
         {!rebaseInProgress && aheadTargetBranch > 0 && (
           <AheadTargetBranchButton
             aheadTargetBranch={aheadTargetBranch}
@@ -498,7 +531,7 @@ export function GitStatusIndicator({
             targetBranchWriteAction={targetBranchWriteAction}
             configDialogOpen={configDialogOpen}
             setConfigDialogOpen={setConfigDialogOpen}
-            onCreatePr={handleCreatePr}
+            onCreatePr={handleAheadCreatePr}
             onRunAgentPrompt={handleRunAgentPrompt}
             onMergeToTargetBranch={handleMergeToTargetBranch}
             hasOriginRemote={hasOriginRemote}
@@ -528,10 +561,7 @@ export function GitStatusIndicator({
           <DialogContent onClick={(e) => e.stopPropagation()}>
             <DialogHeader>
               <DialogTitle>Branch not published</DialogTitle>
-              <DialogDescription>
-                This branch hasn't been pushed to the remote yet. Publish it to create a pull
-                request.
-              </DialogDescription>
+              <DialogDescription>Publish it to origin to open its PR.</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button
@@ -542,7 +572,7 @@ export function GitStatusIndicator({
                 Cancel
               </Button>
               <Button onClick={handlePublishAndCreatePr} disabled={publishing}>
-                {publishing ? 'Publishing...' : 'Publish & create PR'}
+                {publishing ? 'Publishing…' : 'Publish & create PR'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -576,21 +606,26 @@ export function GitStatusIndicator({
   );
 }
 
-function RebasePausedPill() {
+function RebasePausedPill({ conflicts, canResume }: { conflicts: number; canResume: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span tabIndex={0} className="inline-flex cursor-default items-center gap-0.5 text-warning">
           <Warning className="size-3" aria-hidden="true" />
           rebasing
+          {conflicts > 0 && <span> · {conflicts}</span>}
         </span>
       </TooltipTrigger>
       <TooltipContent side="right">
         <p>
-          Rebase paused
+          {conflicts > 0
+            ? `Rebase paused on ${conflicts} conflicted file${conflicts === 1 ? '' : 's'}`
+            : 'Rebase paused'}
           <br />
           <span className="text-muted-foreground">
-            Resolve conflicts and continue it, or abort it from the branch menu
+            {canResume
+              ? 'Continue or abort it from the branch menu'
+              : 'Continue it in the terminal, or abort it from the branch menu'}
           </span>
         </p>
       </TooltipContent>
@@ -727,13 +762,13 @@ function buildAheadTooltip(
   > & { canClickAhead: boolean }
 ) {
   const base = `${props.aheadTargetBranch} commit${props.aheadTargetBranch > 1 ? 's' : ''} ahead of ${props.mainBranch}`;
-  if (props.isUnconfigured) return `${base}\nClick to choose what ↑N does`;
+  if (props.isUnconfigured) return `${base}\nChoose what ↑N does`;
   // Merging waits until the branch has the target's new commits.
   if (!props.inactive && props.aheadAction === 'merge' && props.behindTargetBranch > 0) {
     return `${base}\nUpdate from ${props.mainBranch} first (↓${props.behindTargetBranch})`;
   }
   if (!props.canClickAhead) return base;
-  if (props.aheadAction === 'pr') return `${base}\nClick to create pull request`;
+  if (props.aheadAction === 'pr') return `${base}\nCreate pull request`;
   if (props.aheadAction === 'agent-prompt') {
     const templateId = resolveActionId({
       project: props.project,
@@ -745,13 +780,13 @@ function buildAheadTooltip(
       templateId,
       props.projectId
     );
-    return `${base}\nClick to run: ${template?.title || 'quick command'}`;
+    return `${base}\nRun ${template?.title || 'quick command'}`;
   }
   const pushSuffix =
     props.autoPushAfterMerge && props.targetBranchWriteAction !== 'none'
       ? ` and ${props.targetBranchWriteAction}`
       : '';
-  return `${base}\nClick to fast-forward ${props.mainBranch}${pushSuffix}`;
+  return `${base}\nFast-forward ${props.mainBranch}${pushSuffix}`;
 }
 
 function AheadTargetBranchButton(props: AheadTargetBranchButtonProps) {
@@ -847,10 +882,7 @@ function BehindTargetBranchButton({
   behindAction,
   onClick,
 }: BehindTargetBranchButtonProps) {
-  const clickHint =
-    behindAction === 'merge'
-      ? `merge ${mainBranch} into current branch`
-      : `rebase on ${mainBranch}`;
+  const clickHint = behindAction === 'merge' ? `Merge ${mainBranch}` : `Rebase on ${mainBranch}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -882,7 +914,7 @@ function BehindTargetBranchButton({
           {!inactive && (
             <>
               <br />
-              <span className="text-muted-foreground">Click to {clickHint}</span>
+              <span className="text-muted-foreground">{clickHint}</span>
             </>
           )}
         </p>

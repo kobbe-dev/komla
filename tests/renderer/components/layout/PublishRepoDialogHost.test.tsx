@@ -20,7 +20,7 @@ const fetchStatusIfStale = vi.fn();
 async function addRemote(url: string) {
   fireEvent.change(await screen.findByLabelText('Remote URL'), { target: { value: url } });
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Add Remote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }));
   });
 }
 

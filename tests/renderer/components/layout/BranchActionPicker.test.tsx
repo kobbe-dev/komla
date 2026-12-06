@@ -175,7 +175,7 @@ describe('BranchActionPicker', () => {
     });
     expect(screen.queryByText('topic')).toBeNull();
 
-    fireEvent.change(screen.getByPlaceholderText('Filter or create branch...'), {
+    fireEvent.change(screen.getByPlaceholderText('Find or create branch'), {
       target: { value: 'top' },
     });
 

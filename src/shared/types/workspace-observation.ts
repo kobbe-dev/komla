@@ -26,6 +26,7 @@ export interface BranchStatus {
   targetBranchAheadRemote: number;
   targetBranchBehindRemote: number;
   rebaseInProgress?: boolean;
+  rebaseConflicts?: number;
 }
 
 export type WorkspaceObservationConfirmation =

@@ -518,7 +518,7 @@ describe('GitStatusIndicator SSH actions', () => {
     renderIndicator();
     fireEvent.focus(screen.getByRole('button', { name: '↑3' }));
 
-    expect((await screen.findAllByText(/Click to fast-forward main/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Fast-forward main/)).length).toBeGreaterThan(0);
   });
 
   it('names the target branch when the fast-forward throws', async () => {
@@ -563,7 +563,7 @@ describe('GitStatusIndicator SSH actions', () => {
     expect(screen.getByRole('button', { name: '↑3' })).toBeEnabled();
   });
 
-  it('asks what ↑N does on the first click, then does it once saved', async () => {
+  it('opens the PR page on the first click before anyone chose, and says once where to change it', async () => {
     useProjectsStore.setState({ projects: [{ ...project, aheadTargetAction: undefined }] });
     useGitStatusStore.setState({
       statusMap: new Map([
@@ -577,27 +577,58 @@ describe('GitStatusIndicator SSH actions', () => {
         ],
       ]),
     });
+    useToastStore.setState({ toasts: [] });
     Object.assign(window.api, { updateProject: vi.fn().mockResolvedValue(undefined) });
 
     renderIndicator();
     fireEvent.click(screen.getByRole('button', { name: '↑3' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Save & open PR' }));
 
-    await waitFor(() => expect(window.api.openExternal).toHaveBeenCalled());
-    expect(window.api.updateProject).toHaveBeenCalledWith(
-      'project-1',
-      expect.objectContaining({ aheadTargetAction: 'auto-default' })
-    );
+    await waitFor(() => expect(window.api.openExternal).toHaveBeenCalledTimes(1));
+    const told = () =>
+      useToastStore.getState().toasts.filter((toast) => toast.message === '↑N opens the PR page');
+    await waitFor(() => expect(told()).toHaveLength(1));
+    expect(told()[0].action?.label).toBe('Change');
+    expect(window.api.updateProject).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '↑3' }));
+    await waitFor(() => expect(window.api.openExternal).toHaveBeenCalledTimes(2));
+    expect(told()).toHaveLength(1);
   });
 
-  it('picks its starting choice when it opens, after quick commands have loaded', async () => {
+  it('keeps the hint about ↑N for a click that opened the PR page, not the publish dialog', async () => {
     useProjectsStore.setState({ projects: [{ ...project, aheadTargetAction: undefined }] });
     useGitStatusStore.setState({
       statusMap: new Map([
         [
           workspace.id,
           {
-            status: { ...branchStatus, behindTargetBranch: 0 },
+            status: { ...branchStatus, behindTargetBranch: 0, hasRemote: false },
+            lastFetched: Date.now(),
+            isLoading: false,
+          },
+        ],
+      ]),
+    });
+    useToastStore.setState({ toasts: [] });
+
+    renderIndicator();
+    fireEvent.click(screen.getByRole('button', { name: '↑3' }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(window.api.openExternal).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).not.toContain(
+      '↑N opens the PR page'
+    );
+  });
+
+  it('asks what ↑N does on the first click without origin, as the choice moves the target', async () => {
+    useProjectsStore.setState({ projects: [{ ...project, aheadTargetAction: undefined }] });
+    useGitStatusStore.setState({
+      statusMap: new Map([
+        [
+          workspace.id,
+          {
+            status: { ...branchStatus, behindTargetBranch: 0, hasOriginRemote: false },
             lastFetched: Date.now(),
             isLoading: false,
           },
@@ -606,16 +637,11 @@ describe('GitStatusIndicator SSH actions', () => {
     });
 
     renderIndicator();
-    act(() => {
-      useActionsStore.setState({
-        actions: [
-          { id: 'pr-draft', title: 'Create PR draft with gh', type: 'prompt', content: 'Draft' },
-        ],
-      });
-    });
     fireEvent.click(screen.getByRole('button', { name: '↑3' }));
 
-    expect(await screen.findByRole('button', { name: 'Save & run' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Save & fast-forward main' })
+    ).toBeInTheDocument();
   });
 
   it('fast-forwards a repo without origin that inherits a quick command for the default branch', async () => {

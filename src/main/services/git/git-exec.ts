@@ -492,10 +492,15 @@ class GitExec {
    * (e.g. AI agents in terminals) that run concurrent git operations on the same repo.
    * Read-only commands, which Komla also runs on its own, pin the verified gitdir
    * so that git never reads a `.git` file rewritten after the check.
+   * Continuing or skipping a rebase keeps git's commit message, as no one can edit it here: an
+   * editor named by the user's environment would wait forever.
    */
   private envFor(repoPath: string, args: string[]): NodeJS.ProcessEnv | undefined {
     const worktree = this.managedWorktreeLookup(repoPath);
     const gitDir = worktree && verifiedWorktreeGitDir(worktree);
+    if (args[0] === 'rebase' && (args.includes('--continue') || args.includes('--skip'))) {
+      return { GIT_EDITOR: 'true' };
+    }
     if (this.isConcurrentSafe(args)) {
       return {
         GIT_OPTIONAL_LOCKS: '0',

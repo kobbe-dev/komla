@@ -1,4 +1,4 @@
-import { CloudArrowUp } from '@phosphor-icons/react';
+import { CloudArrowDown, CloudArrowUp } from '@phosphor-icons/react';
 
 /**
  * Commits origin doesn't have, as a cloud and a count. ↑N is reserved for commits ahead of the
@@ -10,6 +10,17 @@ export function UnpushedCount({ count }: { count: number }) {
       <CloudArrowUp className="size-3.5" aria-hidden />
       {count}
       <span className="sr-only"> not pushed</span>
+    </span>
+  );
+}
+
+/** Commits on origin this branch doesn't have yet; ↓N is reserved for the target branch. */
+export function BehindRemoteCount({ count }: { count: number }) {
+  return (
+    <span className="flex items-center gap-0.5 text-xs text-behind">
+      <CloudArrowDown className="size-3.5" aria-hidden />
+      {count}
+      <span className="sr-only"> to pull</span>
     </span>
   );
 }

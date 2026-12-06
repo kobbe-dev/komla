@@ -81,7 +81,7 @@ test.describe('Status bar overflow', () => {
     await appWindow.screenshot({ path: test.info().outputPath('menu.png') });
     // An item's own menu opens from it, and using it leaves the overflow menu open.
     await menu.getByRole('button', { name: /main/ }).click();
-    const filter = appWindow.getByPlaceholder('Filter or create branch...');
+    const filter = appWindow.getByPlaceholder('Find or create branch');
     await expect(filter).toBeVisible();
     await filter.fill('ma');
     await expect(menu).toBeVisible();

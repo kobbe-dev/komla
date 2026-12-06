@@ -141,7 +141,7 @@ export function BranchSelect({
               <input
                 ref={filterInputRef}
                 type="text"
-                placeholder="Filter branches..."
+                placeholder="Find branch"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 className="w-full bg-transparent px-2 py-1.5 text-[13px] outline-hidden placeholder:text-muted-foreground"
@@ -155,7 +155,7 @@ export function BranchSelect({
                 return (
                   <DropdownMenuItem disabled>
                     <Spinner />
-                    <span>Loading...</span>
+                    <span>Loading…</span>
                   </DropdownMenuItem>
                 );
               }
@@ -220,7 +220,7 @@ export function BranchSelect({
                               e.stopPropagation();
                               if (!isFetching) void handleFetch(e);
                             }}
-                            title={isFetching ? 'Fetching...' : 'Fetch from remote'}
+                            title={isFetching ? 'Fetching…' : 'Fetch from remote'}
                           >
                             <ArrowsClockwise
                               className={`size-3.5 ${isFetching ? 'animate-spin' : ''}`}

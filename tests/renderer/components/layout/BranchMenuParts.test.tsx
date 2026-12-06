@@ -37,7 +37,7 @@ function Menu({
 describe('BranchFilterInput', () => {
   it('moves down into the branch list and up to the item above it', () => {
     render(<Menu />);
-    const input = screen.getByPlaceholderText('Filter or create branch...');
+    const input = screen.getByPlaceholderText('Find or create branch');
 
     input.focus();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -50,7 +50,7 @@ describe('BranchFilterInput', () => {
 
   it('returns to the filter from the items on either side of it', () => {
     render(<Menu />);
-    const input = screen.getByPlaceholderText('Filter or create branch...');
+    const input = screen.getByPlaceholderText('Find or create branch');
 
     const main = screen.getByRole('menuitem', { name: 'main' });
     main.focus();
@@ -89,7 +89,7 @@ describe('BranchFilterInput', () => {
       </div>
     );
 
-    fireEvent.keyDown(screen.getByPlaceholderText('Filter or create branch...'), { key: 'r' });
+    fireEvent.keyDown(screen.getByPlaceholderText('Find or create branch'), { key: 'r' });
 
     expect(onMenuKeyDown).not.toHaveBeenCalled();
   });
@@ -98,7 +98,7 @@ describe('BranchFilterInput', () => {
     const onEnter = vi.fn();
     render(<Menu onEnter={onEnter} />);
 
-    fireEvent.keyDown(screen.getByPlaceholderText('Filter or create branch...'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByPlaceholderText('Find or create branch'), { key: 'Enter' });
 
     expect(onEnter).toHaveBeenCalledOnce();
   });

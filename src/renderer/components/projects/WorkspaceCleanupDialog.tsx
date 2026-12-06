@@ -61,7 +61,6 @@ export function groupWorkspacesForCleanup(
     {
       key: 'landed',
       title: `Already in ${target}`,
-      hint: `Nothing in them is missing from ${target}.`,
       workspaces: landed,
     },
     {
@@ -362,10 +361,7 @@ function WorkspaceCleanup({
       <DialogHeader>
         <DialogTitle>Clean up workspaces</DialogTitle>
         <DialogDescription>
-          {isDirectory
-            ? 'Workspaces not used in 30 days.'
-            : 'Workspaces with no changes to lose, and ones not used in 30 days.'}{' '}
-          You can restore them from the Trash for {TRASH_RETENTION_DAYS} days.
+          Restorable from the Trash for {TRASH_RETENTION_DAYS} days.
         </DialogDescription>
       </DialogHeader>
       {hosts.length > 0 && (
@@ -388,9 +384,7 @@ function WorkspaceCleanup({
       {!statuses ? (
         <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
           <Spinner size="xs" />
-          {isDirectory
-            ? 'Loading workspaces…'
-            : 'Checking which workspaces are already in their target branch…'}
+          {isDirectory ? 'Loading workspaces…' : 'Checking workspaces…'}
         </p>
       ) : groups.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">No workspaces to clean up.</p>

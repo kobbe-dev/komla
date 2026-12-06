@@ -731,6 +731,14 @@ export function registerGitHandlers(): void {
   );
 
   handleIpc(
+    IPC.GIT_RESUME_REBASE,
+    async (_, [worktreePath, how]): Promise<{ success: boolean; message: string }> => {
+      assertLocalGitPath(worktreePath);
+      return gitService.resumeRebase(worktreePath, how);
+    }
+  );
+
+  handleIpc(
     IPC.GIT_MERGE_TO_TARGET_BRANCH,
     async (_, [worktreePath]): Promise<{ success: boolean; message: string }> => {
       assertLocalGitPath(worktreePath);

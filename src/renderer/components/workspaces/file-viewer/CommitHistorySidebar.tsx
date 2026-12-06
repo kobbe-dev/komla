@@ -33,6 +33,7 @@ import { formatRelativeTime } from '@/lib/format-time';
 import { claimShortcutEvent } from '@/lib/shortcut-claims';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
+import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import { getAncestorPaths } from './file-viewer-utils';
 import { SidebarFileTree } from './SidebarFileTree';
@@ -216,6 +217,12 @@ export function CommitHistorySidebar({
   onLoadBranches,
 }: CommitHistorySidebarProps) {
   const selectedCommitRef = useRef<HTMLButtonElement>(null);
+  // HEAD is git's name for it; the branch checked out is what the user knows it as. A paused
+  // rebase detaches HEAD, and the workspace keeps the name of the branch being rebased.
+  const workspaceBranch = useWorkspacesStore(
+    (state) => state.workspaces.find((workspace) => workspace.id === workspaceId)?.branchName
+  );
+  const currentLabel = branchRoles.currentBranch || workspaceBranch || 'HEAD';
   const [branchFilter, setBranchFilter] = useState('');
   const [isFetching, setIsFetching] = useState(false);
   const { config, updateConfig } = useConfigStore();
@@ -307,10 +314,10 @@ export function CommitHistorySidebar({
           <DropdownMenuTrigger asChild>
             <button
               className="flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              title={historyBranch ?? 'HEAD'}
+              title={historyBranch ?? currentLabel}
             >
               <GitBranch className="size-3.5 shrink-0" />
-              <span className="truncate font-mono text-ui">{historyBranch ?? 'HEAD'}</span>
+              <span className="truncate font-mono text-ui">{historyBranch ?? currentLabel}</span>
               <CaretDown className="size-2.5 shrink-0 opacity-50" />
             </button>
           </DropdownMenuTrigger>
@@ -333,7 +340,7 @@ export function CommitHistorySidebar({
             {/* HEAD option (default) */}
             <DropdownMenuItem onClick={() => onBranchChange(null)}>
               <GitBranch />
-              <span className="flex-1">HEAD</span>
+              <span className="flex-1 font-mono">{currentLabel}</span>
               {historyBranch === null && (
                 <span className="text-xs text-muted-foreground">current</span>
               )}

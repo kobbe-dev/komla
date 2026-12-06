@@ -116,6 +116,7 @@ export function selectContentAreaProps(params: {
     hasFiles: isHistory
       ? !!state.diff.selectedCommitHash
       : (state.diff.diffData?.files.length ?? 0) > 0,
+    emptyDiffTitle: isHistory && !state.diff.selectedCommitHash ? 'Select a commit' : undefined,
   };
 }
 

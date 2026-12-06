@@ -6,14 +6,21 @@ import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { branchPickerProps, commitComposerProps, requestRebaseAbort, addToast, gitState } =
-  vi.hoisted(() => ({
-    branchPickerProps: vi.fn(),
-    commitComposerProps: vi.fn(),
-    requestRebaseAbort: vi.fn(),
-    addToast: vi.fn(),
-    gitState: { rebaseInProgress: false, behindRemote: 0, hasOriginRemote: true },
-  }));
+const {
+  branchPickerProps,
+  commitComposerProps,
+  requestRebaseAbort,
+  resumeWorkspaceRebase,
+  addToast,
+  gitState,
+} = vi.hoisted(() => ({
+  branchPickerProps: vi.fn(),
+  commitComposerProps: vi.fn(),
+  requestRebaseAbort: vi.fn(),
+  resumeWorkspaceRebase: vi.fn(),
+  addToast: vi.fn(),
+  gitState: { rebaseInProgress: false, rebaseConflicts: 0, behindRemote: 0, hasOriginRemote: true },
+}));
 const rebaseWorkspaceOnBranch = vi.fn().mockResolvedValue({
   success: true,
   message: 'Rebased on main successfully',
@@ -62,6 +69,9 @@ vi.mock('../../../../src/renderer/components/ui/dropdown-menu', async () => {
     DropdownMenuItem: Item,
     DropdownMenuLabel: Container,
     DropdownMenuSeparator: () => React.createElement('hr'),
+    DropdownMenuSub: Container,
+    DropdownMenuSubContent: Container,
+    DropdownMenuSubTrigger: Container,
     DropdownMenuTrigger: Container,
   };
 });
@@ -127,6 +137,7 @@ vi.mock('../../../../src/renderer/stores/git-status.store', () => ({
             targetBranchAheadRemote: 0,
             targetBranchBehindRemote: 0,
             rebaseInProgress: gitState.rebaseInProgress,
+            rebaseConflicts: gitState.rebaseConflicts,
           },
         }),
       },
@@ -137,6 +148,7 @@ vi.mock('../../../../src/renderer/stores/git-status.store', () => ({
 }));
 vi.mock('../../../../src/renderer/utils/rebase-abort', () => ({
   requestRebaseAbort,
+  resumeWorkspaceRebase,
   addRebaseFailureToast: vi.fn(),
 }));
 vi.mock('../../../../src/renderer/stores/toast.store', () => ({
@@ -179,8 +191,10 @@ describe('UnifiedMenu commit entry', () => {
     rebaseWorkspaceOnBranch.mockClear();
     fetchStatus.mockClear();
     requestRebaseAbort.mockClear();
+    resumeWorkspaceRebase.mockClear();
     addToast.mockClear();
     gitState.rebaseInProgress = false;
+    gitState.rebaseConflicts = 0;
     gitState.behindRemote = 0;
     gitState.hasOriginRemote = true;
     useGitProgressStore.setState(useGitProgressStore.getInitialState(), true);
@@ -222,7 +236,7 @@ describe('UnifiedMenu commit entry', () => {
       })
     );
 
-    await user.click(screen.getByRole('button', { name: 'Commit changes…' }));
+    await user.click(screen.getByRole('button', { name: 'Commit…' }));
 
     expect(commitComposerProps).toHaveBeenLastCalledWith(expect.objectContaining({ open: true }));
   });
@@ -274,11 +288,56 @@ describe('UnifiedMenu commit entry', () => {
     const user = userEvent.setup();
     render(<UnifiedMenu />);
 
-    expect(screen.getByText('rebasing')).toBeInTheDocument();
+    // On the button and in the menu's header.
+    expect(screen.getAllByText('rebasing')).toHaveLength(2);
 
     await user.click(screen.getByRole('button', { name: /abort rebase/i }));
 
     expect(requestRebaseAbort).toHaveBeenCalledWith(expect.objectContaining({ id: 'ws' }));
+  });
+
+  it('leads a paused rebase with its conflicts, and continues or skips it', async () => {
+    gitState.rebaseInProgress = true;
+    gitState.rebaseConflicts = 2;
+    useWorkspacesStore.setState((state) => ({
+      workspaces: state.workspaces.map((workspace) => ({ ...workspace, backend: undefined })),
+    }));
+    const user = userEvent.setup();
+    render(<UnifiedMenu />);
+
+    // Git refuses while conflicts remain; the count may lag behind the `git add` that resolved them.
+    await user.click(screen.getByRole('button', { name: /continue rebase/i }));
+    expect(resumeWorkspaceRebase).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ws' }),
+      'continue'
+    );
+    expect(screen.getByRole('button', { name: /show conflicts/i })).toHaveTextContent('2');
+    await user.click(screen.getByRole('button', { name: /skip commit/i }));
+    expect(resumeWorkspaceRebase).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ws' }),
+      'skip'
+    );
+  });
+
+  it('offers only to abort a paused rebase in an SSH workspace', () => {
+    gitState.rebaseInProgress = true;
+    render(<UnifiedMenu />);
+
+    expect(screen.queryByRole('button', { name: /continue rebase/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /skip commit/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /abort rebase/i })).toBeInTheDocument();
+  });
+
+  it('puts the update the project chose first, and the other under More', () => {
+    render(<UnifiedMenu />);
+
+    const items = screen.getAllByRole('button').map((button) => button.textContent);
+    const merge = items.findIndex((text) => text?.startsWith('Merge trunk'));
+    const rebase = items.findIndex((text) => text?.startsWith('Rebase on trunk'));
+    const commit = items.findIndex((text) => text === 'Commit…');
+    // A pushed branch merges by default; rebase is the alternative, after the branch's own work.
+    expect(merge).toBeLessThan(commit);
+    expect(rebase).toBeGreaterThan(commit);
   });
 
   it('holds back sync and target-branch actions while a rebase is paused', () => {
@@ -331,8 +390,10 @@ describe('UnifiedMenu Pull', () => {
     rebaseWorkspaceOnBranch.mockClear();
     fetchStatus.mockClear();
     requestRebaseAbort.mockClear();
+    resumeWorkspaceRebase.mockClear();
     addToast.mockClear();
     gitState.rebaseInProgress = false;
+    gitState.rebaseConflicts = 0;
     gitState.behindRemote = 0;
     gitState.hasOriginRemote = true;
     useGitProgressStore.setState(useGitProgressStore.getInitialState(), true);
@@ -364,7 +425,7 @@ describe('UnifiedMenu Pull', () => {
     gitState.behindRemote = 3;
     render(<UnifiedMenu />);
 
-    expect(screen.getByRole('button', { name: /^pull/i })).toHaveTextContent('↓3');
+    expect(screen.getByRole('button', { name: /^pull/i })).toHaveTextContent('3 to pull');
   });
 
   it('holds back Pull while a rebase is paused', () => {
@@ -456,7 +517,7 @@ describe('UnifiedMenu operation outcomes', () => {
     await act(() => onDelete('topic', false));
 
     expect(deleteBranch).toHaveBeenCalledWith('/repo', 'topic', false);
-    expect(await screen.findByText('Delete Unmerged Branch')).toBeInTheDocument();
+    expect(await screen.findByText('Delete unmerged branch')).toBeInTheDocument();
     expect(addToast).not.toHaveBeenCalled();
   });
 
@@ -477,6 +538,6 @@ describe('UnifiedMenu operation outcomes', () => {
       'error: branch topic is not fully merged, and is locked',
       'error'
     );
-    expect(screen.queryByText('Delete Unmerged Branch')).not.toBeInTheDocument();
+    expect(screen.queryByText('Delete unmerged branch')).not.toBeInTheDocument();
   });
 });

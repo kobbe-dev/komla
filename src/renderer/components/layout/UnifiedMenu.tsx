@@ -16,6 +16,9 @@ import {
   Warning,
   Terminal,
   Sparkle,
+  Check,
+  DotsThree,
+  ArrowBendDoubleUpRight,
 } from '@phosphor-icons/react';
 import React, { useEffect, useRef, useState } from 'react';
 
@@ -26,7 +29,7 @@ import {
   useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
-import { UnpushedCount } from '@/components/layout/UnpushedCount';
+import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
 import { BranchCleanupDialog } from '@/components/projects/BranchCleanupDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,6 +46,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
@@ -65,10 +71,15 @@ import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isSshWorkspace, resolveWorkspaceTargetBranch } from '@/types';
 import { pushWithAutoRecover } from '@/utils/push-with-recover';
-import { addRebaseFailureToast, requestRebaseAbort } from '@/utils/rebase-abort';
+import {
+  addRebaseFailureToast,
+  requestRebaseAbort,
+  resumeWorkspaceRebase,
+} from '@/utils/rebase-abort';
 
 import {
   resolveAheadAction,
+  resolveBehindAction,
   resolveActionId,
   needsRepoPublish,
   resolveRemoteWriteAction,
@@ -111,6 +122,10 @@ async function forceDeleteLocalBranchWithOptionalRemote(
   if (!remoteResult.success) addToast(remoteResult.message, 'error');
 }
 
+/**
+ * The branch with the counts its card shows: ↑/↓ against the target, then the clouds against
+ * origin. A paused rebase shows instead, with its conflicts.
+ */
 function getTriggerContent(params: {
   isGitWorkspace: boolean;
   branchName: string | undefined;
@@ -120,6 +135,9 @@ function getTriggerContent(params: {
   hasUnpushedDisplay: boolean;
   unpushedDisplayCount: number;
   rebaseInProgress: boolean;
+  rebaseConflicts: number;
+  aheadTargetBranch: number;
+  behindTargetBranch: number;
 }) {
   if (params.isGitWorkspace) {
     return (
@@ -128,11 +146,26 @@ function getTriggerContent(params: {
         <span className="max-w-[120px] truncate font-mono text-ui" title={params.branchName}>
           {params.branchName}
         </span>
-        {params.rebaseInProgress && <span className="text-xs text-warning">rebasing</span>}
-        {params.hasRemote && params.behindRemote > 0 && (
-          <span className="text-xs text-behind">↓{params.behindRemote}</span>
+        {params.rebaseInProgress ? (
+          <span className="flex items-center gap-0.5 text-xs text-warning">
+            <Warning className="size-3.5" aria-hidden />
+            {params.rebaseConflicts > 0 ? params.rebaseConflicts : 'rebasing'}
+            {params.rebaseConflicts > 0 && <span className="sr-only"> conflicts</span>}
+          </span>
+        ) : (
+          <>
+            {params.aheadTargetBranch > 0 && (
+              <span className="text-xs text-ahead">↑{params.aheadTargetBranch}</span>
+            )}
+            {params.behindTargetBranch > 0 && (
+              <span className="text-xs text-behind">↓{params.behindTargetBranch}</span>
+            )}
+            {params.hasUnpushedDisplay && <UnpushedCount count={params.unpushedDisplayCount} />}
+            {params.hasRemote && params.behindRemote > 0 && (
+              <BehindRemoteCount count={params.behindRemote} />
+            )}
+          </>
         )}
-        {params.hasUnpushedDisplay && <UnpushedCount count={params.unpushedDisplayCount} />}
       </>
     );
   }
@@ -179,18 +212,31 @@ function TriggerLabel({
   );
 }
 
-// The trigger's cloud count is commits origin doesn't have, unlike ↑N (ahead of target).
+const commits = (count: number) => `${count} commit${count === 1 ? '' : 's'}`;
+
+// ↑/↓ count against the target branch; the clouds count against origin.
 function getTriggerTooltip(params: {
   isGitWorkspace: boolean;
+  targetBranch: string;
+  ahead: number;
+  behind: number;
   unpushed: number;
   behindRemote: number;
+  rebaseInProgress: boolean;
+  rebaseConflicts: number;
 }): string {
   if (!params.isGitWorkspace) return 'Project actions';
+  if (params.rebaseInProgress) {
+    return params.rebaseConflicts > 0
+      ? `Rebase paused on ${params.rebaseConflicts} conflicted file${params.rebaseConflicts === 1 ? '' : 's'}`
+      : 'Rebase paused';
+  }
   return [
     'Branch actions',
-    params.unpushed > 0 &&
-      `${params.unpushed} commit${params.unpushed > 1 ? 's' : ''} not pushed to origin`,
-    params.behindRemote > 0 && `↓${params.behindRemote} behind origin`,
+    params.ahead > 0 && `↑ ${commits(params.ahead)} ${params.targetBranch} doesn't have`,
+    params.behind > 0 && `↓ ${commits(params.behind)} behind ${params.targetBranch}`,
+    params.unpushed > 0 && `${commits(params.unpushed)} not pushed to origin`,
+    params.behindRemote > 0 && `${commits(params.behindRemote)} on origin to pull`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -234,7 +280,7 @@ function DeleteBranchDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Warning className="size-5 text-error" />
-            {state.isRemote ? 'Delete Remote Branch' : 'Delete Unmerged Branch'}
+            {state.isRemote ? 'Delete remote branch' : 'Delete unmerged branch'}
           </DialogTitle>
           <DialogDescription>
             {state.isRemote
@@ -278,11 +324,331 @@ function DeleteBranchDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={onConfirm}>
-            {state.isRemote ? 'Delete from Remote' : 'Delete Anyway'}
+            {state.isRemote ? 'Delete from remote' : 'Delete anyway'}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The next step against the target, first in the menu: catch up with it (the project's choice of
+ * rebase or merge), then send to it. The step to take now is in bold.
+ */
+function NextStepItems({
+  targetBranch,
+  behind,
+  ahead,
+  behindAction,
+  aheadAction,
+  isRemoteWorkspace,
+  hasRemote,
+  isUpdating,
+  isFastForwarding,
+  onRebase,
+  onMerge,
+  onFastForward,
+  onCreatePr,
+  agentPrompt,
+}: {
+  targetBranch: string;
+  behind: number;
+  ahead: number;
+  behindAction: 'rebase' | 'merge';
+  aheadAction: ReturnType<typeof resolveAheadAction>;
+  isRemoteWorkspace: boolean;
+  hasRemote: boolean;
+  isUpdating: boolean;
+  isFastForwarding: boolean;
+  onRebase: () => void;
+  onMerge: () => void;
+  onFastForward: () => void;
+  onCreatePr: () => void;
+  agentPrompt: React.ReactNode;
+}) {
+  const sendIsNext = behind === 0;
+  const UpdateIcon = behindAction === 'rebase' ? GitFork : GitMerge;
+  return (
+    <>
+      {behind > 0 && (
+        <DropdownMenuItem
+          onClick={behindAction === 'rebase' ? onRebase : onMerge}
+          disabled={isUpdating}
+          className="font-medium"
+        >
+          {isUpdating ? <Spinner /> : <UpdateIcon className="text-behind" />}
+          <span>
+            {behindAction === 'rebase' ? `Rebase on ${targetBranch}` : `Merge ${targetBranch}`}
+          </span>
+          <span className="ml-auto text-xs font-normal text-behind">↓{behind}</span>
+        </DropdownMenuItem>
+      )}
+      {ahead > 0 && (aheadAction === 'merge' || isRemoteWorkspace) && (
+        <DropdownMenuItem
+          onClick={onFastForward}
+          disabled={isFastForwarding || !sendIsNext}
+          className={cn(sendIsNext && 'font-medium')}
+        >
+          {isFastForwarding ? <Spinner /> : <GitMerge className="text-ahead" />}
+          <span className="flex min-w-0 flex-col">
+            <span>Fast-forward {targetBranch}</span>
+            {!sendIsNext && (
+              <span className="text-xs font-normal text-muted-foreground">
+                Update from {targetBranch} first (↓{behind})
+              </span>
+            )}
+          </span>
+          <span className="ml-auto text-xs font-normal text-ahead">↑{ahead}</span>
+        </DropdownMenuItem>
+      )}
+      {!isRemoteWorkspace && ahead > 0 && aheadAction === 'pr' && (
+        <DropdownMenuItem onClick={onCreatePr} className={cn(sendIsNext && 'font-medium')}>
+          <GitPullRequest className="text-ahead" />
+          <span>{hasRemote ? 'Create PR' : 'Publish & create PR'}</span>
+          <span className="ml-auto text-xs font-normal text-ahead">↑{ahead}</span>
+        </DropdownMenuItem>
+      )}
+      {ahead > 0 && (aheadAction === 'agent-prompt' || isRemoteWorkspace) && agentPrompt}
+      {(behind > 0 || ahead > 0) && <DropdownMenuSeparator />}
+    </>
+  );
+}
+
+/** What the menu's first level leaves out: the other way to update, history, the project. */
+function MoreMenu({
+  targetBranch,
+  behind,
+  behindAction,
+  isUpdating,
+  onRebase,
+  onMerge,
+  offersCreatePr,
+  isRemoteWorkspace,
+  hasRemote,
+  onCreatePr,
+  onHistory,
+  onOpenInBrowser,
+  children,
+}: {
+  targetBranch: string;
+  /** Commits behind the target, or 0 where updating from it isn't offered. */
+  behind: number;
+  /** The update the menu's first level offers; this one offers the other. */
+  behindAction: 'rebase' | 'merge';
+  isUpdating: boolean;
+  onRebase: () => void;
+  onMerge: () => void;
+  /** Whether ↑N does something other than open the PR page, so the PR is offered here. */
+  offersCreatePr: boolean;
+  isRemoteWorkspace: boolean;
+  hasRemote: boolean;
+  onCreatePr: () => void;
+  onHistory: () => void;
+  onOpenInBrowser: () => void;
+  children: React.ReactNode;
+}) {
+  const offersMerge = behindAction === 'rebase';
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <DotsThree />
+        <span>More</span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-60">
+        {behind > 0 && (
+          <DropdownMenuItem onClick={offersMerge ? onMerge : onRebase} disabled={isUpdating}>
+            {offersMerge ? <GitMerge /> : <GitFork />}
+            <span>{offersMerge ? `Merge ${targetBranch}` : `Rebase on ${targetBranch}`}</span>
+            <span className="ml-auto text-xs text-behind">↓{behind}</span>
+          </DropdownMenuItem>
+        )}
+        {offersCreatePr && !isRemoteWorkspace && (
+          <DropdownMenuItem onClick={onCreatePr}>
+            <GitPullRequest />
+            <span>{hasRemote ? 'Create PR' : 'Publish & create PR'}</span>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={onHistory}>
+          <ClockCounterClockwise />
+          <span>History</span>
+        </DropdownMenuItem>
+        {!isRemoteWorkspace && hasRemote && (
+          <DropdownMenuItem onClick={onOpenInBrowser}>
+            <ArrowSquareOut />
+            <span>Open in browser</span>
+          </DropdownMenuItem>
+        )}
+        {children}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** The branch's own work: commit it, then send it to origin or bring origin's in. */
+function SyncItems({
+  isRemoteWorkspace,
+  showPublishRepo,
+  hasOriginRemote,
+  hasRemote,
+  unpushed,
+  showUnpushed,
+  behindRemote,
+  lastFetched,
+  isPushing,
+  isPulling,
+  onCommit,
+  onPublishRepo,
+  onPush,
+  onPull,
+}: {
+  isRemoteWorkspace: boolean;
+  /** No origin, or one with none of the repo's branches. */
+  showPublishRepo: boolean;
+  hasOriginRemote: boolean;
+  hasRemote: boolean;
+  unpushed: number;
+  showUnpushed: boolean;
+  behindRemote: number;
+  lastFetched: number | null;
+  isPushing: boolean;
+  isPulling: boolean;
+  onCommit: () => void;
+  onPublishRepo: () => void;
+  onPush: () => void;
+  onPull: () => void;
+}) {
+  const pushLabel =
+    resolveRemoteWriteAction({ hasOriginRemote, hasRemote }) === 'publish'
+      ? 'Publish branch'
+      : 'Push';
+  return (
+    <>
+      <DropdownMenuItem onSelect={onCommit}>
+        <GitCommit />
+        <span>Commit…</span>
+      </DropdownMenuItem>
+      {!isRemoteWorkspace && showPublishRepo && (
+        <DropdownMenuItem onClick={onPublishRepo}>
+          <CloudArrowUp />
+          <span>Publish repo…</span>
+        </DropdownMenuItem>
+      )}
+      {hasOriginRemote && (
+        <DropdownMenuItem onClick={onPush} disabled={isPushing}>
+          {isPushing ? <Spinner /> : <CloudArrowUp />}
+          <span>{pushLabel}</span>
+          {showUnpushed && (
+            <span className="ml-auto">
+              <UnpushedCount count={unpushed} />
+            </span>
+          )}
+        </DropdownMenuItem>
+      )}
+      {/* Pull fetches first, so it shows before a fetch has found anything */}
+      {hasRemote && (
+        <DropdownMenuItem onClick={onPull} disabled={isPulling}>
+          {isPulling ? <Spinner /> : <ArrowLineDown />}
+          <span>Pull</span>
+          {behindRemote > 0 ? (
+            <span className="ml-auto">
+              <BehindRemoteCount count={behindRemote} />
+            </span>
+          ) : (
+            lastFetched && (
+              <span className="ml-auto text-xs text-muted-foreground">
+                fetched {formatRelativeTime(lastFetched)}
+              </span>
+            )
+          )}
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+}
+
+/** A paused rebase's way forward, and back. Continue waits for its conflicts to be resolved. */
+function RebaseItems({
+  conflicts,
+  canResume,
+  onContinue,
+  onSkip,
+  onShowConflicts,
+  onAbort,
+}: {
+  conflicts: number;
+  /** Komla continues and skips rebases in local workspaces only. */
+  canResume: boolean;
+  onContinue: () => void;
+  onSkip: () => void;
+  onShowConflicts: () => void;
+  onAbort: () => void;
+}) {
+  return (
+    <>
+      {canResume && (
+        // Not held back while conflicts remain: the count can lag behind a `git add`, and git
+        // itself refuses, which Komla reports with the files still conflicted.
+        <DropdownMenuItem onClick={onContinue}>
+          <Check />
+          <span>Continue rebase</span>
+        </DropdownMenuItem>
+      )}
+      {conflicts > 0 && (
+        <DropdownMenuItem onClick={onShowConflicts} className="font-medium">
+          <Warning className="text-warning" />
+          <span>Show conflicts</span>
+          <span className="ml-auto text-xs font-normal text-warning">{conflicts}</span>
+        </DropdownMenuItem>
+      )}
+      {canResume && (
+        <DropdownMenuItem onClick={onSkip}>
+          <ArrowBendDoubleUpRight />
+          <span>Skip commit</span>
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" onClick={onAbort}>
+        <ArrowCounterClockwise />
+        <span>Abort rebase…</span>
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** The project's own git upkeep: fetching, with when it last did, and leftover branches. */
+function ProjectItems({
+  canFetch,
+  isSyncing,
+  lastFetched,
+  onFetch,
+  onCleanUp,
+}: {
+  canFetch: boolean;
+  isSyncing: boolean;
+  lastFetched: number | null;
+  onFetch: () => void;
+  onCleanUp: () => void;
+}) {
+  return (
+    <>
+      {canFetch && (
+        <DropdownMenuItem onClick={onFetch} disabled={isSyncing}>
+          {isSyncing ? <Spinner /> : <ArrowsClockwise />}
+          <span>Fetch</span>
+          {lastFetched && (
+            <span className="ml-auto text-xs text-muted-foreground">
+              {formatRelativeTime(lastFetched)}
+            </span>
+          )}
+        </DropdownMenuItem>
+      )}
+      {/* Leftover branches, in the clone on this workspace's host for an SSH workspace */}
+      <DropdownMenuItem onClick={onCleanUp}>
+        <Broom />
+        <span>Clean up branches…</span>
+      </DropdownMenuItem>
+    </>
   );
 }
 
@@ -414,6 +780,11 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   const unpushedCommits = gitStatus?.unpushedCommits ?? 0;
   const behindRemote = gitStatus?.behindRemote ?? 0;
   const rebaseInProgress = gitStatus?.rebaseInProgress ?? false;
+  const rebaseConflicts = gitStatus?.rebaseConflicts ?? 0;
+  const behindAction = resolveBehindAction({
+    project: activeProject,
+    hasRemote,
+  });
   const showPublishRepo = needsRepoPublish({
     hasOriginRemote,
     hasRemote,
@@ -433,6 +804,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     targetBranch,
     remoteDefaultBranch,
     hasOriginRemote,
+    targetOnOrigin: gitStatus?.targetBranchHasRemote ?? false,
   });
 
   const { show: hasUnpushedDisplay, count: unpushedDisplayCount } = resolveUnpushedDisplay({
@@ -1025,12 +1397,22 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     hasUnpushedDisplay,
     unpushedDisplayCount,
     rebaseInProgress,
+    rebaseConflicts,
+    aheadTargetBranch: isOnTargetBranch ? 0 : aheadTargetBranch,
+    behindTargetBranch: isOnTargetBranch ? 0 : behindTargetBranch,
   });
 
   return (
     <>
       {actionInputDialog}
-      <DropdownMenu modal={false}>
+      <DropdownMenu
+        modal={false}
+        onOpenChange={(open) => {
+          // Resolving a conflict only stages it, which the watcher doesn't report, so the
+          // count is read again as the menu opens.
+          if (open && rebaseInProgress) void refreshActiveGitStatus();
+        }}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
@@ -1053,8 +1435,13 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
             ) : (
               getTriggerTooltip({
                 isGitWorkspace,
+                targetBranch,
+                ahead: rebaseInProgress || isOnTargetBranch ? 0 : aheadTargetBranch,
+                behind: rebaseInProgress || isOnTargetBranch ? 0 : behindTargetBranch,
                 unpushed: hasUnpushedDisplay ? unpushedDisplayCount : 0,
                 behindRemote: hasRemote ? behindRemote : 0,
+                rebaseInProgress,
+                rebaseConflicts,
               })
             )}
           </TooltipContent>
@@ -1064,7 +1451,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
           className="w-72 max-w-[calc(100vw-1rem)]"
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          {/* Branch-specific section */}
           {isGitWorkspace && (
             <>
               <DropdownMenuLabel className="flex items-center gap-1.5">
@@ -1075,226 +1461,76 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
                 >
                   {activeWorkspace?.branchName}
                 </span>
+                {rebaseInProgress && (
+                  <span className="shrink-0 font-normal text-warning">rebasing</span>
+                )}
               </DropdownMenuLabel>
 
-              {rebaseInProgress && (
+              {rebaseInProgress ? (
+                <RebaseItems
+                  conflicts={rebaseConflicts}
+                  canResume={!isRemoteWorkspace}
+                  onContinue={() => void resumeWorkspaceRebase(activeWorkspace, 'continue')}
+                  onSkip={() => void resumeWorkspaceRebase(activeWorkspace, 'skip')}
+                  onShowConflicts={() =>
+                    requestFileViewerTransition({
+                      kind: 'mode',
+                      workspaceId: activeWorkspace.id,
+                      mode: 'diff',
+                      diffSubMode: 'changes',
+                    })
+                  }
+                  onAbort={() => requestRebaseAbort(activeWorkspace)}
+                />
+              ) : (
                 <>
-                  <DropdownMenuItem
-                    onClick={() => requestRebaseAbort(activeWorkspace)}
-                    className="gap-2"
-                  >
-                    <ArrowCounterClockwise />
-                    <span className="flex min-w-0 flex-col">
-                      <span>Abort rebase</span>
-                      <span className="text-xs text-muted-foreground">
-                        Restore the branch from before the rebase
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
+                  {showTargetBranchActions && (
+                    <NextStepItems
+                      targetBranch={targetBranch}
+                      behind={behindTargetBranch}
+                      ahead={aheadTargetBranch}
+                      behindAction={behindAction}
+                      aheadAction={aheadAction}
+                      isRemoteWorkspace={isRemoteWorkspace}
+                      hasRemote={hasRemote}
+                      isUpdating={isRebasing || isMerging}
+                      isFastForwarding={isMergingToTargetBranch}
+                      onRebase={() => void handleRebaseOnTargetBranch()}
+                      onMerge={() => void handleMergeFrom(targetBranch)}
+                      onFastForward={handleMergeToTargetBranch}
+                      onCreatePr={handleCreatePr}
+                      agentPrompt={
+                        <AheadAgentPromptItem
+                          project={activeProject}
+                          targetBranch={targetBranch}
+                          remoteDefaultBranch={remoteDefaultBranch}
+                          aheadTargetBranch={aheadTargetBranch}
+                          onClick={handleRunAgentPrompt}
+                        />
+                      }
+                    />
+                  )}
+
+                  <SyncItems
+                    isRemoteWorkspace={isRemoteWorkspace}
+                    showPublishRepo={showPublishRepo}
+                    hasOriginRemote={hasOriginRemote}
+                    hasRemote={hasRemote}
+                    unpushed={unpushedDisplayCount}
+                    showUnpushed={hasUnpushedDisplay}
+                    behindRemote={behindRemote}
+                    lastFetched={lastFetched}
+                    isPushing={isPushing}
+                    isPulling={isPulling}
+                    onCommit={() => setCommitComposerOpen(true)}
+                    onPublishRepo={() => setPublishRepoDialogOpen(true)}
+                    onPush={handlePush}
+                    onPull={handlePull}
+                  />
                 </>
               )}
 
-              <DropdownMenuItem onSelect={() => setCommitComposerOpen(true)}>
-                <GitCommit />
-                <span>Commit changes…</span>
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
-
-              {/* Get changes from target branch */}
-              {showTargetBranchActions && behindTargetBranch > 0 && (
-                <DropdownMenuItem
-                  onClick={() => handleMergeFrom(targetBranch)}
-                  disabled={isMerging}
-                  className="gap-2"
-                >
-                  {isMerging ? <Spinner /> : <GitMerge />}
-                  <span>Merge {targetBranch}</span>
-                  <span className="ml-auto text-xs text-behind">↓{behindTargetBranch}</span>
-                </DropdownMenuItem>
-              )}
-              {showTargetBranchActions && behindTargetBranch > 0 && (
-                <DropdownMenuItem
-                  onClick={() => handleRebaseOnTargetBranch()}
-                  disabled={isRebasing}
-                  className="gap-2"
-                >
-                  {isRebasing ? <Spinner /> : <GitFork />}
-                  <span>Rebase on {targetBranch}</span>
-                  <span className="ml-auto text-xs text-behind">↓{behindTargetBranch}</span>
-                </DropdownMenuItem>
-              )}
-
-              {/* Separator between get/send groups when both have items */}
-              {showTargetBranchActions && behindTargetBranch > 0 && aheadTargetBranch > 0 && (
-                <DropdownMenuSeparator />
-              )}
-
-              {/* Send changes to target branch */}
-              {showTargetBranchActions &&
-                aheadTargetBranch > 0 &&
-                (aheadAction === 'merge' || isRemoteWorkspace) && (
-                  <DropdownMenuItem
-                    onClick={handleMergeToTargetBranch}
-                    disabled={isMergingToTargetBranch || behindTargetBranch > 0}
-                    className="gap-2"
-                  >
-                    {isMergingToTargetBranch ? <Spinner /> : <GitMerge />}
-                    <span className="flex min-w-0 flex-col">
-                      <span>Fast-forward {targetBranch}</span>
-                      {behindTargetBranch > 0 && (
-                        <span className="text-xs text-muted-foreground">
-                          Update from {targetBranch} first (↓
-                          {behindTargetBranch})
-                        </span>
-                      )}
-                    </span>
-                    <span className="ml-auto text-xs text-ahead">↑{aheadTargetBranch}</span>
-                  </DropdownMenuItem>
-                )}
-
-              {!isRemoteWorkspace &&
-                showTargetBranchActions &&
-                aheadTargetBranch > 0 &&
-                aheadAction === 'pr' && (
-                  <DropdownMenuItem onClick={handleCreatePr}>
-                    <GitPullRequest />
-                    <span>Create PR</span>
-                    <span className="ml-auto text-xs text-ahead">↑{aheadTargetBranch}</span>
-                  </DropdownMenuItem>
-                )}
-
-              {showTargetBranchActions &&
-                aheadTargetBranch > 0 &&
-                (aheadAction === 'agent-prompt' || isRemoteWorkspace) && (
-                  <AheadAgentPromptItem
-                    project={activeProject}
-                    targetBranch={targetBranch}
-                    remoteDefaultBranch={remoteDefaultBranch}
-                    aheadTargetBranch={aheadTargetBranch}
-                    onClick={handleRunAgentPrompt}
-                  />
-                )}
-
-              {/* Separator before sync group */}
-              {showTargetBranchActions && (behindTargetBranch > 0 || aheadTargetBranch > 0) && (
-                <DropdownMenuSeparator />
-              )}
-
-              {/* Sync: Pull fetches first, so offer it before a fetch has found anything */}
-              {showSyncActions && hasRemote && (
-                <DropdownMenuItem onClick={handlePull} disabled={isPulling}>
-                  {isPulling ? <Spinner /> : <ArrowLineDown />}
-                  <span>Pull</span>
-                  {behindRemote > 0 && (
-                    <span className="ml-auto text-xs text-behind">↓{behindRemote}</span>
-                  )}
-                </DropdownMenuItem>
-              )}
-
-              {showSyncActions && hasOriginRemote && (
-                <DropdownMenuItem onClick={handlePush} disabled={isPushing}>
-                  {isPushing ? <Spinner /> : <CloudArrowUp />}
-                  <span>
-                    {resolveRemoteWriteAction({
-                      hasOriginRemote,
-                      hasRemote,
-                    }) === 'publish'
-                      ? 'Publish branch'
-                      : 'Push'}
-                  </span>
-                  {hasUnpushedDisplay && (
-                    <span className="ml-auto text-xs text-ahead">{unpushedDisplayCount}</span>
-                  )}
-                </DropdownMenuItem>
-              )}
-
-              {showSyncActions && (hasRemote || hasOriginRemote) && <DropdownMenuSeparator />}
-
-              <DropdownMenuItem
-                onClick={() => {
-                  if (!activeWorkspace) return;
-                  requestFileViewerTransition({
-                    kind: 'mode',
-                    workspaceId: activeWorkspace.id,
-                    mode: 'diff',
-                    diffSubMode: 'history',
-                  });
-                }}
-                className="gap-2"
-              >
-                <ClockCounterClockwise />
-                <span>History</span>
-              </DropdownMenuItem>
-
-              {/* Remote actions: Create PR and Open in browser */}
-              {showSyncActions &&
-                !isRemoteWorkspace &&
-                aheadTargetBranch > 0 &&
-                aheadAction !== 'pr' && (
-                  <DropdownMenuItem onClick={handleCreatePr}>
-                    <GitPullRequest />
-                    <span>{hasRemote ? 'Create PR' : 'Publish & create PR'}</span>
-                  </DropdownMenuItem>
-                )}
-
-              {!isRemoteWorkspace && hasRemote && (
-                <DropdownMenuItem onClick={handleOpenInBrowser}>
-                  <ArrowSquareOut />
-                  <span>Open in browser</span>
-                </DropdownMenuItem>
-              )}
-
-              {activeProject && <DropdownMenuSeparator />}
-            </>
-          )}
-
-          {/* Project section */}
-          {activeProject && (
-            <>
-              <DropdownMenuLabel className="flex items-center gap-1.5">
-                <Folder className="size-3" />
-                {activeProject.name}
-              </DropdownMenuLabel>
-
-              {/* Publish repo (no origin remote, or one with none of the branches) */}
-              {!isRemoteWorkspace && showPublishRepo && (
-                <DropdownMenuItem onClick={() => setPublishRepoDialogOpen(true)}>
-                  <CloudArrowUp />
-                  <span>Publish repo</span>
-                </DropdownMenuItem>
-              )}
-
-              {/* Fetch from remote (managed only) with inline timestamp */}
-              {((!isRemoteWorkspace && isManaged) || isRemoteWorkspace) && hasOriginRemote && (
-                <DropdownMenuItem
-                  onClick={handleFetchProject}
-                  disabled={isSyncing}
-                  className={cn('gap-2', lastFetched && 'justify-between')}
-                >
-                  <span className="flex items-center gap-2">
-                    {isSyncing ? <Spinner /> : <ArrowsClockwise />}
-                    <span>Fetch</span>
-                  </span>
-                  {lastFetched && (
-                    <span className="text-xs text-muted-foreground">
-                      {formatRelativeTime(lastFetched)}
-                    </span>
-                  )}
-                </DropdownMenuItem>
-              )}
-
-              {/* Leftover branches, in the clone on this workspace's host for an SSH workspace */}
-              <DropdownMenuItem onClick={() => setBranchCleanupOpen(true)}>
-                <Broom />
-                <span>Clean up branches…</span>
-              </DropdownMenuItem>
-            </>
-          )}
-
-          {/* Branch picker */}
-          {isGitWorkspace && (
-            <>
               <BranchActionPicker
                 branches={branches}
                 isLoading={isBranchesLoading}
@@ -1323,6 +1559,67 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
                 isDeleting={isDeleting}
                 allowCompare={!isRemoteWorkspace}
                 allowDelete={!isRemoteWorkspace}
+              />
+              <MoreMenu
+                targetBranch={targetBranch}
+                behind={showTargetBranchActions ? behindTargetBranch : 0}
+                behindAction={behindAction}
+                isUpdating={isRebasing || isMerging}
+                onRebase={() => void handleRebaseOnTargetBranch()}
+                onMerge={() => void handleMergeFrom(targetBranch)}
+                offersCreatePr={showSyncActions && aheadTargetBranch > 0 && aheadAction !== 'pr'}
+                isRemoteWorkspace={isRemoteWorkspace}
+                hasRemote={hasRemote}
+                onCreatePr={handleCreatePr}
+                onHistory={() =>
+                  requestFileViewerTransition({
+                    kind: 'mode',
+                    workspaceId: activeWorkspace.id,
+                    mode: 'diff',
+                    diffSubMode: 'history',
+                  })
+                }
+                onOpenInBrowser={handleOpenInBrowser}
+              >
+                {activeProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <ProjectItems
+                      canFetch={
+                        ((!isRemoteWorkspace && isManaged) || isRemoteWorkspace) && hasOriginRemote
+                      }
+                      isSyncing={isSyncing}
+                      lastFetched={lastFetched}
+                      onFetch={handleFetchProject}
+                      onCleanUp={() => setBranchCleanupOpen(true)}
+                    />
+                  </>
+                )}
+              </MoreMenu>
+            </>
+          )}
+
+          {/* A folder in a project that isn't a git worktree: the project's own actions */}
+          {!isGitWorkspace && activeProject && (
+            <>
+              <DropdownMenuLabel className="flex items-center gap-1.5">
+                <Folder className="size-3" />
+                {activeProject.name}
+              </DropdownMenuLabel>
+              {!isRemoteWorkspace && showPublishRepo && (
+                <DropdownMenuItem onClick={() => setPublishRepoDialogOpen(true)}>
+                  <CloudArrowUp />
+                  <span>Publish repo…</span>
+                </DropdownMenuItem>
+              )}
+              <ProjectItems
+                canFetch={
+                  ((!isRemoteWorkspace && isManaged) || isRemoteWorkspace) && hasOriginRemote
+                }
+                isSyncing={isSyncing}
+                lastFetched={lastFetched}
+                onFetch={handleFetchProject}
+                onCleanUp={() => setBranchCleanupOpen(true)}
               />
             </>
           )}
@@ -1363,9 +1660,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Branch not published</DialogTitle>
-            <DialogDescription>
-              This branch hasn't been pushed to the remote yet. Publish it to create a pull request.
-            </DialogDescription>
+            <DialogDescription>Publish it to origin to open its PR.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -1376,7 +1671,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
               Cancel
             </Button>
             <Button onClick={handlePublishAndCreatePr} disabled={publishingForPr}>
-              {publishingForPr ? 'Publishing...' : 'Publish & create PR'}
+              {publishingForPr ? 'Publishing…' : 'Publish & create PR'}
             </Button>
           </DialogFooter>
         </DialogContent>

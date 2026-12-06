@@ -20,6 +20,7 @@ export function toGitBranchQuickStatus(
     targetBranchAheadRemote: branch.targetBranchAheadRemote,
     targetBranchBehindRemote: branch.targetBranchBehindRemote,
     rebaseInProgress: branch.rebaseInProgress,
+    ...(branch.rebaseConflicts !== undefined ? { rebaseConflicts: branch.rebaseConflicts } : {}),
   };
 }
 

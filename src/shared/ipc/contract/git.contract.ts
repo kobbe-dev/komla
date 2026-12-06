@@ -3,6 +3,7 @@ import {
   getDirectoryInfoArgsSchema,
   repoPathArgsSchema,
   worktreePathArgsSchema,
+  resumeRebaseArgsSchema,
   diffAgainstBranchArgsSchema,
   fileDiffContentArgsSchema,
   fileDiffAgainstBranchArgsSchema,
@@ -250,6 +251,10 @@ export const gitContract = {
   ).returns<GitSyncResult>(),
   [IPC.GIT_REBASE_ON_BRANCH]: invoke(rebaseOnBranchArgsSchema).returns<GitSyncResult>(),
   [IPC.GIT_ABORT_REBASE]: invoke(worktreePathArgsSchema).returns<{
+    success: boolean;
+    message: string;
+  }>(),
+  [IPC.GIT_RESUME_REBASE]: invoke(resumeRebaseArgsSchema).returns<{
     success: boolean;
     message: string;
   }>(),

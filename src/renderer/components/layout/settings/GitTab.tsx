@@ -138,7 +138,7 @@ export function GitTab() {
           label={label}
           description={
             asksFirst || !action
-              ? 'Each project asks on its first click.'
+              ? 'Opens the PR page, or asks first where there is no PR to open.'
               : AHEAD_ACTION_DESCRIPTIONS[action]
           }
         >
@@ -147,7 +147,7 @@ export function GitTab() {
             value={asksFirst || !action ? 'ask' : action}
             onChange={(e) => setAhead(kind, e.target.value)}
           >
-            <option value="ask">Ask on first click</option>
+            <option value="ask">PR page, or ask</option>
             {AHEAD_OPTIONS[kind].map((option) => (
               <option key={option} value={option}>
                 {AHEAD_ACTION_LABELS[option]}

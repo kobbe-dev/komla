@@ -45,7 +45,7 @@ export type AheadTargetAction = 'auto-default' | 'auto' | 'unconfigured' | Simpl
 export interface GitDefaults {
   /** Starts new workspace branch names in projects with an empty prefix. */
   branchPrefix?: string;
-  /** ↑N for the default branch and for other targets; both unset asks on first click. */
+  /** ↑N for the default branch and for other targets; both unset opens the PR page, or asks first where there is none to open. */
   aheadMainAction?: SimpleAheadAction;
   aheadOtherAction?: SimpleAheadAction;
   /** The quick command an 'agent-prompt' choice runs; one every project can see. */

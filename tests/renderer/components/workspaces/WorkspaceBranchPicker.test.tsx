@@ -279,7 +279,7 @@ describe('WorkspaceBranchPicker', () => {
     expect(props.onSelectBase).toHaveBeenCalledWith('main', { isRemoteOnly: false });
 
     expect(screen.queryByRole('menuitem', { name: 'Open main' })).not.toBeInTheDocument();
-    expect(screen.getByText('in use')).toBeInTheDocument();
+    expect(screen.getByText('checked out')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Open feat/a' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: 'Go to Feature A' }));
     expect(props.onGoToWorkspace).toHaveBeenCalledWith('ws-a');

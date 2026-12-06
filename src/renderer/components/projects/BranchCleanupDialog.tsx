@@ -17,6 +17,8 @@ import { formatRelativeTime } from '@/lib/format-time';
 import { useProjectSshHosts } from '@/lib/project-ssh-hosts';
 import { useToastStore } from '@/stores/toast.store';
 
+import { shellQuotePosix, shellQuotePowerShell } from '../../../shared/lib/shell-quote';
+
 import type { BranchDeletionResult, LeftoverBranch, LeftoverBranches } from '../../../shared/types';
 
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
@@ -24,7 +26,8 @@ const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 export interface BranchGroup {
   key: 'landed' | 'stale' | 'recent';
   title: string;
-  hint: string;
+  /** A warning for branches with changes their target lacks; the landed group needs none. */
+  hint?: string;
   branches: LeftoverBranch[];
 }
 
@@ -38,7 +41,6 @@ export function groupLeftoverBranches(
     {
       key: 'landed',
       title: `Already in ${targetBranch}`,
-      hint: 'Deleting these loses no changes.',
       branches: branches.filter((branch) => branch.landed),
     },
     {
@@ -82,7 +84,7 @@ function BranchGroupList({
         {group.title}
         <span className="font-normal text-muted-foreground">{group.branches.length}</span>
       </label>
-      <p className="pb-1 pl-5.5 text-xs text-muted-foreground">{group.hint}</p>
+      {group.hint && <p className="pb-1 pl-5.5 text-xs text-muted-foreground">{group.hint}</p>}
       <ul>
         {group.branches.map((branch) => (
           <li key={branch.name}>
@@ -199,7 +201,22 @@ export function BranchCleanupDialog({
         location || null
       );
       if (result.deleted.length > 0) {
-        addToast(`Deleted ${pluralizeBranches(result.deleted.length)}`, 'success');
+        // Komla's log keeps each deleted branch's commit, so the way back is one command.
+        const deletedNames = new Set(result.deleted);
+        // Branch names may hold ; | $ and backticks, so each is quoted for the shell it is
+        // pasted into: PowerShell on Windows, unless the branches were on an SSH host.
+        const quote =
+          !location && window.api.platform === 'win32' ? shellQuotePowerShell : shellQuotePosix;
+        const restore = toDelete
+          .filter(({ name }) => deletedNames.has(name))
+          .map(({ name, commit }) => `git branch -- ${quote(name)} ${commit}`)
+          .join('; ');
+        addToast(`Deleted ${pluralizeBranches(result.deleted.length)}`, 'success', {
+          action: {
+            label: 'Copy restore command',
+            onClick: () => window.api.copyToClipboard(restore),
+          },
+        });
       }
       if (result.failed.length === 0) {
         onOpenChange(false);
@@ -226,10 +243,7 @@ export function BranchCleanupDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Clean up branches</DialogTitle>
-          <DialogDescription>
-            Branches in the project&apos;s clone that no workspace uses and no worktree has checked
-            out, such as those of deleted workspaces.
-          </DialogDescription>
+          <DialogDescription>Branches no workspace or worktree uses.</DialogDescription>
         </DialogHeader>
         {hosts.length > 0 && (
           <SegmentedControl
@@ -261,30 +275,21 @@ export function BranchCleanupDialog({
         ) : !leftover ? (
           <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
             <Spinner size="xs" />
-            Checking which branches are already in the target branch…
+            Checking branches…
           </p>
         ) : groups.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">No leftover branches.</p>
         ) : (
-          <>
-            <div className="-mx-1 max-h-[50vh] space-y-3 overflow-y-auto px-1">
-              {groups.map((group) => (
-                <BranchGroupList
-                  key={group.key}
-                  group={group}
-                  selected={selected}
-                  onSelectedChange={changeSelected}
-                />
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Komla&apos;s log keeps each deleted branch&apos;s commit; restore one with{' '}
-              <code className="font-mono whitespace-nowrap">
-                git branch &lt;name&gt; &lt;commit&gt;
-              </code>
-              .
-            </p>
-          </>
+          <div className="-mx-1 max-h-[50vh] space-y-3 overflow-y-auto px-1">
+            {groups.map((group) => (
+              <BranchGroupList
+                key={group.key}
+                group={group}
+                selected={selected}
+                onSelectedChange={changeSelected}
+              />
+            ))}
+          </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

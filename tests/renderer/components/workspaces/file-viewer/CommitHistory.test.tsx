@@ -15,6 +15,7 @@ import { TooltipProvider } from '../../../../../src/renderer/components/ui/toolt
 import { isShortcutEventClaimed } from '../../../../../src/renderer/lib/shortcut-claims';
 import { useConfigStore } from '../../../../../src/renderer/stores/config.store';
 import { useToastStore } from '../../../../../src/renderer/stores/toast.store';
+import { useWorkspacesStore } from '../../../../../src/renderer/stores/workspaces.store';
 
 import type { AppConfig, CommitDiff } from '../../../../../src/renderer/types';
 import type { CommitGraphCommit } from '../../../../../src/shared/types/commit-graph';
@@ -285,13 +286,24 @@ describe('CommitHistorySidebar', () => {
     expect(screen.queryByText('No changes yet')).not.toBeInTheDocument();
   });
 
+  it('names the branch a paused rebase detached HEAD from', () => {
+    const initial = useWorkspacesStore.getState();
+    onTestFinished(() => useWorkspacesStore.setState(initial, true));
+    useWorkspacesStore.setState({
+      workspaces: [{ ...initial.workspaces[0], id: 'ws', branchName: 'topic' }] as never,
+    });
+    renderSidebar({ branchRoles: { currentBranch: null, upstream: null } });
+
+    expect(screen.getByRole('button', { name: 'topic' })).toBeInTheDocument();
+  });
+
   it("reads a remote branch's history from its own remote", async () => {
     const user = userEvent.setup();
     const { onBranchChange } = renderSidebar({
       availableBranches: [{ name: 'feature', isRemoteOnly: true, remoteRef: 'upstream/feature' }],
     });
 
-    await user.click(screen.getByRole('button', { name: /HEAD/ }));
+    await user.click(screen.getByRole('button', { name: 'main' }));
     await user.click(await screen.findByRole('menuitem', { name: 'feature' }));
 
     expect(onBranchChange).toHaveBeenCalledWith('upstream/feature');

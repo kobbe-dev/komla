@@ -58,6 +58,10 @@ export function showsRemoteBranches(expanded: boolean, filter: string): boolean 
   return expanded || filter !== '';
 }
 
+/** Every branch menu's find box looks the same: borderless, at the top of its list. */
+export const BRANCH_FILTER_CLASS =
+  'w-full bg-transparent px-2 py-1.5 text-[13px] outline-hidden placeholder:text-muted-foreground';
+
 interface BranchFilterInputProps {
   value: string;
   onValueChange: (value: string) => void;
@@ -66,14 +70,17 @@ interface BranchFilterInputProps {
   className?: string;
 }
 
-/** A menu's box for filtering its branches or naming a new one. */
+/** A menu's box for finding its branches or naming a new one. */
 export const BranchFilterInput = React.forwardRef<HTMLInputElement, BranchFilterInputProps>(
-  function BranchFilterInput({ value, onValueChange, onEnter, className }, ref) {
+  function BranchFilterInput(
+    { value, onValueChange, onEnter, className = BRANCH_FILTER_CLASS },
+    ref
+  ) {
     return (
       <input
         ref={ref}
         type="text"
-        placeholder="Filter or create branch..."
+        placeholder="Find or create branch"
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
         onClick={(e) => e.stopPropagation()}
@@ -134,7 +141,7 @@ export function RemoteBranchesHeader({
       <DropdownMenuItem
         disabled={isFetching}
         className={cn('px-1.5', headerItemClass)}
-        title={isFetching ? 'Fetching...' : 'Fetch from remote'}
+        title={isFetching ? 'Fetching…' : 'Fetch from remote'}
         onClick={(e) => {
           e.preventDefault();
           onFetch();

@@ -262,7 +262,7 @@ describe('resolveAheadAction', () => {
     });
   });
 
-  describe('unconfigured (treated as auto-default)', () => {
+  describe('unconfigured (PR page with origin, fast-forward without)', () => {
     it('returns "pr" when targeting main with origin remote', () => {
       expect(
         resolveAheadAction({
@@ -283,12 +283,36 @@ describe('resolveAheadAction', () => {
       ).toBe('merge');
     });
 
-    it('returns "merge" when targeting non-main branch', () => {
+    // A PR page only opens a page, so it is safe for any target before anyone chose.
+    it('returns "pr" when targeting a non-main branch origin has', () => {
       expect(
         resolveAheadAction({
           project: { aheadTargetAction: 'unconfigured' },
           targetBranch: 'develop',
           hasOriginRemote: true,
+          targetOnOrigin: true,
+        })
+      ).toBe('pr');
+    });
+
+    // A PR page against a branch origin lacks would fail to load.
+    it('returns "merge" when targeting a non-main branch origin lacks', () => {
+      expect(
+        resolveAheadAction({
+          project: { aheadTargetAction: 'unconfigured' },
+          targetBranch: 'feature-base',
+          hasOriginRemote: true,
+          targetOnOrigin: false,
+        })
+      ).toBe('merge');
+    });
+
+    it('returns "merge" when targeting non-main branch without origin remote', () => {
+      expect(
+        resolveAheadAction({
+          project: { aheadTargetAction: 'unconfigured' },
+          targetBranch: 'develop',
+          hasOriginRemote: false,
         })
       ).toBe('merge');
     });

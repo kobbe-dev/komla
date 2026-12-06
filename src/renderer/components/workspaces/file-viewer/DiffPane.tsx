@@ -65,6 +65,8 @@ interface DiffPaneProps {
   onRefreshMissing?: () => void;
   onEditorMount?: (editor: monacoEditor.IStandaloneDiffEditor) => void;
   hasFiles?: boolean;
+  /** What to say with no file to show, in place of the working tree's wording. */
+  emptyTitle?: string;
   isDirty?: boolean;
   readOnly?: boolean;
 }
@@ -164,6 +166,7 @@ function renderDiffPaneStatus(params: {
   forceLargeFile: boolean;
   largeFileBlock: { lines: number } | null;
   hasFiles: boolean;
+  emptyTitle: string | undefined;
   allowWorkingTreeMediaPreview: boolean;
   workspaceId: string | undefined;
   onRetry: () => void;
@@ -180,6 +183,7 @@ function renderDiffPaneStatus(params: {
     forceLargeFile,
     largeFileBlock,
     hasFiles,
+    emptyTitle,
     allowWorkingTreeMediaPreview,
     workspaceId,
     onRetry,
@@ -252,7 +256,9 @@ function renderDiffPaneStatus(params: {
       <EmptyState
         className="min-h-0 flex-1"
         icon={<GitDiff weight="duotone" />}
-        title={hasFiles ? 'Select a file to view changes' : 'No changes in worktree'}
+        title={
+          emptyTitle ?? (hasFiles ? 'Select a file to view changes' : 'No changes in worktree')
+        }
       />
     );
   }
@@ -467,6 +473,7 @@ export function DiffPane({
   onRefreshMissing,
   onEditorMount,
   hasFiles = true,
+  emptyTitle,
   isDirty = false,
   readOnly = false,
 }: DiffPaneProps) {
@@ -615,6 +622,7 @@ export function DiffPane({
     forceLargeFile,
     largeFileBlock,
     hasFiles,
+    emptyTitle,
     allowWorkingTreeMediaPreview,
     workspaceId,
     onRetry,

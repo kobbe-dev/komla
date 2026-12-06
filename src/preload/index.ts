@@ -1124,6 +1124,12 @@ const api = {
   abortRebase: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
     ipcRenderer.invoke(IPC.GIT_ABORT_REBASE, worktreePath),
 
+  resumeRebase: (
+    worktreePath: string,
+    how: 'continue' | 'skip'
+  ): Promise<{ success: boolean; message: string }> =>
+    ipcRenderer.invoke(IPC.GIT_RESUME_REBASE, worktreePath, how),
+
   mergeToTargetBranch: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
     ipcRenderer.invoke(IPC.GIT_MERGE_TO_TARGET_BRANCH, worktreePath),
 

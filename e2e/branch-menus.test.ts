@@ -107,7 +107,7 @@ test.describe('Branch menus', () => {
   test('picks and resets the target branch with the keyboard alone', async ({ appWindow }) => {
     await createWorkspace(appWindow);
     const trigger = appWindow.getByRole('button', { name: 'main', exact: true }).last();
-    const filter = appWindow.getByPlaceholder('Filter or create branch...');
+    const filter = appWindow.getByPlaceholder('Find or create branch');
 
     // The pointer stays off the menu, where Create left it: as the branches load, items that move
     // under a resting pointer take the focus from the filter.
@@ -121,16 +121,20 @@ test.describe('Branch menus', () => {
     await expect(appWindow.getByRole('menuitem', { name: /^topic/ })).toBeVisible();
     await appWindow.keyboard.press('ControlOrMeta+a');
     await appWindow.keyboard.type('other');
-    // Arrow Down leaves the filter for the first item below it, Reset (a new workspace keeps
-    // the target it started from as its own), and Arrow Up comes back.
-    await appWindow.keyboard.press('ArrowDown');
+    // A new workspace already has the project's target, so there is nothing to reset to. Arrow
+    // Down leaves the filter for the first item below it, and Arrow Up comes back.
     const reset = appWindow.getByRole('menuitem', { name: 'Reset to project target (main)' });
-    await expect(reset).toBeFocused();
+    await expect(reset).toBeHidden();
+    await appWindow.keyboard.press('ArrowDown');
+    await expect(filter).not.toBeFocused();
     await appWindow.keyboard.press('ArrowUp');
     await expect(filter).toBeFocused();
-    await appWindow.keyboard.press('ArrowDown');
-    await appWindow.keyboard.press('End');
-    await expect(appWindow.getByRole('menuitem', { name: /^other/ })).toBeFocused();
+    // The target's origin actions end the menu, so the branch is found by arrowing down to it.
+    const other = appWindow.getByRole('menuitem', { name: /^other/ });
+    await expect(async () => {
+      await appWindow.keyboard.press('ArrowDown');
+      await expect(other).toBeFocused({ timeout: 200 });
+    }).toPass({ timeout: 5_000 });
     await appWindow.keyboard.press('Enter');
     await expect.poll(() => workspaceTarget(appWindow)).toBe('other');
 

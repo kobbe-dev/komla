@@ -1,4 +1,4 @@
-import { mkdtemp, stat } from 'fs/promises';
+import { mkdtemp, readFile, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 
@@ -118,6 +118,56 @@ async function inspectConflicts(worktreePath: string): Promise<ConflictInspectio
     return { status: 'ok', files: parseConflictedFiles(status) };
   } catch (error) {
     return { status: 'error', error };
+  }
+}
+
+/** A whole set of conflict markers, as git writes them, so a stray `<<<<<<<` line isn't one. */
+const CONFLICT_MARKERS = /^<{7}(?: |$)[\s\S]*?^={7}$[\s\S]*?^>{7}(?: |$)/m;
+
+/**
+ * Stages the conflicted files that no longer hold conflict markers, as resolving one in Komla's
+ * editor can't stage it, and returns how many are still conflicted. Only text files both sides
+ * changed get markers, so only those are staged: a modify/delete, rename or binary conflict is
+ * left for the user to decide.
+ */
+async function stageResolvedConflicts(worktreePath: string): Promise<number> {
+  // `<mode> <object> <stage>\t<path>` for each side git keeps of a conflicted file.
+  const output = await gitExec.execGitAsync(worktreePath, ['ls-files', '--unmerged', '-z']);
+  const stagesByFile = new Map<string, Set<string>>();
+  for (const entry of output.split('\0').filter(Boolean)) {
+    const tab = entry.indexOf('\t');
+    const file = entry.slice(tab + 1);
+    const stage = entry.slice(0, tab).split(' ')[2];
+    stagesByFile.set(file, (stagesByFile.get(file) ?? new Set()).add(stage));
+  }
+  const resolved: string[] = [];
+  for (const [file, stages] of stagesByFile) {
+    if (!stages.has('2') || !stages.has('3')) continue;
+    const text = await readFile(path.join(worktreePath, file), 'utf-8').catch(() => null);
+    if (text !== null && !text.includes('\0') && !CONFLICT_MARKERS.test(text)) resolved.push(file);
+  }
+  if (resolved.length > 0) await gitExec.execGitAsync(worktreePath, ['add', '--', ...resolved]);
+  return stagesByFile.size - resolved.length;
+}
+
+/**
+ * Whether an interactive rebase still has commit messages to write. Komla continues without an
+ * editor, which would take each message as it is, so these are left to the terminal.
+ */
+async function rebaseHasMessagesToWrite(worktreePath: string): Promise<boolean> {
+  try {
+    const todoPath = await gitExec.execGitAsync(worktreePath, [
+      'rev-parse',
+      '--git-path',
+      'rebase-merge/git-rebase-todo',
+    ]);
+    const todo = await readFile(
+      path.isAbsolute(todoPath) ? todoPath : path.resolve(worktreePath, todoPath),
+      'utf-8'
+    );
+    return /^\s*(?:r|reword|s|squash)\s/m.test(todo);
+  } catch {
+    return false;
   }
 }
 
@@ -377,6 +427,35 @@ export interface GitBranchQuickStatus {
   targetBranchBehindRemote: number;
   /** Git stopped mid-rebase (usually on conflicts) and is waiting to continue or abort. */
   rebaseInProgress?: boolean;
+  /** Files left conflicted by the paused rebase. */
+  rebaseConflicts?: number;
+}
+
+/**
+ * The branch a paused rebase is rewriting, from git's own record of it, since HEAD is detached
+ * until the rebase finishes.
+ */
+async function getRebasingBranch(worktreePath: string): Promise<string | undefined> {
+  try {
+    const output = await gitExec.execGitAsync(worktreePath, [
+      'rev-parse',
+      '--git-path',
+      'rebase-merge/head-name',
+      '--git-path',
+      'rebase-apply/head-name',
+    ]);
+    for (const gitPath of output.split(/\r?\n/)) {
+      const file = path.isAbsolute(gitPath) ? gitPath : path.resolve(worktreePath, gitPath);
+      const ref = await readFile(file, 'utf-8').then(
+        (text) => text.trim(),
+        () => ''
+      );
+      if (ref.startsWith('refs/heads/')) return ref.slice('refs/heads/'.length);
+    }
+  } catch {
+    // Shown as HEAD, as before.
+  }
+  return undefined;
 }
 
 class GitBranchService {
@@ -1277,6 +1356,58 @@ class GitBranchService {
     };
   }
 
+  /** Continues a paused rebase with git's own commit messages, or skips the commit it stopped on. */
+  async resumeRebase(
+    worktreePath: string,
+    how: 'continue' | 'skip'
+  ): Promise<{ success: boolean; message: string }> {
+    if (await rebaseHasMessagesToWrite(worktreePath)) {
+      return {
+        success: false,
+        message: 'This rebase has commit messages to write. Continue it in the terminal.',
+      };
+    }
+    if (how === 'continue') {
+      let remaining: number;
+      try {
+        remaining = await stageResolvedConflicts(worktreePath);
+      } catch (error) {
+        return {
+          success: false,
+          message: extractGitError(error, 'Could not stage resolved files'),
+        };
+      }
+      if (remaining > 0) {
+        return {
+          success: false,
+          message: `Resolve ${remaining} conflicted file${remaining === 1 ? '' : 's'} first`,
+        };
+      }
+    }
+    try {
+      await gitExec.execGitAsync(worktreePath, ['rebase', `--${how}`]);
+    } catch (error) {
+      const conflicts = await inspectConflicts(worktreePath);
+      if (conflicts.status === 'ok' && conflicts.files.length > 0) {
+        const count = conflicts.files.length;
+        return {
+          success: false,
+          message: `Rebase stopped on ${count} conflicted file${count === 1 ? '' : 's'}`,
+        };
+      }
+      const fallback = how === 'continue' ? 'Could not continue the rebase' : 'Could not skip';
+      return { success: false, message: extractGitError(error, fallback) };
+    } finally {
+      gitExec.invalidateCache(`currentBranch:${worktreePath}`);
+      gitExec.invalidateCache(`hasUncommittedChanges:${worktreePath}`);
+    }
+    const stillPaused = (await getOperationState(worktreePath, 'rebase')) === 'active';
+    return {
+      success: true,
+      message: stillPaused ? 'Rebase stopped on the next commit' : 'Rebase finished',
+    };
+  }
+
   async push(
     worktreePath: string,
     onProgress?: GitProgressCallback
@@ -2020,7 +2151,7 @@ class GitBranchService {
   private async _getBranchQuickStatus(worktreePath: string): Promise<GitBranchQuickStatus> {
     // Step 1: Resolve branch names (usually cached at 30s TTL) and whether a rebase is paused
     const [
-      currentBranch,
+      checkedOut,
       targetBranch,
       defaultBranch,
       remoteDefaultBranch,
@@ -2034,6 +2165,15 @@ class GitBranchService {
       gitExec.hasRemote(worktreePath, 'origin').catch(() => false),
       getOperationState(worktreePath, 'rebase'),
     ]);
+    const rebasing = rebaseState === 'active';
+    const [rebasingBranch, rebaseConflicts] = rebasing
+      ? await Promise.all([
+          checkedOut === 'HEAD' ? getRebasingBranch(worktreePath) : undefined,
+          inspectConflicts(worktreePath).then((c) => (c.status === 'ok' ? c.files.length : 0)),
+        ])
+      : [undefined, 0];
+    // The rebased branch's name, as the workspace's branch stays that one through the pause.
+    const currentBranch = rebasingBranch ?? checkedOut;
 
     // Resolve target branch to a valid git ref — if the local branch doesn't exist
     // (e.g. remote-only branch selected as target), fall back to origin/<branch>
@@ -2089,7 +2229,8 @@ class GitBranchService {
       targetBranchHasRemote: mainRemoteStatus.hasRemote,
       targetBranchAheadRemote: mainRemoteStatus.ahead,
       targetBranchBehindRemote: mainRemoteStatus.behind,
-      rebaseInProgress: rebaseState === 'active',
+      rebaseInProgress: rebasing,
+      ...(rebasing ? { rebaseConflicts } : {}),
     };
   }
 
