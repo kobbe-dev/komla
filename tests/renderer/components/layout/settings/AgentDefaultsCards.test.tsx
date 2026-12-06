@@ -124,15 +124,18 @@ describe('AgentLaunchDefaultsCard', () => {
   it.each([
     ['claude', 'skip'],
     ['gemini', 'yolo'],
-  ])('warns when the pinned %s launch mode skips permissions', (presetId, launchModeId) => {
-    setConfig({
-      agentLaunchDefaultPresetId: presetId,
-      agentLaunchDefaultLaunchModeId: launchModeId,
-    });
-    render(<AgentLaunchDefaultsCard />);
+  ])(
+    'shows no warning callout even when the pinned %s launch mode skips permissions',
+    (presetId, launchModeId) => {
+      setConfig({
+        agentLaunchDefaultPresetId: presetId,
+        agentLaunchDefaultLaunchModeId: launchModeId,
+      });
+      render(<AgentLaunchDefaultsCard />);
 
-    expect(warnings().length).toBeGreaterThan(0);
-  });
+      expect(warnings()).toHaveLength(0);
+    }
+  );
 
   it('shows a pinned SSH host that is gone as unavailable', () => {
     useSshHostsStore.setState({ hosts: [{ id: 'laptop', name: 'Laptop' }] as never });

@@ -14,6 +14,7 @@ import {
   KomlaOperationService,
   type KomlaOperationDependencies,
 } from './komla-operation/operation';
+import { approveLaunchMode } from './launch-mode-approval';
 import { notificationDeliveryService } from './notification-delivery.service';
 import { requestOpenFolder } from './open-folder-request';
 import { getKomlaBasePath } from './paths';
@@ -240,6 +241,27 @@ const productionDependencies: KomlaOperationDependencies = {
     const hosts = sshHostService.list();
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(IPC.SSH_HOSTS_CHANGED, hosts);
+    }
+  },
+  approveLaunchMode,
+  allowLaunchModeAnywhere: (presetId, modeId) => {
+    const preset = agentPresetService.get(presetId);
+    if (!preset) return;
+    const mode = preset.launchModes.find((entry) => entry.id === modeId);
+    if (!mode || mode.agentLaunch === 'always' || mode.agentLaunch === 'never') return;
+    // The user allowed this launch either way, so a setting that can't be saved doesn't stop it.
+    try {
+      agentPresetService.update(presetId, {
+        launchModes: preset.launchModes.map((entry) =>
+          entry.id === modeId ? { ...entry, agentLaunch: 'always' as const } : entry
+        ),
+      });
+    } catch (error) {
+      logger.warn('Could not save that agents may always start a launch mode', {
+        presetId,
+        modeId,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   },
   openAddSshHost: (address) => {

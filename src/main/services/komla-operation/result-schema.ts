@@ -175,7 +175,9 @@ export const komlaOperationResultSchemas = {
                   isolatedOnly: z
                     .literal(true)
                     .optional()
-                    .describe('Agents may start it only on an SSH host marked isolated.'),
+                    .describe(
+                      'Agents start it without asking only on an SSH host marked isolated; asks elsewhere.'
+                    ),
                   unavailableReason: z.string().optional(),
                 })
                 .strict()

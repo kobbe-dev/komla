@@ -12,8 +12,9 @@ export interface LaunchMode {
 }
 
 /**
- * Where agents may start a launch mode through `komla launch` or MCP:
- * nowhere, only on an SSH host the user marked isolated, or anywhere.
+ * Where agents may start a launch mode without asking through `komla launch` or MCP:
+ * nowhere (`never`), without asking only on an SSH host marked isolated (`isolated`, asks elsewhere),
+ * or anywhere without asking (`always`).
  */
 export type AgentLaunchPolicy = 'never' | 'isolated' | 'always';
 

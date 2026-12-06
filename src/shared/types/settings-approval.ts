@@ -21,7 +21,8 @@ export type SettingsApprovalChangeKind =
   | 'automation'
   | 'project-setting'
   | 'terminal-message'
-  | 'workspace-launch';
+  | 'workspace-launch'
+  | 'agent-tab-launch';
 
 export interface SettingsApprovalDetail {
   label: string;
@@ -68,6 +69,8 @@ export interface SettingsApprovalPrompt {
     | 'terminal-send'
     /** Not settings: a workspace an agent on an SSH host would start on another machine. */
     | 'host-launch'
+    /** Not settings: a launch mode that skips permission prompts outside an isolated SSH host. */
+    | 'launch-mode'
     | SettingsFileResource;
   target: string;
   /** Who proposes the change and why, in place of saying an agent wants it. */

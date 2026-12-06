@@ -894,4 +894,38 @@ describe('SettingsApprovalDialog', () => {
       warning.compareDocumentPosition(firstChange) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
+
+  it('renders launch-mode approval with workspace and tab copy and Always allow action', async () => {
+    const user = userEvent.setup();
+    render(<SettingsApprovalDialog />);
+
+    act(() => {
+      onRequested?.({
+        id: 'mode-tab-1',
+        resource: 'launch-mode',
+        target: 'New tab',
+        description: 'An agent wants to start Claude Code in "YOLO" mode on this computer.',
+        warning: 'This mode skips permission prompts.',
+        alwaysLabel: 'Always allow Claude Code YOLO',
+        changes: [
+          {
+            operation: 'start',
+            kind: 'agent-tab-launch',
+            title: 'Claude Code (YOLO)',
+            details: [{ label: 'On', value: 'this computer' }],
+          },
+        ],
+      });
+    });
+
+    expect(screen.getByRole('heading', { name: 'Allow this launch mode?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start tab' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Look around first' }));
+    const waiting = screen.getByRole('region', { name: 'Agent tab waiting' });
+    await user.click(within(waiting).getByRole('button', { name: 'Review' }));
+
+    await user.click(screen.getByRole('button', { name: 'Always allow Claude Code YOLO' }));
+    expect(resolveSettingsApproval).toHaveBeenCalledWith('mode-tab-1', 'always');
+  });
 });

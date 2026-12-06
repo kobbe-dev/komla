@@ -112,9 +112,9 @@ interface AgentLaunchChoice {
 }
 
 /**
- * What an Outside Agent may start on the host: each agent without a mode, and each mode agents
- * may start where the host is, isolated or not, as `agent.launch` decides on this computer. The
- * pinned agent and mode start when the agent names none.
+ * What an Outside Agent may start on the host without prompting: each agent without a mode, and
+ * each mode agents may start without asking where the host is, isolated or not. The pinned agent
+ * and mode start when the agent names none.
  */
 function hostAgentLaunch(
   hostId: string,

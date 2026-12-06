@@ -790,7 +790,7 @@ export interface AgentPresetsResult {
       };
       /** False for a mode only the user may start. */
       launchable: boolean;
-      /** Agents may start it only on an SSH host marked isolated. */
+      /** Agents start it without asking only on an SSH host marked isolated; asks elsewhere. */
       isolatedOnly?: true;
       unavailableReason?: string;
     }>;

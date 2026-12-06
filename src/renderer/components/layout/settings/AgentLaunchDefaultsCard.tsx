@@ -2,7 +2,6 @@ import { Check, Cloud, Desktop, GearSix, Warning, type Icon } from '@phosphor-ic
 import { useMemo } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
-import { Callout } from '@/components/ui/callout';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { InfoTip } from '@/components/ui/info-tip';
 import { stopWheelPropagation } from '@/lib/dialog-scroll-lock';
@@ -11,8 +10,6 @@ import { cn } from '@/lib/utils';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
-
-import { skipsPermissionPrompts } from '../../../../shared/lib/launch-mode-permissions';
 
 import { FIELD_MENU_CLASS, FieldTrigger } from './AutomationPickers';
 import { SettingsCard } from './SettingsCard';
@@ -73,9 +70,10 @@ export function AgentLaunchDefaultsFields() {
           <>
             Always allowed{' '}
             <InfoTip ariaLabel="About launch modes agents start" className="align-[-1px]">
-              Agents may always start this mode, so pin one like --yolo here to let them use it
-              everywhere. Other modes that skip permission prompts start only on an SSH host marked
-              isolated, unless their robot button in Settings → Agents allows them anywhere.
+              Agents may always start this mode without asking, so pin one like --yolo here to let
+              them use it everywhere. Other modes that skip permission prompts ask before starting
+              outside SSH hosts marked isolated, unless their robot button in Settings → Agents
+              changes that.
             </InfoTip>
           </>
         }
@@ -130,13 +128,6 @@ export function AgentLaunchDefaultsFields() {
             </div>
           )}
         </SettingsRow>
-      )}
-      {pinnedLaunchMode && skipsPermissionPrompts(pinnedLaunchMode) && (
-        <div>
-          <Callout tone="warning">
-            Agents can start {pinnedLaunchMode.name} anywhere, even on this computer.
-          </Callout>
-        </div>
       )}
     </>
   );

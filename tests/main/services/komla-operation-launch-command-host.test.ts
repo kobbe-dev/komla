@@ -135,6 +135,8 @@ function createDependencies(
     approveTerminalSend: vi.fn(async () => 'apply' as const),
     approveHostLaunch: vi.fn(async () => 'apply' as const),
     allowHostLaunchesElsewhere: vi.fn(),
+    approveLaunchMode: vi.fn(async () => 'apply' as const),
+    allowLaunchModeAnywhere: vi.fn(),
     openAddSshHost: vi.fn(),
     askForSecret: vi.fn(async () => ({
       outcome: 'saved' as const,

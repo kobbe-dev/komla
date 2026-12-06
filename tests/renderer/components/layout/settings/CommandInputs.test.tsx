@@ -222,11 +222,11 @@ describe('CommandInputs agent launch choice', () => {
 
     expect(
       screen
-        .getAllByRole('button', { name: /^Agents can/ })
+        .getAllByRole('button', { name: /^Agents (?:can|ask)/ })
         .map((b) => b.getAttribute('aria-label'))
     ).toEqual([
       'Agents can start this mode anywhere',
-      'Agents can start this mode only on an isolated SSH host',
+      'Agents ask before starting this mode unless on an isolated SSH host',
       "Agents can't start this mode",
     ]);
   });
@@ -237,11 +237,11 @@ describe('CommandInputs agent launch choice', () => {
       { id: 'yolo', name: 'YOLO', arguments: '--yolo' },
     ]);
 
-    screen.getByRole('button', { name: /^Agents can/ }).focus();
+    screen.getByRole('button', { name: /^Agents ask/ }).focus();
     await user.keyboard('{Enter}');
     expect(
       await screen.findByRole('menuitemradio', {
-        name: 'Only on an isolated SSH host',
+        name: 'Ask unless on an isolated SSH host',
       })
     ).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('menuitemradio', { name: 'Anywhere' }));

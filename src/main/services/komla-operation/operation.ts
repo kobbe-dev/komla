@@ -308,18 +308,6 @@ function letAgentsStartHint(preset: Pick<AgentPreset, 'name'>): string {
   return `To let agents start it, they can edit ${preset.name} in Settings → Agents, pick where agents may start it from the robot button beside the mode and save.`;
 }
 
-/** Why an agent can't start a mode allowed only isolated where it would run, for it to pass on. */
-function isolatedOnlyRefusal(
-  preset: Pick<AgentPreset, 'name'>,
-  mode: Pick<AgentPreset['launchModes'][number], 'name'>,
-  environment: DesiredWorkspaceEnvironment
-): string {
-  const anywhere = `edit ${preset.name} in Settings → Agents, pick "Anywhere" from the robot button beside the mode and save`;
-  return environment.kind === 'ssh'
-    ? `Agents may start launch mode "${mode.name}" only on an SSH host marked isolated, and this agent would start on one that isn't. To allow it, they can mark the host isolated in Settings → SSH Hosts, or ${anywhere}.`
-    : `Agents may start launch mode "${mode.name}" only on an SSH host marked isolated, and this agent would start on this computer. To allow it here, they can ${anywhere}.`;
-}
-
 function isolatedOnlyEffortRefusal(
   preset: Pick<AgentPreset, 'id' | 'name'>,
   effort: Pick<ReasoningLevel, 'id' | 'name'>,
@@ -430,6 +418,28 @@ export interface KomlaOperationProject {
   baseBranch?: string;
   /** Where agents on this computer start the project's workspaces, over the pin. */
   agentLaunchEnvironment?: DesiredWorkspaceEnvironment;
+}
+
+/** What the user is asked to allow before an agent starts a mode that skips permission prompts. */
+export interface LaunchModeApprovalRequest {
+  destination: 'workspace' | 'tab';
+  preset: { id: string; name: string };
+  mode: { id: string; name: string; arguments: string };
+  /** Where the agent would run: "this computer" or an SSH host's name. */
+  target: string;
+  /** The SSH host the request came from, when an agent on an SSH host made it. */
+  fromHost?: { id: string; name: string };
+  /** Whether the dialog may offer an Always allow button for this mode. */
+  allowAlways: boolean;
+  /** For a tab launch, the workspace the new tab opens in. */
+  targetWorkspaceId?: string;
+  callerWorkspaceId?: string;
+  callerTerminalId?: string;
+  project?: string;
+  /** The new workspace or tab's name, if the launch gives one. */
+  name?: string;
+  branch?: string;
+  prompt?: string;
 }
 
 /** What the user is asked to allow before an agent on an SSH host starts a workspace elsewhere. */
@@ -608,6 +618,17 @@ export interface KomlaOperationDependencies {
   ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
   /** Lets agents on the SSH host start workspaces elsewhere without asking, as the user chose. */
   allowHostLaunchesElsewhere(hostId: string): void;
+  /**
+   * Asks the user in a Komla window to let an agent start a launch mode that skips permission
+   * prompts outside an isolated SSH host: `always` allows that mode anywhere from now on.
+   * `unanswered` when the prompt ended without their choice, or no window could show it.
+   */
+  approveLaunchMode(
+    request: LaunchModeApprovalRequest,
+    signal: AbortSignal
+  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  /** Lets agents start this launch mode anywhere without asking, as the user chose. */
+  allowLaunchModeAnywhere(presetId: string, modeId: string): void;
   /** Opens Add SSH Host with `address`, such as user@host:2222, filled in. */
   openAddSshHost(address: string): void;
   /**
@@ -897,6 +918,8 @@ type AgentSelection = {
   preset?: AgentPreset;
   mode?: AgentPreset['launchModes'][number];
   effort?: ReasoningLevel;
+  /** True when the mode is allowed without asking only on an isolated SSH host and must ask here. */
+  modeRequiresApproval?: boolean;
 };
 
 export class KomlaOperationError extends Error {
@@ -2131,12 +2154,19 @@ export class KomlaOperationService {
     if (operation.command) {
       return this.launchCommandTab(workspace!, operation.command, operation.name);
     }
+    const tabEnvironment = this.workspaceEnvironment(workspace!);
     const selection = this.resolveAgentSelection(
       workspace,
       operation,
-      this.workspaceEnvironment(workspace!),
+      tabEnvironment,
       operation.prompt
     );
+    await this.requireLaunchModeApproval(context, tabEnvironment, {
+      destination: 'tab',
+      operation,
+      targetWorkspaceId: workspace!.id,
+      selection,
+    });
     const terminal = await this.dependencies.addAgentTab(
       workspace!.id,
       operation.prompt,
@@ -2198,11 +2228,21 @@ export class KomlaOperationService {
       ...(operation.command ? { agentCommand: [...operation.command] } : {}),
     };
     // Before Komla checks anything about the project on another machine for the caller.
-    await this.requireHostLaunchApproval(context, plannedEnvironment, {
+    const persistHostElsewhere = await this.requireHostLaunchApproval(context, plannedEnvironment, {
       operation,
       project: target.project,
       selection,
     });
+    await this.requireLaunchModeApproval(context, plannedEnvironment, {
+      destination: 'workspace',
+      operation,
+      project: target.project,
+      selection,
+    });
+    // Persist "Always allow from <host>" only after both approval gates succeed.
+    if (persistHostElsewhere && context.sshHostId) {
+      this.dependencies.allowHostLaunchesElsewhere(context.sshHostId);
+    }
     if (operation.fromCurrentBranch) {
       params.baseBranch = await this.currentBranchStartPoint(
         target.project,
@@ -2670,7 +2710,9 @@ export class KomlaOperationService {
 
   /**
    * An agent on an SSH host acts only there, so this asks the user to let it start a workspace on
-   * `target` when that's another machine, unless they let that host do it without asking.
+   * `target` when that's another machine, unless they let that host do it without asking. Returns
+   * true when the user chose "Always allow", so the caller can persist it after any remaining
+   * launch approvals succeed.
    */
   private async requireHostLaunchApproval(
     context: KomlaOperationContext,
@@ -2684,40 +2726,47 @@ export class KomlaOperationService {
       project: KomlaOperationProject | undefined;
       selection: AgentSelection;
     }
-  ): Promise<void> {
+  ): Promise<boolean> {
     const hostId = context.sshHostId;
-    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return;
+    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
     const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
     // A command runs whatever it names, past the launch-mode limits, so it always asks.
-    if (fromHost?.launchesElsewhere && !operation.command) return;
+    if (fromHost?.launchesElsewhere && !operation.command) return false;
     const targetName =
       target.kind === 'local'
         ? 'this computer'
         : (this.sshHostName(target.hostId) ?? target.hostId);
+    const agent = selection.preset
+      ? selection.mode
+        ? `${selection.preset.name} (${selection.mode.name})`
+        : selection.preset.name
+      : undefined;
     const launch = {
       project: project?.name,
       name: operation.name,
       branch: operation.branch,
-      agent: selection.preset?.name,
+      agent,
       prompt: operation.prompt,
       command: operation.command && shownCommand(operation.command),
     };
+    const callerId = callerTerminal(context);
+    const callerWorkspaceId =
+      (context.workspaceId && !context.targeted ? context.workspaceId : undefined) ??
+      (callerId ? this.dependencies.findWorkspaceByTerminalId(callerId)?.id : undefined);
     const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
       this.dependencies.approveHostLaunch(
         {
           fromHost: { id: hostId, name: fromHost?.name ?? hostId },
           target: targetName,
-          ...(context.workspaceId && !context.targeted
-            ? { callerWorkspaceId: context.workspaceId }
-            : {}),
-          ...(callerTerminal(context) ? { callerTerminalId: callerTerminal(context) } : {}),
+          ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
+          ...(callerId ? { callerTerminalId: callerId } : {}),
           ...Object.fromEntries(Object.entries(launch).filter(([, value]) => value !== undefined)),
         },
         signal
       )
     );
-    if (decision === 'always') this.dependencies.allowHostLaunchesElsewhere(hostId);
-    if (decision === 'apply' || decision === 'always') return;
+    if (decision === 'always') return true;
+    if (decision === 'apply') return false;
     throw decision === 'cancel'
       ? new KomlaOperationError(
           'HOST_LAUNCH_DECLINED',
@@ -2729,6 +2778,118 @@ export class KomlaOperationService {
           `The user didn't answer Komla's request to start a workspace on ${targetName}, or no Komla window could show it. Nothing started.`,
           403
         );
+  }
+
+  /**
+   * Asks the user to allow a launch mode that skips permission prompts when the agent would run
+   * outside an isolated SSH host. Choosing "Always allow" saves `agentLaunch: 'always'` on the
+   * mode so future launches start without asking.
+   */
+  private async requireLaunchModeApproval(
+    context: KomlaOperationContext,
+    environment: DesiredWorkspaceEnvironment,
+    {
+      destination,
+      operation,
+      project,
+      targetWorkspaceId,
+      selection,
+    }: {
+      destination: 'workspace' | 'tab';
+      operation: AgentLaunchOperation;
+      project?: KomlaOperationProject;
+      targetWorkspaceId?: string;
+      selection: AgentSelection;
+    }
+  ): Promise<void> {
+    if (!selection.modeRequiresApproval || !selection.preset || !selection.mode) return;
+    const { preset, mode } = selection;
+    const targetName =
+      environment.kind === 'local'
+        ? 'this computer'
+        : (this.sshHostName(environment.hostId) ?? environment.hostId);
+    const fromHostId = context.sshHostId;
+    const fromHost = fromHostId
+      ? {
+          id: fromHostId,
+          name: this.sshHostName(fromHostId) ?? fromHostId,
+        }
+      : undefined;
+    const crossHost = Boolean(
+      fromHostId && !sameMachine(environment, { kind: 'ssh', hostId: fromHostId })
+    );
+    const callerId = callerTerminal(context);
+    const callerWorkspaceId =
+      (context.workspaceId && !context.targeted ? context.workspaceId : undefined) ??
+      (callerId ? this.dependencies.findWorkspaceByTerminalId(callerId)?.id : undefined);
+    const launch = {
+      project: project?.name,
+      name: operation.name,
+      branch: operation.branch,
+      prompt: operation.prompt,
+    };
+    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
+      this.dependencies.approveLaunchMode(
+        {
+          destination,
+          preset: { id: preset.id, name: preset.name },
+          mode: { id: mode.id, name: mode.name, arguments: mode.arguments ?? '' },
+          target: targetName,
+          allowAlways: !crossHost,
+          ...(fromHost ? { fromHost } : {}),
+          ...(targetWorkspaceId ? { targetWorkspaceId } : {}),
+          ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
+          ...(callerId ? { callerTerminalId: callerId } : {}),
+          ...Object.fromEntries(Object.entries(launch).filter(([, value]) => value !== undefined)),
+        },
+        signal
+      )
+    );
+    if (decision === 'cancel' || decision === 'unanswered') {
+      throw decision === 'cancel'
+        ? new KomlaOperationError(
+            'AGENT_MODE_DECLINED',
+            `The user declined to start ${preset.name} in "${mode.name}" mode on ${targetName}. Ask them before trying again.`,
+            403,
+            { presetId: preset.id, modeId: mode.id, environment }
+          )
+        : new KomlaOperationError(
+            'AGENT_MODE_UNAPPROVED',
+            `The user didn't answer Komla's request to start ${preset.name} in "${mode.name}" mode on ${targetName}, or no Komla window could show it. Nothing started.`,
+            403,
+            { presetId: preset.id, modeId: mode.id, environment }
+          );
+    }
+    // Re-check the mode after waiting for approval so edits made while looking around take effect.
+    const currentPreset = this.dependencies.listPresets().find((entry) => entry.id === preset.id);
+    const currentMode = currentPreset?.launchModes.find((entry) => entry.id === mode.id);
+    if (!currentPreset || !currentMode) {
+      throw new KomlaOperationError(
+        'AGENT_MODE_CHANGED',
+        `Launch mode "${mode.name}" is no longer available on ${preset.name}. Nothing started.`,
+        409,
+        { presetId: preset.id, modeId: mode.id }
+      );
+    }
+    if (currentMode.agentLaunch === 'never') {
+      throw new KomlaOperationError(
+        'AGENT_MODE_REQUIRES_USER',
+        `Launch mode "${currentMode.name}" can only be started by the user. ${letAgentsStartHint(currentPreset)}`,
+        403,
+        { presetId: currentPreset.id, modeId: currentMode.id }
+      );
+    }
+    if ((currentMode.arguments ?? '') !== (mode.arguments ?? '')) {
+      throw new KomlaOperationError(
+        'AGENT_MODE_CHANGED',
+        `Launch mode "${currentMode.name}" changed while waiting for approval. Try launching again.`,
+        409,
+        { presetId: currentPreset.id, modeId: currentMode.id }
+      );
+    }
+    if (decision === 'always' && !crossHost) {
+      this.dependencies.allowLaunchModeAnywhere(preset.id, mode.id);
+    }
   }
 
   /** The active agent preset that starts the same program as `command`, if any. */
@@ -2841,16 +3002,17 @@ export class KomlaOperationService {
     const policy = mode ? pinnedAgentLaunchPolicy(pin, preset.id, mode) : 'always';
     const isolated = () =>
       isIsolatedEnvironment(environment, { sshHosts: this.dependencies.listSshHosts() });
+    let modeRequiresApproval = false;
     if (mode && !agentsMayLaunch(policy, isolated())) {
-      const isolatedOnly = policy === 'isolated';
-      throw new KomlaOperationError(
-        isolatedOnly ? 'AGENT_MODE_REQUIRES_ISOLATION' : 'AGENT_MODE_REQUIRES_USER',
-        isolatedOnly
-          ? isolatedOnlyRefusal(preset, mode, environment)
-          : `Launch mode "${mode.name}" can only be started by the user. ${letAgentsStartHint(preset)}`,
-        403,
-        { presetId: preset.id, modeId: mode.id, ...(isolatedOnly ? { environment } : {}) }
-      );
+      if (policy === 'never') {
+        throw new KomlaOperationError(
+          'AGENT_MODE_REQUIRES_USER',
+          `Launch mode "${mode.name}" can only be started by the user. ${letAgentsStartHint(preset)}`,
+          403,
+          { presetId: preset.id, modeId: mode.id }
+        );
+      }
+      modeRequiresApproval = true;
     }
     const effort = effortSelector ? this.resolveEffortSelector(preset, effortSelector) : undefined;
     // A level's arguments are the user's own, so one can skip permission prompts as a mode can.
@@ -2858,7 +3020,12 @@ export class KomlaOperationService {
     if (effort && skipsPermissionPrompts(effort) && !isolated()) {
       throw isolatedOnlyEffortRefusal(preset, effort, environment);
     }
-    return { preset, ...(mode ? { mode } : {}), ...(effort ? { effort } : {}) };
+    return {
+      preset,
+      ...(mode ? { mode } : {}),
+      ...(effort ? { effort } : {}),
+      ...(modeRequiresApproval ? { modeRequiresApproval: true } : {}),
+    };
   }
 
   /**
@@ -3113,7 +3280,7 @@ export class KomlaOperationService {
               name: mode.name,
               environment,
               launchable: policy !== 'never',
-              // Agents may start it only on an SSH host marked isolated.
+              // Agents start it without asking only on an SSH host marked isolated; asks elsewhere.
               ...(policy === 'isolated' ? { isolatedOnly: true } : {}),
               ...(policy === 'never'
                 ? {

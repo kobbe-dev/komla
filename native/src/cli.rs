@@ -4147,7 +4147,7 @@ fn write_operation_result(
                 if mode.get("launchable").and_then(Value::as_bool) == Some(false) {
                     mode_attributes.push("unavailable".to_owned());
                 } else if mode.get("isolatedOnly").and_then(Value::as_bool) == Some(true) {
-                    mode_attributes.push("isolated SSH host only".to_owned());
+                    mode_attributes.push("asks outside isolated SSH host".to_owned());
                 }
                 writeln!(
                     output,
@@ -7750,7 +7750,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
 
         assert!(output.contains("  Plan\n"));
         assert!(output.contains("  Skip [unavailable]\n"));
-        assert!(output.contains("  YOLO [isolated SSH host only]\n"));
+        assert!(output.contains("  YOLO [asks outside isolated SSH host]\n"));
     }
 
     #[test]

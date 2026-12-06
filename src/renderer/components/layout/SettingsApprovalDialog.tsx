@@ -66,6 +66,15 @@ function promptCopy(prompt: SettingsApprovalPrompt) {
       confirming: 'Starting…',
     };
   }
+  if (prompt.resource === 'launch-mode') {
+    const isTab = prompt.changes[0]?.kind === 'agent-tab-launch';
+    return {
+      waiting: isTab ? 'Agent tab waiting' : 'Workspace waiting',
+      title: 'Allow this launch mode?',
+      confirm: isTab ? 'Start tab' : 'Start workspace',
+      confirming: 'Starting…',
+    };
+  }
   return prompt.resource === 'terminal-send'
     ? {
         waiting: 'Message waiting',
@@ -647,7 +656,7 @@ export function SettingsApprovalDialog() {
                 </div>
               )}
 
-              <DialogFooter className="border-t border-border px-5 py-3">
+              <DialogFooter className="flex-wrap gap-y-2 border-t border-border px-5 py-3">
                 <Button
                   variant="ghost"
                   className="sm:mr-auto"

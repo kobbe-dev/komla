@@ -211,15 +211,17 @@ that skips permission prompts is marked `isolatedOnly` and starts only on an SSH
 marked isolated (`AGENT_EFFORT_REQUIRES_ISOLATION`); unlike a mode, it has no robot button to allow
 it elsewhere. The presets list also marks the modes agents may not start `launchable:
 false`, with an `unavailableReason` that tells the user how to allow them, and the modes agents may
-start only isolated `isolatedOnly: true`. Its `default` names a mode only when one is pinned. Each
-mode's robot button in Settings → Agents decides where agents may start it: anywhere, only where
-the new agent runs on an SSH host the user marked isolated (Treat as isolated in the host's
-settings, on for new hosts), or never. By default agents may start modes that still ask before
+start without asking only isolated `isolatedOnly: true`. Its `default` names a mode only when one is pinned. Each
+mode's robot button in Settings → Agents decides where agents may start it: anywhere without asking,
+asking unless the new agent runs on an SSH host the user marked isolated (Treat as isolated in the
+host's settings, on for new hosts), or never. By default agents may start modes that still ask before
 acting anywhere, and ones that skip permission prompts (such as `--dangerously-skip-permissions` or
-`--yolo`) only isolated. A tab runs where its workspace does; a new workspace runs where it will be
-created. Agents may always start the launch mode pinned in Komla CLI launch defaults, while it
-stays pinned. A mode agents may not start there is refused (`AGENT_MODE_REQUIRES_USER`, or
-`AGENT_MODE_REQUIRES_ISOLATION` for one allowed only isolated). Without `--mode`, the pinned agent
+`--yolo`) without asking only on isolated SSH hosts; outside an isolated host Komla asks the user to
+allow it once or always allow that mode from then on (`AGENT_MODE_DECLINED` if declined,
+`AGENT_MODE_UNAPPROVED` if unanswered). A tab runs where its workspace does; a new workspace runs
+where it will be created. Agents may always start the launch mode pinned in Komla CLI launch defaults
+without asking, while it stays pinned. A mode set to Never is refused (`AGENT_MODE_REQUIRES_USER`).
+Without `--mode`, the pinned agent
 starts in its pinned mode and any other agent in its Default mode, never in the calling workspace's
 mode or the one it last started in. A workspace launch goes in the calling workspace's project,
 or the one `--project <id-or-name>` names; outside every workspace `--project` is required, and

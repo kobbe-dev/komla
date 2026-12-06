@@ -83,6 +83,8 @@ function createDependencies(
     readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
     submitToTerminal: vi.fn(async () => {}),
     approveTerminalSend: vi.fn(async () => 'apply' as const),
+    approveLaunchMode: vi.fn(async () => 'apply' as const),
+    allowLaunchModeAnywhere: vi.fn(),
     askForSecret: vi.fn(async () => ({ outcome: 'saved' as const, kept: false })),
     isTerminalRunning: () => true,
     onWorkspaceUpdated: () => () => {},
@@ -408,11 +410,67 @@ describe('KomlaOperationService', () => {
       return { service, addAgentTab };
     }
 
-    it('refuses one an agent asks for by name on this computer', async () => {
-      const createWorkspace = vi.fn();
+    it('asks before starting one by name on this computer, and lets the user allow once or always', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-2' });
+      const approveLaunchMode = vi.fn(async () => 'apply' as const);
+      const allowLaunchModeAnywhere = vi.fn();
       const { service, addAgentTab } = launchService({
         listProjects: () => [{ id: 'project-1', name: 'Komla', kind: 'git' }],
         createWorkspace,
+        approveLaunchMode,
+        allowLaunchModeAnywhere,
+      });
+
+      await service.execute(
+        { terminalId: 'terminal-1' },
+        { type: 'agent.launch', destination: 'tab', mode: 'dangerously skip permissions' }
+      );
+      expect(approveLaunchMode).toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination: 'tab',
+          preset: { id: 'claude', name: 'Claude Code' },
+          mode: {
+            id: 'skip',
+            name: 'Dangerously skip permissions',
+            arguments: '--dangerously-skip-permissions',
+          },
+          target: 'this computer',
+          allowAlways: true,
+          targetWorkspaceId: 'workspace-1',
+          callerWorkspaceId: 'workspace-1',
+          callerTerminalId: 'terminal-1',
+        }),
+        expect.any(AbortSignal)
+      );
+      expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
+      expect(addAgentTab.mock.calls.map((call) => call[2])).toEqual(['skip']);
+
+      approveLaunchMode.mockResolvedValueOnce('always');
+      await service.execute(
+        {},
+        {
+          type: 'agent.launch',
+          destination: 'workspace',
+          project: 'project-1',
+          preset: 'claude',
+          mode: 'skip',
+        }
+      );
+      expect(allowLaunchModeAnywhere).toHaveBeenCalledWith('claude', 'skip');
+      expect(createWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ presetId: 'claude', launchModeId: 'skip' })
+      );
+    });
+
+    it('refuses when the user declines or does not answer the launch mode prompt', async () => {
+      const createWorkspace = vi.fn();
+      const approveLaunchMode = vi.fn(async () => 'cancel' as const);
+      const allowLaunchModeAnywhere = vi.fn();
+      const { service, addAgentTab } = launchService({
+        listProjects: () => [{ id: 'project-1', name: 'Komla', kind: 'git' }],
+        createWorkspace,
+        approveLaunchMode,
+        allowLaunchModeAnywhere,
       });
 
       await expect(
@@ -421,12 +479,12 @@ describe('KomlaOperationService', () => {
           { type: 'agent.launch', destination: 'tab', mode: 'dangerously skip permissions' }
         )
       ).rejects.toMatchObject({
-        code: 'AGENT_MODE_REQUIRES_ISOLATION',
+        code: 'AGENT_MODE_DECLINED',
         statusCode: 403,
-        message:
-          'Agents may start launch mode "Dangerously skip permissions" only on an SSH host marked isolated, and this agent would start on this computer. To allow it here, they can edit Claude Code in Settings → Agents, pick "Anywhere" from the robot button beside the mode and save.',
         details: { presetId: 'claude', modeId: 'skip', environment: { kind: 'local' } },
       });
+
+      approveLaunchMode.mockResolvedValueOnce('unanswered');
       await expect(
         service.execute(
           {},
@@ -438,34 +496,44 @@ describe('KomlaOperationService', () => {
             mode: 'skip',
           }
         )
-      ).rejects.toMatchObject({ code: 'AGENT_MODE_REQUIRES_ISOLATION', statusCode: 403 });
+      ).rejects.toMatchObject({
+        code: 'AGENT_MODE_UNAPPROVED',
+        statusCode: 403,
+        details: { presetId: 'claude', modeId: 'skip', environment: { kind: 'local' } },
+      });
+      expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
       expect(addAgentTab).not.toHaveBeenCalled();
       expect(createWorkspace).not.toHaveBeenCalled();
     });
 
-    it('starts one in a tab that runs on an isolated SSH host', async () => {
+    it('starts one in a tab that runs on an isolated SSH host without asking', async () => {
+      const approveLaunchMode = vi.fn(async () => 'cancel' as const);
       const { service, addAgentTab } = launchService({
         findWorkspaceByTerminalId: () => ({
           ...workspace,
           backend: { kind: 'ssh' as const, hostId: 'box' },
         }),
         listSshHosts: () => [{ id: 'box', name: 'Box', isolated: true }],
+        approveLaunchMode,
       });
 
       await service.execute(
         { terminalId: 'terminal-1' },
         { type: 'agent.launch', destination: 'tab', mode: 'skip' }
       );
+      expect(approveLaunchMode).not.toHaveBeenCalled();
       expect(addAgentTab.mock.calls.map((call) => call[2])).toEqual(['skip']);
     });
 
-    it('refuses one on an SSH host not marked isolated', async () => {
+    it('asks on an SSH host not marked isolated', async () => {
+      const approveLaunchMode = vi.fn(async () => 'cancel' as const);
       const { service } = launchService({
         findWorkspaceByTerminalId: () => ({
           ...workspace,
           backend: { kind: 'ssh' as const, hostId: 'box' },
         }),
         listSshHosts: () => [{ id: 'box', name: 'Box' }],
+        approveLaunchMode,
       });
 
       await expect(
@@ -474,47 +542,55 @@ describe('KomlaOperationService', () => {
           { type: 'agent.launch', destination: 'tab', mode: 'skip' }
         )
       ).rejects.toMatchObject({
-        code: 'AGENT_MODE_REQUIRES_ISOLATION',
+        code: 'AGENT_MODE_DECLINED',
         message:
-          'Agents may start launch mode "Dangerously skip permissions" only on an SSH host marked isolated, and this agent would start on one that isn\'t. To allow it, they can mark the host isolated in Settings → SSH Hosts, or edit Claude Code in Settings → Agents, pick "Anywhere" from the robot button beside the mode and save.',
+          'The user declined to start Claude Code in "Dangerously skip permissions" mode on Box. Ask them before trying again.',
       });
+      expect(approveLaunchMode).toHaveBeenCalledWith(
+        expect.objectContaining({ target: 'Box' }),
+        expect.any(AbortSignal)
+      );
     });
 
     it('judges a new workspace by where it will start', async () => {
       const created = { id: 'workspace-2', provisioning: true };
       const cases = [
         // The pinned SSH host, marked isolated.
-        { calling: workspace, config: { agentLaunchDefaultSshHostId: 'box' }, allowed: true },
+        { calling: workspace, config: { agentLaunchDefaultSshHostId: 'box' }, asks: false },
         // The calling workspace's isolated SSH host.
         {
           calling: { ...workspace, backend: { kind: 'ssh' as const, hostId: 'box' } },
           config: {},
-          allowed: true,
+          asks: false,
         },
         // This computer, even when New Workspace last started one on the isolated host.
-        { calling: workspace, config: {}, allowed: false },
+        { calling: workspace, config: {}, asks: true },
       ];
-      for (const { calling, config, allowed } of cases) {
+      for (const { calling, config, asks } of cases) {
         const createWorkspace = vi.fn().mockResolvedValue(created);
+        const approveLaunchMode = vi.fn(async () => 'cancel' as const);
         const { service } = launchService({
           findWorkspaceByTerminalId: () => calling,
           getProject: () => ({ id: 'project-1', name: 'Komla', kind: 'git' }),
           getConfig: () => config,
           listSshHosts: () => [{ id: 'box', name: 'Box', isolated: true }],
           createWorkspace,
+          approveLaunchMode,
         });
 
         const launch = service.execute(
           { terminalId: 'terminal-1' },
           { type: 'agent.launch', destination: 'workspace', mode: 'skip' }
         );
-        if (allowed) {
+        if (!asks) {
           await launch;
+          expect(approveLaunchMode).not.toHaveBeenCalled();
           expect(createWorkspace).toHaveBeenCalledWith(
             expect.objectContaining({ presetId: 'claude', launchModeId: 'skip' })
           );
         } else {
-          await expect(launch).rejects.toMatchObject({ code: 'AGENT_MODE_REQUIRES_ISOLATION' });
+          await expect(launch).rejects.toMatchObject({ code: 'AGENT_MODE_DECLINED' });
+          expect(approveLaunchMode).toHaveBeenCalledTimes(1);
         }
       }
     });
@@ -611,7 +687,9 @@ describe('KomlaOperationService', () => {
     });
 
     it('follows where the user lets agents start a mode', async () => {
+      const approveLaunchMode = vi.fn(async () => 'apply' as const);
       const { service, addAgentTab } = launchService({
+        approveLaunchMode,
         listPresets: () => [
           {
             ...claude,
@@ -638,7 +716,81 @@ describe('KomlaOperationService', () => {
         { terminalId: 'terminal-1' },
         { type: 'agent.launch', destination: 'tab', mode: 'skip' }
       );
+      expect(approveLaunchMode).not.toHaveBeenCalled();
       expect(addAgentTab.mock.calls.map((call) => call[2])).toEqual(['skip']);
+    });
+
+    it('re-checks the mode after waiting for approval so edits made while looking around apply', async () => {
+      let currentModes = [...claude.launchModes];
+      const allowLaunchModeAnywhere = vi.fn();
+      const approveLaunchMode = vi.fn(async () => {
+        currentModes = [
+          claude.launchModes[0],
+          { ...claude.launchModes[1], agentLaunch: 'never' as const },
+        ];
+        return 'always' as const;
+      });
+      const { service, addAgentTab } = launchService({
+        listPresets: () => [{ ...claude, launchModes: currentModes }],
+        approveLaunchMode,
+        allowLaunchModeAnywhere,
+      });
+
+      await expect(
+        service.execute(
+          { terminalId: 'terminal-1' },
+          { type: 'agent.launch', destination: 'tab', mode: 'skip' }
+        )
+      ).rejects.toMatchObject({ code: 'AGENT_MODE_REQUIRES_USER', statusCode: 403 });
+      expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
+      expect(addAgentTab).not.toHaveBeenCalled();
+    });
+
+    it('defers persisting cross-host Always allow until launch-mode approval also succeeds and forbids remote Always allow', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-2' });
+      const approveHostLaunch = vi.fn(async () => 'always' as const);
+      const allowHostLaunchesElsewhere = vi.fn();
+      const approveLaunchMode = vi.fn(async () => 'cancel' as const);
+      const allowLaunchModeAnywhere = vi.fn();
+      const { service } = launchService({
+        listProjects: () => [{ id: 'project-1', name: 'Komla', kind: 'git' }],
+        listSshHosts: () => [{ id: 'box', name: 'Box', isolated: true }],
+        createWorkspace,
+        approveHostLaunch,
+        allowHostLaunchesElsewhere,
+        approveLaunchMode,
+        allowLaunchModeAnywhere,
+      });
+
+      await expect(
+        service.execute(
+          { sshHostId: 'box' },
+          {
+            type: 'agent.launch',
+            destination: 'workspace',
+            project: 'project-1',
+            host: 'local',
+            preset: 'claude',
+            mode: 'skip',
+          }
+        )
+      ).rejects.toMatchObject({ code: 'AGENT_MODE_DECLINED', statusCode: 403 });
+
+      expect(approveHostLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({ agent: 'Claude Code (Dangerously skip permissions)' }),
+        expect.any(AbortSignal)
+      );
+      expect(approveLaunchMode).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fromHost: { id: 'box', name: 'Box' },
+          target: 'this computer',
+          allowAlways: false,
+        }),
+        expect.any(AbortSignal)
+      );
+      expect(allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+      expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
+      expect(createWorkspace).not.toHaveBeenCalled();
     });
 
     describe('drafts', () => {

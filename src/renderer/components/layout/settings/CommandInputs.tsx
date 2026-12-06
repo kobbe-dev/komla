@@ -271,8 +271,8 @@ const AGENT_LAUNCH_CHOICES: Array<{ policy: AgentLaunchPolicy; label: string; st
   { policy: 'always', label: 'Anywhere', status: 'Agents can start this mode anywhere' },
   {
     policy: 'isolated',
-    label: 'Only on an isolated SSH host',
-    status: 'Agents can start this mode only on an isolated SSH host',
+    label: 'Ask unless on an isolated SSH host',
+    status: 'Agents ask before starting this mode unless on an isolated SSH host',
   },
   { policy: 'never', label: 'Never', status: "Agents can't start this mode" },
 ];
@@ -487,7 +487,7 @@ export function CommandInputs({
             `, with ${cycleLaunchModeShortcut} in the new workspace dialog`}
           . They go at <code className="font-mono">{'{{launchMode}}'}</code>, or at the end. The
           button before the × sets where agents may start that mode; ones that skip permission
-          prompts start out limited to SSH hosts marked isolated.
+          prompts ask before starting outside SSH hosts marked isolated.
         </p>
         {launchModes.length > 0 && (
           <RowColumnHeaders nameLabel="Mode name" leading={2} trailing={2} />
