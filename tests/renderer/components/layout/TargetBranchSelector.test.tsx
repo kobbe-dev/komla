@@ -184,16 +184,20 @@ describe('TargetBranchSelector', () => {
     gitStatus.overrides = { targetBranchAheadRemote: 0, targetBranchBehindRemote: 2 };
     await openMenu();
 
+    const trigger = screen.getByTitle('main').closest('button')!;
+    expect(trigger).toHaveTextContent('2 to pull');
+    expect(trigger).not.toHaveTextContent('↓');
     expect(screen.getByRole('menuitem', { name: /Pull/ })).toHaveTextContent('2 to pull');
     expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
   });
 
-  it('shows target commits origin lacks as a cloud count on Push, keeping the button to the name', async () => {
+  it('shows target commits origin lacks as a cloud count on the button and Push, not ↑N', async () => {
     gitStatus.overrides = { targetBranchAheadRemote: 2, targetBranchBehindRemote: 0 };
     await openMenu();
 
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent(/^main$/);
+    expect(trigger).toHaveTextContent('2 not pushed');
+    expect(trigger).not.toHaveTextContent('↑');
     const push = screen.getByRole('menuitem', { name: /Push/ });
     expect(push).toHaveTextContent('2 not pushed');
     expect(push).not.toHaveTextContent('↑');
@@ -213,7 +217,7 @@ describe('TargetBranchSelector', () => {
     await openMenu();
 
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).not.toHaveTextContent('↓');
+    expect(trigger).toHaveTextContent(/^main$/);
     expect(screen.queryByRole('menuitem', { name: /Pull/ })).toBeNull();
   });
 
@@ -221,8 +225,23 @@ describe('TargetBranchSelector', () => {
     gitStatus.overrides = { targetBranchAheadRemote: 1, targetBranchBehindRemote: 2 };
     await openMenu();
 
+    const trigger = screen.getByTitle('main').closest('button')!;
+    expect(trigger).toHaveTextContent('1 not pushed');
+    expect(trigger).toHaveTextContent('2 to pull');
     expect(screen.getByRole('menuitem', { name: /Sync/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /Merge remote/ })).toBeInTheDocument();
+  });
+
+  it('hides remote counts on the button when the target is not on origin', async () => {
+    gitStatus.overrides = {
+      targetBranchHasRemote: false,
+      targetBranchAheadRemote: 2,
+      targetBranchBehindRemote: 1,
+    };
+    await openMenu();
+
+    const trigger = screen.getByTitle('main').closest('button')!;
+    expect(trigger).toHaveTextContent(/^main$/);
   });
 
   it('refreshes sync and git status after fetching so ahead/behind counts update', async () => {

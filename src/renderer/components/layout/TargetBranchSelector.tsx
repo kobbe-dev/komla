@@ -225,6 +225,8 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
   // Whether this workspace's own target is on origin. Sync, Pull and Merge remote need it there;
   // without it, the menu offers to publish it, unless Publish repo below already does.
   const targetOnOrigin = gitStatus?.targetBranchHasRemote ?? false;
+  const targetAheadOrigin = hasOriginRemote && targetOnOrigin ? targetBranchAheadRemote : 0;
+  const targetBehindOrigin = hasOriginRemote && targetOnOrigin ? targetBranchBehindRemote : 0;
   const showPublishTarget = hasOriginRemote && !targetOnOrigin && !showPublishRepo;
   const showRemoteSection = (hasOriginRemote && targetOnOrigin) || showPublishTarget;
 
@@ -424,11 +426,11 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
                 className={branchTriggerClass(inStatusBar)}
                 style={noDrag}
               >
-                {/* Only the name: ↑/↓ belong to the workspace's branch, and the target's own
-                    state against origin is in the menu. */}
                 <span className="max-w-[120px] truncate font-mono text-ui" title={currentTarget}>
                   {currentTarget}
                 </span>
+                {targetAheadOrigin > 0 && <UnpushedCount count={targetAheadOrigin} />}
+                {targetBehindOrigin > 0 && <BehindRemoteCount count={targetBehindOrigin} />}
                 {isPullingTargetBranch || isPushingTargetBranch ? (
                   <Spinner size="xs" />
                 ) : (
@@ -438,7 +440,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
             </DropdownMenuTrigger>
           </TooltipTrigger>
           <TooltipContent side={tooltipSide} className="whitespace-pre-line">
-            {targetTooltip(currentTarget, targetBranchAheadRemote, targetBranchBehindRemote)}
+            {targetTooltip(currentTarget, targetAheadOrigin, targetBehindOrigin)}
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent
