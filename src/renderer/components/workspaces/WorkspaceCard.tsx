@@ -135,6 +135,7 @@ import {
 } from './AttentionTooltipContent';
 import { BulkContextMenuContent } from './BulkContextMenu';
 import { ColorPickerSubmenu } from './ColorPickerSubmenu';
+import { ContinueOnMachineSubmenu } from './ContinueOnMachineSubmenu';
 import { CopyWorkspaceSubmenu } from './CopyWorkspaceSubmenu';
 import { buildDiffChangePills, hasGitStatusToShow } from './git-status-summary';
 import { GitStatusIndicator } from './GitStatusIndicator';
@@ -2075,6 +2076,7 @@ function WorkspaceMenuItems({
           New Workspace from Here
         </ContextMenuItem>
       )}
+      <ContinueOnMachineSubmenu workspace={workspace} />
       <CopyWorkspaceSubmenu workspace={workspace} />
       {workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active' && (
         <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>

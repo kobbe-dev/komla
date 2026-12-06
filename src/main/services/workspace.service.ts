@@ -120,6 +120,7 @@ import {
   deriveBranchSuffixForName,
 } from './workspace/worktree-branches';
 import { sshWorkspaceGit } from './workspace-git/ssh-git';
+import { movingWorkspaceIds } from './workspace-move/moving';
 import { backgroundActionNotification } from './workspace-setup/action-run-notification';
 import { writeWorkspaceSecretFile } from './workspace-setup/secret-file-writing';
 import { configureWorkspaceSetup, workspaceSetupService } from './workspace-setup.service';
@@ -181,6 +182,19 @@ function isRestorable(workspace: Workspace): boolean {
  * What the rest of the app asks of workspaces. It wires the modules in ./workspace to each other
  * and to the services around them, in the order startup needs, and keeps what spans them.
  */
+/**
+ * Refuses to start work in a workspace that is moving, or moved, to another machine: its files
+ * were copied there, and work started here would stay behind in the Trash.
+ */
+function assertCarriesOnHere(workspaceId: string): void {
+  if (movingWorkspaceIds.has(workspaceId)) {
+    throw new Error('This workspace is moving to another machine.');
+  }
+  if (workspaceStore.workspaces.get(workspaceId)?.movedToWorkspaceId) {
+    throw new Error('This workspace moved to another machine, where it carries on.');
+  }
+}
+
 class WorkspaceService {
   readonly sshSync: SshWorkspaceSync;
   readonly attention: TerminalAttention;
@@ -869,8 +883,11 @@ class WorkspaceService {
     const wasTrashed = workspace.status === 'trashed';
     Object.assign(workspace, normalizedUpdates);
     // The Trash counts its days from the move; restoring takes a workspace out of it.
-    if (workspace.status !== 'trashed') workspace.trashedAt = undefined;
-    else if (!wasTrashed) {
+    if (workspace.status !== 'trashed') {
+      workspace.trashedAt = undefined;
+      // Restored from the Trash, a copy a move left behind is the user's to start again.
+      if (wasTrashed) workspace.movedToWorkspaceId = undefined;
+    } else if (!wasTrashed) {
       workspace.trashedAt = Date.now();
       publishHookEvent({ event: 'workspace.trashed', workspaceId });
     }
@@ -1189,24 +1206,29 @@ class WorkspaceService {
   }
 
   addTerminal(...args: Parameters<WorkspaceTerminals['addTerminal']>) {
+    assertCarriesOnHere(args[0]);
     return this.terminals.addTerminal(...args);
   }
 
   addTerminalWithPreparation(
     ...args: Parameters<WorkspaceTerminals['addTerminalWithPreparation']>
   ) {
+    assertCarriesOnHere(args[0]);
     return this.terminals.addTerminalWithPreparation(...args);
   }
 
   addAgentTab(...args: Parameters<WorkspaceTerminals['addAgentTab']>) {
+    assertCarriesOnHere(args[0]);
     return this.terminals.addAgentTab(...args);
   }
 
   addAgentCommandTab(...args: Parameters<WorkspaceTerminals['addAgentCommandTab']>) {
+    assertCarriesOnHere(args[0]);
     return this.terminals.addAgentCommandTab(...args);
   }
 
   addCommandTerminal(...args: Parameters<WorkspaceTerminals['addCommandTerminal']>) {
+    assertCarriesOnHere(args[0]);
     return this.terminals.addCommandTerminal(...args);
   }
 
@@ -1271,6 +1293,8 @@ class WorkspaceService {
   }
 
   restartTerminal(...args: Parameters<WorkspaceTerminals['restartTerminal']>) {
+    const workspace = workspaceStore.findWorkspaceByTerminalId(args[0]);
+    if (workspace) assertCarriesOnHere(workspace.id);
     return this.terminals.restartTerminal(...args);
   }
 
@@ -1283,6 +1307,9 @@ class WorkspaceService {
   }
 
   delete(...args: Parameters<WorkspaceLifecycle['delete']>) {
+    if (movingWorkspaceIds.has(args[0])) {
+      return Promise.reject(new Error('This workspace is moving to another machine.'));
+    }
     return this.lifecycle.delete(...args);
   }
 

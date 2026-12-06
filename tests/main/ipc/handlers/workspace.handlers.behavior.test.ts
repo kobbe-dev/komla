@@ -105,6 +105,9 @@ const mockProjectService = {
   get: vi.fn(),
 };
 
+vi.mock('../../../../src/main/services/workspace-move.service', () => ({
+  workspaceMoveService: { move: vi.fn(async () => ({ id: 'moved-workspace' })) },
+}));
 vi.mock('../../../../src/main/services/workspace.service', () => ({
   workspaceService: mockWorkspaceService,
 }));

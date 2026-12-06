@@ -81,6 +81,7 @@ import type {
   SettingsApprovalDecision,
 } from '../renderer/types';
 import type { TypedIpcRenderer } from '../shared/ipc/contract';
+import type { DesiredWorkspaceEnvironment } from '../shared/lib/agent-environment';
 import type { ManagedTmuxFindResult } from '../shared/lib/ssh-tmux-attach';
 import type {
   CommandShell,
@@ -177,6 +178,7 @@ import type {
   NewWorkspaceDraft,
   OpenDevPreviewEvent,
   WorkspaceCreatedOrigin,
+  WorkspaceMoveProgress,
   WorkspaceTrashRequest,
 } from '../shared/types/workspace';
 
@@ -250,6 +252,13 @@ const api = {
 
   stopWorkspace: (workspaceId: string): Promise<void> =>
     ipcRenderer.invoke(IPC.WORKSPACE_STOP, workspaceId),
+
+  /** Continue on another machine: resolves with the new workspace once the move is done. */
+  moveWorkspace: (
+    workspaceId: string,
+    environment: DesiredWorkspaceEnvironment
+  ): Promise<{ workspaceId: string }> =>
+    ipcRenderer.invoke(IPC.WORKSPACE_MOVE, workspaceId, environment),
 
   /** The workspaces this window shows a browser or note pane of, which keeps them running. */
   setPaneSurfaceWorkspaces: (workspaceIds: string[]): void =>
@@ -1691,6 +1700,15 @@ const api = {
     };
     ipcRenderer.on(IPC.SSH_OPEN_ADD_HOST, handler);
     return () => ipcRenderer.removeListener(IPC.SSH_OPEN_ADD_HOST, handler);
+  },
+
+  /** A workspace started moving to another machine, moved, or couldn't. */
+  onWorkspaceMoveProgress: (callback: (event: WorkspaceMoveProgress) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, event: WorkspaceMoveProgress): void => {
+      callback(event);
+    };
+    ipcRenderer.on(IPC.WORKSPACE_MOVE_PROGRESS, handler);
+    return () => ipcRenderer.removeListener(IPC.WORKSPACE_MOVE_PROGRESS, handler);
   },
 
   /** An agent ran `komla trash` and its turn ended. */

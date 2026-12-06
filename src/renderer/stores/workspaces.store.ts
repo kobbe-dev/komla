@@ -63,8 +63,13 @@ import { useToastStore } from './toast.store';
 import { useWindowStore } from './window.store';
 import { useWorktreeEventsStore } from './worktree-events.store';
 
+import type { DesiredWorkspaceEnvironment } from '../../shared/lib/agent-environment';
 import type { WorkspaceGrouping } from '../../shared/lib/workspace-grouping';
-import type { SshWorkspaceBackend, WorkspaceTrashRequest } from '../../shared/types/workspace';
+import type {
+  SshWorkspaceBackend,
+  WorkspaceMoveProgress,
+  WorkspaceTrashRequest,
+} from '../../shared/types/workspace';
 import type {
   ActionSshExecutionLocation,
   Workspace,
@@ -459,10 +464,20 @@ interface WorkspacesState {
   /** Moves a workspace to the Trash, with a toast whose Undo puts it back and reopens it. */
   trashWorkspaceWithUndo: (
     workspaceId: string,
-    message?: (title: string) => string
+    message?: (title: string) => string,
+    options?: { askAboutUnsaved?: boolean; undoable?: boolean }
   ) => Promise<void>;
+  /** Trashes the workspaces a move left behind while no window heard that it finished. */
+  trashMovedAway: () => Promise<void>;
   /** Trashes a workspace whose agent ran `komla trash`, unless that would lose unsaved files. */
   trashWorkspaceForAgent: (request: WorkspaceTrashRequest) => Promise<void>;
+  /**
+   * Continue on another machine: moves the workspace there with its branch, changes and agent's
+   * conversation. How it goes arrives as move progress, which `followWorkspaceMove` shows.
+   */
+  moveWorkspace: (workspaceId: string, environment: DesiredWorkspaceEnvironment) => Promise<void>;
+  /** Shows how a move goes, and once it's done trashes the old workspace and opens the new one. */
+  followWorkspaceMove: (progress: WorkspaceMoveProgress) => Promise<void>;
   linkWorkspaces: (originId: string, targetIds: string[]) => Promise<void>;
   unlinkWorkspace: (originId: string, targetId: string) => Promise<void>;
   clearError: () => void;
@@ -2813,13 +2828,77 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     );
   },
 
+  trashMovedAway: async () => {
+    const left = get().workspaces.filter(
+      (workspace) => workspace.status === 'active' && workspace.movedToWorkspaceId
+    );
+    for (const workspace of left) {
+      await get().trashWorkspaceWithUndo(
+        workspace.id,
+        (title) => `"${title}" moved to another machine. The old workspace is in the Trash.`,
+        { askAboutUnsaved: false, undoable: false }
+      );
+    }
+  },
+
+  moveWorkspace: async (workspaceId, environment) => {
+    // Files open in an editor go only as far as they were saved.
+    const asking = askToDiscardUnsaved([workspaceId]);
+    if (asking && !(await asking)) return;
+    // A move that fails says why in its progress, so the rejection needs no toast of its own.
+    await window.api.moveWorkspace(workspaceId, environment).catch((error: unknown) => {
+      console.warn('Moving the workspace failed', error);
+    });
+  },
+
+  followWorkspaceMove: async (progress) => {
+    const toastStore = useToastStore.getState();
+    const key = `workspace-move:${progress.workspaceId}`;
+    const title = progress.title || 'the workspace';
+    if (progress.phase === 'started') {
+      toastStore.addToast(`Moving "${title}" to ${progress.target}…`, 'info', {
+        key,
+        progress: true,
+        dismissOnTimeout: false,
+      });
+      return;
+    }
+    if (progress.phase === 'failed' || progress.phase === 'refused') {
+      // A refused move never started, and the one under way keeps its own toast.
+      toastStore.addToast(
+        `Couldn't move "${title}" to ${progress.target}. ${progress.error ?? ''}`.trim(),
+        'error',
+        { key: progress.phase === 'refused' ? `${key}:refused` : key }
+      );
+      return;
+    }
+    toastStore.removeToastWithKey(key);
+    const wasSelected = get().selectedWorkspaceId === progress.workspaceId;
+    const note = progress.conversationNote ? ` ${progress.conversationNote}` : '';
+    await get().trashWorkspaceWithUndo(
+      progress.workspaceId,
+      (oldTitle) =>
+        `Moved "${oldTitle}" to ${progress.target}. The old workspace is in the Trash.${note}`,
+      // The workspace moved already, and a copy left active, or brought back, would hold its
+      // branch on two machines. Unsaved files were asked about, or refused, before it started.
+      { askAboutUnsaved: false, undoable: false }
+    );
+    const movedTo = progress.movedToWorkspaceId;
+    if (!movedTo) return;
+    if (!get().workspaces.some((workspace) => workspace.id === movedTo)) {
+      await get().loadWorkspaces();
+    }
+    if (wasSelected || progress.requester === 'user') await get().selectWorkspace(movedTo);
+  },
+
   trashWorkspaceWithUndo: async (
     workspaceId,
-    message = (title) => `Moved "${title}" to the Trash`
+    message = (title) => `Moved "${title}" to the Trash`,
+    { askAboutUnsaved = true, undoable = true } = {}
   ) => {
     const find = () => get().workspaces.find((w) => w.id === workspaceId);
     if (find()?.status !== 'active') return;
-    const asking = askToDiscardUnsaved([workspaceId]);
+    const asking = askAboutUnsaved ? askToDiscardUnsaved([workspaceId]) : undefined;
     if (asking && !(await asking)) return;
     const workspace = find();
     if (workspace?.status !== 'active') return;
@@ -2831,9 +2910,11 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       if (wasSelected && restored?.status === 'active') await get().selectWorkspace(workspaceId);
     };
     const toastStore = useToastStore.getState();
-    const toastId = toastStore.addToast(message(getWorkspaceDisplayTitle(workspace)), 'success', {
-      action: { label: 'Undo', onClick: () => void undo() },
-    });
+    const toastId = toastStore.addToast(
+      message(getWorkspaceDisplayTitle(workspace)),
+      'success',
+      undoable ? { action: { label: 'Undo', onClick: () => void undo() } } : undefined
+    );
     // The toast shows while the move finishes; one that fails takes its undo back.
     const failures = await moving;
     if (failures.length > 0) {

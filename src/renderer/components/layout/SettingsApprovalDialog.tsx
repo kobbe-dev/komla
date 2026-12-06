@@ -45,6 +45,7 @@ const operationLabels = {
   change: 'Change',
   send: 'Send',
   start: 'Start',
+  move: 'Move',
 } as const;
 
 const operationTones: Record<keyof typeof operationLabels, BadgeTone> = {
@@ -54,6 +55,7 @@ const operationTones: Record<keyof typeof operationLabels, BadgeTone> = {
   change: 'info',
   send: 'info',
   start: 'info',
+  move: 'info',
 };
 
 /** What a prompt calls itself and its buttons: settings changes, or a message into a terminal. */
@@ -73,6 +75,14 @@ function promptCopy(prompt: SettingsApprovalPrompt) {
       title: 'Allow this launch mode?',
       confirm: isTab ? 'Start tab' : 'Start workspace',
       confirming: 'Starting…',
+    };
+  }
+  if (prompt.resource === 'host-move') {
+    return {
+      waiting: 'Workspace move waiting',
+      title: 'Allow this move?',
+      confirm: 'Move workspace',
+      confirming: 'Moving…',
     };
   }
   return prompt.resource === 'terminal-send'

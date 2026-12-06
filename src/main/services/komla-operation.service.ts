@@ -32,6 +32,8 @@ import {
   workspaceCwdResolutionService,
 } from './workspace-cwd-resolution.service';
 import { workspaceLinksService } from './workspace-links.service';
+import { moveBlocker } from './workspace-move/workspace-move';
+import { unsavedFilesBlocker, workspaceMoveService } from './workspace-move.service';
 import { workspaceService } from './workspace.service';
 
 import type { NewWorkspaceDraft } from '../../shared/types/workspace';
@@ -291,6 +293,19 @@ const productionDependencies: KomlaOperationDependencies = {
   onTerminalExit: (listener) => ptyService.onExit((terminalId) => listener(terminalId)),
   onTerminalReset: (listener) => ptyService.onReset((terminalId) => listener(terminalId)),
   requestOpenFolder,
+  moveBlocker: (workspaceId, target) => {
+    const workspace = workspaceService.get(workspaceId);
+    if (!workspace) return 'That workspace no longer exists.';
+    return unsavedFilesBlocker(workspace) ?? moveBlocker(workspace, target);
+  },
+  isMovingWorkspace: (workspaceId) => workspaceMoveService.isMoving(workspaceId),
+  moveWorkspace: async (workspaceId, target, cutShort, refusal) => {
+    await workspaceMoveService.move(workspaceId, target, {
+      requester: 'agent',
+      cutShort,
+      ...(refusal ? { refusal } : {}),
+    });
+  },
   requestTrash: (request) =>
     windowService.sendToWindowOrNext(
       workspaceService.get(request.workspaceId)?.windowId,

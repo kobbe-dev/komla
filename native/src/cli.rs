@@ -1357,7 +1357,7 @@ fn run_command_with_hook_input(
             Some("settings" | "skill" | "mcp" | "tags" | "trash")
         ) || args
             .get(..2)
-            .is_some_and(|words| words == ["workspace", "trash"])
+            .is_some_and(|words| words == ["workspace", "trash"] || words == ["workspace", "move"])
         {
             usage!("--workspace works with workspace, status, notify, agent and context commands");
         }
@@ -1601,7 +1601,7 @@ fn workspace_command(
 ) -> anyhow::Result<()> {
     let operation = args.first().ok_or_else(|| {
         UsageError::new(
-            "usage: komla workspace <list|title|snooze|wake|tag|untag|mark|unmark|progress|trash|link|unlink> [arguments]",
+            "usage: komla workspace <list|title|snooze|wake|tag|untag|mark|unmark|progress|trash|move|link|unlink> [arguments]",
         )
     })?;
     let mut options = args[1..].to_vec();
@@ -1854,6 +1854,19 @@ without their tags or links."
                 output,
             )
         }
+        "move" => {
+            let json_output = take_flag(&mut options, "--json")?;
+            let host = take_option(&mut options, "--host")?;
+            let Some(host) = host.filter(|host| !host.trim().is_empty()) else {
+                usage!("usage: komla workspace move --host <local|name> [--json]");
+            };
+            if !options.is_empty() {
+                usage!("usage: komla workspace move --host <local|name> [--json]");
+            }
+            let request = json!({"type": "workspace.move", "host": host});
+            let result = execute_operation(api, environment, request)?;
+            write_operation_result(&result, json_output, output)
+        }
         "link" | "unlink" => {
             let json_output = take_flag(&mut options, "--json")?;
             if options.is_empty() || options.iter().any(|id| id.starts_with('-')) {
@@ -1867,7 +1880,7 @@ without their tags or links."
             write_operation_result(&result, json_output, output)
         }
         _ => usage!(
-            "workspace operation must be list, title, snooze, wake, tag, untag, mark, unmark, progress, trash, link or unlink"
+            "workspace operation must be list, title, snooze, wake, tag, untag, mark, unmark, progress, trash, move, link or unlink"
         ),
     }
 }
@@ -4308,6 +4321,26 @@ fn write_operation_result(
             )?;
         } else {
             writeln!(output, "The workspace will move to the Trash in a moment.")?;
+        }
+        return Ok(());
+    }
+    if let Some(moving) = result.get("move") {
+        let host = moving
+            .get("host")
+            .and_then(Value::as_str)
+            .unwrap_or("local");
+        let place = if host == "local" {
+            "this computer".to_owned()
+        } else {
+            host.to_owned()
+        };
+        if moving.get("afterTurn").and_then(Value::as_bool) == Some(true) {
+            writeln!(
+                output,
+                "The workspace will move to {place} when this turn ends, and you'll carry on there."
+            )?;
+        } else {
+            writeln!(output, "The workspace will move to {place} in a moment.")?;
         }
         return Ok(());
     }
@@ -7121,6 +7154,42 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             run_with(&mut api, &["open", "/tmp/notes"], "").unwrap(),
             "Opening /tmp/notes in Komla.\n"
         );
+    }
+
+    #[test]
+    fn move_sends_the_machine_to_continue_on() {
+        let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+        run_with(&mut api, &["workspace", "move", "--host", "build-box"], "").unwrap();
+        let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+        assert_eq!(body, json!({"type": "workspace.move", "host": "build-box"}));
+        for args in [
+            vec!["workspace", "move"],
+            vec!["workspace", "move", "--host", " "],
+            vec!["workspace", "move", "--host", "local", "extra"],
+            vec!["workspace", "move", "--host", "local", "--workspace", "w2"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            assert!(run_with(&mut api, &args, "").is_err(), "{args:?}");
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn move_results_read_as_sentences() {
+        for (result, expected) in [
+            (
+                json!({"move": {"workspaceId": "w", "host": "build-box", "afterTurn": true}}),
+                "The workspace will move to build-box when this turn ends, and you'll carry on there.\n",
+            ),
+            (
+                json!({"move": {"workspaceId": "w", "host": "local", "afterTurn": false}}),
+                "The workspace will move to this computer in a moment.\n",
+            ),
+        ] {
+            let mut output = Vec::new();
+            write_operation_result(&result, false, &mut output).unwrap();
+            assert_eq!(String::from_utf8(output).unwrap(), expected);
+        }
     }
 
     #[test]

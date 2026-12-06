@@ -50,7 +50,10 @@ export const AGENT_CAPABILITY_GROUPS: ReadonlyArray<{
     note: 'Typing asks first',
     ids: ['terminal.read', 'terminal.send'],
   },
-  { label: 'Trash and link workspaces', ids: ['workspace.trash', 'workspace.link'] },
+  {
+    label: 'Trash, move and link workspaces',
+    ids: ['workspace.trash', 'workspace.move', 'workspace.link'],
+  },
   { label: 'Ask you for secrets', ids: ['secret.ask'] },
 ];
 

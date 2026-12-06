@@ -118,7 +118,10 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
   const [readyStatus, setReadyStatus] = useState<SshIntegrationStatus | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(() =>
     Boolean(
-      initialDraft.identityFile || initialDraft.extraSshArgs || initialDraft.portForwards.length > 0
+      initialDraft.identityFile ||
+      initialDraft.extraSshArgs ||
+      initialDraft.portForwards.length > 0 ||
+      initialDraft.launchesElsewhere
     )
   );
   const [setupState, setSetupState] = useState<SetupState>('idle');
@@ -376,10 +379,6 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
                 <IsolatedHostRow
                   checked={draft.isolated}
                   onCheckedChange={(checked) => updateDraft('isolated', checked)}
-                />
-                <LaunchesElsewhereRow
-                  checked={draft.launchesElsewhere}
-                  onCheckedChange={(checked) => updateDraft('launchesElsewhere', checked)}
                 />
                 <AdvancedOptions
                   draft={draft}
@@ -851,6 +850,10 @@ function AdvancedOptions({
             showStatus={isEdit}
             onChange={(forwards) => onChange('portForwards', forwards)}
           />
+          <LaunchesElsewhereRow
+            checked={draft.launchesElsewhere}
+            onCheckedChange={(checked) => onChange('launchesElsewhere', checked)}
+          />
         </div>
       )}
     </div>
@@ -1006,11 +1009,11 @@ function LaunchesElsewhereRow({
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0 text-xs leading-relaxed">
         <label htmlFor={id} className="cursor-pointer text-sm font-medium">
-          Let agents here start workspaces elsewhere
+          Let agents here start or move workspaces elsewhere
         </label>
         <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
-          Agents on this host may start workspaces on this computer and your other SSH hosts without
-          asking you each time. Running a command of their own there still asks.
+          Agents on this host may start or move workspaces on this computer and your other SSH hosts
+          without asking you each time. Running a command of their own there still asks.
         </p>
       </div>
       <Switch

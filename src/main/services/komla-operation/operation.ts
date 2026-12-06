@@ -139,7 +139,8 @@ type OperationTerminal = NonNullable<KomlaOperationWorkspace['terminals']>[numbe
 function trashBlocker(
   workspace: KomlaOperationWorkspace,
   callerTerminalId: string | undefined,
-  turnEnded: boolean
+  turnEnded: boolean,
+  action = 'the Trash'
 ): string | undefined {
   const terminals = workspace.terminals ?? [];
   const caller = terminals.find((t) => t.id === callerTerminalId);
@@ -148,13 +149,13 @@ function trashBlocker(
   }
   const others = terminals.filter((t) => t !== caller);
   if (others.some((terminal) => terminal.agentActive)) {
-    return 'Another tab in this workspace is still working, and the Trash would stop it.';
+    return `Another tab in this workspace is still working, and ${action} would stop it.`;
   }
   if (others.some((terminal) => isWorkspaceAttentionActionable(terminal.attention))) {
     return 'An agent in another tab of this workspace is waiting for input or failed.';
   }
   if (workspace.agentActive && !terminals.some((terminal) => terminal.agentActive)) {
-    return 'An agent in this workspace is still working, and the Trash would stop it.';
+    return `An agent in this workspace is still working, and ${action} would stop it.`;
   }
   return undefined;
 }
@@ -381,7 +382,9 @@ export interface KomlaOperationWorkspace {
   projectId?: string | null;
   workingDirectory?: string;
   presetId?: string | null;
+  agentCommand?: string[];
   launchModeId?: string | null;
+  reasoningLevelId?: string | null;
   backend?: { kind: 'local' } | { kind: 'ssh'; hostId: string; gitUrl?: string; scratch?: true };
   windowId?: string | null;
   name?: string;
@@ -442,8 +445,10 @@ export interface LaunchModeApprovalRequest {
   prompt?: string;
 }
 
-/** What the user is asked to allow before an agent on an SSH host starts a workspace elsewhere. */
+/** What the user is asked to allow before an agent on an SSH host starts or moves a workspace elsewhere. */
 export interface HostLaunchApprovalRequest {
+  /** Whether the agent wants to start a new workspace or move its current one. */
+  action?: 'launch' | 'move';
   /** The SSH host the request came from. */
   fromHost: { id: string; name: string };
   /** Where the workspace would start: "this computer" or an SSH host's name. */
@@ -655,6 +660,21 @@ export interface KomlaOperationDependencies {
   onTerminalReset(listener: (terminalId: string) => void): () => void;
   /** Asks the window showing the workspace to move it to the Trash, or to say why it wasn't. */
   requestTrash(request: WorkspaceTrashRequest): void;
+  /** Why the workspace can't move to `target`, in words for the user, or undefined. */
+  moveBlocker(workspaceId: string, target: DesiredWorkspaceEnvironment): string | undefined;
+  /** Whether the workspace is moving to another machine now. */
+  isMovingWorkspace(workspaceId: string): boolean;
+  /**
+   * Moves the workspace to `target` with its branch, changes and agent's conversation, as its
+   * agent asked; `cutShort` when the agent asked mid-turn, so it's told to carry on. Its windows
+   * hear how it goes, so a failure needs no answer here.
+   */
+  moveWorkspace(
+    workspaceId: string,
+    target: DesiredWorkspaceEnvironment,
+    cutShort: boolean,
+    refusal?: string
+  ): Promise<void>;
   /** Opens the folder in the window, or another, as Open Folder does. False when it's no folder. */
   requestOpenFolder(path: string, windowId: string | null | undefined): boolean;
   /**
@@ -762,6 +782,8 @@ export type KomlaOperation =
       ifLabel?: string;
     }
   | { type: 'workspace.trash' }
+  /** `host` is `local` or an SSH host by name, id or user@hostname. */
+  | { type: 'workspace.move'; host: string }
   /** `icon` is a base64 image data URL. */
   | ({ type: 'workspace.notify' } & Omit<WorkspaceNotification, 'cwd' | 'kind' | 'source'> &
       Partial<Pick<WorkspaceNotification, 'kind' | 'source'>>)
@@ -1044,6 +1066,8 @@ function matchesHostAddress(
 export class KomlaOperationService {
   /** The terminals ('' for none) whose agents asked to trash each workspace, by its id. */
   private readonly pendingTrashes = new Map<string, Set<string>>();
+  /** The machine each workspace waits to move to, as the caller's answer named it. */
+  private readonly pendingMoves = new Map<string, string>();
   /**
    * The progress each workspace shows from `komla tag --spinner`, by its id: a later tag or bare
    * untag replaces it, as it replaced the spinning tag before progress had its own operation.
@@ -1104,6 +1128,8 @@ export class KomlaOperationService {
         return this.markWorkspace(context, operation);
       case 'workspace.trash':
         return this.trashWorkspace(context);
+      case 'workspace.move':
+        return this.moveWorkspace(context, operation.host);
       case 'workspace.notify':
         return this.notifyWorkspace(context, operation);
       case 'workspace.link':
@@ -1745,6 +1771,247 @@ export class KomlaOperationService {
       }
     }
     return { trash: { workspaceId: workspace.id, afterTurn } };
+  }
+
+  /**
+   * Moves the calling workspace to another machine once the calling agent's turn ends, so the
+   * conversation it carries ends with the agent's reply. The agent resumes there, told to carry on.
+   * An agent on an SSH host asks the user before moving it elsewhere, unless the user already let
+   * that host's agents act elsewhere, as for a launch.
+   */
+  private async moveWorkspace(
+    context: KomlaOperationContext,
+    host: string
+  ): Promise<KomlaOperationResults['workspace.move']> {
+    if (context.targeted) {
+      throw new KomlaOperationError(
+        'WORKSPACE_TARGET_NOT_ALLOWED',
+        'Only a workspace itself can move to another machine, so `komla workspace move` takes no --workspace.',
+        403
+      );
+    }
+    const workspace = this.requireWorkspace(context);
+    const fromHostId = context.sshHostId;
+    const target = this.resolveLaunchHost(host, context)!;
+    if (context.sshOnly && target.kind !== 'ssh') {
+      const project = workspace.projectId
+        ? this.dependencies.getProject(workspace.projectId)
+        : undefined;
+      throw new KomlaOperationError('SSH_HOSTS_ONLY', sshHostsOnlyMessage(project), 403);
+    }
+    if (target.kind === 'ssh' && !this.dependencies.isSshHostReady(target.hostId)) {
+      // A caller on an SSH host learns neither the names of the user's other hosts nor which
+      // ones there are, as for a launch.
+      if (fromHostId) {
+        throw new KomlaOperationError(
+          'SSH_HOST_NOT_FOUND',
+          'Komla has no SSH host ready by that name. Name one in Settings → SSH Hosts, or local for this computer.',
+          404
+        );
+      }
+      throw new KomlaOperationError(
+        'SSH_HOST_NOT_READY',
+        `${this.sshHostName(target.hostId) ?? target.hostId} isn't set up yet. Finish setting it up in Settings → SSH Hosts, then move again.`,
+        409
+      );
+    }
+    this.requireMoveLaunchAllowed(workspace, target);
+    const checkMovable = (current: KomlaOperationWorkspace) => {
+      const waiting = this.pendingMoves.get(current.id);
+      if (waiting !== undefined || this.dependencies.isMovingWorkspace(current.id)) {
+        throw new KomlaOperationError(
+          'WORKSPACE_MOVE_IN_PROGRESS',
+          waiting !== undefined
+            ? `This workspace already moves to ${waiting} when this turn ends.`
+            : 'This workspace is already moving.',
+          409
+        );
+      }
+      const blocker = this.dependencies.moveBlocker(current.id, target);
+      if (blocker) throw new KomlaOperationError('WORKSPACE_NOT_MOVABLE', blocker, 409);
+      // The move stops every tab and resumes only the caller's conversation, as the Trash would.
+      const busy = trashBlocker(current, context.terminalId, false, 'the move');
+      if (busy) throw new KomlaOperationError('WORKSPACE_BUSY', busy, 409);
+    };
+    checkMovable(workspace);
+
+    const approvedOnce = await this.requireHostMoveApproval(context, workspace, target);
+    if (approvedOnce) {
+      const current = this.requireWorkspace(context);
+      this.requireMoveLaunchAllowed(current, target);
+      checkMovable(current);
+    }
+
+    const { terminalId } = context;
+    const afterTurn = terminalId !== undefined && this.dependencies.isAgentTurnActive(terminalId);
+    // A caller on an SSH host gets back the name it gave, never one Komla knows the host by.
+    const shown =
+      target.kind === 'local'
+        ? 'local'
+        : fromHostId
+          ? host.trim()
+          : (this.sshHostName(target.hostId) ?? host.trim());
+    this.pendingMoves.set(workspace.id, shown);
+    // A turn the user stopped, or that failed or ran on too long, keeps the workspace where it is,
+    // as it does from the Trash.
+    const start = (turnStopped?: string) => {
+      this.pendingMoves.delete(workspace.id);
+      if (this.dependencies.isMovingWorkspace(workspace.id)) return;
+      const now = this.dependencies.getWorkspace(workspace.id);
+      if (!now || (now.status !== undefined && now.status !== 'active')) return;
+      if (!turnStopped) {
+        if (!isAgentCapabilityEnabled('workspace.move', this.dependencies.getConfig())) {
+          turnStopped = 'Moving workspaces from an agent was turned off in Settings.';
+        } else if (fromHostId && !approvedOnce) {
+          const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === fromHostId);
+          if (!fromHost?.launchesElsewhere) {
+            turnStopped = `Agents on ${fromHost?.name ?? 'this SSH host'} are no longer allowed to launch elsewhere.`;
+          }
+        }
+      }
+      if (!turnStopped) {
+        try {
+          this.requireMoveLaunchAllowed(now, target);
+        } catch (error) {
+          turnStopped = error instanceof Error ? error.message : String(error);
+        }
+      }
+      // Another tab may have started working while this one finished its turn.
+      turnStopped ??= trashBlocker(now, context.terminalId, afterTurn, 'the move');
+      // The workspace's windows show why a move failed or didn't start.
+      void this.dependencies
+        .moveWorkspace(workspace.id, target, afterTurn, turnStopped)
+        .catch(() => {});
+    };
+    if (afterTurn && terminalId !== undefined) {
+      const limit = setTimeout(() => {
+        stopWatching();
+        start('Its turn ran longer than 30 minutes.');
+      }, TRASH_TURN_LIMIT_MS);
+      const stopWatching = this.dependencies.watchAgentTurnEnd(workspace.id, terminalId, (end) => {
+        clearTimeout(limit);
+        start(end === 'done' ? undefined : 'Its turn was interrupted before it finished.');
+      });
+    } else {
+      setTimeout(start, TRASH_WITHOUT_TURN_DELAY_MS);
+    }
+    return { move: { workspaceId: workspace.id, host: shown, afterTurn } };
+  }
+
+  /**
+   * Asks the user before an agent on an SSH host moves its workspace to another machine, unless
+   * they already let that host act elsewhere. Returns true when this specific move was approved in
+   * the prompt (so a deferred turn-end move still proceeds when `launchesElsewhere` stays off).
+   */
+  private async requireHostMoveApproval(
+    context: KomlaOperationContext,
+    workspace: KomlaOperationWorkspace,
+    target: DesiredWorkspaceEnvironment
+  ): Promise<boolean> {
+    const hostId = context.sshHostId;
+    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
+    const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
+    if (fromHost?.launchesElsewhere) return false;
+    const targetName =
+      target.kind === 'local'
+        ? 'this computer'
+        : (this.sshHostName(target.hostId) ?? target.hostId);
+    const project = workspace.projectId
+      ? this.dependencies.getProject(workspace.projectId)
+      : undefined;
+    const preset = workspace.presetId
+      ? this.dependencies.listPresets().find((entry) => entry.id === workspace.presetId)
+      : undefined;
+    const details = {
+      project: project?.name,
+      name: workspace.customName ?? workspace.name,
+      branch: workspace.branchName,
+      agent: preset?.name,
+    };
+    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
+      this.dependencies.approveHostLaunch(
+        {
+          action: 'move',
+          fromHost: { id: hostId, name: fromHost?.name ?? hostId },
+          target: targetName,
+          callerWorkspaceId: workspace.id,
+          ...(callerTerminal(context) ? { callerTerminalId: callerTerminal(context) } : {}),
+          ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)),
+        },
+        signal
+      )
+    );
+    if (decision === 'always') this.dependencies.allowHostLaunchesElsewhere(hostId);
+    if (decision === 'apply' || decision === 'always') return true;
+    throw decision === 'cancel'
+      ? new KomlaOperationError(
+          'HOST_MOVE_DECLINED',
+          `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} move its workspace to ${targetName}. Ask them before trying again.`,
+          403
+        )
+      : new KomlaOperationError(
+          'HOST_MOVE_UNAPPROVED',
+          `The user didn't answer Komla's request to move this workspace to ${targetName}, or no Komla window could show it. Nothing moved.`,
+          403
+        );
+  }
+
+  /**
+   * Enforces the same launch-mode, effort-level and custom-command limits as `komla launch` when
+   * an agent moves its workspace to `target`, so an agent in a permission-skipping mode on an
+   * isolated host cannot carry that mode onto this computer or an unisolated host.
+   */
+  private requireMoveLaunchAllowed(
+    workspace: KomlaOperationWorkspace,
+    target: DesiredWorkspaceEnvironment
+  ): void {
+    if (workspace.agentCommand?.length && !workspace.presetId) {
+      throw new KomlaOperationError(
+        'AGENT_MODE_REQUIRES_USER',
+        'A workspace running a custom agent command can only be moved by the user with Continue on Another Machine.',
+        403
+      );
+    }
+    if (!workspace.presetId) return;
+    const preset = this.dependencies.listPresets().find((entry) => entry.id === workspace.presetId);
+    if (!preset) return;
+    const isolated = () =>
+      isIsolatedEnvironment(target, { sshHosts: this.dependencies.listSshHosts() });
+    if (workspace.launchModeId) {
+      const mode = preset.launchModes.find((entry) => entry.id === workspace.launchModeId);
+      if (mode) {
+        const policy = pinnedAgentLaunchPolicy(
+          pinnedAgentLaunch(this.dependencies.getConfig()),
+          preset.id,
+          mode
+        );
+        if (!agentsMayLaunch(policy, isolated())) {
+          const isolatedOnly = policy === 'isolated';
+          throw new KomlaOperationError(
+            isolatedOnly ? 'AGENT_MODE_REQUIRES_ISOLATION' : 'AGENT_MODE_REQUIRES_USER',
+            isolatedOnly
+              ? target.kind === 'ssh'
+                ? `Agents may move launch mode "${mode.name}" only onto an SSH host that allows skipping permission prompts. Ask the user to move it with Continue on Another Machine.`
+                : `Agents may not move launch mode "${mode.name}" onto this computer. Ask the user to move it with Continue on Another Machine.`
+              : `Launch mode "${mode.name}" can only be started by the user. ${letAgentsStartHint(preset)}`,
+            403,
+            {
+              presetId: preset.id,
+              modeId: mode.id,
+              ...(isolatedOnly ? { environment: target } : {}),
+            }
+          );
+        }
+      }
+    }
+    if (workspace.reasoningLevelId) {
+      const effort = preset.reasoningLevels?.find(
+        (entry) => entry.id === workspace.reasoningLevelId
+      );
+      if (effort && skipsPermissionPrompts(effort) && !isolated()) {
+        throw isolatedOnlyEffortRefusal(preset, effort, target);
+      }
+    }
   }
 
   /**

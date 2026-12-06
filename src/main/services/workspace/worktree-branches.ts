@@ -30,14 +30,16 @@ export function resolveSshTargetBranch(project: Project | undefined): string | u
 export function findBranchConflict(
   projectId: string,
   branchName: string,
-  excludeWorkspaceId?: string
+  excludeWorkspaceId?: string,
+  sharesBranchWith: readonly string[] = []
 ): Workspace | undefined {
   return Array.from(workspaceStore.workspaces.values()).find(
     (workspace) =>
       workspace.isWorktree &&
       workspace.projectId === projectId &&
       workspace.branchName === branchName &&
-      workspace.id !== excludeWorkspaceId
+      workspace.id !== excludeWorkspaceId &&
+      !sharesBranchWith.includes(workspace.id)
   );
 }
 

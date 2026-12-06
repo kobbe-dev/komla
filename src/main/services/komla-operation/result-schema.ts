@@ -377,6 +377,16 @@ export const komlaOperationResultSchemas = {
         .describe("`afterTurn`: it moves once the calling agent's turn ends."),
     })
     .strict(),
+  'workspace.move': z
+    .object({
+      move: z
+        .object({ workspaceId: z.string(), host: z.string(), afterTurn: z.boolean() })
+        .strict()
+        .describe(
+          "`host`: the SSH host's name, or `local`. `afterTurn`: it moves once the calling agent's turn ends."
+        ),
+    })
+    .strict(),
   'workspace.notify': z
     .object({
       notification: z

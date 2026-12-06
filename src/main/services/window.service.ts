@@ -294,6 +294,11 @@ class WindowService {
     return { window, windowId };
   }
 
+  /** Names of files with unsaved edits in the window's editors. */
+  unsavedFilesIn(windowId: string): string[] {
+    return this.unsavedFiles.get(windowId) ?? [];
+  }
+
   setUnsavedFiles(windowId: string, names: string[]): void {
     if (names.length > 0) this.unsavedFiles.set(windowId, names);
     else this.unsavedFiles.delete(windowId);

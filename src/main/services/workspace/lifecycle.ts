@@ -26,6 +26,7 @@ import { sshPortForwardService } from '../ssh-port-forward.service';
 import { sshWorkspaceProvisioningService } from '../ssh-workspace-provisioning.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
 import { workspaceLinksService } from '../workspace-links.service';
+import { movingWorkspaceIds } from '../workspace-move/moving';
 import { workspaceSetupService } from '../workspace-setup.service';
 import { workspaceStatusService } from '../workspace-status.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
@@ -236,6 +237,12 @@ export class WorkspaceLifecycle {
 
     if (isProvisioning(workspace)) {
       throw new Error(`Workspace ${workspaceId} is still being provisioned`);
+    }
+    if (movingWorkspaceIds.has(workspaceId)) {
+      throw new Error('This workspace is moving to another machine.');
+    }
+    if (workspace.movedToWorkspaceId) {
+      throw new Error('This workspace moved to another machine, where it carries on.');
     }
 
     if (!remoteSetupStopped) {

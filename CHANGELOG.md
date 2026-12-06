@@ -11,6 +11,7 @@
 - **`komla run`.** An agent can run tests or a dev server in a tab or pane where you can watch it.
 - **A simpler phone app.** Workspaces that need you come first, pairing takes one tap and one passkey, and one sheet starts an agent, terminal or quick command.
 - **Reorganized Settings.** Pages are grouped by task, and project settings save as you edit.
+- **Continue on another machine.** Need to close your laptop? Right-click a workspace and pick Continue on Another Machine, or ask its agent to move the work. The branch, uncommitted changes and the agent's conversation go to the SSH host or this computer, and Claude Code or Codex picks up where it left off.
 
 ### Improvements
 

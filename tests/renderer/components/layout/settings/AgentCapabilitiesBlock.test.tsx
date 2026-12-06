@@ -34,7 +34,7 @@ describe('AgentCapabilitiesBlock', () => {
 
   it('shows one switch per group, on unless every action in it is off', () => {
     renderBlock({
-      agentDisabledCapabilities: ['workspace.trash', 'workspace.link'],
+      agentDisabledCapabilities: ['workspace.trash', 'workspace.move', 'workspace.link'],
     } as Partial<AppConfig>);
 
     expect(
@@ -43,7 +43,9 @@ describe('AgentCapabilitiesBlock', () => {
         .slice(1)
         .map((toggle) => toggle.getAttribute('aria-label'))
     ).toEqual(AGENT_CAPABILITY_GROUPS.map(({ label }) => label));
-    expect(screen.getByRole('switch', { name: 'Trash and link workspaces' })).not.toBeChecked();
+    expect(
+      screen.getByRole('switch', { name: 'Trash, move and link workspaces' })
+    ).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Ask you for secrets' })).toBeChecked();
     expect(screen.queryByRole('switch', { name: 'komla launch' })).not.toBeInTheDocument();
   });

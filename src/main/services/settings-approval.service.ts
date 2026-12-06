@@ -52,6 +52,8 @@ function settingsApprovalTarget(request: SettingsApprovalRequest): string {
       return 'New workspace';
     case 'launch-mode':
       return request.changes[0]?.kind === 'agent-tab-launch' ? 'New tab' : 'New workspace';
+    case 'host-move':
+      return 'Move workspace';
     default:
       return request.project ? `${request.project.name} Quick Commands` : 'Global Quick Commands';
   }

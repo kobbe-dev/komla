@@ -219,6 +219,22 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         group: Group::Workspaces,
+        name: "workspace move",
+        index: "--host <local|name>",
+        usages: &["--host <local|name> [--json]"],
+        summary: "Continue on another machine once your turn ends",
+        description: &[
+            "Moves the current workspace to this computer or an SSH host once the agent's turn finishes: its branch with commits not yet pushed, its uncommitted changes, staged and untracked files included, and Claude Code's or Codex's conversation. The agent resumes that conversation there and is told to carry on; other agents start a new one. Ignored files, such as .env, stay behind, and the project's Setup steps run there as in any new workspace. The old workspace goes to the Trash.",
+            "Use it when the user asks to move the work elsewhere, such as before closing a laptop. Say what you'll do next before running it, and run it last. An agent on an SSH host can move it elsewhere only once the user lets that host's agents launch elsewhere. It acts only on the current workspace, so it takes no --workspace.",
+        ],
+        options: &[
+            ("--host <local|name>", "The machine to continue on: local for this computer, or an SSH host by its name or user@hostname."),
+            JSON,
+        ],
+        examples: &["komla workspace move --host build-box", "komla workspace move --host local"],
+    },
+    Command {
+        group: Group::Workspaces,
         name: "workspace unlink",
         index: "<id>...",
         usages: &["<workspace-id>... [--json]"],

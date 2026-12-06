@@ -21,7 +21,10 @@ const SSH_WORKTREE_PATH_CONFLICT_CODE = 'SSH_WORKTREE_PATH_CONFLICT';
 
 export interface SshWorkspaceProvisioningRequest {
   initialBranchName: string;
-  params: Pick<CreateWorkspaceParams, 'autoResolveBranchConflicts' | 'useExactBranchName'>;
+  params: Pick<
+    CreateWorkspaceParams,
+    'autoResolveBranchConflicts' | 'useExactBranchName' | 'sharesBranchWith'
+  >;
   branchPrefix: string;
   createPlan: (branchName: string) => ReturnType<typeof sshWorkspaceService.createWorkspacePlan>;
 }
@@ -144,7 +147,8 @@ export class SshWorkspaceProvisioningService {
   private findSshBranchConflict(
     backend: SshWorktreeBackend,
     branchName: string,
-    excludeWorkspaceId?: string
+    excludeWorkspaceId?: string,
+    sharesBranchWith: readonly string[] = []
   ): Workspace | undefined {
     return this.dependencies
       .listWorkspaces()
@@ -154,7 +158,8 @@ export class SshWorkspaceProvisioningService {
           workspace.backend.hostId === backend.hostId &&
           workspace.backend.remoteRepoPath === backend.remoteRepoPath &&
           workspace.branchName === branchName &&
-          workspace.id !== excludeWorkspaceId
+          workspace.id !== excludeWorkspaceId &&
+          !sharesBranchWith.includes(workspace.id)
       );
   }
 
@@ -168,7 +173,12 @@ export class SshWorkspaceProvisioningService {
     let branchName = initialBranchName;
     for (let attempt = 1; attempt <= this.dependencies.maxAttempts; attempt++) {
       const remote = createPlan(branchName);
-      const conflict = this.findSshBranchConflict(remote.backend, branchName, excludeWorkspaceId);
+      const conflict = this.findSshBranchConflict(
+        remote.backend,
+        branchName,
+        excludeWorkspaceId,
+        params.sharesBranchWith
+      );
       if (!conflict) return { remote, branchName };
       if (params.autoResolveBranchConflicts !== true) {
         throw this.dependencies.branchConflictError(branchName, conflict);
@@ -201,7 +211,12 @@ export class SshWorkspaceProvisioningService {
     for (let attempt = 1; attempt <= this.dependencies.maxAttempts; attempt++) {
       lastAttemptedBranchName = branchName;
       const remote = createPlan(branchName);
-      const conflict = this.findSshBranchConflict(remote.backend, branchName, workspace.id);
+      const conflict = this.findSshBranchConflict(
+        remote.backend,
+        branchName,
+        workspace.id,
+        params.sharesBranchWith
+      );
       if (conflict) {
         localConflictCount++;
         if (!shouldAutoResolve) {
@@ -223,9 +238,9 @@ export class SshWorkspaceProvisioningService {
             workspace,
             companion
           );
+          workspace.provisioningBranchCreated = createdBranch;
+          workspace.provisioningWorktreeCreated = createdWorktree;
           if (isProvisioning(workspace)) {
-            workspace.provisioningBranchCreated = createdBranch;
-            workspace.provisioningWorktreeCreated = createdWorktree;
             await this.dependencies.persistWorkspaces();
           }
           return;

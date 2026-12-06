@@ -45,6 +45,9 @@ const mockSshPortForwardService = {
   stopPreviewForward: vi.fn(),
 };
 
+vi.mock('../../../../src/main/services/workspace-move.service', () => ({
+  workspaceMoveService: { move: vi.fn(async () => ({ id: 'moved-workspace' })) },
+}));
 vi.mock('../../../../src/main/services/workspace.service', () => ({
   workspaceService: mockWorkspaceService,
 }));
@@ -127,6 +130,47 @@ describe('workspace IPC validation', () => {
     expect(mockWorkspaceService.create).toHaveBeenCalledWith(
       expect.not.objectContaining({ location: expect.anything() })
     );
+  });
+
+  it("drops a move's own fields from the renderer, which only a move sets", async () => {
+    const { registerWorkspaceHandlers } =
+      await import('../../../../src/main/ipc/handlers/workspace.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerWorkspaceHandlers();
+    await ipcMain._invoke('workspace:create', {
+      mode: 'worktree',
+      projectId: 'project-1',
+      sharesBranchWith: ['other-workspace'],
+    });
+
+    expect(mockWorkspaceService.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ sharesBranchWith: expect.anything() })
+    );
+  });
+
+  it('moves a workspace to a machine, and nowhere else', async () => {
+    const { registerWorkspaceHandlers } =
+      await import('../../../../src/main/ipc/handlers/workspace.handlers');
+    const { workspaceMoveService } =
+      await import('../../../../src/main/services/workspace-move.service');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerWorkspaceHandlers();
+    await expect(
+      ipcMain._invoke('workspace:move', 'workspace-1', { kind: 'ssh', hostId: 'build-box' })
+    ).resolves.toEqual({ workspaceId: 'moved-workspace' });
+    expect(workspaceMoveService.move).toHaveBeenCalledWith('workspace-1', {
+      kind: 'ssh',
+      hostId: 'build-box',
+    });
+    await expect(
+      ipcMain._invoke('workspace:move', 'workspace-1', { kind: 'cloud' })
+    ).rejects.toThrow();
   });
 
   it('passes prompt attachments through workspace creation', async () => {

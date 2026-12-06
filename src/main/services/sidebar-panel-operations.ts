@@ -63,6 +63,7 @@ const ACTIONS: Partial<Record<AgentCapabilityId, string>> = {
   'terminal.send': 'type into another terminal',
   'terminal.run': 'run a command in a new terminal',
   'workspace.trash': 'move a workspace to the Trash',
+  'workspace.move': 'move a workspace to another machine',
   'workspace.link': 'link or unlink workspaces',
   'folder.open': 'open a folder in Komla',
 };

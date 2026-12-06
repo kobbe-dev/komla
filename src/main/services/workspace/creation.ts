@@ -459,12 +459,15 @@ export class WorkspaceCreation {
     if (prepareCreatedSshWorkspace) {
       await prepareCreatedSshWorkspace(workspace);
     }
-    const command = resolveInitialCommand(
-      params,
-      activePreset,
-      workspace,
-      await importPromptAttachments(workspace, params, activePreset)
-    );
+    const preparedCommand = await params.beforeTerminalsStart?.(workspace);
+    const command =
+      preparedCommand ??
+      resolveInitialCommand(
+        params,
+        activePreset,
+        workspace,
+        await importPromptAttachments(workspace, params, activePreset)
+      );
     if (activePreset && !params.skipRecordUsage) {
       agentPresetService.recordPresetUsage?.(
         activePreset.id,
@@ -879,7 +882,13 @@ export class WorkspaceCreation {
       );
 
     for (let attempt = 1; attempt <= AUTO_BRANCH_MAX_ATTEMPTS; attempt++) {
-      const existingWorkspace = findBranchConflict(params.projectId!, branchName);
+      // A workspace moving here leaves its old copy on another machine, so it keeps the name.
+      const existingWorkspace = findBranchConflict(
+        params.projectId!,
+        branchName,
+        undefined,
+        params.sharesBranchWith
+      );
       if (existingWorkspace) {
         if (!shouldAutoResolveBranchConflict) {
           throw createBranchConflictError(branchName, existingWorkspace);

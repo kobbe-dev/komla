@@ -26,6 +26,13 @@ that branch's commit, leaving the branch itself alone. The Quick Create menu nam
 so, and `komla launch --branch` opens a branch that exists.
 _Avoid_: New on Branch, New from Branch, which read alike
 
+**Continue on Another Machine**:
+Moving a workspace between this computer and an SSH host, or between hosts, with its branch, its
+uncommitted changes and its agent's conversation, which the agent resumes there. A new workspace is
+created on that machine and the old one goes to the Trash. `komla workspace move` is the same for
+an agent.
+_Avoid_: Handoff, transfer, migrate
+
 **Workspace Setup**:
 A project's configuration for preparing and cleaning up its workspaces: Setup steps and Trash
 cleanup.

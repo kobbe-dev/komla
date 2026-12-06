@@ -1,6 +1,13 @@
 import type { AppearanceSettings } from './customization';
 
-export type SettingsApprovalOperation = 'add' | 'edit' | 'delete' | 'change' | 'send' | 'start';
+export type SettingsApprovalOperation =
+  | 'add'
+  | 'edit'
+  | 'delete'
+  | 'change'
+  | 'send'
+  | 'start'
+  | 'move';
 
 export type SettingsApprovalChangeKind =
   | 'action'
@@ -22,7 +29,8 @@ export type SettingsApprovalChangeKind =
   | 'project-setting'
   | 'terminal-message'
   | 'workspace-launch'
-  | 'agent-tab-launch';
+  | 'agent-tab-launch'
+  | 'workspace-move';
 
 export interface SettingsApprovalDetail {
   label: string;
@@ -71,6 +79,8 @@ export interface SettingsApprovalPrompt {
     | 'host-launch'
     /** Not settings: a launch mode that skips permission prompts outside an isolated SSH host. */
     | 'launch-mode'
+    /** Not settings: a workspace an agent on an SSH host would move to another machine. */
+    | 'host-move'
     | SettingsFileResource;
   target: string;
   /** Who proposes the change and why, in place of saying an agent wants it. */

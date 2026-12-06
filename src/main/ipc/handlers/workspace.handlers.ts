@@ -29,6 +29,7 @@ import {
   workspaceLinksService,
   type WorkspaceLinkPath,
 } from '../../services/workspace-links.service';
+import { workspaceMoveService } from '../../services/workspace-move.service';
 import { workspaceService, Workspace, Terminal } from '../../services/workspace.service';
 import { worktreeWatcherService } from '../../services/worktree-watcher.service';
 import { handleIpc } from '../validation/ipc-validators';
@@ -295,6 +296,14 @@ export function registerWorkspaceHandlers(): void {
   handleIpc(IPC.WORKSPACE_STOP, async (_, [workspaceId]): Promise<void> => {
     return workspaceService.stop(workspaceId);
   });
+
+  handleIpc(
+    IPC.WORKSPACE_MOVE,
+    async (_, [workspaceId, environment]): Promise<{ workspaceId: string }> => {
+      const moved = await workspaceMoveService.move(workspaceId, environment);
+      return { workspaceId: moved.id };
+    }
+  );
 
   handleIpc(IPC.WORKSPACE_STOP_TERMINAL, async (_, [terminalId]): Promise<void> => {
     return workspaceService.stopTerminal(terminalId);

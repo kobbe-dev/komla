@@ -237,6 +237,7 @@ export const workspaceAddAgentTabArgsSchema = z.tuple([
 ]);
 export const workspaceRemoveTerminalArgsSchema = z.tuple([idSchema, idSchema]);
 export const workspaceStopArgsSchema = z.tuple([idSchema]);
+export const workspaceMoveArgsSchema = z.tuple([idSchema, workspaceEnvironmentSchema]);
 export const workspaceStopTerminalArgsSchema = z.tuple([idSchema]);
 const terminalDimensionSchema = z.number().int().min(1).max(2000).optional();
 export const workspaceReconnectSshTerminalArgsSchema = z.tuple([

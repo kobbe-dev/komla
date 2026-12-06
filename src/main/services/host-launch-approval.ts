@@ -19,9 +19,10 @@ export async function approveHostLaunch(
   const caller = request.callerWorkspaceId
     ? workspaceService.get(request.callerWorkspaceId)
     : undefined;
+  const isMove = request.action === 'move';
   const details: SettingsApprovalDetail[] = [
     { label: 'From', value: request.fromHost.name },
-    { label: 'On', value: request.target },
+    { label: isMove ? 'To' : 'On', value: request.target },
     ...(request.project ? [{ label: 'Project', value: request.project }] : []),
     ...(request.branch ? [{ label: 'Branch', value: request.branch }] : []),
     ...(request.agent ? [{ label: 'Agent', value: request.agent }] : []),
@@ -37,19 +38,22 @@ export async function approveHostLaunch(
         );
   try {
     return await decide({
-      resource: 'host-launch',
+      resource: isMove ? 'host-move' : 'host-launch',
       ...(caller
         ? {
             workspace: caller,
             ...(request.callerTerminalId ? { terminalId: request.callerTerminalId } : {}),
           }
         : {}),
-      description: `A program on the SSH host ${request.fromHost.name} wants to start a new workspace on ${request.target}. Agents on an SSH host act only on that host unless you allow it.`,
+      description: isMove
+        ? `A program on the SSH host ${request.fromHost.name} wants to move this workspace to ${request.target}. Agents on an SSH host act only on that host unless you allow it.`
+        : `A program on the SSH host ${request.fromHost.name} wants to start a new workspace on ${request.target}. Agents on an SSH host act only on that host unless you allow it.`,
       changes: [
         {
-          operation: 'start',
-          kind: 'workspace-launch',
-          title: request.name ?? 'New workspace',
+          operation: isMove ? 'move' : 'start',
+          kind: isMove ? 'workspace-move' : 'workspace-launch',
+          title:
+            request.name ?? (isMove && caller ? getWorkspaceDisplayTitle(caller) : 'New workspace'),
           ...(request.command
             ? { contentLabel: 'Command' as const, content: request.command }
             : request.prompt

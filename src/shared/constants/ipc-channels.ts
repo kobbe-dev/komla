@@ -6,6 +6,8 @@ export const IPC = {
   WORKSPACE_ADD_AGENT_TAB: 'workspace:add-agent-tab',
   WORKSPACE_REMOVE_TERMINAL: 'workspace:remove-terminal',
   WORKSPACE_STOP: 'workspace:stop',
+  /** Continue on another machine: moves a workspace to this computer or an SSH host. */
+  WORKSPACE_MOVE: 'workspace:move',
   WORKSPACE_STOP_TERMINAL: 'workspace:stop-terminal',
   WORKSPACE_RESTART_TERMINAL: 'workspace:restart-terminal',
   WORKSPACE_RECONNECT_SSH_TERMINAL: 'workspace:reconnect-ssh-terminal',
@@ -62,6 +64,7 @@ export const IPC = {
   WORKSPACE_AGENT_TAB_ADDED: 'workspace:agent-tab-added',
   WORKSPACE_OPEN_DEV_PREVIEW: 'workspace:open-dev-preview',
   WORKSPACE_TRASH_REQUESTED: 'workspace:trash-requested',
+  WORKSPACE_MOVE_PROGRESS: 'workspace:move-progress',
   NEW_WORKSPACE_DRAFT: 'workspace:new-draft',
   /** `komla launch --host` named an SSH host Komla doesn't know: open Add SSH Host with it. */
   SSH_OPEN_ADD_HOST: 'ssh:open-add-host',

@@ -347,7 +347,7 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
   // completes the setup wizard without creating a project — otherwise the
   // TerminalTabs !hasLoaded guard shows a permanent blank screen.
   useEffect(() => {
-    void loadWorkspaces();
+    void loadWorkspaces().then(() => useWorkspacesStore.getState().trashMovedAway());
   }, [loadWorkspaces]);
 
   // Project-scoped data only exists once projects are configured.
@@ -477,6 +477,10 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
 
       window.api.onWorkspaceTrashRequested((request) => {
         void useWorkspacesStore.getState().trashWorkspaceForAgent(request);
+      }),
+
+      window.api.onWorkspaceMoveProgress((progress) => {
+        void useWorkspacesStore.getState().followWorkspaceMove(progress);
       }),
 
       window.api.onWorkspaceRemovedOnOtherDevice(({ workspaceId, name }) => {

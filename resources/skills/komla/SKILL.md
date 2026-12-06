@@ -1,6 +1,6 @@
 ---
 name: komla
-description: Komla's `komla` CLI, for when the user asks Komla to start an agent in a new workspace or tab, and to preview a page or dev server, open a folder, get a secret such as an API key from the user, or title, tag, snooze, link or trash this workspace. Also for setting up this project in Komla or changing its settings, such as Quick Commands, hooks, status bar items, the theme or agents it runs on a schedule. Not for the project's own setup or scripts outside Komla.
+description: Komla's `komla` CLI, for when the user asks Komla to start an agent in a new workspace or tab, and to preview a page or dev server, open a folder, get a secret such as an API key from the user, or title, tag, snooze, link, trash or move this workspace to another machine. Also for setting up this project in Komla or changing its settings, such as Quick Commands, hooks, status bar items, the theme or agents it runs on a schedule. Not for the project's own setup or scripts outside Komla.
 ---
 
 # Use Komla
@@ -23,6 +23,7 @@ komla snooze 2h                           # hides this workspace until then; kom
 komla snooze --until-notified             # until its next notification, such as your turn's end
 komla workspace list --json               # every workspace's id, branch and tag, dont do unless user wants this
 komla trash                               # moves this workspace to the Trash when your turn ends
+komla workspace move --host build-box     # when the user asks to move the work: continues it there, this conversation too, when your turn ends
 komla workspace link <id>                 # links another workspace, by its id, under linked-workspaces/
 komla open ~/notes                        # opens a folder on this computer in Komla; no agent
 komla title "Login fix" --description "Fix the flaky login test"

@@ -37,6 +37,12 @@ export const AGENT_CAPABILITIES = [
     description: `Move the current workspace to the Trash once the agent’s turn ends, stopping its terminals. The user can restore it for ${TRASH_RETENTION_DAYS} days.`,
   },
   {
+    id: 'workspace.move',
+    command: 'komla workspace move',
+    description:
+      'Move the current workspace to this computer or an SSH host once the agent’s turn ends, with its branch, uncommitted changes and the agent’s conversation, and resume the agent there.',
+  },
+  {
     id: 'workspace.link',
     command: 'komla workspace link',
     description:

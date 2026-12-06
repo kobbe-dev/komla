@@ -607,3 +607,221 @@ describe('parseHostAddress', () => {
     expect(parseHostAddress('a b')).toBeUndefined();
   });
 });
+
+describe('workspace.move', () => {
+  function moving(overrides: Partial<KomlaOperationDependencies> = {}) {
+    vi.useFakeTimers();
+    const dependencies = createDependencies({
+      moveBlocker: () => undefined,
+      isMovingWorkspace: () => false,
+      moveWorkspace: vi.fn(async () => {}),
+      ...overrides,
+    });
+    return { dependencies, service: new KomlaOperationService(dependencies) };
+  }
+  const move = (
+    service: KomlaOperationService,
+    context: Parameters<KomlaOperationService['execute']>[0],
+    host: string
+  ) => service.execute(context, parseKomlaOperation({ type: 'workspace.move', host }));
+
+  it('moves after the turn, telling the agent to carry on only if it asked mid-turn', async () => {
+    const { dependencies, service } = moving({ isAgentTurnActive: () => false });
+    const result = await move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box');
+    expect(result).toEqual({
+      move: { workspaceId: 'w-local', host: 'Build box', afterTurn: false },
+    });
+    await vi.runAllTimersAsync();
+    expect(dependencies.moveWorkspace).toHaveBeenCalledWith(
+      'w-local',
+      { kind: 'ssh', hostId: 'box' },
+      false,
+      undefined
+    );
+    vi.useRealTimers();
+  });
+
+  it('refuses a second move while one waits or runs, naming where the first goes', async () => {
+    const { service } = moving({ isAgentTurnActive: () => true });
+    await move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box');
+    await expect(
+      move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'gpu')
+    ).rejects.toMatchObject({
+      code: 'WORKSPACE_MOVE_IN_PROGRESS',
+      message: expect.stringContaining('Build box'),
+    });
+
+    const running = moving({ isMovingWorkspace: () => true });
+    await expect(
+      move(running.service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box')
+    ).rejects.toMatchObject({ code: 'WORKSPACE_MOVE_IN_PROGRESS' });
+    vi.useRealTimers();
+  });
+
+  it('keeps the workspace where it is when the user stops the turn', async () => {
+    let endTurn: (end: 'done' | 'stopped') => void = () => {};
+    const { dependencies, service } = moving({
+      isAgentTurnActive: () => true,
+      watchAgentTurnEnd: vi.fn((_workspaceId, _terminalId, onEnd) => {
+        endTurn = onEnd as typeof endTurn;
+        return () => {};
+      }),
+    });
+    await move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box');
+    endTurn('stopped');
+    expect(dependencies.moveWorkspace).toHaveBeenCalledWith(
+      'w-local',
+      { kind: 'ssh', hostId: 'box' },
+      true,
+      'Its turn was interrupted before it finished.'
+    );
+    vi.useRealTimers();
+  });
+
+  it('refuses while another tab works, which the move would stop', async () => {
+    const busy = { ...local, terminals: [{ id: 't-local' }, { id: 't-other', agentActive: true }] };
+    const { service } = moving({
+      getWorkspace: (id) => (id === 'w-local' ? busy : undefined),
+      findWorkspaceByTerminalId: () => busy,
+      listWorkspaces: () => [busy],
+    });
+    await expect(
+      move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box')
+    ).rejects.toMatchObject({
+      code: 'WORKSPACE_BUSY',
+      message: expect.stringContaining('the move'),
+    });
+    vi.useRealTimers();
+  });
+
+  it("tells an agent on an SSH host nothing of the user's other hosts", async () => {
+    const elsewhere = hosts.map((host) =>
+      host.id === 'box' ? { ...host, launchesElsewhere: true } : host
+    );
+    const { service } = moving({
+      listSshHosts: () => elsewhere,
+      isSshHostReady: (id) => id !== 'gpu',
+    });
+    const fromBox = { workspaceId: 'w-box', terminalId: 't-box', sshHostId: 'box' };
+    const error = await move(service, fromBox, 'gpu').catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'SSH_HOST_NOT_FOUND' });
+    expect((error as Error).message).not.toContain('gpu');
+
+    const result = await move(service, fromBox, 'local');
+    expect(result).toMatchObject({ move: { host: 'local' } });
+    vi.useRealTimers();
+  });
+
+  it('asks the user before an agent on an SSH host moves its workspace elsewhere', async () => {
+    const approveHostLaunch = vi
+      .fn()
+      .mockResolvedValueOnce('cancel')
+      .mockResolvedValueOnce('unanswered')
+      .mockResolvedValueOnce('apply')
+      .mockResolvedValueOnce('always');
+    const allowHostLaunchesElsewhere = vi.fn();
+    const { dependencies, service } = moving({
+      approveHostLaunch,
+      allowHostLaunchesElsewhere,
+      isAgentTurnActive: () => false,
+    });
+    const fromBox = { workspaceId: 'w-box', terminalId: 't-box', sshHostId: 'box' };
+
+    await expect(move(service, fromBox, 'local')).rejects.toMatchObject({
+      code: 'HOST_MOVE_DECLINED',
+    });
+    await expect(move(service, fromBox, 'local')).rejects.toMatchObject({
+      code: 'HOST_MOVE_UNAPPROVED',
+    });
+    expect(approveHostLaunch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'move',
+        fromHost: { id: 'box', name: 'Build box' },
+        target: 'this computer',
+        callerWorkspaceId: 'w-box',
+      }),
+      expect.any(AbortSignal)
+    );
+
+    const once = await move(service, fromBox, 'local');
+    expect(once).toMatchObject({ move: { workspaceId: 'w-box', host: 'local', afterTurn: false } });
+    expect(allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(dependencies.moveWorkspace).toHaveBeenCalledWith(
+      'w-box',
+      { kind: 'local' },
+      false,
+      undefined
+    );
+
+    await move(service, fromBox, 'gpu');
+    expect(allowHostLaunchesElsewhere).toHaveBeenCalledWith('box');
+    vi.useRealTimers();
+  });
+
+  it('refuses moving an isolated-only launch mode or custom command onto this computer', async () => {
+    const isolatedHosts = hosts.map((host) =>
+      host.id === 'box' ? { ...host, isolated: true, launchesElsewhere: true } : host
+    );
+    const claudeWithYolo: AgentPreset = {
+      ...claude,
+      launchModes: [
+        {
+          id: 'yolo',
+          name: 'YOLO',
+          arguments: '--dangerously-skip-permissions',
+          agentLaunch: 'isolated',
+        },
+      ],
+    };
+    const yoloOnBox: KomlaOperationWorkspace = {
+      ...onBox,
+      presetId: 'claude',
+      launchModeId: 'yolo',
+    };
+    const { service } = moving({
+      listSshHosts: () => isolatedHosts,
+      listPresets: () => [claudeWithYolo, codex],
+      getWorkspace: (id) => (id === 'w-box' ? yoloOnBox : undefined),
+      findWorkspaceByTerminalId: () => yoloOnBox,
+      listWorkspaces: () => [yoloOnBox],
+    });
+    const fromBox = { workspaceId: 'w-box', terminalId: 't-box', sshHostId: 'box' };
+    await expect(move(service, fromBox, 'local')).rejects.toMatchObject({
+      code: 'AGENT_MODE_REQUIRES_ISOLATION',
+    });
+
+    const customCmd: KomlaOperationWorkspace = {
+      ...local,
+      presetId: null,
+      agentCommand: ['my-agent', '--unsafe'],
+    };
+    const customService = moving({
+      getWorkspace: (id) => (id === 'w-local' ? customCmd : undefined),
+      findWorkspaceByTerminalId: () => customCmd,
+      listWorkspaces: () => [customCmd],
+    }).service;
+    await expect(
+      move(customService, { workspaceId: 'w-local', terminalId: 't-local' }, 'box')
+    ).rejects.toMatchObject({ code: 'AGENT_MODE_REQUIRES_USER' });
+    vi.useRealTimers();
+  });
+
+  it('stays quiet when a user-initiated move starts before a pending agent turn ends', async () => {
+    let endTurn: (end: 'done' | 'stopped') => void = () => {};
+    let movingNow = false;
+    const { dependencies, service } = moving({
+      isAgentTurnActive: () => true,
+      isMovingWorkspace: () => movingNow,
+      watchAgentTurnEnd: vi.fn((_workspaceId, _terminalId, onEnd) => {
+        endTurn = onEnd as typeof endTurn;
+        return () => {};
+      }),
+    });
+    await move(service, { workspaceId: 'w-local', terminalId: 't-local' }, 'box');
+    movingNow = true;
+    endTurn('stopped');
+    expect(dependencies.moveWorkspace).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});

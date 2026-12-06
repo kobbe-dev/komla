@@ -119,6 +119,7 @@ export type PersistedWorkspace = {
   attention?: WorkspaceAttention;
   status?: WorkspaceStatus;
   trashedAt?: number;
+  movedToWorkspaceId?: string;
   promptSubmits?: Workspace['promptSubmits'];
   provisioning?: boolean;
   provisionStatus?: string;
@@ -503,6 +504,9 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
     // Only a workspace saved in the Trash is in it, so a hand-edited status never deletes one.
     status: inTrash ? 'trashed' : 'active',
     trashedAt: inTrash ? (persisted.trashedAt ?? Date.now()) : undefined,
+    ...(typeof persisted.movedToWorkspaceId === 'string'
+      ? { movedToWorkspaceId: persisted.movedToWorkspaceId }
+      : {}),
     terminals,
     terminalLayout:
       backend?.kind === 'ssh'
@@ -632,6 +636,7 @@ export function serializeWorkspace(
     attention: isSshWorkspace(w) ? w.attention : undefined,
     status: w.status,
     trashedAt: w.trashedAt,
+    movedToWorkspaceId: w.movedToWorkspaceId,
     promptSubmits: w.promptSubmits && w.promptSubmits.length > 0 ? w.promptSubmits : undefined,
     ...persistedWorkspaceProvision(w),
     provisioningRepoPath: w.provisioningRepoPath,

@@ -6,6 +6,7 @@ import {
   workspaceAddAgentTabArgsSchema,
   workspaceRemoveTerminalArgsSchema,
   workspaceStopArgsSchema,
+  workspaceMoveArgsSchema,
   workspaceStopTerminalArgsSchema,
   workspaceRestartTerminalArgsSchema,
   workspaceReconnectSshTerminalArgsSchema,
@@ -68,6 +69,7 @@ export const workspaceContract = {
   [IPC.WORKSPACE_ADD_AGENT_TAB]: invoke(workspaceAddAgentTabArgsSchema).returns<Terminal>(),
   [IPC.WORKSPACE_REMOVE_TERMINAL]: invoke(workspaceRemoveTerminalArgsSchema).returns<void>(),
   [IPC.WORKSPACE_STOP]: invoke(workspaceStopArgsSchema).returns<void>(),
+  [IPC.WORKSPACE_MOVE]: invoke(workspaceMoveArgsSchema).returns<{ workspaceId: string }>(),
   [IPC.WORKSPACE_STOP_TERMINAL]: invoke(workspaceStopTerminalArgsSchema).returns<void>(),
   [IPC.WORKSPACE_RESTART_TERMINAL]: invoke(workspaceRestartTerminalArgsSchema).returns<Terminal>(),
   [IPC.WORKSPACE_RECONNECT_SSH_TERMINAL]: invoke(

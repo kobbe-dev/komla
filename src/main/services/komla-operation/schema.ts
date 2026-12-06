@@ -527,6 +527,20 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     ),
   z
     .object({
+      type: z.literal('workspace.move'),
+      host: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_HOST_SELECTOR_LEN)
+        .describe('`local` for this computer, or an SSH host by name, id or user@hostname.'),
+    })
+    .strict()
+    .describe(
+      "Continue on another machine: once the agent's turn ends, moves the calling workspace there with its branch, uncommitted changes and the agent's conversation, and resumes the agent there; the old workspace goes to the Trash. It takes no `workspace`."
+    ),
+  z
+    .object({
       type: z.enum(['workspace.link', 'workspace.unlink']),
       workspaceIds: z.array(z.string().min(1).max(MAX_ID_LEN)).min(1).max(100),
     })

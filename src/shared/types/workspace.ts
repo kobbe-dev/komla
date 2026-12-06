@@ -273,6 +273,25 @@ export interface WorkspaceCreatedOrigin {
   scheduled?: boolean;
 }
 
+/** How a move to another machine goes, sent to the window showing the workspace as it does. */
+export interface WorkspaceMoveProgress {
+  workspaceId: string;
+  /** The workspace's title, as the sidebar shows it. */
+  title: string;
+  /** The machine it moves to, as the user knows it. */
+  target: string;
+  /** `refused`: it couldn't start, so nothing stopped and no move is under way. */
+  phase: 'started' | 'moved' | 'failed' | 'refused';
+  /** Who asked: the user, from the workspace's menu, or its agent, with `komla workspace move`. */
+  requester: 'user' | 'agent';
+  /** Set once it moved: the new workspace. */
+  movedToWorkspaceId?: string;
+  /** Set once it moved: why its agent starts without its conversation, when it does. */
+  conversationNote?: string;
+  /** Set when it failed. */
+  error?: string;
+}
+
 /** An agent's `komla trash`, sent to the window showing its workspace once its turn ends. */
 export interface WorkspaceTrashRequest {
   workspaceId: string;
@@ -529,6 +548,9 @@ export interface Workspace {
   provisionErrorReason?: WorkspaceProvisionErrorReason; // Why, unless creating its files failed
   provisioningRepoPath?: string; // Repo path used to clean up an interrupted provisioning worktree
   provisioningBranchCreated?: boolean; // True only when this provisioning attempt created the branch
+  // The workspace a move to another machine made from this one, which goes to the Trash and
+  // stays stopped: its work carries on there.
+  movedToWorkspaceId?: string;
   provisioningWorktreeCreated?: boolean; // True only when this provisioning attempt created the worktree
 
   /** Ephemeral, memory-only diagnostics for background Setup steps. */
@@ -613,6 +635,13 @@ export interface CreateWorkspaceParams {
   skipRecordUsage?: boolean;
   // Where the workspace goes. The renderer names only this.
   environment?: DesiredWorkspaceEnvironment;
+  // Internal, main process only: runs once the workspace's folder is ready and before any of its
+  // terminals start, as a move fills it. A command it returns starts the first agent in place of
+  // the preset's.
+  beforeTerminalsStart?: (workspace: Workspace) => Promise<string | undefined>;
+  // Internal: workspaces a move carries on from, the one it leaves and stopped copies of it on the
+  // target machine, whose branch this one may take as it is.
+  sharesBranchWith?: string[];
   // Internal: the resolved placement, which creation derives from environment. Main-process
   // callers may set it to name an SSH clone's Git URL or a source workspace's repository roots.
   location?:

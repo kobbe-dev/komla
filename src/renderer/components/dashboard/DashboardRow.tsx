@@ -53,6 +53,7 @@ import {
 } from '@/components/workspaces/AttentionTooltipContent';
 import { BulkContextMenuContent } from '@/components/workspaces/BulkContextMenu';
 import { ColorPickerSubmenu } from '@/components/workspaces/ColorPickerSubmenu';
+import { ContinueOnMachineSubmenu } from '@/components/workspaces/ContinueOnMachineSubmenu';
 import { CopyWorkspaceSubmenu } from '@/components/workspaces/CopyWorkspaceSubmenu';
 import { GitStatusIndicator } from '@/components/workspaces/GitStatusIndicator';
 import {
@@ -448,6 +449,7 @@ function DashboardRowMenuContent({
           Project Settings
         </ContextMenuItem>
       )}
+      <ContinueOnMachineSubmenu workspace={workspace} />
       <CopyWorkspaceSubmenu workspace={workspace} />
       {workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active' && (
         <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>
