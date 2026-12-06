@@ -93,7 +93,9 @@ function promptCopy(prompt: SettingsApprovalPrompt) {
 const MAX_VISIBLE_CHANGES = 12;
 
 const codeBlockClassName =
-  'max-h-36 overflow-auto rounded bg-background/80 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground';
+  'max-h-36 overflow-auto rounded-lg border border-border/60 bg-background/90 font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap text-foreground shadow-inner';
+
+const MONO_DETAIL_LABELS = new Set(['Arguments', 'Branch', 'Command', 'Path']);
 
 type DiffLine = { kind: 'same' | 'removed' | 'added'; text: string };
 
@@ -473,7 +475,7 @@ export function SettingsApprovalDialog() {
           ref={contentRef}
           // One column no wider than the dialog, so a long workspace title truncates rather than
           // widening it.
-          className="max-w-2xl grid-cols-1 gap-0 overflow-hidden p-0"
+          className="max-w-2xl grid-cols-1 gap-0 overflow-hidden border-border/80 p-0 shadow-2xl ring-1 ring-foreground/[0.05] sm:rounded-xl"
           showCloseButton={false}
           // A preview needs the window behind the dialog to stay visible.
           overlayClassName={preview ? 'bg-black/10' : undefined}
@@ -511,14 +513,23 @@ export function SettingsApprovalDialog() {
         >
           {active && (
             <>
-              <DialogHeader className="border-b border-border px-5 py-4">
-                <div className="flex items-start gap-3">
-                  <div className="rounded-md bg-primary/10 p-1.5 text-primary">
-                    <ShieldCheck className="size-4" weight="duotone" />
+              <DialogHeader className="px-6 pt-5 pb-4">
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={cn(
+                      'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border shadow-xs',
+                      active.warning
+                        ? 'border-warning/25 bg-warning/10 text-warning'
+                        : 'border-primary/20 bg-primary/10 text-primary'
+                    )}
+                  >
+                    <ShieldCheck className="size-5" weight="duotone" />
                   </div>
                   <div className="min-w-0 space-y-1">
-                    <DialogTitle>{promptCopy(active).title}</DialogTitle>
-                    <DialogDescription>
+                    <DialogTitle className="text-base font-semibold tracking-tight">
+                      {promptCopy(active).title}
+                    </DialogTitle>
+                    <DialogDescription className="text-[13px] leading-relaxed">
                       {active.description ?? (
                         <>
                           An agent wants Komla to update{' '}
@@ -528,7 +539,7 @@ export function SettingsApprovalDialog() {
                       {preview && ' Komla is previewing it; nothing is saved until you apply it.'}
                     </DialogDescription>
                     {source && (
-                      <div className="flex min-w-0 items-center gap-2 pt-1 text-xs text-muted-foreground">
+                      <div className="flex min-w-0 items-center gap-2 pt-1.5 text-xs text-muted-foreground">
                         <span className="shrink-0">From</span>
                         <SourceName {...source} />
                         <Button
@@ -546,14 +557,10 @@ export function SettingsApprovalDialog() {
                 </div>
               </DialogHeader>
 
-              {active.warning && (
-                <div className="border-b border-border px-5 py-3">
-                  <Callout tone="warning">{active.warning}</Callout>
-                </div>
-              )}
+              <div className="max-h-[60vh] space-y-3 overflow-y-auto px-6 pb-5">
+                {active.warning && <Callout tone="warning">{active.warning}</Callout>}
 
-              <div className="max-h-[60vh] overflow-y-auto bg-muted/10 px-5">
-                <div className="divide-y divide-border/70">
+                <div className="space-y-3">
                   {visibleChanges.map((change, index) => {
                     const typeDetail = change.details.find((detail) => detail.label === 'Type');
                     const supportingDetails = change.details.filter(
@@ -563,10 +570,10 @@ export function SettingsApprovalDialog() {
                     return (
                       <section
                         key={`${change.kind}:${change.title}:${index}`}
-                        className="py-3.5 first:pt-3 last:pb-3"
+                        className="rounded-xl border border-border/80 bg-muted/20 p-4 shadow-xs"
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
-                          <div className="min-w-0">
+                          <div className="min-w-0 space-y-0.5">
                             <h3 className="text-sm leading-5 font-semibold break-words text-foreground">
                               {change.title}
                             </h3>
@@ -586,7 +593,7 @@ export function SettingsApprovalDialog() {
                         </div>
 
                         {change.content !== undefined && (
-                          <pre className={cn('mt-2 px-2.5 py-1.5', codeBlockClassName)}>
+                          <pre className={cn('mt-3 px-3 py-2.5', codeBlockClassName)}>
                             {change.content}
                           </pre>
                         )}
@@ -594,7 +601,7 @@ export function SettingsApprovalDialog() {
                         {change.moreContent?.map((more) =>
                           more.previous === undefined ? (
                             <LabeledContent key={more.label} label={more.label}>
-                              <pre className={cn('mt-1 px-2.5 py-1.5', codeBlockClassName)}>
+                              <pre className={cn('mt-1.5 px-3 py-2', codeBlockClassName)}>
                                 {more.content}
                               </pre>
                             </LabeledContent>
@@ -609,25 +616,35 @@ export function SettingsApprovalDialog() {
                         )}
 
                         {supportingDetails.length > 0 && (
-                          <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                            {supportingDetails.map((detail) => (
-                              <div key={detail.label} className="flex min-w-0 gap-1">
-                                <dt className="shrink-0 text-muted-foreground">{detail.label}:</dt>
-                                <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1 font-medium break-words text-foreground">
-                                  {detail.previous !== undefined && (
-                                    <>
-                                      <del className="font-normal text-muted-foreground">
-                                        {detail.previous}
-                                      </del>
-                                      <span aria-hidden="true" className="text-muted-foreground">
-                                        →
-                                      </span>
-                                    </>
-                                  )}
-                                  <span>{detail.value}</span>
-                                </dd>
-                              </div>
-                            ))}
+                          <dl className="mt-3 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-border/60 pt-3 text-xs sm:grid-cols-2">
+                            {supportingDetails.map((detail) => {
+                              const isMono = MONO_DETAIL_LABELS.has(detail.label);
+                              return (
+                                <div key={detail.label} className="min-w-0 space-y-0.5">
+                                  <dt className="text-[11px] font-medium text-muted-foreground">
+                                    {detail.label}
+                                  </dt>
+                                  <dd
+                                    className={cn(
+                                      'flex min-w-0 flex-wrap items-baseline gap-x-1.5 font-medium break-words text-foreground',
+                                      isMono && 'font-mono text-[12px]'
+                                    )}
+                                  >
+                                    {detail.previous !== undefined && (
+                                      <>
+                                        <del className="font-normal text-muted-foreground">
+                                          {detail.previous}
+                                        </del>
+                                        <span aria-hidden="true" className="text-muted-foreground">
+                                          →
+                                        </span>
+                                      </>
+                                    )}
+                                    <span>{detail.value}</span>
+                                  </dd>
+                                </div>
+                              );
+                            })}
                           </dl>
                         )}
                       </section>
@@ -636,7 +653,7 @@ export function SettingsApprovalDialog() {
                 </div>
 
                 {hiddenChangeCount > 0 && (
-                  <div className="border-t border-border/70 py-2 text-center">
+                  <div className="pt-1 text-center">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -649,43 +666,52 @@ export function SettingsApprovalDialog() {
               </div>
 
               {error && (
-                <div className="border-t border-border px-5 py-3">
+                <div className="border-t border-border/70 px-6 py-3">
                   <Callout tone="error" role="alert">
                     {error}
                   </Callout>
                 </div>
               )}
 
-              <DialogFooter className="flex-wrap gap-y-2 border-t border-border px-5 py-3">
+              <DialogFooter className="flex-wrap items-center gap-2 border-t border-border/80 bg-muted/25 px-6 py-3.5 sm:space-x-0">
                 <Button
                   variant="ghost"
-                  className="sm:mr-auto"
+                  size="sm"
+                  className="text-muted-foreground hover:text-foreground sm:mr-auto"
                   disabled={submitting !== null}
                   onClick={() => stepAway('card')}
                 >
                   Look around first
                 </Button>
-                <Button
-                  variant="outline"
-                  disabled={submitting !== null}
-                  onClick={() => void decide('cancel')}
-                >
-                  {submitting === 'cancel' ? 'Cancelling…' : 'Cancel'}
-                </Button>
-                {active.alwaysLabel && (
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <Button
                     variant="outline"
+                    size="sm"
                     disabled={submitting !== null}
-                    onClick={() => void decide('always')}
+                    onClick={() => void decide('cancel')}
                   >
-                    {submitting === 'always' ? promptCopy(active).confirming : active.alwaysLabel}
+                    {submitting === 'cancel' ? 'Cancelling…' : 'Cancel'}
                   </Button>
-                )}
-                <Button disabled={submitting !== null} onClick={() => void decide('apply')}>
-                  {submitting === 'apply'
-                    ? promptCopy(active).confirming
-                    : promptCopy(active).confirm}
-                </Button>
+                  {active.alwaysLabel && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={submitting !== null}
+                      onClick={() => void decide('always')}
+                    >
+                      {submitting === 'always' ? promptCopy(active).confirming : active.alwaysLabel}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    disabled={submitting !== null}
+                    onClick={() => void decide('apply')}
+                  >
+                    {submitting === 'apply'
+                      ? promptCopy(active).confirming
+                      : promptCopy(active).confirm}
+                  </Button>
+                </div>
               </DialogFooter>
             </>
           )}

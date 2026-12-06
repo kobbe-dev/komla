@@ -661,7 +661,7 @@ describe('SettingsApprovalDialog', () => {
       screen.getByText('Another computer changed web’s settings on Devbox.')
     ).toBeInTheDocument();
     expect(screen.queryByText(/An agent wants/)).not.toBeInTheDocument();
-    expect(screen.getByText('Push after merging:')).toBeInTheDocument();
+    expect(screen.getByText('Push after merging')).toBeInTheDocument();
   });
 
   it('shows every command a change runs in full', () => {
