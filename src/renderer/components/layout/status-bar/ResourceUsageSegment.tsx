@@ -1,5 +1,5 @@
-import { CaretDown, CaretRight, Cloud, Cpu, Desktop } from '@phosphor-icons/react';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { CaretDown, CaretLeft, CaretRight, Cloud, Cpu, Desktop } from '@phosphor-icons/react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   DropdownMenu,
@@ -141,13 +141,35 @@ function whenVisible(signal: AbortSignal): Promise<void> {
 }
 
 /**
- * One machine's usage, read again a little after each answer while the window shows; null until
- * the first.
+ * Reads a machine again a little after each answer while the window shows, until `signal` aborts.
  */
+async function readUntilAborted(
+  hostId: string | null,
+  reads: MachineReads,
+  signal: AbortSignal,
+  onUsage: (usage: MachineResourceUsage) => void
+): Promise<void> {
+  const { refreshMs, failedRefreshMs = refreshMs, prompt, maxAgeMs } = reads;
+  while (!signal.aborted) {
+    await whenVisible(signal);
+    if (signal.aborted) return;
+    const failed = await window.api.getResourceUsage(hostId, { prompt, maxAgeMs }).then(
+      (usage) => {
+        if (!signal.aborted) onUsage(usage);
+        return Boolean(usage.error);
+      },
+      // Keeps the last reading.
+      () => true
+    );
+    await wait(failed ? failedRefreshMs : refreshMs, signal);
+  }
+}
+
+/** One machine's usage, kept fresh; null until the first answer. */
 function useMachineResourceUsage(
   hostId: string | null,
-  reads: MachineReads = POPOVER_READS,
-  enabled = true
+  reads: MachineReads,
+  enabled: boolean
 ): MachineResourceUsage | null {
   // Kept with its machine, so switching to another doesn't show the last one's.
   const [reading, setReading] = useState<{
@@ -157,24 +179,9 @@ function useMachineResourceUsage(
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const { signal } = controller;
-    const { refreshMs, failedRefreshMs = refreshMs, prompt, maxAgeMs } = reads;
-    const readUntilClosed = async () => {
-      while (!signal.aborted) {
-        await whenVisible(signal);
-        if (signal.aborted) return;
-        const failed = await window.api.getResourceUsage(hostId, { prompt, maxAgeMs }).then(
-          (usage) => {
-            if (!signal.aborted) setReading({ hostId, usage });
-            return Boolean(usage.error);
-          },
-          // Keeps the last reading.
-          () => true
-        );
-        await wait(failed ? failedRefreshMs : refreshMs, signal);
-      }
-    };
-    void readUntilClosed();
+    void readUntilAborted(hostId, reads, controller.signal, (usage) =>
+      setReading({ hostId, usage })
+    );
     return () => {
       controller.abort();
       // Switched back on later, it starts again from nothing rather than from an old reading.
@@ -182,6 +189,27 @@ function useMachineResourceUsage(
     };
   }, [hostId, reads, enabled]);
   return enabled && reading?.hostId === hostId ? reading.usage : null;
+}
+
+/** Several machines' usage, kept fresh while the popover is open; each missing until it answers. */
+function useMachinesResourceUsage(
+  hostIds: (string | null)[]
+): ReadonlyMap<string | null, MachineResourceUsage> {
+  const [usages, setUsages] = useState<ReadonlyMap<string | null, MachineResourceUsage>>(new Map());
+  const key = JSON.stringify(hostIds);
+  useEffect(() => {
+    const controller = new AbortController();
+    const hostIds = JSON.parse(key) as (string | null)[];
+    // One that left and comes back starts again from nothing rather than from an old reading.
+    setUsages((current) => new Map([...current].filter(([hostId]) => hostIds.includes(hostId))));
+    for (const hostId of hostIds) {
+      void readUntilAborted(hostId, POPOVER_READS, controller.signal, (usage) =>
+        setUsages((current) => new Map(current).set(hostId, usage))
+      );
+    }
+    return () => controller.abort();
+  }, [key]);
+  return usages;
 }
 
 // Expander or dot, name, CPU and memory.
@@ -252,6 +280,7 @@ function Row({
   onToggle,
   onOpen,
   muted,
+  bar,
 }: {
   label: string;
   title?: string;
@@ -261,7 +290,25 @@ function Row({
   onToggle?: () => void;
   onOpen?: () => void;
   muted?: boolean;
+  /** How it compares with the busiest of its list, 0 to 1, as a bar under its name. */
+  bar?: number;
 }) {
+  const name = onOpen ? (
+    <button
+      type="button"
+      className={cn('min-w-0 truncate text-left', level === 1 && 'pl-3')}
+      onClick={onOpen}
+    >
+      {label}
+    </button>
+  ) : (
+    <span
+      className={cn('min-w-0 truncate', level === 1 && 'pl-3', muted && 'text-muted-foreground')}
+      title={title}
+    >
+      {label}
+    </span>
+  );
   return (
     <li
       className={cn(
@@ -286,24 +333,20 @@ function Row({
       ) : (
         <span />
       )}
-      {onOpen ? (
-        <button
-          type="button"
-          className={cn('min-w-0 truncate text-left', level === 1 && 'pl-3')}
-          onClick={onOpen}
-        >
-          {label}
-        </button>
+      {bar === undefined ? (
+        name
       ) : (
-        <span
-          className={cn(
-            'min-w-0 truncate',
-            level === 1 && 'pl-3',
-            muted && 'text-muted-foreground'
-          )}
-          title={title}
-        >
-          {label}
+        <span className="flex min-w-0 flex-col gap-1">
+          {name}
+          <span aria-hidden="true" className="h-[3px] overflow-hidden rounded-full bg-foreground/8">
+            <span
+              className={cn(
+                'block h-full rounded-full',
+                muted ? 'bg-foreground/30' : SHARES.workspaces.color
+              )}
+              style={{ width: `${Math.max(bar, 0.02) * 100}%` }}
+            />
+          </span>
         </span>
       )}
       <UsageCells usage={usage} />
@@ -489,20 +532,267 @@ function MemoryMeter({ usage }: { usage: MachineResourceUsage }) {
   );
 }
 
-/** This computer, or an SSH host, which shows as soon as it answers. */
-function MachineSection({
-  hostId,
-  name,
-  workspacesById,
-  onOpenWorkspace,
-}: {
+/** How full a whole machine is: the share of all its cores busy, and of its memory used. */
+interface MachineLoad {
+  /** 0 to 1, or null until it can say. */
+  cpu: number | null;
+  memoryUsedBytes: number | null;
+  memoryTotalBytes: number | null;
+}
+
+/** Memory used, in GB without the unit: tenths below 100 GB, where they still fit. */
+function usedGb(bytes: number): string {
+  return (bytes / GB).toFixed(bytes >= 100 * GB ? 0 : 1);
+}
+
+/** Memory used of all a machine has, as `12.3/32 GB`; `tenths` keeps them from 100 GB on too. */
+function memoryLoadText(
+  { memoryUsedBytes: used, memoryTotalBytes: total }: MachineLoad,
+  tenths = false
+): string {
+  if (used === null || !total) return '–';
+  return `${tenths ? (used / GB).toFixed(1) : usedGb(used)}/${Math.round(total / GB)} GB`;
+}
+
+function cpuLoadText({ cpu }: MachineLoad): string {
+  return cpu === null ? '–' : `${Math.round(cpu * 100)}%`;
+}
+
+function machineLoad(usage: MachineResourceUsage): MachineLoad {
+  const { cores, memoryTotalBytes: total, memoryAvailableBytes: available } = usage.machine;
+  const busy = busyPercent(usage);
+  return {
+    cpu: busy === null || !cores ? null : busy / (cores * 100),
+    memoryUsedBytes: total === null || available === null ? null : total - available,
+    memoryTotalBytes: total,
+  };
+}
+
+/** A small bar of how full something is, amber once nearly full. */
+function LoadBar({ fraction }: { fraction: number | null }) {
+  const filled = Math.min(Math.max(fraction ?? 0, 0), 1);
+  return (
+    <span aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+      <span
+        className={cn(
+          'block h-full rounded-full',
+          filled >= 0.85 ? 'bg-warning' : 'bg-foreground/55'
+        )}
+        style={{ width: `${filled * 100}%` }}
+      />
+    </span>
+  );
+}
+
+const REFRESH_TITLE =
+  'Read every few seconds while this is open, here and on SSH hosts with workspaces or on the status bar';
+
+// How full a machine gets before it shows as nearly full.
+const NEARLY_FULL = 0.85;
+
+function memoryFraction({ memoryUsedBytes: used, memoryTotalBytes: total }: MachineLoad) {
+  return used === null || !total ? null : used / total;
+}
+
+function isNearlyFull(load: MachineLoad): boolean {
+  return (load.cpu ?? 0) >= NEARLY_FULL || (memoryFraction(load) ?? 0) >= NEARLY_FULL;
+}
+
+function listNames(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+interface Machine {
   hostId: string | null;
   name: string;
+  usage: MachineResourceUsage | null;
+}
+
+type MachineState = 'full' | 'unreadable' | 'calm' | 'reading';
+
+function machineState(usage: MachineResourceUsage | null): MachineState {
+  if (usage?.error) return 'unreadable';
+  const load = usage ? machineLoad(usage) : null;
+  if (load && isNearlyFull(load)) return 'full';
+  // The first read has no CPU yet, so it can't be called calm until the next.
+  return !usage || busyPercent(usage) === null ? 'reading' : 'calm';
+}
+
+/** What needs a look across all machines, in a sentence; null while there's nothing to say yet. */
+export function machinesSummary(machines: Machine[]): string | null {
+  const named = (state: MachineState) =>
+    machines.filter(({ usage }) => machineState(usage) === state).map(({ name }) => name);
+  const full = named('full');
+  const unreadable = named('unreadable');
+  const calm = named('calm').length;
+  const reading = named('reading').length;
+  const parts: string[] = [];
+  if (full.length > 0) {
+    parts.push(`${listNames(full)} ${full.length === 1 ? 'is' : 'are'} nearly full.`);
+  }
+  if (unreadable.length > 0) parts.push(`${listNames(unreadable)} couldn't be read.`);
+  if (parts.length === 0) return reading > 0 ? null : 'All calm.';
+  if (calm > 0 && reading === 0) {
+    parts.push(calm === 1 ? 'The other is calm.' : 'The rest are calm.');
+  }
+  return parts.join(' ');
+}
+
+/** A big figure over a bar of how full it is. */
+function Figure({
+  value,
+  label,
+  fraction,
+}: {
+  value: string;
+  label: string;
+  fraction: number | null;
+}) {
+  const full = (fraction ?? 0) >= NEARLY_FULL;
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5">
+      <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
+        <span className={cn('text-[15px] leading-5 font-semibold', full && 'text-warning')}>
+          {value}
+        </span>
+        <span className="truncate text-ui text-muted-foreground">{label}</span>
+      </span>
+      <LoadBar fraction={fraction} />
+    </span>
+  );
+}
+
+function workspaceCountText(count: number): string {
+  return `${count} ${count === 1 ? 'workspace' : 'workspaces'}`;
+}
+
+/** A machine at a glance, which opens to what runs on it. */
+function MachineCard({
+  machine: { hostId, name, usage },
+  workspaceCount,
+  onOpen,
+  focusOnMount,
+}: {
+  machine: Machine;
+  workspaceCount: number;
+  onOpen: () => void;
+  /** Takes keyboard focus as it shows, as when coming back from it. */
+  focusOnMount?: boolean;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusOnMount) ref.current?.focus();
+  }, [focusOnMount]);
+  const MachineIcon = hostId === null ? Desktop : Cloud;
+  const load = usage && !usage.error ? machineLoad(usage) : null;
+  let summary = 'reading';
+  if (usage?.error) summary = `couldn't be read: ${errorReason(usage.error)}`;
+  else if (load) summary = `${cpuLoadText(load)} CPU, ${memoryLoadText(load)} memory`;
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={`${name}: ${summary}. Show what runs on it`}
+      className="flex w-full flex-col gap-2.5 rounded-lg bg-foreground/5 p-2.5 text-left tabular-nums hover:bg-foreground/8"
+      onClick={onOpen}
+    >
+      <span className="flex w-full min-w-0 items-center gap-1.5">
+        <MachineIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate text-[13px] font-medium">{name}</span>
+        <span className="ml-auto shrink-0 text-ui text-muted-foreground">
+          {workspaceCount > 0 && workspaceCountText(workspaceCount)}
+        </span>
+        <CaretRight aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+      </span>
+      {load ? (
+        <span className="grid w-full grid-cols-2 gap-4">
+          <Figure value={cpuLoadText(load)} label="CPU" fraction={load.cpu} />
+          <Figure
+            value={load.memoryUsedBytes === null ? '–' : usedGb(load.memoryUsedBytes)}
+            label={
+              load.memoryTotalBytes === null
+                ? 'GB'
+                : `of ${Math.round(load.memoryTotalBytes / GB)} GB`
+            }
+            fraction={memoryFraction(load)}
+          />
+        </span>
+      ) : (
+        <span
+          className={cn(
+            'line-clamp-2 text-ui break-words',
+            usage?.error ? 'text-error' : 'text-muted-foreground'
+          )}
+          title={usage?.error}
+        >
+          {usage?.error ? errorReason(usage.error) : 'Reading…'}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** All machines at a glance, with what needs a look first. */
+function MachinesOverview({
+  machines,
+  workspacesById,
+  onOpenMachine,
+  returnedFrom,
+}: {
+  machines: Machine[];
+  workspacesById: Map<string, Workspace>;
+  onOpenMachine: (hostId: string | null) => void;
+  /** The machine just left, whose card takes focus back. */
+  returnedFrom?: string | null;
+}) {
+  const summary = machinesSummary(machines);
+  return (
+    <>
+      <div className="px-3 pt-2.5 pb-2">
+        <h2 className="text-[13px] font-semibold" title={REFRESH_TITLE}>
+          Resource usage
+        </h2>
+        <p aria-live="polite" className="mt-0.5 min-h-4 text-ui text-muted-foreground">
+          {summary}
+        </p>
+      </div>
+      <ul className="flex max-h-[70vh] flex-col gap-1.5 overflow-y-auto px-2 pb-2">
+        {machines.map((machine) => (
+          <li key={machine.hostId ?? 'local'}>
+            <MachineCard
+              machine={machine}
+              workspaceCount={
+                (machine.usage?.workspaces ?? []).filter(({ workspaceId }) =>
+                  workspacesById.has(workspaceId)
+                ).length
+              }
+              onOpen={() => onOpenMachine(machine.hostId)}
+              focusOnMount={machine.hostId === returnedFrom}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** What runs on one machine, by workspace, and what else uses it. */
+function MachineDetail({
+  machine: { hostId, name, usage },
+  workspacesById,
+  onOpenWorkspace,
+  onBack,
+}: {
+  machine: Machine;
   workspacesById: Map<string, Workspace>;
   onOpenWorkspace: (workspace: Workspace) => void;
+  /** Back to all machines; absent when there's only this one. */
+  onBack?: () => void;
 }) {
-  const usage = useMachineResourceUsage(hostId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const backRef = useRef<HTMLButtonElement>(null);
+  // Keyboard focus follows into the machine, from the card it left.
+  useEffect(() => backRef.current?.focus(), []);
   const toggle = (id: string) =>
     setExpanded((current) => {
       const next = new Set(current);
@@ -510,119 +800,156 @@ function MachineSection({
       return next;
     });
   const MachineIcon = hostId === null ? Desktop : Cloud;
-  const heading = (
-    <div className="flex items-center gap-1.5">
-      <MachineIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      <h3 className="truncate text-[13px] font-medium">{name}</h3>
-    </div>
-  );
-  if (!usage) {
-    return (
-      <section aria-label={name} className="px-3 py-3">
-        {heading}
-        <div className="mt-1 text-ui text-muted-foreground">Reading…</div>
-      </section>
-    );
-  }
-  if (usage.error) {
-    return (
-      <section aria-label={name} className="px-3 py-3">
-        {heading}
-        <div className="mt-1 line-clamp-2 text-ui break-words text-error" title={usage.error}>
-          {usage.error}
-        </div>
-      </section>
-    );
-  }
-  const workspaces = usage.workspaces.filter(({ workspaceId }) => workspacesById.has(workspaceId));
-  const otherSessions = usage.otherSessions?.count ? usage.otherSessions : undefined;
-  // What the list below shows, so the meters add up to it.
-  const shown = { ...usage, workspaces, otherSessions };
-  const terminalName = (workspace: Workspace, terminalId: string) =>
-    workspace.terminals.find((terminal) => terminal.id === terminalId)?.name ?? 'Terminal';
 
-  const workspaceRows = (workspaceUsage: WorkspaceResourceUsage) => {
-    const workspace = workspacesById.get(workspaceUsage.workspaceId)!;
-    const multiple = workspaceUsage.terminals.length > 1;
-    const open = expanded.has(workspace.id);
+  const body = () => {
+    if (!usage) return <div className="text-ui text-muted-foreground">Reading…</div>;
+    if (usage.error) {
+      return (
+        <div className="text-ui">
+          <p className="break-words text-error">{errorReason(usage.error)}</p>
+          <details className="mt-1.5 text-muted-foreground">
+            <summary className="cursor-default">Full error</summary>
+            <pre className="mt-1 max-h-40 overflow-y-auto font-mono text-2xs break-words whitespace-pre-wrap">
+              {usage.error.trim()}
+            </pre>
+          </details>
+        </div>
+      );
+    }
+    const workspaces = usage.workspaces.filter(({ workspaceId }) =>
+      workspacesById.has(workspaceId)
+    );
+    const otherSessions = usage.otherSessions?.count ? usage.otherSessions : undefined;
+    // What the list below shows, so the meters add up to it.
+    const shown = { ...usage, workspaces, otherSessions };
+    const busiest = Math.max(1, ...workspaceParts(shown).map((part) => part.memoryBytes));
+    const terminalName = (workspace: Workspace, terminalId: string) =>
+      workspace.terminals.find((terminal) => terminal.id === terminalId)?.name ?? 'Terminal';
+
+    const workspaceRows = (workspaceUsage: WorkspaceResourceUsage) => {
+      const workspace = workspacesById.get(workspaceUsage.workspaceId)!;
+      const multiple = workspaceUsage.terminals.length > 1;
+      const open = expanded.has(workspace.id);
+      return (
+        <Fragment key={workspace.id}>
+          <Row
+            label={workspaceLabel(workspace)}
+            usage={workspaceUsage}
+            bar={workspaceUsage.memoryBytes / busiest}
+            expanded={open}
+            onToggle={multiple ? () => toggle(workspace.id) : undefined}
+            onOpen={() => onOpenWorkspace(workspace)}
+          />
+          {multiple &&
+            open &&
+            workspaceUsage.terminals.map((terminal) => (
+              <Row
+                key={terminal.terminalId}
+                level={1}
+                label={terminalName(workspace, terminal.terminalId)}
+                usage={terminal}
+                muted
+              />
+            ))}
+        </Fragment>
+      );
+    };
+
     return (
-      <Fragment key={workspace.id}>
-        <Row
-          label={workspaceLabel(workspace)}
-          usage={workspaceUsage}
-          expanded={open}
-          onToggle={multiple ? () => toggle(workspace.id) : undefined}
-          onOpen={() => onOpenWorkspace(workspace)}
-        />
-        {multiple &&
-          open &&
-          workspaceUsage.terminals.map((terminal) => (
-            <Row
-              key={terminal.terminalId}
-              level={1}
-              label={terminalName(workspace, terminal.terminalId)}
-              usage={terminal}
-              muted
-            />
+      <>
+        <div className="grid grid-cols-2 gap-x-5">
+          <CpuMeter usage={shown} />
+          <MemoryMeter usage={shown} />
+        </div>
+        <ul
+          aria-label="Legend"
+          className="mt-2 flex items-center gap-3 text-2xs text-muted-foreground"
+        >
+          {(Object.keys(SHARES) as Share[]).map((share) => (
+            <li key={share} className="flex items-center gap-1">
+              <ShareDot share={share} />
+              {SHARES[share].label}
+            </li>
           ))}
-      </Fragment>
+        </ul>
+        <div
+          className={cn(
+            COLUMNS,
+            'mt-3 border-b border-foreground/10 px-1 pb-1 text-2xs tracking-wide text-muted-foreground uppercase'
+          )}
+        >
+          <span className="col-span-2" />
+          <span className="text-right" title="A percent of one core, so 150% keeps 1.5 cores busy">
+            CPU
+          </span>
+          <span className="text-right">Memory</span>
+        </div>
+        <div className="-mx-1 mt-1.5">
+          <Group share="workspaces" title="Workspaces" usage={sumUsage(workspaceParts(shown))}>
+            {workspaces.map(workspaceRows)}
+            {otherSessions && (
+              <Row
+                label={`Other sessions (${otherSessions.count})`}
+                title="Komla's tmux sessions on the host that no workspace here has, such as another device's"
+                usage={otherSessions}
+                bar={otherSessions.memoryBytes / busiest}
+                muted
+              />
+            )}
+            {workspaces.length === 0 && !otherSessions && (
+              <li className="px-1 py-[3px] pl-6 text-muted-foreground">No terminals running</li>
+            )}
+          </Group>
+          {usage.komla.length > 0 && (
+            <Group
+              share="komla"
+              title="Komla"
+              usage={sumUsage(usage.komla)}
+              expanded={expanded.has('komla')}
+              onToggle={() => toggle('komla')}
+            >
+              {usage.komla.map((part) => (
+                <Row
+                  key={part.kind}
+                  label={komlaProcessLabel(part)}
+                  title={KOMLA_PROCESSES[part.kind].title}
+                  usage={part}
+                  muted
+                />
+              ))}
+            </Group>
+          )}
+          <Group share="other" title="Other processes" usage={usage.otherProcesses} />
+        </div>
+      </>
     );
   };
 
   return (
-    <section aria-label={name} className="px-3 pt-3 pb-2">
-      {heading}
-      <div className="mt-2.5 grid grid-cols-2 gap-x-5">
-        <CpuMeter usage={shown} />
-        <MemoryMeter usage={shown} />
-      </div>
-      <div
-        className={cn(
-          COLUMNS,
-          'mt-3.5 border-b border-foreground/10 px-1 pb-1 text-2xs tracking-wide text-muted-foreground uppercase'
-        )}
-      >
-        <span className="col-span-2" />
-        <span className="text-right" title="A percent of one core, so 150% keeps 1.5 cores busy">
-          CPU
-        </span>
-        <span className="text-right">Memory</span>
-      </div>
-      <div className="-mx-1 mt-1.5">
-        <Group share="workspaces" title="Workspaces" usage={sumUsage(workspaceParts(shown))}>
-          {workspaces.map(workspaceRows)}
-          {otherSessions && (
-            <Row
-              label={`Other sessions (${otherSessions.count})`}
-              title="Komla's tmux sessions on the host that no workspace here has, such as another device's"
-              usage={otherSessions}
-              muted
-            />
-          )}
-          {workspaces.length === 0 && !otherSessions && (
-            <li className="px-1 py-[3px] pl-6 text-muted-foreground">No terminals running</li>
-          )}
-        </Group>
-        {usage.komla.length > 0 && (
-          <Group
-            share="komla"
-            title="Komla"
-            usage={sumUsage(usage.komla)}
-            expanded={expanded.has('komla')}
-            onToggle={() => toggle('komla')}
+    <section aria-label={name}>
+      <div className="flex items-center gap-1.5 px-2 pt-2">
+        {onBack ? (
+          <button
+            ref={backRef}
+            type="button"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ui text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
+            onClick={onBack}
           >
-            {usage.komla.map((part) => (
-              <Row
-                key={part.kind}
-                label={komlaProcessLabel(part)}
-                title={KOMLA_PROCESSES[part.kind].title}
-                usage={part}
-                muted
-              />
-            ))}
-          </Group>
+            <CaretLeft aria-hidden="true" className="size-3" />
+            All machines
+          </button>
+        ) : (
+          <h2 className="px-1 text-[13px] font-semibold" title={REFRESH_TITLE}>
+            Resource usage
+          </h2>
         )}
-        <Group share="other" title="Other processes" usage={usage.otherProcesses} />
+      </div>
+      <div className="max-h-[70vh] overflow-y-auto px-3 pt-2 pb-2.5">
+        <div className="mb-2.5 flex items-center gap-1.5">
+          <MachineIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <h3 className="truncate text-[13px] font-semibold">{name}</h3>
+        </div>
+        {body()}
       </div>
     </section>
   );
@@ -791,39 +1118,58 @@ function ResourceUsagePanel({ onOpenWorkspace }: { onOpenWorkspace: () => void }
   // The bar's host too, where it can ask for the password the bar can't.
   const hostIds = hostsWithWorkspaces(workspaces);
   if ('hostId' in barSource && !hostIds.includes(barSource.hostId)) hostIds.push(barSource.hostId);
+  // The machine open in full, undefined for all of them: this computer when it's the only one.
+  const [openHostId, setOpenHostId] = useState<string | null | undefined>(() =>
+    hostIds.length === 0 ? null : undefined
+  );
+  const [returnedFrom, setReturnedFrom] = useState<string | null | undefined>(undefined);
+  // Opened from the cards, so there's somewhere to go back to however many machines are left.
+  const [openedFromOverview, setOpenedFromOverview] = useState(false);
+  const usages = useMachinesResourceUsage([null, ...hostIds]);
+  const machines: Machine[] = [null, ...hostIds].map((hostId) => ({
+    hostId,
+    name: hostId === null ? 'This computer' : hostName(hostId),
+    usage: usages.get(hostId) ?? null,
+  }));
+  const open = machines.find(({ hostId }) => hostId === openHostId);
+  // One that leaves while open goes back to all of them, and stays there if it returns.
+  const openLeft = openHostId !== undefined && !open;
+  useEffect(() => {
+    if (openLeft) setOpenHostId(undefined);
+  }, [openLeft]);
 
   return (
     <>
-      <div className="flex items-center justify-between gap-2 border-b border-foreground/10 px-3 py-2">
-        <h2
-          className="text-[13px] font-semibold"
-          title="Read every few seconds while this is open, here and on SSH hosts with workspaces or on the status bar"
-        >
-          Resource usage
-        </h2>
-        <ul aria-label="Legend" className="flex items-center gap-3 text-2xs text-muted-foreground">
-          {(Object.keys(SHARES) as Share[]).map((share) => (
-            <li key={share} className="flex items-center gap-1">
-              <ShareDot share={share} />
-              {SHARES[share].label}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="max-h-[70vh] divide-y divide-foreground/10 overflow-y-auto">
-        {[null, ...hostIds].map((hostId) => (
-          <MachineSection
-            key={hostId ?? 'local'}
-            hostId={hostId}
-            name={hostId === null ? 'This computer' : hostName(hostId)}
-            workspacesById={workspacesById}
-            onOpenWorkspace={(workspace) => {
-              void openWorkspace(workspace, currentWindowId);
-              onOpenWorkspace();
-            }}
-          />
-        ))}
-      </div>
+      {open ? (
+        <MachineDetail
+          key={open.hostId ?? 'local'}
+          machine={open}
+          workspacesById={workspacesById}
+          onBack={
+            openedFromOverview || machines.length > 1
+              ? () => {
+                  setReturnedFrom(open.hostId);
+                  setOpenHostId(undefined);
+                }
+              : undefined
+          }
+          onOpenWorkspace={(workspace) => {
+            void openWorkspace(workspace, currentWindowId);
+            onOpenWorkspace();
+          }}
+        />
+      ) : (
+        <MachinesOverview
+          machines={machines}
+          workspacesById={workspacesById}
+          onOpenMachine={(hostId) => {
+            setReturnedFrom(undefined);
+            setOpenedFromOverview(true);
+            setOpenHostId(hostId);
+          }}
+          returnedFrom={returnedFrom}
+        />
+      )}
       <BarChoicePicker />
     </>
   );
@@ -838,9 +1184,21 @@ interface BarReading {
 
 const NO_READING = { cpu: '–', memory: '–' };
 
-/** Why a machine couldn't be read, in short: ssh's errors start with the whole command. */
+// What surrounds the reason in an error: the command that failed (ssh's whole snapshot script, or
+// PowerShell's encoded one), and Windows PowerShell's position, `+ CategoryInfo` and CLIXML lines.
+const NOT_THE_REASON = /^(Command failed:|At (line:|.*:\d+ char:)|\+|#< CLIXML|<)/;
+
+/** Why a machine couldn't be read, in a line. */
+export function errorReason(error: string): string {
+  const lines = error
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !NOT_THE_REASON.test(line));
+  return lines.at(-1) ?? error.trim().split(/\r?\n/)[0];
+}
+
 function unreadableReason(name: string, error: string): string {
-  return `${name} couldn't be read: ${error.trim().split('\n').pop()}`;
+  return `${name} couldn't be read: ${errorReason(error)}`;
 }
 
 function cpuText(percent: number | null): string {
@@ -877,16 +1235,9 @@ function machineReading(name: string, usage: MachineResourceUsage | null): BarRe
   const about = `${name}: CPU in use across all its cores, and memory used`;
   if (usage?.error) return { ...NO_READING, about: unreadableReason(name, usage.error) };
   if (!usage) return { ...NO_READING, about };
-  const { cores, memoryTotalBytes: total, memoryAvailableBytes: available } = usage.machine;
-  const busy = busyPercent(usage);
-  return {
-    cpu: busy === null || cores === null ? '–' : `${Math.round(busy / cores)}%`,
-    memory:
-      total === null || available === null
-        ? '–'
-        : `${((total - available) / GB).toFixed(1)}/${Math.round(total / GB)} GB`,
-    about,
-  };
+  const load = machineLoad(usage);
+  // The bar has always shown tenths.
+  return { cpu: cpuLoadText(load), memory: memoryLoadText(load, true), about };
 }
 
 function useBarReading(source: BarSource): BarReading {

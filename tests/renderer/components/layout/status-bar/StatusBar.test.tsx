@@ -837,9 +837,18 @@ describe('StatusBar', () => {
 
     expect(getResourceUsage).toHaveBeenCalledWith(null, { prompt: true, maxAgeMs: undefined });
     expect(getResourceUsage).toHaveBeenCalledWith('devbox', { prompt: true, maxAgeMs: undefined });
-    const here = await screen.findByRole('region', { name: 'This computer' });
+    // At first each machine is a card: the share of all its cores busy, and memory used.
+    const card = await screen.findByRole('button', {
+      name: 'This computer: 19% CPU, 10.0/16 GB memory. Show what runs on it',
+    });
+    expect(card).toHaveTextContent('1 workspace');
+    // devbox has no CPU figure yet, so it can't be called calm.
+    expect(screen.queryByText('All calm.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cores busy/)).not.toBeInTheDocument();
+    await user.click(card);
+    const here = screen.getByRole('region', { name: 'This computer' });
     // By the machine's own count.
-    await vi.waitFor(() => expect(here).toHaveTextContent('1.5 of 8 cores busy'));
+    expect(here).toHaveTextContent('1.5 of 8 cores busy');
     expect(here).toHaveTextContent('10.0 GB of 16.0 GB used');
     // Split between workspaces, Komla and the rest of what the machine uses.
     expect(within(here).getByTitle('Workspaces: 130%')).toBeVisible();
@@ -860,6 +869,12 @@ describe('StatusBar', () => {
     await user.click(screen.getByRole('button', { name: 'Show what local-app runs' }));
     expect(here).toHaveTextContent('Tests120%1.0 GB');
 
+    await user.click(screen.getByRole('button', { name: 'All machines' }));
+    // Back on the card it left.
+    expect(screen.getByRole('button', { name: /^This computer: / })).toHaveFocus();
+    await user.click(
+      screen.getByRole('button', { name: 'devbox: – CPU, – memory. Show what runs on it' })
+    );
     const devbox = screen.getByRole('region', { name: 'devbox' });
     // The first read of a host has no CPU yet, and nothing for its processes to add up.
     expect(devbox).toHaveTextContent('16 cores');
@@ -874,6 +889,34 @@ describe('StatusBar', () => {
 
     await user.click(screen.getByRole('button', { name: 'remote-api' }));
     expect(selectWorkspace).toHaveBeenCalledWith(remote.id);
+  });
+
+  it('opens with the breakdown when this computer is the only machine', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      getSystemMetrics: vi.fn(() => Promise.resolve({ cpuPercent: 3, memoryMB: 600 })),
+      getResourceUsage: vi.fn(() =>
+        Promise.resolve({
+          machine: {
+            cores: 8,
+            cpuPercent: 154,
+            memoryTotalBytes: 16 * 1024 ** 3,
+            memoryAvailableBytes: 6 * 1024 ** 3,
+          },
+          komla: [],
+          workspaces: [],
+          otherProcesses: { cpuPercent: 20, memoryBytes: 4 * 1024 ** 3 },
+        })
+      ),
+    });
+    mockState.config = { showSystemMetrics: true, statusBarResourceUsage: 'komla' };
+    renderStatusBar();
+
+    await user.click(await screen.findByRole('button', { name: /^Resource usage/ }));
+
+    const here = await screen.findByRole('region', { name: 'This computer' });
+    await vi.waitFor(() => expect(here).toHaveTextContent('1.5 of 8 cores busy'));
+    expect(screen.queryByRole('button', { name: 'All machines' })).not.toBeInTheDocument();
   });
 
   describe('what the bar shows', () => {
@@ -1115,7 +1158,7 @@ describe('StatusBar', () => {
       renderStatusBar();
 
       await user.click(bar());
-      expect(await screen.findByRole('region', { name: 'devbox' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /^devbox: / })).toBeInTheDocument();
       expect(getResourceUsage).toHaveBeenCalledWith('devbox', {
         prompt: true,
         maxAgeMs: undefined,
@@ -1203,8 +1246,12 @@ describe('StatusBar', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Resource usage/ }));
       await act(async () => {});
 
-      expect(screen.getByRole('region', { name: 'This computer' })).toHaveTextContent('4 cores');
-      expect(screen.getByRole('region', { name: 'devbox' })).toHaveTextContent('Reading…');
+      expect(
+        screen.getByRole('button', { name: /^This computer: – CPU, – memory\./ })
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^devbox: reading\./ })).toHaveTextContent(
+        'Reading…'
+      );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
       });

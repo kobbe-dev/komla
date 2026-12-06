@@ -22,6 +22,7 @@
 - File links in the terminal open with a plain click, like URLs.
 - A link to a gitignored file opens in Quick Look, and a link garbled by a line wrap opens the file it clearly meant.
 - In a wide window, files open beside the terminals.
+- Resource usage opens on a card per computer and SSH host, with what needs a look first; click one for its breakdown.
 - The focused pane has a ring, and a split tab keeps its name.
 - The globe lists the workspace's own servers first.
 - `komla launch -- <command>` starts an agent from any command, `--host` picks the machine, and agents and modes can be given by name.
