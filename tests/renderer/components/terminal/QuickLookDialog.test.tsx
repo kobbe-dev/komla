@@ -245,26 +245,25 @@ describe('QuickLookDialog', () => {
         .getAllByRole('region')
         .map((region) => region.ariaLabel)
     ).toEqual(['Recent', 'shots']);
-    // Each recent file with its folder, the latest first.
+    // Each recent file with its folder, the latest first. On open, the file's row in its folder is
+    // current, while Recent still marks it as the file on screen.
     expect(sidebarRows('Recent')).toEqual([
       ['a.png', '/tmp/shots/'],
       ['b.png', 'out/'],
     ]);
-    expect(within(sidebarList('Recent')).getByRole('button', { name: 'a.png' })).toHaveAttribute(
-      'aria-current',
-      'true'
-    );
+    const recentRow = within(sidebarList('Recent')).getByRole('button', { name: 'a.png' });
+    expect(recentRow).not.toHaveAttribute('aria-current');
+    expect(recentRow).toHaveAttribute('data-same-file', 'true');
     // The folder on screen lists all its files, Recent's too, newest first, each with when it was
-    // modified. Only the row the file was shown from is the current one.
+    // modified. Only the current row has aria-current.
     expect(sidebarRows('shots')).toEqual([
       ['c.png', 'now'],
       ['a.png', '1m'],
       ['notes.md', '2m'],
     ]);
     const folderRow = within(sidebarList('shots')).getByRole('button', { name: 'a.png' });
-    expect(folderRow).not.toHaveAttribute('aria-current');
-    // Still marked as the file on screen, so it can be found in its folder.
-    expect(folderRow).toHaveAttribute('data-same-file', 'true');
+    expect(folderRow).toHaveAttribute('aria-current', 'true');
+    expect(folderRow).not.toHaveAttribute('data-same-file');
     expect(within(sidebarList('shots')).getByRole('button', { name: 'c.png' })).not.toHaveAttribute(
       'data-same-file'
     );
@@ -280,6 +279,11 @@ describe('QuickLookDialog', () => {
     openViewer(images);
     await screen.findByRole('img', { name: 'a.png' });
     await within(sidebarList('shots')).findByRole('button', { name: 'c.png' });
+    // On open, focus is on the file's row in its folder (the last row here).
+    expect(screen.queryByRole('button', { name: 'Next file' })).not.toBeInTheDocument();
+
+    // Choosing it from Recent steps down Recent, then the folder of the file on screen.
+    await user.click(within(sidebarList('Recent')).getByRole('button', { name: 'a.png' }));
     expect(screen.queryByRole('button', { name: 'Previous file' })).not.toBeInTheDocument();
 
     // Into the next recent file, whose folder then lists its other files.
@@ -323,15 +327,15 @@ describe('QuickLookDialog', () => {
   });
 
   it('steps up and down the sidebar with the up and down arrows', async () => {
-    api.listViewerFolder.mockResolvedValue(listing('c.png', 'a.png'));
+    api.listViewerFolder.mockResolvedValue(listing('a.png', 'c.png'));
     const user = userEvent.setup();
     renderViewer();
     openViewer(images);
     await within(sidebarList('shots')).findByRole('button', { name: 'c.png' });
 
     await user.keyboard('{ArrowDown}');
-    expect(await screen.findByRole('img', { name: 'b.png' })).toBeInTheDocument();
-    expect(within(sidebarList('Recent')).getByRole('button', { name: 'b.png' })).toHaveAttribute(
+    expect(await screen.findByRole('img', { name: 'c.png' })).toBeInTheDocument();
+    expect(within(sidebarList('shots')).getByRole('button', { name: 'c.png' })).toHaveAttribute(
       'aria-current',
       'true'
     );
@@ -342,7 +346,7 @@ describe('QuickLookDialog', () => {
     await user.keyboard(
       '{Meta>}{ArrowDown}{/Meta}{Control>}{ArrowDown}{/Control}{Alt>}{ArrowDown}{/Alt}{Shift>}{ArrowDown}{/Shift}'
     );
-    expect(useQuickLookStore.getState().session?.item).toEqual(images[0]);
+    expect(useQuickLookStore.getState().session?.item.path).toBe(images[0].path);
   });
 
   it('keeps its arrows from the file viewer behind it', async () => {
@@ -354,7 +358,7 @@ describe('QuickLookDialog', () => {
       renderViewer();
       openViewer(images);
       await screen.findByRole('img', { name: 'a.png' });
-      await userEvent.setup().keyboard('{ArrowDown}');
+      await userEvent.setup().keyboard('{ArrowUp}');
       expect(await screen.findByRole('img', { name: 'b.png' })).toBeInTheDocument();
     } finally {
       window.removeEventListener('keydown', behind);
@@ -442,8 +446,8 @@ describe('QuickLookDialog', () => {
     api.listViewerFolder.mockResolvedValue(listing(...names));
     const user = userEvent.setup();
     renderViewer();
-    openViewer([terminalItem('/tmp/shots/f10.png')]);
-    await within(sidebarList('shots')).findByRole('button', { name: 'f0.png' });
+    openViewer([terminalItem('/tmp/shots/f0.png')]);
+    await within(sidebarList('shots')).findByRole('button', { name: 'f1.png' });
 
     expect(sidebarRows('shots')).toHaveLength(8);
     expect(
@@ -453,7 +457,7 @@ describe('QuickLookDialog', () => {
     ).toBeVisible();
 
     // Stepped past the eighth, the folder shows as far as the file on screen.
-    await user.keyboard('{ArrowDown}'.repeat(9));
+    await user.keyboard('{ArrowDown}'.repeat(8));
     await vi.waitFor(() =>
       expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/shots/f8.png')
     );
@@ -465,6 +469,16 @@ describe('QuickLookDialog', () => {
       })
     );
     expect(sidebarRows('shots')).toHaveLength(12);
+
+    // Opening a file past the eighth expands the folder on open to reveal it.
+    act(() => useQuickLookStore.getState().close());
+    openViewer([terminalItem('/tmp/shots/f10.png')]);
+    await within(sidebarList('shots')).findByRole('button', { name: 'f10.png' });
+    expect(sidebarRows('shots')).toHaveLength(11);
+    expect(within(sidebarList('shots')).getByRole('button', { name: 'f10.png' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    );
   });
 
   it('keeps a folder with many subfolders from hiding its files', async () => {
@@ -473,8 +487,8 @@ describe('QuickLookDialog', () => {
     api.listViewerFolder.mockResolvedValue(listing(...folders, ...files));
     const user = userEvent.setup();
     renderViewer();
-    openViewer([terminalItem('/tmp/shots/f10.png')]);
-    await within(sidebarList('shots')).findByRole('button', { name: 'f0.png' });
+    openViewer([terminalItem('/tmp/shots/f0.png')]);
+    await within(sidebarList('shots')).findByRole('button', { name: 'f1.png' });
     const names = () => sidebarRows('shots').map(([name]) => name);
 
     // 8 of its files, then 8 of its subfolders, each list with its own way to show the rest.
@@ -497,7 +511,7 @@ describe('QuickLookDialog', () => {
   });
 
   it('hides the sidebar with its button or Cmd+B, and remembers that', async () => {
-    api.listViewerFolder.mockResolvedValue(listing('c.png', 'a.png'));
+    api.listViewerFolder.mockResolvedValue(listing('a.png', 'c.png'));
     const user = userEvent.setup();
     renderViewer();
     openViewer(images);
@@ -508,7 +522,7 @@ describe('QuickLookDialog', () => {
     expect(window.localStorage.getItem('komla.quickLookSidebarHidden')).toBe('true');
     // The arrows still step through its files.
     await user.keyboard('{ArrowRight}');
-    expect(await screen.findByRole('img', { name: 'b.png' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'c.png' })).toBeInTheDocument();
 
     let claimed = false;
     const onWindowKeyDown = (event: KeyboardEvent) => {
@@ -777,7 +791,7 @@ describe('QuickLookDialog', () => {
     expect(await screen.findByLabelText('Editor for /tmp/results.json')).toHaveTextContent(
       '{"passed": 12}'
     );
-    await userEvent.setup().keyboard('{ArrowRight}');
+    await userEvent.setup().keyboard('{ArrowLeft}');
     expect(await screen.findByLabelText('Editor for /tmp/LICENSE')).toBeInTheDocument();
   });
 
@@ -1014,7 +1028,10 @@ describe('QuickLookDialog', () => {
     openViewer([terminalItem('/tmp/shots/a.png'), terminalItem(garbled)]);
     await screen.findByRole('img');
 
-    act(() => useQuickLookStore.getState().step(1, terminalFiles.listed));
+    act(() => {
+      useQuickLookStore.getState().show(terminalItem('/tmp/shots/a.png'), 'recent');
+      useQuickLookStore.getState().step(1, terminalFiles.listed);
+    });
 
     expect(await screen.findByRole('region', { name: 'Did you mean' })).toBeInTheDocument();
     expect(useQuickLookStore.getState().session?.item.path).toBe(garbled);
@@ -1176,7 +1193,7 @@ describe('QuickLookDialog', () => {
 
     // Opening it there would copy it into the workspace.
     expect(screen.queryByRole('button', { name: 'Open in file panel' })).not.toBeInTheDocument();
-    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{ArrowLeft}');
     await screen.findByRole('img', { name: 'b.png' });
     expect(screen.getByRole('button', { name: 'Open in file panel' })).toBeInTheDocument();
   });

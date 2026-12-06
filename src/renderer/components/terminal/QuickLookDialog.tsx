@@ -818,13 +818,14 @@ function SidebarRows({
   return (
     <>
       <ul className="flex flex-col gap-0.5">
-        {rows.map((item) => {
+        {rows.map((item, index) => {
           const key = quickLookItemKey(item);
           return (
             <SidebarFile
               key={key}
               item={item}
               section={section}
+              index={index}
               isCurrent={key === onScreen}
               isSameFile={key === sameFile}
               folderHint={folderHints ? parentPath(item.path) : undefined}
@@ -929,12 +930,15 @@ function ModifiedTime({ modifiedMs }: { modifiedMs: number | undefined }) {
 function SidebarFile({
   item,
   section,
+  index,
   isCurrent,
   isSameFile,
   folderHint,
 }: {
   item: QuickLookItem;
   section: QuickLookSection;
+  /** Row position within its section, so scrolling re-runs if the folder listing moves the row. */
+  index: number;
   isCurrent: boolean;
   /** Whether it is the file on screen, shown from its row in the other section. */
   isSameFile: boolean;
@@ -953,10 +957,11 @@ function SidebarFile({
           timeStyle: 'short',
         })}`;
 
-  // Keeps the file on screen in view as the arrows move through a long folder.
+  // Keeps the file on screen in view as the arrows move through a long folder, and after its
+  // folder listing loads and places the row deeper in the list.
   useEffect(() => {
     if (isCurrent) ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [isCurrent]);
+  }, [isCurrent, index]);
 
   return (
     <li>

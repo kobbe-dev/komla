@@ -44,7 +44,7 @@ export interface QuickLookSession {
   workspaceId: string;
   item: QuickLookItem;
   /**
-   * The section it was chosen in, for a file both list: Recent, unless shown from the folder.
+   * The section it was chosen in, for a file both list: its folder, unless shown from Recent.
    * The arrows step on from there.
    */
   from?: QuickLookSection;
@@ -155,8 +155,8 @@ function withoutRepeats(items: QuickLookItem[]): QuickLookItem[] {
 }
 
 /**
- * Where the row on screen is, for a file or folder both sections list: a file where it was chosen,
- * and a folder at its own section while it has files to step into.
+ * Where the row on screen is, for a file or folder both sections list: a file where it was chosen
+ * (its folder on open), and a folder at its own section while it has files to step into.
  */
 function sectionInBoth(
   onScreen: QuickLookItem,
@@ -164,14 +164,14 @@ function sectionInBoth(
   intoFiles: boolean
 ): QuickLookSection {
   if (isQuickLookFolder(onScreen)) return intoFiles ? 'folder' : 'recent';
-  return from ?? 'recent';
+  return from ?? 'folder';
 }
 
 /**
  * The sidebar. The folder's section lists all its files, as a file tree does, so a file can be in
- * Recent too: the one on screen is in the section it was chosen in. A folder on screen is at its
- * section, just above its files, even when Recent lists it too, so the arrows go into a folder
- * opened from a link; one with no files to go into stays in Recent.
+ * Recent too: the one on screen is in its folder on open, or in the section it was chosen in. A
+ * folder on screen is at its section, just above its files, even when Recent lists it too, so the
+ * arrows go into a folder opened from a link; one with no files to go into stays in Recent.
  */
 export function quickLookSidebar(
   { session, folder }: Pick<QuickLookState, 'session' | 'folder'>,

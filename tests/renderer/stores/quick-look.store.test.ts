@@ -60,7 +60,7 @@ describe('quick-look.store', () => {
       recent: ['/tmp/out/a.png', '/tmp/out/build.zip', '/tmp/other/x.png'],
       folder: ['/tmp/out/b.png', '/tmp/out/a.png'],
     });
-    expect(quickLookSidebar(useQuickLookStore.getState(), listed)?.current).toBe('recent');
+    expect(quickLookSidebar(useQuickLookStore.getState(), listed)?.current).toBe('folder');
 
     // A file on screen that its folder's listing leaves out, such as a type it skips, comes first.
     open('ws-1', terminalItem('/tmp/out/build.tar'));
@@ -118,8 +118,9 @@ describe('quick-look.store', () => {
       '/tmp/other/x.png',
       '/tmp/out/b.png',
     ]);
-    // The file on screen is at its row in Recent, so its folder, still loading, doesn't list it.
-    expect(sections?.folder.files).toEqual([]);
+    // The file on screen defaults to its folder section, so it shows there while the folder loads.
+    expect(sections?.current).toBe('folder');
+    expect(sections?.folder.files.map((item) => item.path)).toEqual(['/tmp/other/x.png']);
   });
 
   it('names folder files the way their folder printed its path', async () => {
@@ -289,7 +290,9 @@ describe('quick-look.store', () => {
   it('steps from a file in a recent folder down the sidebar, not into that folder', async () => {
     listViewerFolder.mockResolvedValue(listing('b.png', 'a.png'));
     const listed = [terminalItem('/tmp/shots/'), terminalItem('/tmp/shots/a.png')];
-    useQuickLookStore.getState().open('ws-1', terminalItem('/tmp/shots/a.png'));
+    const { open, show } = useQuickLookStore.getState();
+    open('ws-1', terminalItem('/tmp/shots/a.png'));
+    show(terminalItem('/tmp/shots/a.png'), 'recent');
     await vi.waitFor(() => expect(useQuickLookStore.getState().folder?.status).toBe('loaded'));
 
     expect(canStepQuickLook(useQuickLookStore.getState(), -1, listed)).toBe(false);
@@ -305,10 +308,17 @@ describe('quick-look.store', () => {
   it('steps past the other row of the file on screen, which would show it again', async () => {
     listViewerFolder.mockResolvedValue(listing('a.png', 'c.png'));
     const listed = [terminalItem('/tmp/other/x.png'), terminalItem('/tmp/shots/a.png')];
-    useQuickLookStore.getState().open('ws-1', terminalItem('/tmp/shots/a.png'));
+    const { open, show } = useQuickLookStore.getState();
+    open('ws-1', terminalItem('/tmp/shots/a.png'));
     await vi.waitFor(() => expect(useQuickLookStore.getState().folder?.status).toBe('loaded'));
 
+    // Up from the folder's first row, past Recent's row for the same file.
+    useQuickLookStore.getState().step(-1, listed);
+    expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/other/x.png');
+
     // Down from Recent's last row, past the folder's row for the same file.
+    show(terminalItem('/tmp/shots/a.png'), 'recent');
+    await vi.waitFor(() => expect(useQuickLookStore.getState().folder?.status).toBe('loaded'));
     useQuickLookStore.getState().step(1, listed);
     expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/shots/c.png');
     useQuickLookStore.getState().step(-1, listed);
@@ -319,7 +329,9 @@ describe('quick-look.store', () => {
   it('lists a file on screen from Recent in its folder too, once the folder skips it', async () => {
     listViewerFolder.mockResolvedValue(listing('b.png'));
     const listed = [terminalItem('/tmp/out/build.tar')];
-    useQuickLookStore.getState().open('ws-1', terminalItem('/tmp/out/build.tar'));
+    const { open, show } = useQuickLookStore.getState();
+    open('ws-1', terminalItem('/tmp/out/build.tar'));
+    show(terminalItem('/tmp/out/build.tar'), 'recent');
     const files = () =>
       quickLookSidebar(useQuickLookStore.getState(), listed)?.folder.files.map((item) => item.path);
 
@@ -354,13 +366,19 @@ describe('quick-look.store', () => {
     expect(onScreen()).toBe('/tmp/other/y.png');
   });
 
-  it('steps from a file opened from a link to the recent files around it', async () => {
-    listViewerFolder.mockResolvedValue(listing('b.png', 'a.png'));
+  it('steps from a file opened from a link through the files in its folder', async () => {
+    listViewerFolder.mockResolvedValue(listing('c.png', 'a.png', 'b.png'));
     const listed = [terminalItem('/tmp/shots/a.png'), terminalItem('/tmp/other/y.png')];
     useQuickLookStore.getState().open('ws-1', terminalItem('/tmp/shots/a.png'));
     await vi.waitFor(() => expect(useQuickLookStore.getState().folder?.status).toBe('loaded'));
 
+    expect(quickLookSidebar(useQuickLookStore.getState(), listed)?.current).toBe('folder');
     useQuickLookStore.getState().step(1, listed);
+    expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/shots/b.png');
+    useQuickLookStore.getState().step(-1, listed);
+    useQuickLookStore.getState().step(-1, listed);
+    expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/shots/c.png');
+    useQuickLookStore.getState().step(-1, listed);
     expect(useQuickLookStore.getState().session?.item.path).toBe('/tmp/other/y.png');
   });
 });
