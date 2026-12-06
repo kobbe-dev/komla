@@ -228,8 +228,12 @@ describe('TargetBranchSelector', () => {
     const trigger = screen.getByTitle('main').closest('button')!;
     expect(trigger).toHaveTextContent('1 not pushed');
     expect(trigger).toHaveTextContent('2 to pull');
-    expect(screen.getByRole('menuitem', { name: /Sync/ })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /Merge remote/ })).toBeInTheDocument();
+    const sync = screen.getByRole('menuitem', { name: /Sync/ });
+    const mergeRemote = screen.getByRole('menuitem', { name: /Merge remote/ });
+    const filter = screen.getByPlaceholderText('Find or create branch');
+    expect(sync).toBeInTheDocument();
+    expect(mergeRemote).toBeInTheDocument();
+    expect(sync.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides remote counts on the button when the target is not on origin', async () => {

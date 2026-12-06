@@ -453,14 +453,38 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
           }}
           onKeyDownCapture={(e) => handleMenuKeyDownAroundFilter(e, filterRef.current)}
         >
-          {/* Picking the target is what this menu is for, so it comes first */}
-          <MenuHeader title="Target branch">for this workspace</MenuHeader>
-          <div className="-mx-1 mb-1 border-b border-foreground/10 px-1 pb-1">
+          {/* The target against origin comes first in its own subtle top tray, separate from the
+              branch picker below */}
+          {showRemoteSection && (
+            <TargetRemoteSection
+              target={currentTarget}
+              publishOnly={showPublishTarget}
+              ahead={targetBranchAheadRemote}
+              behind={targetBranchBehindRemote}
+              writeAction={targetBranchWriteAction}
+              isPulling={isPullingTargetBranch}
+              isPushing={isPushingTargetBranch}
+              onPull={handlePullTargetBranch}
+              onMergeRemote={handleMergeTargetBranchFromRemote}
+              onPush={handlePushTargetBranch}
+            />
+          )}
+          {/* Change target branch section: the menu's header, unless origin actions go first */}
+          {showRemoteSection ? (
+            <DropdownMenuLabel className="flex items-center gap-1.5">
+              <GitBranch className="size-3" />
+              Target branch for this workspace
+            </DropdownMenuLabel>
+          ) : (
+            <MenuHeader title="Target branch">for this workspace</MenuHeader>
+          )}
+          <div className="px-2 pb-1.5">
             <BranchFilterInput
               ref={filterRef}
               value={filter}
               onValueChange={setFilter}
               onEnter={showCreateOption ? () => void handleCreateBranch(trimmedFilter) : undefined}
+              className="w-full rounded-md border border-foreground/10 bg-foreground/[0.03] px-2 py-1 text-[13px] placeholder:text-muted-foreground focus:ring-1 focus:ring-primary focus:outline-hidden"
             />
           </div>
           {/* Only when it changes the target: a workspace can name the one it would follow anyway */}
@@ -614,24 +638,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
               );
             })()}
           </div>
-          {/* The target against origin: Publish for a target not on it; otherwise Sync unless a
-              specific Pull replaces it, plus Merge/Push when counts are known */}
-          {showRemoteSection && (
-            <TargetRemoteSection
-              target={currentTarget}
-              publishOnly={showPublishTarget}
-              ahead={targetBranchAheadRemote}
-              behind={targetBranchBehindRemote}
-              writeAction={targetBranchWriteAction}
-              isPulling={isPullingTargetBranch}
-              isPushing={isPushingTargetBranch}
-              onPull={handlePullTargetBranch}
-              onMergeRemote={handleMergeTargetBranchFromRemote}
-              onPush={handlePushTargetBranch}
-            />
-          )}
-          {/* Publish repo when no origin remote, or one with none of the branches: last, as
-              picking the target is what this menu is for. */}
+          {/* Publish repo when no origin remote, or one with none of the branches */}
           {showPublishRepo && (
             <>
               <DropdownMenuSeparator />
@@ -700,8 +707,7 @@ function TargetRemoteSection({
   // Pull does what Sync does when the target is only behind, so show just one of them.
   const pullReplacesSync = behind > 0 && ahead === 0;
   return (
-    <>
-      <DropdownMenuSeparator />
+    <div className="-mx-1 -mt-1 mb-1 border-b border-foreground/10 bg-foreground/[0.03] px-1 pt-1 pb-1.5">
       <DropdownMenuLabel className="flex items-center gap-1.5">
         <Cloud className="size-3" />
         <span className="min-w-0 leading-4 break-all whitespace-normal">
@@ -746,6 +752,6 @@ function TargetRemoteSection({
           )}
         </>
       )}
-    </>
+    </div>
   );
 }
