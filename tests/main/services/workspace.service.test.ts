@@ -4830,6 +4830,8 @@ describe('WorkspaceService', () => {
       });
 
       it('starts the first agent from a command, keeping it when no preset runs it', async () => {
+        // The command is quoted for a POSIX shell; Windows quotes it for PowerShell.
+        pinPlatform('linux');
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
 
         const { workspaceService } = await import('../../../src/main/services/workspace.service');
@@ -12328,6 +12330,7 @@ describe('WorkspaceService', () => {
     });
 
     it('restarts an agent a command started by running the command again', async () => {
+      pinPlatform('linux');
       vfs.setFile(
         '/mock/home/.komla/workspaces.json',
         JSON.stringify([
@@ -13852,7 +13855,7 @@ describe('WorkspaceService', () => {
           string,
           number,
         ];
-        expect(path).toBe('/mock/home/.komla/workspaces.json');
+        expect(path).toBe(join('/mock/home/.komla', 'workspaces.json'));
         // Only the user can read the commands.
         expect(mode).toBe(0o600);
         expect(JSON.parse(data as string)[0].programResumes).toEqual({
@@ -14020,6 +14023,7 @@ describe('WorkspaceService', () => {
     });
 
     it('starts a workspace a command launched with that command again when no preset runs it', async () => {
+      pinPlatform('linux');
       vfs.setFile(
         '/mock/home/.komla/workspaces.json',
         JSON.stringify([
