@@ -212,8 +212,9 @@ test.describe('Agents that report how to resume them (OSC 7577)', () => {
       // The window lays the terminals out by their hints as it loads the workspace.
       await window.reload();
       await card.click();
-      // Switching tabs saves the layout, as any change to it does.
-      await window.getByText('Beta', { exact: true }).first().click();
+      // Switching tabs saves the layout, as any change to it does. A split tab is named after
+      // its first terminal, so Beta's tab reads Build.
+      await window.getByText('Build', { exact: true }).first().click();
       await expect
         .poll(() => reportedSessions(window, workspaceId), { timeout: 30_000 })
         .toEqual(['alpha', 'beta']);
