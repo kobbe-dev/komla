@@ -7,6 +7,10 @@
 - **Signed Windows builds.** The Windows installer and app are now code signed.
 - **Secret requests.** An agent can ask you for an API key with `komla secret ask`. You type it into Komla, and it goes straight into the workspace's file, never through the chat.
 - **Scratch workspaces from the phone.**
+- **Agents come back after a restart.** Each agent resumes its own session in its old tab or split, on SSH hosts too. This works for agents that report how to resume, such as Pi, Copilot CLI and Mistral Vibe.
+- **`komla run`.** An agent can run tests or a dev server in a tab or pane where you can watch it.
+- **A simpler phone app.** Workspaces that need you come first, pairing takes one tap and one passkey, and one sheet starts an agent, terminal or quick command.
+- **Reorganized Settings.** Pages are grouped by task, and project settings save as you edit.
 
 ### Improvements
 
@@ -14,6 +18,13 @@
 - A status bar item shows Antigravity CLI's plan usage.
 - The status bar can run along the top of the window: right-click it and choose Move to top.
 - When a localhost link from an SSH workspace opens at another port, Komla says why.
+- The branch menu leads with the next step, and a paused rebase can be continued, skipped or aborted from it.
+- File links in the terminal open with a plain click, like URLs.
+- A link to a gitignored file opens in Quick Look, and a link garbled by a line wrap opens the file it clearly meant.
+- In a wide window, files open beside the terminals.
+- The focused pane has a ring, and a split tab keeps its name.
+- The globe lists the workspace's own servers first.
+- `komla launch -- <command>` starts an agent from any command, `--host` picks the machine, and agents and modes can be given by name.
 - `komla` CLI exit codes now say what went wrong, and a tab name several terminals share lists their ids. Scripts that checked `wait` for exit code 2 (blocked) must check for 5.
 
 ### Fixes
