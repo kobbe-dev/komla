@@ -3066,3 +3066,133 @@ function closeServer(server: Server): Promise<void> {
     server.close((error) => (error ? reject(error) : resolve()));
   });
 }
+
+describe('Continue on another machine through Docker OpenSSH', () => {
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+  const localGit = async (cwd: string, ...args: string[]) =>
+    (await execFileAsync('git', args, { cwd, env: gitEnv })).stdout.trim();
+  const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it('carries a worktree and its Claude Code conversation to the host and back', async () => {
+    const { hostMachine } = await import('../../../src/main/services/workspace-move/host-machine');
+    const { localMachine } = await import('../../../src/main/services/workspace-move/machines');
+    const snapshots = await import('../../../src/main/services/workspace-move/git-snapshot');
+    const sessions = await import('../../../src/main/services/workspace-move/agent-sessions');
+    const host = hostMachine(target.host.id);
+    const here = localMachine();
+    const backend = await createPreparedWorkspace('move');
+    const remoteFolder = backend.remoteDirectory;
+    const root = mkdtempSync(join(tmpdir(), 'komla-move-ssh-'));
+
+    // This computer's clone of the same origin, as a project here has it.
+    const originPath = target.originUrl.replace(/^file:\/\//, '');
+    await host.git(originPath, ['bundle', 'create', '/tmp/origin.bundle', '--all']);
+    await host.download('/tmp/origin.bundle', join(root, 'origin.bundle'));
+    const localFolder = join(root, 'app');
+    await localGit(root, 'clone', '--quiet', join(root, 'origin.bundle'), localFolder);
+    await localGit(localFolder, 'checkout', '-q', '-b', 'agent/real-ssh-move');
+    writeFileSync(join(localFolder, 'feature.txt'), 'committed here, never pushed\n');
+    await localGit(localFolder, 'add', 'feature.txt');
+    await localGit(localFolder, 'commit', '-q', '-m', 'feature work');
+    writeFileSync(join(localFolder, 'staged.txt'), 'staged\n');
+    await localGit(localFolder, 'add', 'staged.txt');
+    writeFileSync(join(localFolder, 'notes.txt'), 'untracked\n');
+
+    const claudeHome = join(root, 'claude');
+    const previousClaude = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = claudeHome;
+    try {
+      const sessionFolder = join(
+        claudeHome,
+        'projects',
+        sessions.claudeProjectFolderName(localFolder)
+      );
+      mkdirSync(sessionFolder, { recursive: true });
+      writeFileSync(join(sessionFolder, `${SESSION}.jsonl`), `{"cwd":"${localFolder}"}\n`);
+
+      // To the host.
+      const toHost = await snapshots.createGitSnapshot(here, localFolder, 'move-up');
+      const bundle = join(root, 'up.bundle');
+      await here.download(toHost.bundlePath, bundle);
+      const hostBundle = await snapshots.bundlePathIn(host, remoteFolder);
+      await host.upload(bundle, hostBundle);
+      expect(await snapshots.canApplyBundle(host, remoteFolder, hostBundle)).toBe(true);
+      await snapshots.applyGitSnapshot(host, remoteFolder, hostBundle, toHost);
+      await snapshots.dropGitSnapshot(here, localFolder, toHost);
+      const carried = await sessions.collectAgentSessions(
+        here,
+        localFolder,
+        join(root, 'sessions-up')
+      );
+      await sessions.rewriteSessionPaths(carried, localFolder, remoteFolder);
+      await sessions.placeAgentSessions(host, carried, remoteFolder);
+
+      const status = (machine: typeof host, folder: string) =>
+        machine.git(folder, ['status', '--porcelain=v1', '--untracked-files=all']);
+      expect(await host.git(remoteFolder, ['rev-parse', 'HEAD'])).toBe(
+        await localGit(localFolder, 'rev-parse', 'HEAD')
+      );
+      expect(await status(host, remoteFolder)).toBe(await status(here, localFolder));
+      const placed = await container.exec([
+        'sh',
+        '-lc',
+        `cat "$HOME/.claude/projects/${sessions.claudeProjectFolderName(remoteFolder)}/${SESSION}.jsonl"`,
+      ]);
+      expect(placed.stdout).toBe(`{"cwd":"${remoteFolder}"}\n`);
+
+      // More work on the host, then back to a fresh clone here.
+      await host.git(remoteFolder, ['rm', '-q', '--cached', 'staged.txt']);
+      await container.exec([
+        'sh',
+        '-lc',
+        'cd "$1" && printf "from the host\\n" > host.txt',
+        'sh',
+        remoteFolder,
+      ]);
+      const back = join(root, 'back');
+      await localGit(root, 'clone', '--quiet', join(root, 'origin.bundle'), back);
+      await localGit(back, 'checkout', '-q', '-b', 'agent/real-ssh-move');
+      const toHere = await snapshots.createGitSnapshot(host, remoteFolder, 'move-down');
+      const downBundle = join(root, 'down.bundle');
+      await host.download(toHere.bundlePath, downBundle);
+      const localBundle = await snapshots.bundlePathIn(here, back);
+      await here.upload(downBundle, localBundle);
+      expect(await snapshots.canApplyBundle(here, back, localBundle)).toBe(true);
+      await snapshots.applyGitSnapshot(here, back, localBundle, toHere);
+      await snapshots.dropGitSnapshot(host, remoteFolder, toHere);
+
+      expect(await localGit(back, 'rev-parse', 'HEAD')).toBe(
+        await host.git(remoteFolder, ['rev-parse', 'HEAD'])
+      );
+      expect(await status(here, back)).toBe(await status(host, remoteFolder));
+      expect(readFileSync(join(back, 'host.txt'), 'utf8')).toBe('from the host\n');
+      expect(await host.git(remoteFolder, ['for-each-ref', 'refs/komla'])).toBe('');
+
+      const carriedBack = await sessions.collectAgentSessions(
+        host,
+        remoteFolder,
+        join(root, 'sessions-down')
+      );
+      await sessions.rewriteSessionPaths(carriedBack, remoteFolder, back);
+      await sessions.placeAgentSessions(here, carriedBack, back);
+      expect(
+        readFileSync(
+          join(claudeHome, 'projects', sessions.claudeProjectFolderName(back), `${SESSION}.jsonl`),
+          'utf8'
+        )
+      ).toBe(`{"cwd":"${back}"}\n`);
+    } finally {
+      if (previousClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previousClaude;
+      await sshWorkspaceService.deleteWorkspace(backend, true, backend.branchName).catch(() => {});
+      await host.remove('/tmp/origin.bundle').catch(() => {});
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 180_000);
+});
