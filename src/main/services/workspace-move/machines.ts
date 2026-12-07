@@ -18,7 +18,7 @@ import {
   writeFile,
 } from 'fs/promises';
 import { homedir } from 'os';
-import { dirname, join, relative, resolve, sep } from 'path';
+import { basename, dirname, join, relative, resolve, sep } from 'path';
 import { promisify } from 'util';
 import { gunzip } from 'zlib';
 
@@ -328,7 +328,7 @@ export function exportFilesScript(folder: string, paths: readonly string[]): str
     `cd -- ${shellQuotePosix(folder)} 2>/dev/null || { printf -- -; exit 0; }`,
     'tmp=$(umask 077 && mktemp) || exit 1',
     `trap 'rm -f "$tmp"' EXIT`,
-    `tar -czf "$tmp" ${tarPaths.map(shellQuotePosix).join(' ')} || exit 1`,
+    `COPYFILE_DISABLE=1 tar -czf "$tmp" ${tarPaths.map(shellQuotePosix).join(' ')} || exit 1`,
     'base64 < "$tmp"',
   ].join('\n');
 }
@@ -416,7 +416,9 @@ export function sshMachine(name: string, transport: SshMoveTransport): MoveMachi
     },
     async importFolder(localFolder, folder) {
       const archive = `${localFolder}.tgz`;
-      await execFileAsync('tar', ['-czf', archive, '-C', localFolder, '.'], {
+      // Run from the parent folder with relative names so GNU tar on Windows doesn't mistake `C:\...` for a remote host.
+      await execFileAsync('tar', ['-czf', basename(archive), '-C', basename(localFolder), '.'], {
+        cwd: dirname(archive),
         timeout: GIT_TIMEOUT_MS,
         // macOS tar would add a `._` file beside each file with extended attributes.
         env: { ...process.env, COPYFILE_DISABLE: '1' },
