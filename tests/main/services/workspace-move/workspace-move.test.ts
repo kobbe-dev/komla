@@ -65,7 +65,7 @@ beforeEach(() => {
   writeFileSync(join(folder, 'README.md'), 'hello\nwork in progress\n');
   const claudeFolder = join(laptopHome, '.claude/projects', claudeProjectFolderName(folder));
   mkdirSync(claudeFolder, { recursive: true });
-  writeFileSync(join(claudeFolder, `${SESSION}.jsonl`), `{"cwd":"${folder}"}\n`);
+  writeFileSync(join(claudeFolder, `${SESSION}.jsonl`), `${JSON.stringify({ cwd: folder })}\n`);
   source = {
     id: 'ws-1',
     name: 'feature',
@@ -163,7 +163,7 @@ describe('WorkspaceMove', () => {
         join(serverHome, '.claude/projects', claudeProjectFolderName(folder), `${SESSION}.jsonl`),
         'utf8'
       )
-    ).toBe(`{"cwd":"${folder}"}\n`);
+    ).toBe(`${JSON.stringify({ cwd: folder })}\n`);
     expect(events.map((event) => event.phase)).toEqual(['started', 'moved']);
     expect(events[1]).toMatchObject({
       workspaceId: 'ws-1',
@@ -350,7 +350,7 @@ describe('WorkspaceMove', () => {
         join(serverHome, '.claude/projects', claudeProjectFolderName(to), `${SESSION}.jsonl`),
         'utf8'
       )
-    ).toBe(`{"cwd":"${to}"}\n`);
+    ).toBe(`${JSON.stringify({ cwd: to })}\n`);
   });
 
   it('starts the workspace again where it was when the move fails after stopping it', async () => {
