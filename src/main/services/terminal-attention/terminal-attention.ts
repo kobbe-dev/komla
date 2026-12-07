@@ -536,7 +536,9 @@ export class TerminalAttention {
         if (hook.replayedAt === undefined) this.countHook(target.terminalId);
         this.noteAgentHook(target.terminalId, !!hook.copy, hook.replayedAt);
         // Newer than any turn whose attachment ended, which its hooks now keep.
-        this.detachedTurns.delete(target.terminalId);
+        // Mid-turn tool activity doesn't say how the turn will end (and Antigravity has no
+        // cancel/error hook), so keep detachedTurns until a new prompt or turn end arrives.
+        if (hook.kind !== 'activity') this.detachedTurns.delete(target.terminalId);
       }
     }
     return 'taken';
@@ -1251,9 +1253,24 @@ export class TerminalAttention {
       return;
     }
     const report = JSON.stringify(status ?? null);
-    if (this.sessionReports.get(terminalId) === report) return;
+    const changed = this.sessionReports.get(terminalId) !== report;
     this.sessionReports.set(terminalId, report);
     if (!hookSince) this.detachedTurnRead(terminalId, status);
+    // Antigravity keeps OSC 7501 working until all non-daemon background work finishes, and has
+    // no Interrupt or StopFailure hook, so an idle, done or error report on the host is
+    // authoritative even if the previous check saw the same state before a cancelled turn.
+    if (
+      !hookSince &&
+      status?.app === 'antigravity' &&
+      status.id === undefined &&
+      ['done', 'idle', 'error'].includes(status.state)
+    ) {
+      if (this.detachedTurns.get(terminalId) === status.app) this.detachedTurns.delete(terminalId);
+      const workspace = this.findWorkspaceByTerminalId(terminalId);
+      if (workspace) this.clearTerminalSource(workspace.id, terminalId, status.app);
+      return;
+    }
+    if (!changed) return;
     if (hookSince || status?.state !== 'working' || !status.app || status.id !== undefined) return;
     // The journal tells of an agent whose hooks it holds, as of a Codex turn a server outlives.
     if (this.journalSources.get(terminalId)?.has(status.app)) return;
@@ -1814,6 +1831,12 @@ export class TerminalAttention {
       if (status.state === 'done' && status.msg) {
         this.recordSummary(workspace, terminalId, current, status.msg);
         this.fillDoneMessage(workspace, terminalId, current.source, status.msg);
+      }
+      // Antigravity only reports idle or done once all non-daemon work has ended, so a report
+      // arriving without a tracked turn (e.g. replayed on attach) clears any stale spinner left
+      // by hooks or restored state without disturbing a pending launch spinner.
+      if (current.source === 'antigravity') {
+        this.clearTerminalSource(workspace.id, terminalId, current.source);
       }
       return;
     }

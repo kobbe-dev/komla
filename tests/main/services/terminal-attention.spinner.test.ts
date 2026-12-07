@@ -737,6 +737,49 @@ describe('Terminal Attention State: spinner and attention', () => {
 
       expect(!!workspace('ws-42').agentActive).toBe(false);
     });
+
+    it.each(['idle', 'done', 'error'])(
+      'clears a stale Antigravity spinner when the host reports %s, even if the previous check saw it too',
+      async (state) => {
+        const { attention, workspace, toTerminal } = createAttentionHarness([sshWorkspace()]);
+        // Previous check saw idle before a turn started and was cancelled without a Stop hook.
+        attention.sessionStatusRead('t1', { state, app: 'antigravity' });
+        await attention.hook(toTerminal('t1'), working('antigravity', { copy: true }));
+        expect(workspace('ws-42').agentActive).toBe(true);
+
+        attention.sessionStatusRead('t1', { state, app: 'antigravity' });
+
+        expect(!!workspace('ws-42').agentActive).toBe(false);
+      }
+    );
+
+    it('keeps an Antigravity spinner when a hook arrived during the host read', async () => {
+      const { attention, workspace, toTerminal } = createAttentionHarness([sshWorkspace()]);
+      await attention.hook(toTerminal('t1'), working('antigravity', { copy: true }));
+
+      attention.sessionStatusRead('t1', { state: 'idle', app: 'antigravity' }, { hookSince: true });
+
+      expect(workspace('ws-42').agentActive).toBe(true);
+    });
+
+    it('clears a stale Antigravity spinner when attach replays idle, without dropping a launch spinner', async () => {
+      const { attention, workspace, toTerminal } = createAttentionHarness([
+        sshWorkspace('running'),
+      ]);
+      await attention.hook(toTerminal('t1'), working('antigravity', { copy: true }));
+      expect(workspace('ws-42').agentActive).toBe(true);
+
+      attention.programStatusChanged('t1', { state: 'idle', app: 'antigravity' });
+
+      expect(!!workspace('ws-42').agentActive).toBe(false);
+
+      // Launching a new agent sets a launch spinner; Antigravity's initial idle before working
+      // must leave that launch spinner intact.
+      attention.agentLaunched('t1');
+      expect(workspace('ws-42').agentActive).toBe(true);
+      attention.programStatusChanged('t1', { state: 'idle', app: 'antigravity' });
+      expect(workspace('ws-42').agentActive).toBe(true);
+    });
   });
 
   describe("a Terminal whose attachment ended during its program's turn", () => {
@@ -886,6 +929,40 @@ describe('Terminal Attention State: spinner and attention', () => {
       harness.attention.sessionStatusRead('t1', { state: 'done', app: 'claude-code' });
 
       expect(harness.workspace('ws-42').agentActive).toBe(true);
+    });
+
+    it('still ends a detached turn from the host status after mid-turn tool activity arrives', async () => {
+      const harness = await turnAtWork();
+      connectionLost(harness);
+      await harness.settle(
+        harness.toTerminal('t1'),
+        claudeHook('activity', { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+      );
+
+      harness.attention.sessionStatusRead('t1', { state: 'idle', app: 'claude-code' });
+
+      expect(!!harness.workspace('ws-42').agentActive).toBe(false);
+    });
+
+    it('still ends a detached turn after an earlier read saw idle with hookSince: true', async () => {
+      const harness = await turnAtWork();
+      connectionLost(harness);
+      await harness.settle(
+        harness.toTerminal('t1'),
+        claudeHook('activity', { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+      );
+
+      // First check saw idle while the PostToolUse hook arrived, so it was skipped.
+      harness.attention.sessionStatusRead(
+        't1',
+        { state: 'idle', app: 'claude-code' },
+        { hookSince: true }
+      );
+      expect(harness.workspace('ws-42').agentActive).toBe(true);
+
+      // Next check sees the same idle with no newer hook and ends the detached turn.
+      harness.attention.sessionStatusRead('t1', { state: 'idle', app: 'claude-code' });
+      expect(!!harness.workspace('ws-42').agentActive).toBe(false);
     });
   });
 
