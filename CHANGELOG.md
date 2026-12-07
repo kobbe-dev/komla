@@ -5,6 +5,7 @@
 ### New
 
 - **Signed Windows builds.** The Windows installer and app are now code signed.
+- **Continue on another machine.** Move a workspace — its unpushed commits, uncommitted changes, and Claude Code or Codex session — between this computer and an SSH host, or between hosts, from the workspace menu or `komla workspace move --host`.
 - **Secret requests.** An agent can ask you for an API key with `komla secret ask`. You type it into Komla, and it goes straight into the workspace's file, never through the chat.
 - **Scratch workspaces from the phone.**
 - **Agents come back after a restart.** Each agent resumes its own session in its old tab or split, on SSH hosts too. This works for agents that report how to resume, such as Pi, Copilot CLI and Mistral Vibe.
@@ -22,16 +23,24 @@
 - The branch menu leads with the next step, and a paused rebase can be continued, skipped or aborted from it.
 - File links in the terminal open with a plain click, like URLs.
 - A link to a gitignored file opens in Quick Look, and a link garbled by a line wrap opens the file it clearly meant.
+- Quick Look files can be popped out into their own window so they stay open while you work.
+- When an agent asks to start a permission-skipping mode, Komla asks for approval instead of refusing, with an option to always allow it.
+- Same-host `komla send` prompts can be set to Always allow from the approval dialog or Settings › Agent access.
+- Approval dialogs show inline diffs when an agent edits an automation prompt, Quick Command, setup step or hook.
 - In a wide window, files open beside the terminals.
 - Resource usage opens on a card per computer and SSH host, with what needs a look first; click one for its breakdown.
 - The focused pane has a ring, and a split tab keeps its name.
 - The globe lists the workspace's own servers first.
-- `komla launch -- <command>` starts an agent from any command, `--host` picks the machine, and agents and modes can be given by name.
+- `komla launch -- <command>` starts an agent from any command, `--host` picks the machine, `--scratch` starts a Scratch workspace locally or on an SSH host, and agents and modes can be given by name.
+- `komla projects` lists projects, and `komla settings get` can inspect automations and actions across all projects.
 - `komla` CLI exit codes now say what went wrong, and a tab name several terminals share lists their ids. Scripts that checked `wait` for exit code 2 (blocked) must check for 5.
 
 ### Fixes
 
 - Terminal text no longer goes blank or garbled in long, colorful sessions across many terminals.
+- Komla on Windows no longer crashes with a pipe write error when a terminal is under heavy output or exits.
+- Editing or reverting a hunk in the diff viewer no longer crashes when the file shrinks.
+- Antigravity CLI tabs on SSH hosts no longer stay spinning after a turn is cancelled or errors while detached.
 - Large repositories no longer fail SSH workspace setup when the first clone takes over two minutes.
 - Terminals no longer act as if they're inside the tmux session Komla was started from.
 
