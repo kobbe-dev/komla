@@ -56,7 +56,7 @@ beforeEach(() => {
   mkdirSync(serverHome);
   git(root, 'init', '--bare', '-b', 'main', origin);
   const folder = join(laptopHome, 'app');
-  git(root, 'clone', origin, folder);
+  git(root, 'clone', '-c', 'core.autocrlf=false', origin, folder);
   writeFileSync(join(folder, 'README.md'), 'hello\n');
   git(folder, 'add', '.');
   git(folder, 'commit', '-m', 'initial');
@@ -120,7 +120,7 @@ function setup(overrides: Partial<WorkspaceMoveDependencies> = {}) {
       calls.push('create');
       created.params = params;
       const folder = join(serverHome, 'worktrees', 'feature');
-      git(root, 'clone', '--quiet', origin, folder);
+      git(root, 'clone', '--quiet', '-c', 'core.autocrlf=false', origin, folder);
       git(folder, 'checkout', '-b', params.branchName!);
       const workspace = { ...source, id: 'ws-2', workingDirectory: folder } as Workspace;
       created.command = await params.beforeTerminalsStart?.(workspace);
@@ -327,7 +327,7 @@ describe('WorkspaceMove', () => {
     const { move, created } = setup({
       create: async (params) => {
         const to = join(serverHome, 'worktrees', 'feature');
-        git(root, 'clone', '--quiet', origin, to);
+        git(root, 'clone', '--quiet', '-c', 'core.autocrlf=false', origin, to);
         git(to, 'checkout', '-b', params.branchName!);
         const workspace = {
           ...source,
