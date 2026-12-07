@@ -5,11 +5,15 @@ import { approveTerminalSend } from '../../../src/main/services/terminal-send-ap
 
 const mocks = vi.hoisted(() => ({
   decide: vi.fn(),
+  decideOrAlways: vi.fn(),
   get: vi.fn(),
 }));
 
 vi.mock('../../../src/main/services/settings-approval.service', () => ({
-  settingsApprovalService: { decide: mocks.decide },
+  settingsApprovalService: {
+    decide: mocks.decide,
+    decideOrAlways: mocks.decideOrAlways,
+  },
 }));
 vi.mock('../../../src/main/services/workspace.service', () => ({
   workspaceService: { get: mocks.get },
@@ -32,6 +36,7 @@ const workspaces: Record<string, { id: string; name: string; customName?: string
 describe('approveTerminalSend', () => {
   beforeEach(() => {
     mocks.decide.mockReset().mockResolvedValue('apply');
+    mocks.decideOrAlways.mockReset().mockResolvedValue('apply');
     mocks.get.mockReset().mockImplementation((id: string) => workspaces[id]);
   });
 
@@ -105,6 +110,42 @@ describe('approveTerminalSend', () => {
     const [prompt] = mocks.decide.mock.calls[0];
     expect(prompt.warning).toBe('Codex is waiting for you: Run rm -rf?. This message answers it.');
     expect(prompt.description).toContain('answer Codex in Fix login, which is waiting for you');
+  });
+
+  it('offers Always allow when allowAlways is set on a non-forced message', async () => {
+    mocks.decideOrAlways.mockResolvedValueOnce('always');
+    const signal = new AbortController().signal;
+
+    await expect(approveTerminalSend({ ...request, allowAlways: true }, signal)).resolves.toBe(
+      'always'
+    );
+
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.decideOrAlways).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resource: 'terminal-send',
+        alwaysLabel: 'Always allow',
+        description: expect.stringContaining(
+          'Always allow skips this prompt for future same-host messages from any sender'
+        ),
+      }),
+      signal
+    );
+  });
+
+  it('does not offer Always allow on a forced message even when allowAlways is true', async () => {
+    await approveTerminalSend(
+      {
+        ...request,
+        forced: true,
+        allowAlways: true,
+        terminal: { ...request.terminal, state: 'blocked', message: 'Run rm -rf?' },
+      },
+      new AbortController().signal
+    );
+
+    expect(mocks.decideOrAlways).not.toHaveBeenCalled();
+    expect(mocks.decide).toHaveBeenCalledOnce();
   });
 
   it('names a terminal without a tab name by its id', async () => {

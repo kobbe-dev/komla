@@ -109,6 +109,7 @@ describe('ConfigService', () => {
         tipsIntroPending: false,
         aiHelpersOffDismissed: false,
         agentDisabledCapabilities: [],
+        alwaysAllowTerminalSend: false,
         defaultSshWorkspaceMode: 'remote',
         voice: {
           modelId: 'parakeet-tdt-0.6b-v3-int8',

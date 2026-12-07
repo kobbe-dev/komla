@@ -51,6 +51,7 @@ function createDependencies(
     readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
     submitToTerminal: vi.fn(async () => {}),
     approveTerminalSend: vi.fn(async () => 'apply' as const),
+    allowTerminalSendAlways: vi.fn(),
     isTerminalRunning: () => true,
     onWorkspaceUpdated: () => () => {},
     onAttentionRaised: () => () => {},

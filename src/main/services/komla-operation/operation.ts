@@ -481,6 +481,8 @@ export interface TerminalSendApprovalRequest {
   text: string;
   /** The message answers a question the agent is waiting on. */
   forced: boolean;
+  /** Whether the prompt may offer Always allow (not for `--force` or cross-host sends). */
+  allowAlways?: boolean;
 }
 
 export interface KomlaOperationDependencies {
@@ -489,6 +491,8 @@ export interface KomlaOperationDependencies {
     agentLaunchDefaultLaunchModeId?: string | null;
     agentLaunchDefaultSshHostId?: string;
     agentDisabledCapabilities?: readonly string[];
+    /** Allow `komla send` without asking first (still asks for `--force` and cross-host sends). */
+    alwaysAllowTerminalSend?: boolean;
     /** Tag keys whose workspaces the sidebar moves to its Filtered shelf. */
     hiddenWorkspaceTags?: readonly string[];
     /** The user turned the hooks endpoint off, and `komla notify` with it. */
@@ -608,13 +612,16 @@ export interface KomlaOperationDependencies {
   /** Types text into a terminal, bracketed as a paste when `bracketed`, then presses Enter. */
   submitToTerminal(terminalId: string, text: string, bracketed: boolean): Promise<void>;
   /**
-   * Asks the user in a Komla window to allow a message into a terminal. `unanswered` when the
-   * prompt ended without their choice, as when `signal` aborts or no window could show it.
+   * Asks the user in a Komla window to allow a message into a terminal: `always` allows future
+   * same-host, non-forced messages without asking. `unanswered` when the prompt ended without their
+   * choice, as when `signal` aborts or no window could show it.
    */
   approveTerminalSend(
     request: TerminalSendApprovalRequest,
     signal: AbortSignal
-  ): Promise<'apply' | 'cancel' | 'unanswered'>;
+  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  /** Lets agents send non-forced same-host terminal messages without asking, as the user chose. */
+  allowTerminalSendAlways(): void;
   /**
    * Asks the user in a Komla window to let an agent on an SSH host start a workspace on another
    * machine: `always` allows that host from now on. `unanswered` when the prompt ended without
@@ -1044,6 +1051,14 @@ function machineOf(workspace: KomlaOperationWorkspace): DesiredWorkspaceEnvironm
   return workspace.backend?.kind === 'ssh'
     ? { kind: 'ssh', hostId: workspace.backend.hostId }
     : { kind: 'local' };
+}
+
+/** The machine a terminal runs on; a `local-copy` terminal in an SSH workspace runs locally. */
+function terminalMachine(
+  workspace: KomlaOperationWorkspace,
+  terminal: { executionLocation?: string }
+): DesiredWorkspaceEnvironment {
+  return terminal.executionLocation === 'local-copy' ? { kind: 'local' } : machineOf(workspace);
 }
 
 function sameMachine(a: DesiredWorkspaceEnvironment, b: DesiredWorkspaceEnvironment): boolean {
@@ -3940,10 +3955,25 @@ export class KomlaOperationService {
     }
     let described = this.describeSendTarget(terminal, operation.force === true);
     const sender = callerTerminal(context) ?? '';
+    const callerWorkspace = sender
+      ? this.dependencies.findWorkspaceByTerminalId(sender)
+      : undefined;
+    // Only the trusted SSH tunnel header (`context.sshHostId`) identifies a remote caller;
+    // never infer an SSH caller machine from `callerWorkspace`, which can be spoofed or local-copy.
+    const callerMachine: DesiredWorkspaceEnvironment = context.sshHostId
+      ? { kind: 'ssh', hostId: context.sshHostId }
+      : { kind: 'local' };
+    const crossHost =
+      Boolean(context.sshOnly || context.allowedProjectIds) ||
+      !sameMachine(callerMachine, terminalMachine(workspace, terminal));
     // `--force` only matters to an agent waiting for the user, whose question the message answers.
     const forced = operation.force === true && described.state === 'blocked';
+    const allowAlways = !forced && !crossHost;
+    const alwaysAllowed =
+      allowAlways && this.dependencies.getConfig().alwaysAllowTerminalSend === true;
     if (
       !context.userConfirmed &&
+      !alwaysAllowed &&
       (forced || !this.allowedTerminalSenders.get(terminal.id)?.has(sender))
     ) {
       described = await this.confirmTerminalSend(context, {
@@ -3951,8 +3981,10 @@ export class KomlaOperationService {
         terminal,
         described,
         sender,
+        callerWorkspaceId: callerWorkspace?.id,
         text,
         forced,
+        allowAlways,
       });
     }
     // Agents enable bracketed paste, so a message of several lines arrives as one.
@@ -3984,30 +4016,32 @@ export class KomlaOperationService {
       terminal,
       described,
       sender,
+      callerWorkspaceId,
       text,
       forced,
+      allowAlways,
     }: {
       workspaceId: string;
       terminal: OperationTerminal;
       described: ReturnType<KomlaOperationService['describeTerminal']>;
       sender: string;
+      callerWorkspaceId?: string;
       text: string;
       forced: boolean;
+      allowAlways: boolean;
     }
   ): Promise<ReturnType<KomlaOperationService['describeTerminal']>> {
     this.watchTerminalChanges();
     const targetEpoch = this.terminalEpoch(terminal.id);
     const senderEpoch = this.terminalEpoch(sender);
-    const callerWorkspaceId = sender
-      ? this.dependencies.findWorkspaceByTerminalId(sender)?.id
-      : undefined;
-    await this.requireTerminalSendApproval(context, {
+    const decision = await this.requireTerminalSendApproval(context, {
       workspaceId,
       ...(sender ? { callerTerminalId: sender } : {}),
       ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
       terminal: described,
       text,
       forced,
+      allowAlways,
     });
     // The user took their time: what they allowed may not be what is there now.
     const current = this.dependencies
@@ -4026,6 +4060,7 @@ export class KomlaOperationService {
       throw this.terminalChanged(terminal);
     }
     if (!forced) this.allowTerminalSender(terminal.id, sender);
+    if (decision === 'always' && allowAlways) this.dependencies.allowTerminalSendAlways();
     return now;
   }
 
@@ -4083,7 +4118,7 @@ export class KomlaOperationService {
   private async requireTerminalSendApproval(
     context: KomlaOperationContext,
     request: TerminalSendApprovalRequest
-  ): Promise<void> {
+  ): Promise<'apply' | 'always'> {
     const prompt = new AbortController();
     const giveUp = (): void => prompt.abort();
     if (context.signal?.aborted) giveUp();
@@ -4098,7 +4133,7 @@ export class KomlaOperationService {
       // Ends the prompt if the dependency left it open.
       prompt.abort();
     }
-    if (decision === 'apply') return;
+    if (decision === 'apply' || decision === 'always') return decision;
     const label = terminalLabel(request.terminal);
     throw decision === 'cancel'
       ? new KomlaOperationError(

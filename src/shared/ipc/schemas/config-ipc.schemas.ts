@@ -241,6 +241,7 @@ const appConfigUpdateSchema = z
     agentLaunchDefaultSshHostId: z.string().optional(),
     workspaceSyncDisabledHostIds: z.array(idSchema).optional(),
     agentDisabledCapabilities: z.array(z.string()).max(64).optional(),
+    alwaysAllowTerminalSend: z.boolean().optional(),
     disableMcpServer: z.boolean().optional(),
     disableNotificationEndpoint: z.boolean().optional(),
     defaultLaunchModeId: z.string().optional(),

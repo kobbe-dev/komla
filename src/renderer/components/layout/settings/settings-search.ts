@@ -136,6 +136,12 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
       card: 'MCP and CLI access',
       keywords: 'komla launch title preview',
     },
+    {
+      kind: 'row',
+      label: 'Always allow komla send',
+      card: 'MCP and CLI access',
+      keywords: 'terminal send message approval prompt confirm',
+    },
   ],
   plugins: [card('Plugins', 'plugin extensions extension add-ons status bar items hooks')],
   appearance: [

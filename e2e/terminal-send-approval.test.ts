@@ -52,7 +52,7 @@ test.describe('Allowing komla send', () => {
     await expect(asking).toBeVisible();
     await expect(appWindow.getByText('echo first-message', { exact: true })).toBeVisible();
     // It names the workspace it goes to, and no sender, since nothing in Komla sent it.
-    await expect(appWindow.getByText('Workspace:', { exact: true })).toBeVisible();
+    await expect(appWindow.getByRole('term').filter({ hasText: /^Workspace$/ })).toBeVisible();
     await expect(appWindow.getByText('A program outside Komla’s terminals')).toBeVisible();
     await expect(appWindow.getByText('From', { exact: true })).toHaveCount(0);
     await appWindow.screenshot({ path: test.info().outputPath('send-approval.png') });
@@ -115,9 +115,13 @@ test.describe('Allowing komla send', () => {
       await expect
         .poll(async () => {
           terminal = (await reader.terminal.list({}, { workspace })).terminals[0]?.id ?? '';
-          return terminal;
+          if (!terminal) return false;
+          return reader.terminal.read({ terminal }, { workspace }).then(
+            () => true,
+            () => false
+          );
         })
-        .not.toBe('');
+        .toBe(true);
       return terminal;
     };
     const [leadTerminal, reviewTerminal] = [await terminalOf(lead), await terminalOf(review)];
@@ -151,7 +155,7 @@ test.describe('Allowing komla send', () => {
 
     await expect(appWindow.getByRole('heading', { name: 'Allow this message?' })).toBeVisible();
     await expect(appWindow.getByText('An agent or program in another terminal')).toBeVisible();
-    const goesTo = appWindow.getByText('Workspace:', { exact: true }).locator('..');
+    const goesTo = appWindow.getByRole('term').filter({ hasText: /^Workspace$/ }).locator('..');
     await expect(goesTo).toContainText(await titleOf(review));
     await expect(goesTo).not.toContainText(await titleOf(lead));
     await appWindow.screenshot({ path: test.info().outputPath('send-approval-from-terminal.png') });
@@ -159,5 +163,36 @@ test.describe('Allowing komla send', () => {
     const response = await sending;
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: { code: 'TERMINAL_SEND_DECLINED' } });
+
+    // Choosing Always allow persists the setting so a different sender is not prompted again.
+    const alwaysSend = fetch(`http://127.0.0.1:${port}/api/v1/commands`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Komla-Workspace-Id': review,
+        'X-Komla-Target-Workspace-Id': review,
+        'X-Komla-Terminal-Id': leadTerminal,
+        'X-Komla-Caller-Terminal-Id': leadTerminal,
+      },
+      body: JSON.stringify({
+        type: 'terminal.send',
+        terminal: reviewTerminal,
+        text: 'echo always-from-lead',
+      }),
+    });
+    await expect(appWindow.getByRole('heading', { name: 'Allow this message?' })).toBeVisible();
+    await appWindow.getByRole('button', { name: 'Always allow' }).click();
+    expect((await alwaysSend).status).toBe(200);
+
+    // An outside caller (different sender) now goes through without asking.
+    const komla = connectKomla({
+      env: { KOMLA_DATA_DIR: SANDBOX_DIR },
+      cwd: SANDBOX_DIR,
+      capabilities: ['terminal.send'],
+    });
+    await expect(
+      komla.terminal.send({ terminal: reviewTerminal, text: 'echo after-always' }, { workspace: review })
+    ).resolves.toMatchObject({ sent: true });
+    await expect(appWindow.getByRole('heading', { name: 'Allow this message?' })).toHaveCount(0);
   });
 });

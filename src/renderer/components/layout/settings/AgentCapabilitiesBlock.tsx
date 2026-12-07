@@ -20,6 +20,7 @@ interface AgentCapabilitiesBlockProps {
   /** Turns these actions on or off together. */
   onToggle: (capabilityIds: AgentCapabilityId[], enabled: boolean) => void;
   onSetServerDisabled: (disabled: boolean) => void;
+  onSetAlwaysAllowTerminalSend?: (alwaysAllow: boolean) => void;
   /** Shows a switch per command first, rather than the groups. */
   startOneByOne?: boolean;
 }
@@ -61,9 +62,11 @@ export function AgentCapabilitiesBlock({
   config,
   onToggle,
   onSetServerDisabled,
+  onSetAlwaysAllowTerminalSend,
   startOneByOne = false,
 }: AgentCapabilitiesBlockProps) {
   const mcpServerDisabled = config?.disableMcpServer === true;
+  const alwaysAllowTerminalSend = config?.alwaysAllowTerminalSend === true;
   const [oneByOne, setOneByOne] = useState(startOneByOne);
   // What a partly-on group had on when switched off, so switching it back on restores just that,
   // and an action turned off one by one isn't turned back on with the rest.
@@ -125,11 +128,12 @@ export function AgentCapabilitiesBlock({
                   <div className="min-w-0">
                     <div className="text-[13px]">
                       {group.label}
-                      {group.note && (
-                        <span className="ml-2 rounded-full bg-warning/10 px-1.5 py-px text-2xs text-warning">
-                          {group.note}
-                        </span>
-                      )}
+                      {group.note &&
+                        !(alwaysAllowTerminalSend && group.ids.includes('terminal.send')) && (
+                          <span className="ml-2 rounded-full bg-warning/10 px-1.5 py-px text-2xs text-warning">
+                            {group.note}
+                          </span>
+                        )}
                     </div>
                     <p className="truncate font-mono text-2xs text-muted-foreground">
                       {on > 0 && on < group.ids.length
@@ -155,6 +159,18 @@ export function AgentCapabilitiesBlock({
           {oneByOne ? 'Show groups' : 'One by one'}
         </button>
       </div>
+      {onSetAlwaysAllowTerminalSend && enabled('terminal.send') && (
+        <SettingsRow
+          label="Always allow komla send"
+          description="Skip confirmation for same-host messages; still asks for --force and cross-host sends"
+        >
+          <Switch
+            aria-label="Always allow komla send"
+            checked={alwaysAllowTerminalSend}
+            onCheckedChange={onSetAlwaysAllowTerminalSend}
+          />
+        </SettingsRow>
+      )}
     </>
   );
 }

@@ -133,6 +133,7 @@ function createDependencies(
     readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
     submitToTerminal: vi.fn(async () => {}),
     approveTerminalSend: vi.fn(async () => 'apply' as const),
+    allowTerminalSendAlways: vi.fn(),
     approveHostLaunch: vi.fn(async () => 'apply' as const),
     allowHostLaunchesElsewhere: vi.fn(),
     approveLaunchMode: vi.fn(async () => 'apply' as const),

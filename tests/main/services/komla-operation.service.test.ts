@@ -83,6 +83,7 @@ function createDependencies(
     readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
     submitToTerminal: vi.fn(async () => {}),
     approveTerminalSend: vi.fn(async () => 'apply' as const),
+    allowTerminalSendAlways: vi.fn(),
     approveLaunchMode: vi.fn(async () => 'apply' as const),
     allowLaunchModeAnywhere: vi.fn(),
     askForSecret: vi.fn(async () => ({ outcome: 'saved' as const, kept: false })),
@@ -5551,7 +5552,7 @@ describe('KomlaOperationService terminals', () => {
     const send = { type: 'terminal.send' as const, terminal: 'review', text: 'rm -rf build' };
 
     function approvingService(
-      decisions: Array<'apply' | 'cancel' | 'unanswered'>,
+      decisions: Array<'apply' | 'always' | 'cancel' | 'unanswered'>,
       terminals: NonNullable<KomlaOperationWorkspace['terminals']> = [
         lead,
         { id: 'review', name: 'Codex' },
@@ -5559,11 +5560,13 @@ describe('KomlaOperationService terminals', () => {
     ) {
       const submitToTerminal = vi.fn(async () => {});
       const approveTerminalSend = vi.fn(async () => decisions.shift() ?? 'cancel');
+      const allowTerminalSendAlways = vi.fn();
       const service = serviceFor(workspaceWith(terminals), {
         submitToTerminal,
         approveTerminalSend,
+        allowTerminalSendAlways,
       });
-      return { service, submitToTerminal, approveTerminalSend };
+      return { service, submitToTerminal, approveTerminalSend, allowTerminalSendAlways };
     }
 
     it('asks the user first, naming the sender, the terminal and the text', async () => {
@@ -5579,6 +5582,7 @@ describe('KomlaOperationService terminals', () => {
           terminal: { id: 'review', name: 'Codex', state: 'idle' },
           text: 'rm -rf build',
           forced: false,
+          allowAlways: true,
         },
         expect.any(AbortSignal)
       );
@@ -5932,6 +5936,144 @@ describe('KomlaOperationService terminals', () => {
 
       await service.execute({ terminalId: 'lead' }, send);
       expect(approveTerminalSend).toHaveBeenCalledOnce();
+    });
+
+    it('persists Always allow when chosen, and skips future same-host non-forced prompts', async () => {
+      const submitToTerminal = vi.fn(async () => {});
+      const approveTerminalSend = vi.fn(async () => 'always' as const);
+      let alwaysAllowTerminalSend = false;
+      const allowTerminalSendAlways = vi.fn(() => {
+        alwaysAllowTerminalSend = true;
+      });
+      const service = serviceFor(
+        workspaceWith([lead, { id: 'helper', name: 'Claude' }, { id: 'review', name: 'Codex' }]),
+        {
+          getConfig: () => ({ alwaysAllowTerminalSend }),
+          submitToTerminal,
+          approveTerminalSend,
+          allowTerminalSendAlways,
+        }
+      );
+
+      await service.execute({ terminalId: 'lead' }, send);
+      expect(allowTerminalSendAlways).toHaveBeenCalledOnce();
+      expect(approveTerminalSend).toHaveBeenCalledOnce();
+
+      // A different sender now goes through without asking.
+      await service.execute({ terminalId: 'helper' }, { ...send, text: 'from helper' });
+      expect(approveTerminalSend).toHaveBeenCalledOnce();
+      expect(submitToTerminal).toHaveBeenCalledTimes(2);
+    });
+
+    it('still asks for --force and cross-host sends even when alwaysAllowTerminalSend is on', async () => {
+      const submitToTerminal = vi.fn(async () => {});
+      const approveTerminalSend = vi.fn(async () => 'always' as const);
+      const allowTerminalSendAlways = vi.fn();
+      const blockedReview = {
+        id: 'review',
+        name: 'Codex',
+        attention: {
+          kind: 'input-required' as const,
+          source: 'codex',
+          updatedAt: 1,
+          message: 'Run rm -rf?',
+        },
+      };
+      const localWorkspace = workspaceWith([lead, blockedReview]);
+      const sshWorkspace: KomlaOperationWorkspace = {
+        ...workspaceWith([
+          { id: 'remote-term', name: 'Codex' },
+          { id: 'remote-other', name: 'Claude' },
+          { id: 'local-copy-term', name: 'Local shell', executionLocation: 'local-copy' },
+        ]),
+        id: 'workspace-ssh',
+        backend: { kind: 'ssh', hostId: 'box' },
+      };
+      const service = new KomlaOperationService(
+        createDependencies({
+          getConfig: () => ({ alwaysAllowTerminalSend: true }),
+          getWorkspace: (id) => (id === 'workspace-ssh' ? sshWorkspace : localWorkspace),
+          listWorkspaces: () => [localWorkspace, sshWorkspace],
+          findWorkspaceByTerminalId: (id) =>
+            id === 'remote-term' || id === 'remote-other' || id === 'local-copy-term'
+              ? sshWorkspace
+              : localWorkspace,
+          readTerminalText: vi.fn(async () => ({ text: '', bracketedPaste: false })),
+          submitToTerminal,
+          approveTerminalSend,
+          allowTerminalSendAlways,
+        })
+      );
+
+      // 1. --force on a blocked terminal still asks and does not offer Always allow.
+      await service.execute(
+        { workspaceId: localWorkspace.id, terminalId: 'lead' },
+        { ...send, text: 'yes', force: true }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(1);
+      expect(approveTerminalSend.mock.calls[0][0]).toMatchObject({
+        forced: true,
+        allowAlways: false,
+      });
+
+      // 2. Local terminal -> SSH workspace is cross-host: still asks and does not offer Always allow.
+      await service.execute(
+        { workspaceId: sshWorkspace.id, callerTerminalId: 'lead', targeted: true },
+        { type: 'terminal.send', terminal: 'remote-term', text: 'hi remote' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(2);
+      expect(approveTerminalSend.mock.calls[1][0]).toMatchObject({
+        forced: false,
+        allowAlways: false,
+      });
+
+      // 3. Local caller spoofing a remote terminal ID as caller still counts as cross-host.
+      await service.execute(
+        { workspaceId: sshWorkspace.id, callerTerminalId: 'remote-other', targeted: true },
+        { type: 'terminal.send', terminal: 'remote-term', text: 'spoofed' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(3);
+      expect(approveTerminalSend.mock.calls[2][0]).toMatchObject({
+        forced: false,
+        allowAlways: false,
+      });
+
+      // 4. SSH host caller targeting a local-copy terminal in the same SSH workspace is cross-host.
+      await service.execute(
+        { workspaceId: sshWorkspace.id, sshHostId: 'box' },
+        { type: 'terminal.send', terminal: 'local-copy-term', text: 'escape to local' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(4);
+      expect(approveTerminalSend.mock.calls[3][0]).toMatchObject({
+        forced: false,
+        allowAlways: false,
+      });
+
+      // 5. Local caller targeting a local-copy terminal in an SSH workspace is same-host (both local).
+      await service.execute(
+        { workspaceId: sshWorkspace.id, callerTerminalId: 'lead', targeted: true },
+        { type: 'terminal.send', terminal: 'local-copy-term', text: 'local to local-copy' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(4);
+
+      // 6. Outside-agent (`sshOnly`) caller targeting a local terminal is treated as cross-host.
+      await service.execute(
+        { workspaceId: localWorkspace.id, sshOnly: true },
+        { type: 'terminal.send', terminal: 'lead', text: 'from outside' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(5);
+      expect(approveTerminalSend.mock.calls[4][0]).toMatchObject({
+        forced: false,
+        allowAlways: false,
+      });
+      expect(allowTerminalSendAlways).not.toHaveBeenCalled();
+
+      // 7. Same SSH host -> same SSH host remote terminal skips the prompt when alwaysAllowTerminalSend is on.
+      await service.execute(
+        { workspaceId: sshWorkspace.id, sshHostId: 'box' },
+        { type: 'terminal.send', terminal: 'remote-term', text: 'same host' }
+      );
+      expect(approveTerminalSend).toHaveBeenCalledTimes(5);
     });
 
     it('stops asking when the caller goes away, and when the user takes too long', async () => {

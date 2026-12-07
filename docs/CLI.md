@@ -423,8 +423,12 @@ which `send` and `wait` refuse.
 `send` asks the user before it types, in a prompt in the window showing the workspace that names the
 sender, the terminal and the text. Allowing it lets that sender, a terminal or a caller outside any
 terminal, message that terminal until either exits or Komla restarts, so a loop of `send --wait`
-asks once. A message `--force` sends to a waiting agent always asks, shows the question it would
-answer, and isn't remembered. The user declining is `TERMINAL_SEND_DECLINED`; no answer within two
+asks once. For same-host, unforced messages, the prompt also offers **Always allow** (which can be
+toggled anytime as **Always allow komla send** in Settings → Agent access) to skip future prompts
+from any sender on the same machine. A message `--force` sends to a waiting agent, or a cross-host
+message (such as between this computer and an SSH host, including a `local-copy` terminal in an SSH
+workspace), always asks and isn't covered by **Always allow**; a forced message also shows the
+question it would answer and isn't remembered. The user declining is `TERMINAL_SEND_DECLINED`; no answer within two
 minutes, the caller disconnecting or no window to ask in is `TERMINAL_SEND_UNAPPROVED`. Nothing is
 typed in either case. Nothing is typed either, and no allowance is kept, when either terminal
 exits or starts another program while the prompt is open, or when a forced message's question

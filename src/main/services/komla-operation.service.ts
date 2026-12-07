@@ -226,6 +226,18 @@ const productionDependencies: KomlaOperationDependencies = {
   readTerminalText: (terminalId, history) => ptyService.readText(terminalId, history),
   submitToTerminal: (terminalId, text, bracketed) => ptyService.submit(terminalId, text, bracketed),
   approveTerminalSend,
+  allowTerminalSendAlways: () => {
+    if (configService.get().alwaysAllowTerminalSend) return;
+    // The user allowed this message either way, so a setting that can't be saved doesn't stop it.
+    try {
+      const config = configService.update({ alwaysAllowTerminalSend: true });
+      windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
+    } catch (error) {
+      logger.warn('Could not save that agents may always send terminal messages', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
   approveHostLaunch,
   allowHostLaunchesElsewhere: (hostId) => {
     const host = sshHostService.get(hostId);

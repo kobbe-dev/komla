@@ -68,6 +68,9 @@ export function AgentAccessTab() {
           onSetServerDisabled={(disabled) => {
             void updateConfig({ disableMcpServer: disabled });
           }}
+          onSetAlwaysAllowTerminalSend={(alwaysAllowTerminalSend) => {
+            void updateConfig({ alwaysAllowTerminalSend });
+          }}
         />
       </SettingsCard>
     </div>

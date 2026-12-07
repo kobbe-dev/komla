@@ -120,4 +120,53 @@ describe('AgentCapabilitiesBlock', () => {
     expect(screen.getByRole('switch', { name: 'Ask you for secrets' })).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'komla launch' })).not.toBeInTheDocument();
   });
+
+  it('shows the Always allow komla send toggle and hides the asks-first badge when on', async () => {
+    const user = userEvent.setup();
+    const onSetAlwaysAllowTerminalSend = vi.fn();
+    const { rerender } = render(
+      <AgentCapabilitiesBlock
+        config={{ alwaysAllowTerminalSend: false } as AppConfig}
+        onToggle={vi.fn()}
+        onSetServerDisabled={vi.fn()}
+        onSetAlwaysAllowTerminalSend={onSetAlwaysAllowTerminalSend}
+      />
+    );
+
+    expect(screen.getByText('Typing asks first')).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Always allow komla send' });
+    expect(toggle).not.toBeChecked();
+
+    await user.click(toggle);
+    expect(onSetAlwaysAllowTerminalSend).toHaveBeenCalledWith(true);
+
+    rerender(
+      <AgentCapabilitiesBlock
+        config={{ alwaysAllowTerminalSend: true } as AppConfig}
+        onToggle={vi.fn()}
+        onSetServerDisabled={vi.fn()}
+        onSetAlwaysAllowTerminalSend={onSetAlwaysAllowTerminalSend}
+      />
+    );
+    expect(screen.queryByText('Typing asks first')).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Always allow komla send' })).toBeChecked();
+
+    // Hidden when terminal.send itself is turned off.
+    rerender(
+      <AgentCapabilitiesBlock
+        config={
+          {
+            alwaysAllowTerminalSend: true,
+            agentDisabledCapabilities: ['terminal.send'],
+          } as AppConfig
+        }
+        onToggle={vi.fn()}
+        onSetServerDisabled={vi.fn()}
+        onSetAlwaysAllowTerminalSend={onSetAlwaysAllowTerminalSend}
+      />
+    );
+    expect(
+      screen.queryByRole('switch', { name: 'Always allow komla send' })
+    ).not.toBeInTheDocument();
+  });
 });
