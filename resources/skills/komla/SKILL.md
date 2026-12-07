@@ -12,6 +12,7 @@ to approve running it again with network access.
 
 ```sh
 komla launch "Fix the flaky login test"   # an agent in a new isolated workspace; --here opens a tab
+komla launch --scratch "Prototype it"     # a projectless Scratch workspace, here or on an SSH host
 komla launch --draft "Fix the login test" # fills in New Workspace for the user to start, starting nothing
 komla launch --here -- claude --model opus "Fix it"  # starts the agent from that command, as typed
 komla launch --host build-box "Fix it"    # picks the machine a new workspace starts on; local is this computer

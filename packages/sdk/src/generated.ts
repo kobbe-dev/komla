@@ -183,11 +183,13 @@ export interface AgentLaunchRequest {
   /** A new tab in the workspace, or a new workspace with exactly one agent. */
   destination: 'tab' | 'workspace';
   /**
-   * The project of a new workspace, by id or name; required outside every workspace.
+   * The project of a new workspace, by id or name; required outside every workspace unless scratch is true.
    * @minLength 1
    * @maxLength 256
    */
   project?: string;
+  /** Starts a Scratch workspace in a new empty folder outside any project, on this computer or an SSH host. */
+  scratch?: true;
   /**
    * The agent, by an id or name `agent.presets` lists.
    * @minLength 1
@@ -831,6 +833,8 @@ export interface AgentLaunchResult {
     kind: 'draft';
     /** The project New Workspace opened on. */
     projectId?: string;
+    /** True when New Workspace opened on Scratch. */
+    scratch?: true;
     /** The calling workspace's branch, for a draft from the current branch. */
     branchedFrom?: string;
   } | {

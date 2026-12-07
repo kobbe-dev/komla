@@ -38,6 +38,8 @@ export interface NewWorkspaceDialogDraft {
 export interface NewWorkspaceDialogPrefill {
   baseBranch?: string;
   projectId?: string;
+  /** Opens New Workspace on Scratch instead of a project. */
+  scratch?: true;
   actionId?: string;
   sshHostId?: string;
   sourceWorkspaceId?: string;
@@ -135,6 +137,7 @@ export const NEW_WORKSPACE_DIALOG_EVENT = 'open-new-workspace-dialog';
 export function openNewWorkspaceDraft({
   prompt,
   projectId,
+  scratch,
   baseBranch,
   sourceWorkspaceId,
   sshHostId,
@@ -144,7 +147,7 @@ export function openNewWorkspaceDraft({
   openNewWorkspaceDialog({
     ...(prompt ? { prompt } : {}),
     prefill: {
-      ...(projectId ? { projectId } : {}),
+      ...(scratch ? { scratch: true } : projectId ? { projectId } : {}),
       ...(baseBranch ? { baseBranch } : {}),
       ...(sourceWorkspaceId ? { sourceWorkspaceId } : {}),
       ...(sshHostId ? { sshHostId } : {}),

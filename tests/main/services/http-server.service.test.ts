@@ -4338,7 +4338,7 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(400, { 'Content-Type': 'application/json' });
       expect(parseJsonResponse(res)).toEqual({
         error:
-          'This is not a Komla workspace, so name the project with --project. Projects: My Project.',
+          'This is not a Komla workspace, so name the project with --project, or use --scratch for a Scratch workspace. Projects: My Project.',
         availableProjects: ['My Project'],
       });
     });

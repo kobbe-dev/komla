@@ -1919,11 +1919,10 @@ describe('KomlaOperationService', () => {
     projectEnvironment = { kind: 'local' };
     expect(await environment()).toEqual({ kind: 'local' });
     projectEnvironment = undefined;
-    // A Scratch folder on a host is no launch source, so the pin decides.
+    // A Scratch workspace on an SSH host starts another Scratch workspace on that host.
     projectId = null;
-    backend = { kind: 'ssh', hostId: 'box' };
     backend = { kind: 'ssh', hostId: 'box', gitUrl: 'git@example/a.git', scratch: true };
-    expect(await environment()).toEqual({ kind: 'ssh', hostId: 'pinned' });
+    expect(await environment()).toEqual({ kind: 'ssh', hostId: 'box' });
   });
 
   // As the launch does, from a project's folder outside every workspace.
@@ -2058,7 +2057,7 @@ describe('KomlaOperationService', () => {
       code: 'PROJECT_REQUIRED',
       statusCode: 400,
       message:
-        'This is not a Komla workspace, so name the project with --project. Projects: Project A, Notes.',
+        'This is not a Komla workspace, so name the project with --project, or use --scratch for a Scratch workspace. Projects: Project A, Notes.',
       details: {
         availableProjects: [
           { id: 'project-a', name: 'Project A' },
@@ -2075,7 +2074,7 @@ describe('KomlaOperationService', () => {
     ).rejects.toMatchObject({
       code: 'PROJECT_REQUIRED',
       message:
-        'This is not a Komla workspace, so name the project with --project. Projects: Project A.',
+        'This is not a Komla workspace, so name the project with --project, or use --scratch for a Scratch workspace. Projects: Project A.',
       details: { availableProjects: [{ id: 'project-a', name: 'Project A' }] },
     });
     expect(createWorkspace).not.toHaveBeenCalled();
@@ -2096,7 +2095,7 @@ describe('KomlaOperationService', () => {
     ).rejects.toMatchObject({
       code: 'PROJECT_REQUIRED',
       message:
-        'This is not a Komla workspace, and Komla has no Git projects to start one in. Add one in Komla first.',
+        'This is not a Komla workspace, and Komla has no Git projects to start one in. Use --scratch for a Scratch workspace, or add a project in Komla first.',
       details: { availableProjects: [] },
     });
   });
@@ -4214,6 +4213,390 @@ describe('KomlaOperationService', () => {
 
       await expect(open(service)).rejects.toMatchObject({ code: 'CAPABILITY_DISABLED' });
       expect(requestOpenFolder).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('agent.launch scratch', () => {
+    it('starts a Scratch workspace on an SSH host via --scratch or --project Scratch', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({
+        id: 'w-scratch',
+        workingDirectory: 'ssh://ssh-hetzner/home/dev/.komla/scratch/swift-fox',
+        backend: {
+          kind: 'ssh',
+          hostId: 'ssh-hetzner',
+          remoteDirectory: '/home/dev/.komla/scratch/swift-fox',
+          scratch: true,
+        },
+      });
+      const service = new KomlaOperationService(
+        createDependencies({
+          listSshHosts: () => [{ id: 'ssh-hetzner', name: 'Hetzner' }],
+          listProjects: () => [{ id: 'project-a', name: 'Project A', kind: 'git' }],
+          createWorkspace,
+        })
+      );
+
+      const viaFlag = await service.execute(
+        { sshHostId: 'ssh-hetzner' },
+        { type: 'agent.launch', destination: 'workspace', scratch: true, prompt: 'Try it' }
+      );
+      expect(viaFlag).toMatchObject({
+        state: 'started',
+        destination: {
+          kind: 'workspace',
+          workspaceId: 'w-scratch',
+          path: 'ssh://ssh-hetzner/home/dev/.komla/scratch/swift-fox',
+          host: 'Hetzner',
+        },
+      });
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'ssh', hostId: 'ssh-hetzner' },
+          initialPrompt: 'Try it',
+        })
+      );
+      expect(createWorkspace.mock.calls[0][0].projectId).toBeUndefined();
+
+      await service.execute(
+        { sshHostId: 'ssh-hetzner' },
+        { type: 'agent.launch', destination: 'workspace', project: 'Scratch', prompt: 'Try again' }
+      );
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'ssh', hostId: 'ssh-hetzner' },
+          initialPrompt: 'Try again',
+        })
+      );
+    });
+
+    it('prefers a registered project named Scratch over a Scratch workspace for --project Scratch', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'w-1', branchName: 'main' });
+      const scratchProject = { id: 'proj-scratch', name: 'Scratch', kind: 'git' as const };
+      const service = new KomlaOperationService(
+        createDependencies({
+          listProjects: () => [scratchProject],
+          getProject: (id) => (id === 'proj-scratch' ? scratchProject : undefined),
+          createWorkspace,
+        })
+      );
+
+      await service.execute(
+        {},
+        { type: 'agent.launch', destination: 'workspace', project: 'Scratch' }
+      );
+      expect(createWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'worktree', projectId: 'proj-scratch' })
+      );
+      expect(createWorkspace.mock.calls[0][0].scratch).toBeUndefined();
+    });
+
+    it('starts a Scratch workspace on an explicit --host or local computer', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'w-scratch' });
+      const approveHostLaunch = vi.fn().mockResolvedValue('apply');
+      const service = new KomlaOperationService(
+        createDependencies({
+          listSshHosts: () => [{ id: 'ssh-hetzner', name: 'Hetzner' }],
+          createWorkspace,
+          approveHostLaunch,
+        })
+      );
+
+      // Local caller targeting an SSH host
+      await service.execute(
+        {},
+        { type: 'agent.launch', destination: 'workspace', scratch: true, host: 'Hetzner' }
+      );
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'ssh', hostId: 'ssh-hetzner' },
+        })
+      );
+
+      // SSH host caller targeting local computer (requires host launch approval)
+      await service.execute(
+        { sshHostId: 'ssh-hetzner' },
+        { type: 'agent.launch', destination: 'workspace', scratch: true, host: 'local' }
+      );
+      expect(approveHostLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({ scratch: true, target: 'this computer' }),
+        expect.any(AbortSignal)
+      );
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'local' },
+        })
+      );
+    });
+
+    it('starts a new Scratch workspace when launched from inside a Scratch workspace without --project', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'w-scratch-2' });
+      const service = new KomlaOperationService(
+        createDependencies({
+          findWorkspaceByTerminalId: () => ({
+            id: 'w-scratch-1',
+            projectId: null,
+            scratch: true,
+            backend: { kind: 'ssh', hostId: 'ssh-hetzner', scratch: true },
+          }),
+          createWorkspace,
+        })
+      );
+
+      await service.execute(
+        { terminalId: 't-1', sshHostId: 'ssh-hetzner' },
+        { type: 'agent.launch', destination: 'workspace', prompt: 'Next' }
+      );
+      expect(createWorkspace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'ssh', hostId: 'ssh-hetzner' },
+        })
+      );
+    });
+
+    it('drafts a Scratch workspace in New Workspace', async () => {
+      const publish = vi.fn();
+      const service = new KomlaOperationService(createDependencies({ publish }));
+
+      const result = await service.execute(
+        { sshHostId: 'ssh-hetzner' },
+        {
+          type: 'agent.launch',
+          destination: 'workspace',
+          scratch: true,
+          draft: true,
+          prompt: 'Explore',
+        }
+      );
+      expect(result).toEqual({
+        state: 'drafted',
+        destination: { kind: 'draft', scratch: true },
+      });
+      expect(publish).toHaveBeenCalledWith(
+        IPC.NEW_WORKSPACE_DRAFT,
+        expect.objectContaining({ scratch: true, sshHostId: 'ssh-hetzner', prompt: 'Explore' })
+      );
+    });
+
+    it('refuses invalid option combinations with Scratch and respects allowedProjectIds', async () => {
+      const service = new KomlaOperationService(
+        createDependencies({
+          listProjects: () => [{ id: 'project-a', name: 'Project A', kind: 'git' }],
+        })
+      );
+
+      await expect(
+        service.execute({}, { type: 'agent.launch', destination: 'tab', scratch: true })
+      ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+
+      await expect(
+        service.execute(
+          {},
+          { type: 'agent.launch', destination: 'workspace', scratch: true, project: 'Project A' }
+        )
+      ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+
+      await expect(
+        service.execute(
+          {},
+          { type: 'agent.launch', destination: 'workspace', scratch: true, branch: 'feat' }
+        )
+      ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+
+      await expect(
+        service.execute(
+          {},
+          { type: 'agent.launch', destination: 'workspace', project: 'Scratch', branch: 'feat' }
+        )
+      ).rejects.toMatchObject({ code: 'INVALID_AGENT_DESTINATION_OPTIONS' });
+
+      await expect(
+        service.execute(
+          { allowedProjectIds: ['project-a'] },
+          { type: 'agent.launch', destination: 'workspace', scratch: true }
+        )
+      ).rejects.toMatchObject({ code: 'PROJECT_NOT_ALLOWED' });
+
+      await expect(
+        service.execute(
+          { allowedProjectIds: ['project-a'] },
+          { type: 'agent.launch', destination: 'workspace', project: 'Scratch' }
+        )
+      ).rejects.toMatchObject({ code: 'PROJECT_NOT_FOUND' });
+
+      await expect(
+        service.execute(
+          { allowedProjectIds: ['project-a'] },
+          { type: 'agent.launch', destination: 'workspace', scratch: true, draft: true }
+        )
+      ).rejects.toMatchObject({ code: 'PROJECT_NOT_ALLOWED' });
+
+      await expect(
+        service.execute(
+          { allowedProjectIds: [] },
+          { type: 'agent.launch', destination: 'workspace', scratch: true, draft: true }
+        )
+      ).rejects.toMatchObject({ code: 'PROJECT_NOT_ALLOWED' });
+    });
+
+    it('keeps local Scratch launches off an SSH Git workspace’s host and matches agent.presets placement', async () => {
+      const sshGitWorkspace: KomlaOperationWorkspace = {
+        id: 'ws-ssh-git',
+        projectId: 'project-a',
+        backend: { kind: 'ssh', hostId: 'ssh-hetzner' },
+      };
+      const sshScratchWorkspace: KomlaOperationWorkspace = {
+        id: 'ws-ssh-scratch',
+        scratch: true,
+        backend: { kind: 'ssh', hostId: 'ssh-hetzner' },
+      };
+      const createWorkspace = vi.fn(async (params: CreateWorkspaceParams) => ({
+        id: 'ws-created',
+        scratch: true,
+        backend:
+          params.environment?.kind === 'ssh'
+            ? { kind: 'ssh' as const, hostId: params.environment.hostId }
+            : undefined,
+      }));
+      const publish = vi.fn();
+      const service = new KomlaOperationService(
+        createDependencies({
+          listProjects: () => [{ id: 'project-a', name: 'Project A', kind: 'git' }],
+          getProject: (id) =>
+            id === 'project-a' ? { id: 'project-a', name: 'Project A', kind: 'git' } : undefined,
+          listSshHosts: () => [{ id: 'ssh-hetzner', name: 'Hetzner', isolated: true }],
+          isSshHostReady: () => true,
+          getWorkspace: (id) =>
+            id === sshGitWorkspace.id
+              ? sshGitWorkspace
+              : id === sshScratchWorkspace.id
+                ? sshScratchWorkspace
+                : undefined,
+          createWorkspace,
+          publish,
+        })
+      );
+
+      // Local caller targeting an SSH Git workspace with --scratch launches locally (not on Hetzner).
+      await service.execute(
+        { workspaceId: sshGitWorkspace.id, targeted: true },
+        { type: 'agent.launch', destination: 'workspace', scratch: true }
+      );
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'local' },
+        })
+      );
+
+      // Local caller drafting Scratch from an SSH Git workspace omits sshHostId.
+      await service.execute(
+        { workspaceId: sshGitWorkspace.id, targeted: true },
+        { type: 'agent.launch', destination: 'workspace', project: 'Scratch', draft: true }
+      );
+      expect(publish).toHaveBeenLastCalledWith(
+        IPC.NEW_WORKSPACE_DRAFT,
+        expect.not.objectContaining({ sshHostId: 'ssh-hetzner' })
+      );
+
+      // Local caller drafting from an SSH Scratch workspace keeps sshHostId.
+      await service.execute(
+        { workspaceId: sshScratchWorkspace.id, targeted: true },
+        { type: 'agent.launch', destination: 'workspace', draft: true }
+      );
+      expect(publish).toHaveBeenLastCalledWith(
+        IPC.NEW_WORKSPACE_DRAFT,
+        expect.objectContaining({ scratch: true, sshHostId: 'ssh-hetzner' })
+      );
+
+      // agent.presets matches launch placement: SSH Scratch workspace uses its SSH host;
+      // --project Scratch from an SSH Git workspace on this computer uses local.
+      const presetsFromSshScratch = await service.execute(
+        { workspaceId: sshScratchWorkspace.id, targeted: true },
+        { type: 'agent.presets', destination: 'workspace' }
+      );
+      expect(presetsFromSshScratch).toEqual(
+        expect.objectContaining({ presets: expect.any(Array) })
+      );
+
+      const presetsForScratchProject = await service.execute(
+        { workspaceId: sshGitWorkspace.id, targeted: true },
+        { type: 'agent.presets', destination: 'workspace', project: 'Scratch' }
+      );
+      expect(presetsForScratchProject).toEqual(
+        expect.objectContaining({ presets: expect.any(Array) })
+      );
+    });
+
+    it('honors pinned SSH host, sshOnly, and passes scratch (not a fake project) to host approval', async () => {
+      const createWorkspace = vi.fn(async (params: CreateWorkspaceParams) => ({
+        id: 'ws-scratch-pinned',
+        scratch: true,
+        backend:
+          params.environment?.kind === 'ssh'
+            ? { kind: 'ssh' as const, hostId: params.environment.hostId }
+            : undefined,
+      }));
+      const approveHostLaunch = vi.fn(async () => 'apply' as const);
+      let ready = true;
+      const service = new KomlaOperationService(
+        createDependencies({
+          getConfig: () => ({ agentLaunchDefaultSshHostId: 'ssh-hetzner' }),
+          listSshHosts: () => [{ id: 'ssh-hetzner', name: 'Hetzner' }],
+          isSshHostReady: () => ready,
+          createWorkspace,
+          approveHostLaunch,
+        })
+      );
+
+      // Local Scratch launch uses the pinned SSH host when ready.
+      await service.execute({}, { type: 'agent.launch', destination: 'workspace', scratch: true });
+      expect(createWorkspace).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: 'directory',
+          scratch: true,
+          environment: { kind: 'ssh', hostId: 'ssh-hetzner' },
+        })
+      );
+
+      // Fails closed with SSH_HOST_NOT_READY when pinned host is not ready.
+      ready = false;
+      await expect(
+        service.execute({}, { type: 'agent.launch', destination: 'workspace', scratch: true })
+      ).rejects.toMatchObject({ code: 'SSH_HOST_NOT_READY' });
+
+      // sshOnly rejects explicit local Scratch launch.
+      ready = true;
+      await expect(
+        service.execute(
+          { sshOnly: true },
+          { type: 'agent.launch', destination: 'workspace', scratch: true, host: 'local' }
+        )
+      ).rejects.toMatchObject({ code: 'SSH_HOSTS_ONLY' });
+
+      // Cross-host SSH Scratch launch passes scratch: true (and no synthetic project) to approval.
+      await service.execute(
+        { sshHostId: 'ssh-hetzner' },
+        { type: 'agent.launch', destination: 'workspace', scratch: true, host: 'local' }
+      );
+      expect(approveHostLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: 'this computer',
+          scratch: true,
+        }),
+        expect.any(AbortSignal)
+      );
+      expect(approveHostLaunch.mock.calls[0]?.[0]).not.toHaveProperty('project');
     });
   });
 

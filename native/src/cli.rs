@@ -1398,6 +1398,7 @@ fn run_command_with_hook_input(
                     matches!(
                         arg,
                         "--project"
+                            | "--scratch"
                             | "--description"
                             | "--branch"
                             | "--from-current-branch"
@@ -1406,7 +1407,7 @@ fn run_command_with_hook_input(
                 })
             {
                 usage!(
-                    "--project, --description, --branch, --from-current-branch, and --draft \
+                    "--project, --scratch, --description, --branch, --from-current-branch, and --draft \
 cannot be used with --here"
                 );
             }
@@ -2490,6 +2491,7 @@ fn agent_command(
             let branch = take_option(&mut options, "--branch")?;
             let from_current_branch = take_flag(&mut options, "--from-current-branch")?;
             let project = take_option(&mut options, "--project")?;
+            let scratch = take_flag(&mut options, "--scratch")?;
             let draft = take_flag(&mut options, "--draft")?;
             let host = take_option(&mut options, "--host")?;
             if host.is_some() && (destination == "tab" || draft) {
@@ -2497,14 +2499,24 @@ fn agent_command(
             }
             if destination == "tab"
                 && (project.is_some()
+                    || scratch
                     || description.is_some()
                     || branch.is_some()
                     || from_current_branch
                     || draft)
             {
                 usage!(
-                    "--project, --description, --branch, --from-current-branch, and --draft \
+                    "--project, --scratch, --description, --branch, --from-current-branch, and --draft \
 require --new-workspace"
+                );
+            }
+            if scratch && project.is_some() {
+                usage!("--scratch creates a workspace outside any project; leave out --project");
+            }
+            if scratch && (branch.is_some() || from_current_branch) {
+                usage!(
+                    "--scratch creates a workspace without a Git repository; leave out --branch and \
+--from-current-branch"
                 );
             }
             if draft
@@ -2555,6 +2567,7 @@ prompt in the command, and leave out the prompt, --prompt, --prompt-file, --pres
                 || mode.is_some()
                 || effort.is_some()
                 || project.is_some()
+                || scratch
                 || host.is_some()
                 || command.is_some();
             let mut operation = json!({
@@ -2566,6 +2579,9 @@ prompt in the command, and leave out the prompt, --prompt, --prompt-file, --pres
             insert_json_optional(&mut operation, "effort", effort);
             insert_json_optional(&mut operation, "prompt", prompt);
             insert_json_optional(&mut operation, "project", project);
+            if scratch {
+                operation["scratch"] = json!(true);
+            }
             insert_json_optional(&mut operation, "name", name);
             insert_json_optional(&mut operation, "description", description);
             insert_json_optional(&mut operation, "branch", branch);
@@ -2592,7 +2608,7 @@ then try again."
                     }
                     if offline_unsupported {
                         bail!(
-                            "Komla isn't connected, so --preset, --mode, --effort, --project, --host, and a command \
+                            "Komla isn't connected, so --preset, --mode, --effort, --project, --scratch, --host, and a command \
 are unavailable. Leave them out to start this workspace's agent in a new workspace on this host."
                         );
                     }
@@ -2612,7 +2628,7 @@ are unavailable. Leave them out to start this workspace's agent in a new workspa
     }
 }
 
-const LAUNCH_USAGE: &str = "usage: komla launch [prompt] [--here] [--project <name>] [--host <local|ssh-host>] [--preset <name>] [-- <command> [arguments]]";
+const LAUNCH_USAGE: &str = "usage: komla launch [prompt] [--here] [--project <name> | --scratch] [--host <local|ssh-host>] [--preset <name>] [-- <command> [arguments]]";
 const READ_USAGE: &str = "usage: komla read <terminal> [--lines <n>] [--json]";
 const SEND_USAGE: &str =
     "usage: komla send <terminal> <text> [--file <path|->] [--force] [--wait] [--timeout <seconds>] [--json]";
@@ -5368,6 +5384,11 @@ browser preview.";
 
         assert!(result.unwrap_err().to_string().contains("--effort"));
         assert!(api.offline_requests.is_empty());
+
+        let (api, result) = run_disconnected(&["launch", "--scratch", "x"]);
+
+        assert!(result.is_err());
+        assert!(api.offline_requests.is_empty());
     }
 
     #[test]
@@ -6061,6 +6082,11 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     fn short_launch_rejects_conflicting_destinations_and_workspace_options() {
         for args in [
             vec!["launch", "--here", "--new-workspace"],
+            vec!["launch", "--here", "--scratch"],
+            vec!["agent", "launch", "--scratch"],
+            vec!["launch", "--scratch", "--project", "api"],
+            vec!["launch", "--scratch", "--branch", "task"],
+            vec!["launch", "--scratch", "--from-current-branch"],
             vec!["launch", "--here", "--branch", "task"],
             vec!["launch", "--here", "--from-current-branch"],
             vec!["agent", "launch", "--from-current-branch"],
@@ -6072,6 +6098,29 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
             assert!(run_with(&mut api, &args, "").is_err(), "{args:?}");
             assert!(api.requests.is_empty());
+        }
+    }
+
+    #[test]
+    fn launch_scratch_sends_scratch_flag_and_supports_host_and_draft() {
+        for (args, expected) in [
+            (
+                vec!["launch", "--scratch", "Try it"],
+                json!({"type": "agent.launch", "destination": "workspace", "scratch": true, "prompt": "Try it"}),
+            ),
+            (
+                vec!["launch", "--scratch", "--host", "Hetzner", "Try it"],
+                json!({"type": "agent.launch", "destination": "workspace", "scratch": true, "host": "Hetzner", "prompt": "Try it"}),
+            ),
+            (
+                vec!["launch", "--scratch", "--draft", "Try it"],
+                json!({"type": "agent.launch", "destination": "workspace", "scratch": true, "draft": true, "prompt": "Try it"}),
+            ),
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            run_with(&mut api, &args, "").unwrap_or_else(|error| panic!("{args:?}: {error}"));
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, expected, "{args:?}");
         }
     }
 
@@ -8308,7 +8357,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         let error = run_with(&mut api, &["agent", "launch", "--branch", "other"], "").unwrap_err();
 
         assert!(error.to_string().contains(
-            "--project, --description, --branch, --from-current-branch, and --draft require --new-workspace"
+            "--project, --scratch, --description, --branch, --from-current-branch, and --draft require --new-workspace"
         ));
         assert!(api.requests.is_empty());
     }

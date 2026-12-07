@@ -595,7 +595,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     : null;
   const pendingPrefill = open ? useDialogsStore.getState().newWorkspaceDialogPrefill : null;
   const initialProjectId = useMemo(() => {
-    if (!open || projects.length === 0) return '';
+    if (!open || projects.length === 0 || pendingPrefill?.scratch) return '';
     if (pendingPrefill?.projectId && projects.some((p) => p.id === pendingPrefill.projectId)) {
       return pendingPrefill.projectId;
     }
@@ -609,6 +609,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   }, [
     open,
     pendingPrefill?.projectId,
+    pendingPrefill?.scratch,
     projects,
     projectsByRecentUse,
     recentProjectIds,
@@ -641,7 +642,8 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const effectiveLaunchTarget =
     launchTarget ?? (computedEnvironment.kind === 'ssh' ? 'ssh' : 'local');
 
-  const scratchSelected = projectId === SCRATCH_PICK;
+  const scratchSelected =
+    projectId === SCRATCH_PICK || (!projectId && Boolean(pendingPrefill?.scratch));
   const effectiveProjectId = scratchSelected ? '' : projectId || initialProjectId;
   const selectedProject = projects.find((p) => p.id === effectiveProjectId);
   // A folder project's folder is on this computer. A scratch folder can be on an SSH host too.
@@ -986,7 +988,11 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       setNewWorkspaceDialogPrefill(null);
       return;
     }
-    if (newWorkspaceDialogPrefill.projectId) {
+    if (newWorkspaceDialogPrefill.scratch) {
+      setProjectId(SCRATCH_PICK);
+      prefillProjectConsumedRef.current = true;
+      setShowInlineProjectForm(false);
+    } else if (newWorkspaceDialogPrefill.projectId) {
       setProjectId(newWorkspaceDialogPrefill.projectId);
       prefillProjectConsumedRef.current = true;
       // The project asked for replaces one being added.

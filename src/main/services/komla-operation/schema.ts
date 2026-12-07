@@ -277,7 +277,13 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
         .max(MAX_PROJECT_NAME_LEN)
         .optional()
         .describe(
-          'The project of a new workspace, by id or name; required outside every workspace.'
+          'The project of a new workspace, by id or name; required outside every workspace unless scratch is true.'
+        ),
+      scratch: z
+        .literal(true)
+        .optional()
+        .describe(
+          'Starts a Scratch workspace in a new empty folder outside any project, on this computer or an SSH host.'
         ),
       preset: z
         .string()

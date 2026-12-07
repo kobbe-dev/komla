@@ -380,6 +380,7 @@ export function komlaCommandContext({
 export interface KomlaOperationWorkspace {
   id: string;
   projectId?: string | null;
+  scratch?: boolean;
   workingDirectory?: string;
   presetId?: string | null;
   agentCommand?: string[];
@@ -439,6 +440,7 @@ export interface LaunchModeApprovalRequest {
   callerWorkspaceId?: string;
   callerTerminalId?: string;
   project?: string;
+  scratch?: boolean;
   /** The new workspace or tab's name, if the launch gives one. */
   name?: string;
   branch?: string;
@@ -456,6 +458,7 @@ export interface HostLaunchApprovalRequest {
   callerWorkspaceId?: string;
   callerTerminalId?: string;
   project?: string;
+  scratch?: boolean;
   /** The new workspace's name, if the launch gives one. */
   name?: string;
   branch?: string;
@@ -711,6 +714,8 @@ export type KomlaOperation =
       type: 'agent.launch';
       destination: 'tab' | 'workspace';
       project?: string;
+      /** Starts a Scratch workspace in a new empty folder outside any project. */
+      scratch?: true;
       preset?: string;
       mode?: string;
       /** One of the agent's reasoning levels, by id or name, as `agent.presets` lists them. */
@@ -875,6 +880,26 @@ export type KomlaOperation =
     };
 
 type AgentLaunchOperation = Extract<KomlaOperation, { type: 'agent.launch' }>;
+
+function isScratchWorkspace(workspace: KomlaOperationWorkspace | undefined): boolean {
+  return Boolean(
+    workspace?.scratch || (workspace?.backend?.kind === 'ssh' && workspace.backend.scratch)
+  );
+}
+
+function isScratchSelector(selector: string): boolean {
+  return selector.trim().toLowerCase() === 'scratch';
+}
+
+function refuseScratchBranchOptions(operation: AgentLaunchOperation): void {
+  if (operation.branch !== undefined || operation.fromCurrentBranch === true) {
+    throw new KomlaOperationError(
+      'INVALID_AGENT_DESTINATION_OPTIONS',
+      'A Scratch workspace has no Git repository, so it takes no branch options.',
+      400
+    );
+  }
+}
 
 /**
  * An SSH host only starts new branches, and finds a name it already has only after the launch
@@ -2204,7 +2229,7 @@ export class KomlaOperationService {
     if (context.sshHostId) {
       throw new KomlaOperationError(
         'UNSUPPORTED_LOCATION',
-        'komla open opens folders on this computer; folders on SSH hosts open with New Workspace.',
+        'komla open opens folders on this computer; use komla launch --scratch to start a Scratch workspace on this SSH host.',
         400
       );
     }
@@ -2394,14 +2419,23 @@ export class KomlaOperationService {
       operation.destination === 'tab' &&
       (operation.description !== undefined ||
         operation.branch !== undefined ||
-        operation.fromCurrentBranch === true)
+        operation.fromCurrentBranch === true ||
+        operation.scratch === true)
     ) {
       throw new KomlaOperationError(
         'INVALID_AGENT_DESTINATION_OPTIONS',
-        'Workspace description and branch options are only valid for workspace launches.',
+        'Workspace description, branch, and scratch options are only valid for workspace launches.',
         400
       );
     }
+    if (operation.scratch && operation.project !== undefined) {
+      throw new KomlaOperationError(
+        'INVALID_AGENT_DESTINATION_OPTIONS',
+        'A Scratch workspace has no project, so leave out --project.',
+        400
+      );
+    }
+    if (operation.scratch) refuseScratchBranchOptions(operation);
     refuseCommandLaunchOptions(operation);
     if (operation.host !== undefined && (operation.destination === 'tab' || operation.draft)) {
       throw new KomlaOperationError(
@@ -2462,7 +2496,13 @@ export class KomlaOperationService {
     workspace: KomlaOperationWorkspace | undefined,
     operation: AgentLaunchOperation
   ): Promise<AgentLaunchResult> {
-    const target = this.resolveWorkspaceLaunchTarget(context, workspace, operation.project);
+    const target = this.resolveWorkspaceLaunchTarget(
+      context,
+      workspace,
+      operation.project,
+      operation.scratch
+    );
+    if (target.scratch) refuseScratchBranchOptions(operation);
     if (
       context.allowedProjectIds &&
       (!target.project || !context.allowedProjectIds.includes(target.project.id))
@@ -2479,7 +2519,8 @@ export class KomlaOperationService {
       target.workspace,
       operation,
       context.sshHostId,
-      this.resolveLaunchHost(operation.host, context)
+      this.resolveLaunchHost(operation.host, context),
+      target.scratch
     );
     // An agent launch always names where it starts, never New Workspace's last pick.
     const plannedEnvironment = requestedWorkspaceEnvironment(placement) ?? { kind: 'local' };
@@ -2498,12 +2539,14 @@ export class KomlaOperationService {
     const persistHostElsewhere = await this.requireHostLaunchApproval(context, plannedEnvironment, {
       operation,
       project: target.project,
+      scratch: target.scratch,
       selection,
     });
     await this.requireLaunchModeApproval(context, plannedEnvironment, {
       destination: 'workspace',
       operation,
       project: target.project,
+      scratch: target.scratch,
       selection,
     });
     // Persist "Always allow from <host>" only after both approval gates succeed.
@@ -2552,20 +2595,48 @@ export class KomlaOperationService {
         ? this.dependencies.resolveProjectByCwd(context.cwd, context.sshHostId)
         : undefined;
     const caller = workspace ?? resolution?.sourceWorkspace;
-    const project = operation.project
-      ? this.resolveProjectSelector(operation.project, context)
-      : caller?.projectId
-        ? this.dependencies.getProject(caller.projectId)
-        : resolution?.project;
+    const target: { project?: KomlaOperationProject; scratch?: true } = operation.scratch
+      ? { scratch: true }
+      : operation.project
+        ? this.resolveProjectOrScratch(operation.project, context)
+        : isScratchWorkspace(caller)
+          ? { scratch: true }
+          : {
+              project: caller?.projectId
+                ? this.dependencies.getProject(caller.projectId)
+                : resolution?.project,
+            };
+    if (target.scratch) refuseScratchBranchOptions(operation);
+    if (
+      context.allowedProjectIds &&
+      (target.scratch || (target.project && !context.allowedProjectIds.includes(target.project.id)))
+    ) {
+      throw new KomlaOperationError(
+        'PROJECT_NOT_ALLOWED',
+        'This caller may not start workspaces in that project.',
+        403,
+        { availableProjects: this.visibleProjects(context) }
+      );
+    }
+    const project = target.scratch ? undefined : target.project;
     const selection = this.draftAgentSelection(operation);
     const startPoint = operation.fromCurrentBranch
       ? await this.draftStartPoint(project, this.launchSourceWorkspace(project, caller))
       : {};
+    const draftSshHostId =
+      startPoint.sshHostId ??
+      (target.scratch
+        ? (context.sshHostId ??
+          (isScratchWorkspace(caller) && caller?.backend?.kind === 'ssh'
+            ? caller.backend.hostId
+            : undefined))
+        : undefined);
     this.dependencies.publish(IPC.NEW_WORKSPACE_DRAFT, {
       ...(caller ? { workspaceId: caller.id } : {}),
       ...(operation.prompt ? { prompt: operation.prompt } : {}),
-      ...(project ? { projectId: project.id } : {}),
+      ...(target.scratch ? { scratch: true as const } : project ? { projectId: project.id } : {}),
       ...startPoint,
+      ...(draftSshHostId ? { sshHostId: draftSshHostId } : {}),
       ...(selection.preset ? { presetId: selection.preset.id } : {}),
       ...(selection.mode ? { launchModeId: selection.mode.id } : {}),
     } satisfies NewWorkspaceDraft);
@@ -2573,7 +2644,7 @@ export class KomlaOperationService {
       state: 'drafted',
       destination: {
         kind: 'draft',
-        ...(project ? { projectId: project.id } : {}),
+        ...(target.scratch ? { scratch: true as const } : project ? { projectId: project.id } : {}),
         ...(startPoint.baseBranch ? { branchedFrom: startPoint.baseBranch } : {}),
       },
       ...(selection.preset ? { agent: this.agentResult(selection) } : {}),
@@ -2639,11 +2710,14 @@ export class KomlaOperationService {
   private resolveWorkspaceLaunchTarget(
     context: KomlaOperationContext,
     workspace: KomlaOperationWorkspace | undefined,
-    projectSelector?: string
+    projectSelector?: string,
+    scratch?: true
   ): {
     project?: KomlaOperationProject;
     workspace?: KomlaOperationWorkspace;
+    scratch?: true;
   } {
+    if (scratch) return { scratch: true, workspace };
     const contextResolution =
       !workspace && context.cwd
         ? this.dependencies.resolveProjectByCwd(context.cwd, context.sshHostId)
@@ -2653,13 +2727,19 @@ export class KomlaOperationService {
     if (!projectSelector && !workspace && !contextResolution?.project) {
       throw this.projectRequiredError(context, contextResolution?.error);
     }
-    const project = projectSelector
-      ? this.resolveProjectSelector(projectSelector, context)
-      : workspace?.projectId
-        ? this.dependencies.getProject(workspace.projectId)
-        : contextResolution?.project;
+    if (projectSelector) {
+      const resolved = this.resolveProjectOrScratch(projectSelector, context);
+      return resolved.scratch
+        ? { scratch: true, workspace }
+        : { project: resolved.project, workspace };
+    }
+    if (isScratchWorkspace(workspace)) {
+      return { scratch: true, workspace };
+    }
+    const project = workspace?.projectId
+      ? this.dependencies.getProject(workspace.projectId)
+      : contextResolution?.project;
     const canReuseUrlOnlySshWorkspace =
-      !projectSelector &&
       workspace?.projectId == null &&
       workspace?.backend?.kind === 'ssh' &&
       !!workspace.backend.gitUrl;
@@ -2671,6 +2751,31 @@ export class KomlaOperationService {
       );
     }
     return { project, workspace };
+  }
+
+  /**
+   * Resolves a project selector, or falls back to Scratch when no registered project is named
+   * "Scratch" and the caller isn't restricted to specific projects.
+   */
+  private resolveProjectOrScratch(
+    selector: string,
+    context: KomlaOperationContext = {}
+  ):
+    | { project: KomlaOperationProject; scratch?: undefined }
+    | { project?: undefined; scratch: true } {
+    try {
+      return { project: this.resolveProjectSelector(selector, context) };
+    } catch (error) {
+      if (
+        error instanceof KomlaOperationError &&
+        error.code === 'PROJECT_NOT_FOUND' &&
+        isScratchSelector(selector) &&
+        !context.allowedProjectIds
+      ) {
+        return { scratch: true };
+      }
+      throw error;
+    }
   }
 
   /**
@@ -2694,8 +2799,8 @@ export class KomlaOperationService {
     return new KomlaOperationError(
       'PROJECT_REQUIRED',
       projects.length
-        ? `This is not a Komla workspace, so name the project with --project. Projects: ${projects.map(({ name }) => name).join(', ')}.`
-        : `This is not a Komla workspace, and Komla has no ${sshHostId ? 'Git ' : ''}projects to start one in. Add one in Komla first.`,
+        ? `This is not a Komla workspace, so name the project with --project, or use --scratch for a Scratch workspace. Projects: ${projects.map(({ name }) => name).join(', ')}.`
+        : `This is not a Komla workspace, and Komla has no ${sshHostId ? 'Git ' : ''}projects to start one in. Use --scratch for a Scratch workspace, or add a project in Komla first.`,
       400,
       { availableProjects: projects.map(({ id, name }) => ({ id, name })) }
     );
@@ -2708,12 +2813,14 @@ export class KomlaOperationService {
   private localLaunchPlacement(
     config: ReturnType<KomlaOperationDependencies['getConfig']>,
     project: KomlaOperationProject | undefined,
-    sourceWorkspace: KomlaOperationWorkspace | undefined
+    sourceWorkspace: KomlaOperationWorkspace | undefined,
+    scratch?: boolean
   ): Pick<CreateWorkspaceParams, 'environment'> {
     const placement = agentLaunchWorkspacePlacement(
       config,
       {
-        mode: project?.kind === 'directory' ? 'directory' : 'worktree',
+        mode: scratch || project?.kind === 'directory' ? 'directory' : 'worktree',
+        scratch,
         sourceIsSsh: sourceWorkspace?.backend?.kind === 'ssh',
         projectEnvironment: project?.agentLaunchEnvironment,
       },
@@ -2740,17 +2847,24 @@ export class KomlaOperationService {
     workspace: KomlaOperationWorkspace | undefined,
     operation: AgentLaunchOperation,
     sshHostId?: string,
-    host?: DesiredWorkspaceEnvironment
+    host?: DesiredWorkspaceEnvironment,
+    scratch?: boolean
   ): CreateWorkspaceParams {
     const config = this.dependencies.getConfig();
-    const caller = this.launchSourceWorkspace(project, workspace);
+    const caller = scratch ? undefined : this.launchSourceWorkspace(project, workspace);
     const sourceWorkspace = sharedSource(caller, host);
-    const mode = project?.kind === 'directory' ? 'directory' : 'worktree';
+    const mode = scratch || project?.kind === 'directory' ? 'directory' : 'worktree';
     // Under a tunnel every resolved workspace is on that host. Without one to
     // copy, the new workspace still goes on the host, never wherever the launch
     // defaults point.
-    const tunnelHostId = sourceWorkspace || host ? undefined : sshHostId;
-    if (tunnelHostId && mode === 'directory') {
+    const tunnelHostId =
+      sourceWorkspace || host
+        ? undefined
+        : (sshHostId ??
+          (scratch && isScratchWorkspace(workspace) && workspace?.backend?.kind === 'ssh'
+            ? workspace.backend.hostId
+            : undefined));
+    if (tunnelHostId && mode === 'directory' && !scratch) {
       throw new KomlaOperationError(
         'SSH_HOST_PROJECT_UNSUPPORTED',
         "Folder projects can't run on an SSH host.",
@@ -2759,20 +2873,28 @@ export class KomlaOperationService {
     }
     return withTakenSshBranchNumbered({
       mode,
+      ...(scratch ? { scratch: true as const } : {}),
       ...(project ? { projectId: project.id } : {}),
       customName: operation.name,
       customDescription: operation.description,
       initialPrompt: operation.prompt,
-      branchName: project?.kind === 'directory' ? undefined : operation.branch,
+      branchName: scratch || project?.kind === 'directory' ? undefined : operation.branch,
       windowId: workspace?.windowId ?? this.dependencies.getMainWindowId() ?? undefined,
       ...(host
-        ? this.hostPlacement(host, project, caller, sourceWorkspace, sshHostId !== undefined)
+        ? this.hostPlacement(
+            host,
+            project,
+            caller,
+            sourceWorkspace,
+            sshHostId !== undefined,
+            scratch
+          )
         : tunnelHostId
           ? { environment: { kind: 'ssh' as const, hostId: tunnelHostId } }
-          : this.localLaunchPlacement(config, project, sourceWorkspace)),
+          : this.localLaunchPlacement(config, project, sourceWorkspace, scratch)),
       deferBranchNaming: true,
       skipRecordUsage: true,
-      ...(sourceWorkspace?.backend?.kind === 'ssh' && !sourceWorkspace.backend.scratch
+      ...(!scratch && sourceWorkspace?.backend?.kind === 'ssh' && !sourceWorkspace.backend.scratch
         ? {
             location: {
               kind: 'ssh' as const,
@@ -2795,9 +2917,11 @@ export class KomlaOperationService {
     project: KomlaOperationProject | undefined,
     caller: KomlaOperationWorkspace | undefined,
     sourceWorkspace: KomlaOperationWorkspace | undefined,
-    fromSshHost: boolean
+    fromSshHost: boolean,
+    scratch?: boolean
   ): Pick<CreateWorkspaceParams, 'environment' | 'location'> {
-    this.requireLaunchableHost(host, project, caller, fromSshHost);
+    this.requireLaunchableHost(host, project, caller, fromSshHost, scratch);
+    if (scratch) return { environment: host };
     if (sourceWorkspace?.backend?.kind === 'ssh') return {};
     if (host.kind === 'ssh' && !project && caller?.backend?.kind === 'ssh') {
       const { gitUrl } = caller.backend;
@@ -2864,10 +2988,11 @@ export class KomlaOperationService {
     host: DesiredWorkspaceEnvironment,
     project: KomlaOperationProject | undefined,
     caller: KomlaOperationWorkspace | undefined,
-    fromSshHost: boolean
+    fromSshHost: boolean,
+    scratch?: boolean
   ): void {
     if (host.kind === 'local') {
-      if (!project) {
+      if (!project && !scratch) {
         throw new KomlaOperationError(
           'PROJECT_NOT_ON_THIS_COMPUTER',
           `This workspace's repository is only on ${this.sshHostName(caller?.backend?.kind === 'ssh' ? caller.backend.hostId : '') ?? 'its SSH host'}, with no project on this computer to start it from. Add the project in Komla, then launch with --project.`,
@@ -2876,7 +3001,7 @@ export class KomlaOperationService {
       }
       // A folder project runs in the user's own folder, not a worktree, which the host's tunnel
       // never reaches either.
-      if (fromSshHost && project.kind === 'directory') {
+      if (fromSshHost && project?.kind === 'directory') {
         throw new KomlaOperationError(
           'SSH_HOST_PROJECT_UNSUPPORTED',
           "An agent on an SSH host can't start a folder project, which runs in its folder on this computer.",
@@ -2987,10 +3112,12 @@ export class KomlaOperationService {
     {
       operation,
       project,
+      scratch,
       selection,
     }: {
       operation: AgentLaunchOperation;
       project: KomlaOperationProject | undefined;
+      scratch?: boolean;
       selection: AgentSelection;
     }
   ): Promise<boolean> {
@@ -3009,7 +3136,8 @@ export class KomlaOperationService {
         : selection.preset.name
       : undefined;
     const launch = {
-      project: project?.name,
+      project: scratch ? undefined : project?.name,
+      scratch: scratch ? true : undefined,
       name: operation.name,
       branch: operation.branch,
       agent,
@@ -3059,12 +3187,14 @@ export class KomlaOperationService {
       destination,
       operation,
       project,
+      scratch,
       targetWorkspaceId,
       selection,
     }: {
       destination: 'workspace' | 'tab';
       operation: AgentLaunchOperation;
       project?: KomlaOperationProject;
+      scratch?: boolean;
       targetWorkspaceId?: string;
       selection: AgentSelection;
     }
@@ -3090,7 +3220,8 @@ export class KomlaOperationService {
       (context.workspaceId && !context.targeted ? context.workspaceId : undefined) ??
       (callerId ? this.dependencies.findWorkspaceByTerminalId(callerId)?.id : undefined);
     const launch = {
-      project: project?.name,
+      project: scratch ? undefined : project?.name,
+      scratch: scratch ? true : undefined,
       name: operation.name,
       branch: operation.branch,
       prompt: operation.prompt,
@@ -4314,21 +4445,30 @@ export class KomlaOperationService {
         ? this.dependencies.resolveProjectByCwd(context.cwd, context.sshHostId)
         : undefined;
     const workspace = resolvedWorkspace ?? contextResolution?.sourceWorkspace;
-    const project = projectSelector
-      ? this.resolveProjectSelector(projectSelector, {
+    const target: { project?: KomlaOperationProject; scratch?: true } = projectSelector
+      ? this.resolveProjectOrScratch(projectSelector, {
           ...context,
           sshOnly: context.sshOnly || Boolean(context.sshHostId),
         })
-      : workspace?.projectId
-        ? this.dependencies.getProject(workspace.projectId)
-        : contextResolution?.project;
-    const source = this.launchSourceWorkspace(project, workspace);
+      : isScratchWorkspace(workspace)
+        ? { scratch: true }
+        : {
+            project: workspace?.projectId
+              ? this.dependencies.getProject(workspace.projectId)
+              : contextResolution?.project,
+          };
+    const project = target.scratch ? undefined : target.project;
+    if (target.scratch && isScratchWorkspace(workspace) && workspace?.backend?.kind === 'ssh') {
+      return this.workspaceEnvironment(workspace);
+    }
+    const source = target.scratch ? undefined : this.launchSourceWorkspace(project, workspace);
     if (source?.backend?.kind === 'ssh') return this.workspaceEnvironment(source);
     if (context.sshHostId) return { kind: 'ssh', hostId: context.sshHostId };
     const placement = agentLaunchWorkspacePlacement(
       this.dependencies.getConfig(),
       {
-        mode: project?.kind === 'directory' ? 'directory' : 'worktree',
+        mode: target.scratch || project?.kind === 'directory' ? 'directory' : 'worktree',
+        scratch: target.scratch,
         sourceIsSsh: false,
         projectEnvironment: project?.agentLaunchEnvironment,
       },

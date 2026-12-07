@@ -199,6 +199,10 @@ export const komlaOperationResultSchemas = {
           .object({
             kind: z.literal('draft'),
             projectId: z.string().optional().describe('The project New Workspace opened on.'),
+            scratch: z
+              .literal(true)
+              .optional()
+              .describe('True when New Workspace opened on Scratch.'),
             branchedFrom: z
               .string()
               .optional()

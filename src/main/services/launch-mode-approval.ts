@@ -32,8 +32,10 @@ export async function approveLaunchMode(
     ...(request.fromHost ? [{ label: 'From', value: request.fromHost.name }] : []),
     ...(targetWorkspace
       ? [{ label: 'Workspace', value: getWorkspaceDisplayTitle(targetWorkspace) }]
-      : []),
-    ...(request.project ? [{ label: 'Project', value: request.project }] : []),
+      : request.scratch
+        ? [{ label: 'Workspace', value: 'Scratch (no project)' }]
+        : []),
+    ...(request.project && !request.scratch ? [{ label: 'Project', value: request.project }] : []),
     ...(request.branch ? [{ label: 'Branch', value: request.branch }] : []),
     ...(request.name ? [{ label: 'Name', value: request.name }] : []),
     ...(caller ? [{ label: 'Asked in', value: getWorkspaceDisplayTitle(caller) }] : []),

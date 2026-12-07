@@ -37,6 +37,7 @@ export function agentLaunchWorkspacePlacement(
   config: AgentLaunchDefaultsConfig,
   target: {
     mode: 'worktree' | 'directory';
+    scratch?: boolean;
     sourceIsSsh: boolean;
     /** Where the project's settings start its workspaces, over the pin. */
     projectEnvironment?: DesiredWorkspaceEnvironment;
@@ -48,7 +49,7 @@ export function agentLaunchWorkspacePlacement(
   const chosen =
     target.projectEnvironment ??
     (pinnedHostId ? { kind: 'ssh' as const, hostId: pinnedHostId } : undefined);
-  if (chosen?.kind === 'ssh' && target.mode === 'worktree') {
+  if (chosen?.kind === 'ssh' && (target.mode === 'worktree' || target.scratch)) {
     if (isSshHostReady(chosen.hostId)) return { environment: chosen };
     return target.projectEnvironment
       ? { unreadyHostId: chosen.hostId, project: true }

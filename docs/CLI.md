@@ -247,8 +247,11 @@ without asking, while it stays pinned. A mode set to Never is refused (`AGENT_MO
 Without `--mode`, the pinned agent
 starts in its pinned mode and any other agent in its Default mode, never in the calling workspace's
 mode or the one it last started in. A workspace launch goes in the calling workspace's project,
-or the one `--project <id-or-name>` names; outside every workspace `--project` is required, and
-leaving it out lists the projects (`PROJECT_REQUIRED`). So does a directory that workspaces of
+or the one `--project <id-or-name>` names; `--scratch` (or `--project Scratch` when no project is
+named Scratch) starts a projectless Scratch workspace in a new empty folder instead, on this
+computer or on an SSH host, and refuses `--project`, `--branch` and `--from-current-branch`.
+Outside every workspace `--project` or `--scratch` is required, and leaving both out lists the
+projects (`PROJECT_REQUIRED`). So does a directory that workspaces of
 different projects share, unless only one of those projects has a terminal running there, or that
 several SSH workspaces without a project share, unless only one of them does (`PROJECT_AMBIGUOUS`).
 A launch in an SSH workspace's own project starts beside it on its host, also from its Local copy.

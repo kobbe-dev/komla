@@ -23,7 +23,11 @@ export async function approveHostLaunch(
   const details: SettingsApprovalDetail[] = [
     { label: 'From', value: request.fromHost.name },
     { label: isMove ? 'To' : 'On', value: request.target },
-    ...(request.project ? [{ label: 'Project', value: request.project }] : []),
+    ...(request.scratch
+      ? [{ label: 'Workspace', value: 'Scratch (no project)' }]
+      : request.project
+        ? [{ label: 'Project', value: request.project }]
+        : []),
     ...(request.branch ? [{ label: 'Branch', value: request.branch }] : []),
     ...(request.agent ? [{ label: 'Agent', value: request.agent }] : []),
     ...(caller ? [{ label: 'Asked in', value: getWorkspaceDisplayTitle(caller) }] : []),

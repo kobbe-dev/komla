@@ -258,6 +258,8 @@ export interface NewWorkspaceDraft {
   workspaceId?: string;
   prompt?: string;
   projectId?: string;
+  /** Opens New Workspace on Scratch instead of a project. */
+  scratch?: true;
   /** The branch to start from, the calling workspace's for a draft from the current branch. */
   baseBranch?: string;
   /** The workspace whose machine and clone the branch is on. */
