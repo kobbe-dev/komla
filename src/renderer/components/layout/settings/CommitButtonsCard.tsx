@@ -143,7 +143,7 @@ interface CommitButtonsCardProps {
 /** What clicking the commits ahead (↑N) and behind (↓N) counts on workspace cards does. */
 export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsCardProps) {
   const gitDefaults = useConfigStore((s) => s.config?.gitDefaults);
-  // Both app-wide ↑N choices are set together. Without them a project opens the PR page, or asks first where there is none to open,
+  // Both app-wide ↑N choices are set together. Without them a project asks on first click,
   // unless it sets one choice itself: the other then gets its built-in action.
   const asksFirst =
     !gitDefaults?.aheadMainAction &&
@@ -178,7 +178,7 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
       label={label}
       description={
         choice === 'default' && asksFirst
-          ? 'Opens the PR page, or asks first where there is no PR to open.'
+          ? 'Asks what to do on the first click.'
           : AHEAD_ACTION_DESCRIPTIONS[effective]
       }
     >
@@ -188,7 +188,7 @@ export function CommitButtonsCard({ projectId, draft, onChange }: CommitButtonsC
         onChange={(e) => onSelect(e.target.value as AheadChoice)}
       >
         <option value="default">
-          Default ({asksFirst ? 'PR page, or ask' : AHEAD_ACTION_LABELS[effective]})
+          Default ({asksFirst ? 'ask on first click' : AHEAD_ACTION_LABELS[effective]})
         </option>
         {options.map((action) => (
           <option key={action} value={action}>

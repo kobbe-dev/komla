@@ -804,7 +804,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     targetBranch,
     remoteDefaultBranch,
     hasOriginRemote,
-    targetOnOrigin: gitStatus?.targetBranchHasRemote ?? false,
   });
 
   const { show: hasUnpushedDisplay, count: unpushedDisplayCount } = resolveUnpushedDisplay({

@@ -22,7 +22,6 @@ import { useFileListStore } from '@/stores/file-list.store';
 import { useGitProgressStore } from '@/stores/git-progress.store';
 import { useGitStatusStore } from '@/stores/git-status.store';
 import { useProjectsStore } from '@/stores/projects.store';
-import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspaceObservationStore } from '@/stores/workspace-observation.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
@@ -45,9 +44,6 @@ import {
   hasGitStatusToShow,
   type WorkspaceChangePill,
 } from './git-status-summary';
-
-/** Projects already told, this session, where to change what ↑N does. */
-const toldWhereToChangeAhead = new Set<string>();
 
 function getSshCreatePrUrl(
   backend: SshWorkspaceBackend,
@@ -165,13 +161,8 @@ export function GitStatusIndicator({
     targetBranch,
     remoteDefaultBranch,
     hasOriginRemote,
-    targetOnOrigin: targetBranchHasRemote,
   });
-  // Not chosen yet: where origin has the target, ↑N opens the PR page, which only opens a page,
-  // and says once where to change it. Elsewhere the choice is what happens to the target, so it
-  // asks.
-  const notChosen = project?.aheadTargetAction === 'unconfigured';
-  const isUnconfigured = notChosen && aheadAction !== 'pr';
+  const isUnconfigured = project?.aheadTargetAction === 'unconfigured';
   const targetBranchWriteAction = resolveRemoteWriteAction({
     hasOriginRemote,
     hasRemote: targetBranchHasRemote,
@@ -387,14 +378,13 @@ export function GitStatusIndicator({
     }
   };
 
-  /** Opens the PR page, or the dialog to publish the branch first; true when the page opened. */
-  const handleCreatePr = async (e?: React.MouseEvent): Promise<boolean> => {
+  const handleCreatePr = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     try {
       // If the branch isn't published yet, show dialog to publish first
       if (!hasRemote) {
         setPublishDialogOpen(true);
-        return false;
+        return;
       }
 
       const url = sshBackend
@@ -402,29 +392,12 @@ export function GitStatusIndicator({
         : await window.api.getCreatePrUrl(workingDirectory);
       if (url) {
         await window.api.openExternal(url);
-        return true;
+      } else {
+        addToast('Could not determine PR URL', 'error');
       }
-      addToast('Could not determine PR URL', 'error');
     } catch {
       addToast('Failed to open PR page', 'error');
     }
-    return false;
-  };
-
-  // ↑N's PR page before anyone chose what ↑N does: says once per project where to change it.
-  const tellWhereToChangeAhead = () => {
-    if (!notChosen || !projectId || toldWhereToChangeAhead.has(projectId)) return;
-    toldWhereToChangeAhead.add(projectId);
-    addToast('↑N opens the PR page', 'success', {
-      action: {
-        label: 'Change',
-        onClick: () => useSettingsDialogStore.getState().openSettings({ tab: 'git' }),
-      },
-    });
-  };
-  const handleAheadCreatePr = async (e: React.MouseEvent) => {
-    // An unpublished branch opens the publish dialog instead, which tells once the page opens.
-    if (await handleCreatePr(e)) tellWhereToChangeAhead();
   };
 
   const handlePublishAndCreatePr = async () => {
@@ -444,7 +417,6 @@ export function GitStatusIndicator({
         : await window.api.getCreatePrUrl(workingDirectory);
       if (url) {
         await window.api.openExternal(url);
-        tellWhereToChangeAhead();
       } else {
         addToast('Could not determine PR URL', 'error');
       }
@@ -531,7 +503,7 @@ export function GitStatusIndicator({
             targetBranchWriteAction={targetBranchWriteAction}
             configDialogOpen={configDialogOpen}
             setConfigDialogOpen={setConfigDialogOpen}
-            onCreatePr={handleAheadCreatePr}
+            onCreatePr={handleCreatePr}
             onRunAgentPrompt={handleRunAgentPrompt}
             onMergeToTargetBranch={handleMergeToTargetBranch}
             hasOriginRemote={hasOriginRemote}

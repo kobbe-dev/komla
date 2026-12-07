@@ -112,8 +112,7 @@ function normalizeGitDefaults(value: unknown): GitDefaults | undefined {
     ...(typeof raw.branchPrefix === 'string' && raw.branchPrefix
       ? { branchPrefix: raw.branchPrefix }
       : {}),
-    // The two ↑N choices are set together, or neither is and projects open the PR page, or ask
-    // first where there is none to open.
+    // The two ↑N choices are set together, or neither is and projects ask on first click.
     ...(aheadMainAction && aheadOtherAction
       ? {
           aheadMainAction,

@@ -668,7 +668,7 @@ describe('ProjectSettingsPage', () => {
     showSection('git');
     const main = screen.getByRole('combobox', { name: 'Commits ahead (↑N), default branch' });
     expect(
-      within(main).getByRole('option', { name: 'Default (PR page, or ask)' })
+      within(main).getByRole('option', { name: 'Default (ask on first click)' })
     ).toBeInTheDocument();
 
     await user.selectOptions(
