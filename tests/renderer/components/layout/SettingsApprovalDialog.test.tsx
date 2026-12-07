@@ -805,6 +805,232 @@ describe('SettingsApprovalDialog', () => {
     expect(command.querySelector('mark')).toBeNull();
   });
 
+  it('diffs primary content on edits, highlights multiple single-line edits, and collapses long unchanged runs', async () => {
+    const user = userEvent.setup();
+    render(<SettingsApprovalDialog />);
+
+    act(() => {
+      onRequested?.({
+        id: 'approval-automation-diff',
+        resource: 'automations',
+        target: 'Automations for komla',
+        changes: [
+          {
+            operation: 'edit',
+            kind: 'automation',
+            title: 'Nightly audit',
+            contentLabel: 'Prompt',
+            previousContent: [
+              'Review open pull requests.',
+              'Line 2 unchanged',
+              'Line 3 unchanged',
+              'Line 4 unchanged',
+              'Line 5 unchanged',
+              'Line 6 unchanged',
+              'Line 7 unchanged',
+              'Line 8 unchanged',
+              'Run npm audit and summarize.',
+              'Post to #general.',
+            ].join('\n'),
+            content: [
+              'Review open draft pull requests.',
+              'Line 2 unchanged',
+              'Line 3 unchanged',
+              'Line 4 unchanged',
+              'Line 5 unchanged',
+              'Line 6 unchanged',
+              'Line 7 unchanged',
+              'Line 8 unchanged',
+              'Run npm audit --omit=dev and summarize.',
+              'Post to #general.',
+            ].join('\n'),
+            details: [
+              { label: 'Schedule', value: '0 6 * * 1-5 (UTC)', previous: '0 2 * * * (UTC)' },
+            ],
+          },
+        ],
+      });
+    });
+
+    const prompt = screen.getByRole('figure', { name: 'Prompt' });
+    const deletions = within(prompt).getAllByRole('deletion');
+    const insertions = within(prompt).getAllByRole('insertion');
+    expect(deletions).toHaveLength(2);
+    expect(insertions).toHaveLength(2);
+    // Both single-line replacements get word-level highlights.
+    expect(insertions[0].querySelector('mark')).toHaveTextContent(/^draft\s*$/);
+    expect(insertions[1].querySelector('mark')).toHaveTextContent(/^--omit=dev\s*$/);
+
+    // Long unchanged middle run is collapsed until clicked.
+    expect(within(prompt).queryByText('Line 5 unchanged')).not.toBeInTheDocument();
+    const expandButton = within(prompt).getByRole('button', { name: /3 unchanged lines/ });
+    await user.click(expandButton);
+    expect(within(prompt).getByText('Line 5 unchanged')).toBeInTheDocument();
+  });
+
+  it('omits spurious blank diff lines when content is added from empty or cleared', () => {
+    render(<SettingsApprovalDialog />);
+
+    act(() => {
+      onRequested?.({
+        id: 'approval-empty-diff',
+        resource: 'status-items',
+        target: 'Status bar items',
+        changes: [
+          {
+            operation: 'edit',
+            kind: 'status-item',
+            title: 'pr',
+            contentLabel: 'Command',
+            previousContent: '',
+            content: 'gh pr view',
+            moreContent: [
+              { label: 'Popover command, run on click', previous: 'gh pr checks', content: '' },
+            ],
+            details: [],
+          },
+        ],
+      });
+    });
+
+    const command = screen.getByRole('figure', { name: 'Command' });
+    expect(within(command).queryAllByRole('deletion')).toHaveLength(0);
+    expect(within(command).getByRole('insertion')).toHaveTextContent('gh pr view');
+
+    const popover = screen.getByRole('figure', { name: 'Popover command, run on click' });
+    expect(within(popover).getByRole('deletion')).toHaveTextContent('gh pr checks');
+    expect(within(popover).queryAllByRole('insertion')).toHaveLength(0);
+  });
+
+  it('shows Type in supporting details when an edit changes an action type', () => {
+    render(<SettingsApprovalDialog />);
+
+    act(() => {
+      onRequested?.({
+        id: 'approval-type-change',
+        resource: 'actions',
+        target: 'Quick Commands',
+        changes: [
+          {
+            operation: 'edit',
+            kind: 'action',
+            title: 'Lint',
+            contentLabel: 'Command',
+            previousContent: 'Run lint',
+            content: 'npm run lint',
+            details: [{ label: 'Type', value: 'Command', previous: 'Prompt' }],
+          },
+        ],
+      });
+    });
+
+    expect(screen.getByText('Type')).toBeInTheDocument();
+    expect(screen.getByText('Prompt')).toBeInTheDocument();
+  });
+
+  it('resets expanded diff hunks when advancing to a queued prompt with the same card identity', async () => {
+    const user = userEvent.setup();
+    render(<SettingsApprovalDialog />);
+
+    const makePrompt = (id: string, editedLine: string): SettingsApprovalPrompt => ({
+      id,
+      resource: 'automations',
+      target: 'Automations for komla',
+      changes: [
+        {
+          operation: 'edit',
+          kind: 'automation',
+          title: 'Nightly audit',
+          contentLabel: 'Prompt',
+          previousContent: [
+            'Line 1',
+            'Line 2',
+            'Line 3',
+            'Line 4',
+            'Line 5',
+            'Line 6',
+            'Line 7',
+            'Line 8',
+          ].join('\n'),
+          content: [
+            editedLine,
+            'Line 2',
+            'Line 3',
+            'Line 4',
+            'Line 5',
+            'Line 6',
+            'Line 7',
+            'Line 8',
+          ].join('\n'),
+          details: [],
+        },
+      ],
+    });
+
+    act(() => {
+      onRequested?.(makePrompt('prompt-1', 'Line 1 edited A'));
+      onRequested?.(makePrompt('prompt-2', 'Line 1 edited B'));
+    });
+
+    const firstPrompt = screen.getByRole('figure', { name: 'Prompt' });
+    await user.click(within(firstPrompt).getByRole('button', { name: /5 unchanged lines/ }));
+    expect(within(firstPrompt).getByText('Line 8')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Apply changes' }));
+
+    await waitFor(() => {
+      const secondPrompt = screen.getByRole('figure', { name: 'Prompt' });
+      expect(within(secondPrompt).getByRole('insertion')).toHaveTextContent('Line 1 edited B');
+      expect(within(secondPrompt).queryByText('Line 8')).not.toBeInTheDocument();
+      expect(
+        within(secondPrompt).getByRole('button', { name: /5 unchanged lines/ })
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('handles CRLF line endings without phantom diffs and falls back safely on very large inputs', () => {
+    render(<SettingsApprovalDialog />);
+
+    const largeBefore = Array.from({ length: 600 }, (_, i) => `old line ${i}`).join('\n');
+    const largeAfter = Array.from({ length: 600 }, (_, i) => `new line ${i}`).join('\n');
+
+    act(() => {
+      onRequested?.({
+        id: 'approval-crlf-and-large',
+        resource: 'automations',
+        target: 'Automations for komla',
+        changes: [
+          {
+            operation: 'edit',
+            kind: 'automation',
+            title: 'CRLF prompt',
+            contentLabel: 'Prompt',
+            previousContent: 'alpha\r\nbeta\r\ngamma',
+            content: 'alpha\nbeta updated\ngamma',
+            details: [],
+          },
+          {
+            operation: 'edit',
+            kind: 'automation',
+            title: 'Large prompt',
+            contentLabel: 'Prompt',
+            previousContent: largeBefore,
+            content: largeAfter,
+            details: [],
+          },
+        ],
+      });
+    });
+
+    const figures = screen.getAllByRole('figure', { name: 'Prompt' });
+    expect(within(figures[0]).getAllByRole('deletion')).toHaveLength(1);
+    expect(within(figures[0]).getAllByRole('insertion')).toHaveLength(1);
+
+    // 600 * 600 = 360,000 > MAX_LCS_CELLS: renders cleanly via linear fallback.
+    expect(within(figures[1]).getAllByRole('deletion')).toHaveLength(600);
+    expect(within(figures[1]).getAllByRole('insertion')).toHaveLength(600);
+  });
+
   it('cancels safely and advances queued proposals', async () => {
     const user = userEvent.setup();
     render(<SettingsApprovalDialog />);

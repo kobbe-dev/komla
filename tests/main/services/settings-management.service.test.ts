@@ -1785,8 +1785,8 @@ describe('SettingsManagementService', () => {
       await apply({ reasoningLevelId: 'high', extraArguments: ' --search ' });
       expect(approve.mock.calls[0][0].changes[0].details).toEqual(
         expect.arrayContaining([
-          { label: 'Effort', value: 'High' },
-          { label: 'Extra arguments', value: '--search' },
+          { label: 'Effort', value: 'High', previous: 'Not set' },
+          { label: 'Extra arguments', value: '--search', previous: 'Not set' },
         ])
       );
       expect(automationDeps.agentProblem).toHaveBeenCalledWith(
@@ -1802,6 +1802,13 @@ describe('SettingsManagementService', () => {
       });
 
       await apply({ prompt: 'Update dependencies and run the tests' });
+      expect(approve.mock.calls[1][0].changes[0]).toMatchObject({
+        operation: 'edit',
+        kind: 'automation',
+        contentLabel: 'Prompt',
+        content: 'Update dependencies and run the tests',
+        previousContent: 'Update dependencies',
+      });
       expect(automationDeps.save).toHaveBeenLastCalledWith(
         expect.objectContaining({ reasoningLevelId: 'high', extraArguments: '--search' })
       );
@@ -2059,7 +2066,7 @@ describe('SettingsManagementService', () => {
               operation: 'change',
               kind: 'automation',
               title: 'Triage',
-              details: [{ label: 'Runs on schedule', value: 'Off' }],
+              details: [{ label: 'Runs on schedule', value: 'Off', previous: 'On' }],
             },
             {
               operation: 'add',

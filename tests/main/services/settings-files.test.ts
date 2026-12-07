@@ -1048,6 +1048,59 @@ describe('settings files', () => {
     });
   });
 
+  describe('edit diffs on command files', () => {
+    it('records previousContent, moreContent.previous, and changed details when editing a status bar item', () => {
+      const initial = files['status-items'].prepare({
+        items: [
+          {
+            id: 'ci',
+            label: 'CI',
+            command: 'gh run list --limit 1',
+            popoverCommand: 'gh run view',
+            intervalSeconds: 60,
+          },
+        ],
+      });
+      files['status-items'].write((initial as { next: unknown }).next);
+
+      const edited = files['status-items'].prepare({
+        items: [
+          {
+            id: 'ci',
+            label: 'CI status',
+            command: 'gh run list --limit 3',
+            popoverCommand: 'gh run view --log-failed',
+            intervalSeconds: 120,
+          },
+        ],
+      });
+
+      expect(edited).toMatchObject({
+        changes: [
+          {
+            operation: 'edit',
+            kind: 'status-item',
+            title: 'CI status',
+            contentLabel: 'Command',
+            content: 'gh run list --limit 3',
+            previousContent: 'gh run list --limit 1',
+            moreContent: [
+              {
+                label: 'Popover command, run on click',
+                content: 'gh run view --log-failed',
+                previous: 'gh run view',
+              },
+            ],
+            details: expect.arrayContaining([
+              { label: 'Name', value: 'CI status', previous: 'CI' },
+              { label: 'Runs', value: 'Every 120 seconds', previous: 'Every 60 seconds' },
+            ]),
+          },
+        ],
+      });
+    });
+  });
+
   describe('terminal settings', () => {
     it('lists each value that changes by its path', () => {
       const prepared = files.terminal.prepare({

@@ -46,6 +46,8 @@ export interface SettingsApprovalChange {
   title: string;
   contentLabel?: 'Command' | 'Prompt' | 'Script';
   content?: string;
+  /** What an edit changes `content` from, shown as a diff against `content`. */
+  previousContent?: string;
   /** Further commands the change runs, each shown in full under its label, or with `previous`,
    * what an edit changes it from (or a placeholder such as "Not set"), shown as the lines it
    * removes and adds. */

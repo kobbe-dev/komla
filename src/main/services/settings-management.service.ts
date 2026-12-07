@@ -33,6 +33,7 @@ import {
   actionConfig,
   describeActionChanges,
   describeSetupChanges,
+  diffApprovalChange,
   workspaceSetup,
 } from './settings-approval-changes';
 
@@ -1165,7 +1166,14 @@ export class SettingsManagementService {
           );
         }
         if (automation.enabled) starts(automation);
-        changes.push(this.describeAutomation(operation, automation, presets));
+        changes.push(
+          operation === 'edit' && previous
+            ? diffApprovalChange(
+                this.describeAutomation('edit', previous, presets),
+                this.describeAutomation('edit', automation, presets)
+              )
+            : this.describeAutomation(operation, automation, presets)
+        );
         steps.push({
           name: automation.name,
           apply: async () => {
@@ -1211,7 +1219,13 @@ export class SettingsManagementService {
           operation: 'change',
           kind: 'automation',
           title: automation.name,
-          details: [{ label: 'Runs on schedule', value: automation.enabled ? 'On' : 'Off' }],
+          details: [
+            {
+              label: 'Runs on schedule',
+              value: automation.enabled ? 'On' : 'Off',
+              previous: previous.enabled ? 'On' : 'Off',
+            },
+          ],
         });
         steps.push({
           name: automation.name,

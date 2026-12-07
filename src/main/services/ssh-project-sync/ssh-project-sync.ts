@@ -407,7 +407,12 @@ export class SshProjectSync {
     const actionsBefore = this.dependencies.actions.list();
     const actionsAfter = plan.actions ?? actionsBefore;
     return [
-      ...describeSetupChanges(workspaceSetup(before), workspaceSetup(after), actionsAfter),
+      ...describeSetupChanges(
+        workspaceSetup(before),
+        workspaceSetup(after),
+        actionsAfter,
+        actionsBefore
+      ),
       ...describeActionChanges(
         projectQuickCommands(actionsBefore, before.id),
         projectQuickCommands(actionsAfter, before.id),

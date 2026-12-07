@@ -34,6 +34,7 @@ import {
   type PluginManifest,
   type PluginsService,
 } from './plugins.service';
+import { diffApprovalChange } from './settings-approval-changes';
 import { sidebarPanelsFileSchema } from './sidebar-panels.service';
 import { commandOutputSchema, statusCommandsFileSchema } from './status-commands.service';
 
@@ -68,13 +69,13 @@ function addedOrEdited<Entry>(
   after: Entry[],
   idOf: (entry: Entry) => string,
   contentOf: (entry: Entry) => unknown
-): { operation: 'add' | 'edit'; entry: Entry }[] {
+): { operation: 'add' | 'edit'; entry: Entry; previous?: Entry }[] {
   const previous = new Map(before.map((entry) => [idOf(entry), entry]));
-  return after.flatMap((entry): { operation: 'add' | 'edit'; entry: Entry }[] => {
+  return after.flatMap((entry): { operation: 'add' | 'edit'; entry: Entry; previous?: Entry }[] => {
     const old = previous.get(idOf(entry));
     if (!old) return [{ operation: 'add', entry }];
     return hashOf(contentOf(old)) !== hashOf(contentOf(entry))
-      ? [{ operation: 'edit', entry }]
+      ? [{ operation: 'edit', entry, previous: old }]
       : [];
   });
 }
@@ -88,7 +89,10 @@ function listChanges<Entry>(
   describe: (entry: Entry) => Omit<SettingsApprovalChange, 'operation'>
 ): SettingsApprovalChange[] {
   const changes: SettingsApprovalChange[] = addedOrEdited(before, after, idOf, contentOf).map(
-    ({ operation, entry }) => ({ operation, ...describe(entry) })
+    ({ operation, entry, previous }) =>
+      operation === 'edit' && previous
+        ? diffApprovalChange(describe(previous), describe(entry))
+        : { operation, ...describe(entry) }
   );
   const kept = new Set(after.map(idOf));
   for (const entry of before) {

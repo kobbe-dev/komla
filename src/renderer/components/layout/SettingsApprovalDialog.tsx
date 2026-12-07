@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -105,23 +106,62 @@ const MAX_VISIBLE_CHANGES = 12;
 const codeBlockClassName =
   'max-h-36 overflow-auto rounded-lg border border-border/60 bg-background/90 font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap text-foreground shadow-inner';
 
+const diffBlockClassName =
+  'max-h-60 overflow-auto rounded-lg border border-border/60 bg-background/90 py-1 font-mono text-[12.5px] leading-relaxed break-words whitespace-pre-wrap text-foreground shadow-inner';
+
 const MONO_DETAIL_LABELS = new Set(['Arguments', 'Branch', 'Command', 'Path']);
 
+const DIFF_CONTEXT_LINES = 2;
+const MIN_COLLAPSED_LINES = 2;
+/** Cap the O(N*M) LCS DP table so huge agent-supplied prompts/scripts cannot freeze or OOM the renderer. */
+const MAX_LCS_CELLS = 250_000;
+
 type DiffLine = { kind: 'same' | 'removed' | 'added'; text: string };
+type DiffSpan = { start: number; end: number };
+
+function splitDiffLines(text: string): string[] {
+  return text === '' ? [] : text.split(/\r?\n/);
+}
 
 /** Lines both versions keep, in order, with the ones only one of them has between. */
 function diffLines(before: string[], after: string[]): DiffLine[] {
-  const lines: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  for (const [keptI, keptJ] of longestCommonSubsequence(before, after)) {
-    while (i < keptI) lines.push({ kind: 'removed', text: before[i++] });
-    while (j < keptJ) lines.push({ kind: 'added', text: after[j++] });
-    lines.push({ kind: 'same', text: before[i++] });
-    j++;
+  let prefix = 0;
+  const maxPrefix = Math.min(before.length, after.length);
+  while (prefix < maxPrefix && before[prefix] === after[prefix]) prefix++;
+
+  let suffix = 0;
+  const maxSuffix = Math.min(before.length - prefix, after.length - prefix);
+  while (
+    suffix < maxSuffix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
+    suffix++;
   }
-  while (i < before.length) lines.push({ kind: 'removed', text: before[i++] });
-  while (j < after.length) lines.push({ kind: 'added', text: after[j++] });
+
+  const lines: DiffLine[] = [];
+  for (let i = 0; i < prefix; i++) lines.push({ kind: 'same', text: before[i] });
+
+  const midBefore = before.slice(prefix, before.length - suffix);
+  const midAfter = after.slice(prefix, after.length - suffix);
+  if (midBefore.length * midAfter.length > MAX_LCS_CELLS) {
+    for (const text of midBefore) lines.push({ kind: 'removed', text });
+    for (const text of midAfter) lines.push({ kind: 'added', text });
+  } else {
+    let i = 0;
+    let j = 0;
+    for (const [keptI, keptJ] of longestCommonSubsequence(midBefore, midAfter)) {
+      while (i < keptI) lines.push({ kind: 'removed', text: midBefore[i++] });
+      while (j < keptJ) lines.push({ kind: 'added', text: midAfter[j++] });
+      lines.push({ kind: 'same', text: midBefore[i++] });
+      j++;
+    }
+    while (i < midBefore.length) lines.push({ kind: 'removed', text: midBefore[i++] });
+    while (j < midAfter.length) lines.push({ kind: 'added', text: midAfter[j++] });
+  }
+
+  for (let i = before.length - suffix; i < before.length; i++) {
+    lines.push({ kind: 'same', text: before[i] });
+  }
   return lines;
 }
 
@@ -129,7 +169,7 @@ const isWordBoundary = (text: string, index: number) =>
   index === 0 || index === text.length || /\s/.test(text[index - 1]) || /\s/.test(text[index]);
 
 /** Where two versions of a line start and stop differing, at whole words. */
-function changedSpan(before: string, after: string): { start: number; end: number } {
+function changedSpan(before: string, after: string): DiffSpan {
   const shorter = Math.min(before.length, after.length);
   let start = 0;
   while (start < shorter && before[start] === after[start]) start++;
@@ -144,7 +184,70 @@ function changedSpan(before: string, after: string): { start: number; end: numbe
   return { start, end };
 }
 
-function DiffLineText({ text, span }: { text: string; span?: { start: number; end: number } }) {
+/** Word-level highlight spans for each single line replaced in place. */
+function lineChangedSpans(lines: DiffLine[]): Map<number, DiffSpan> {
+  const spans = new Map<number, DiffSpan>();
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (lines[i].kind !== 'removed' || lines[i + 1].kind !== 'added') continue;
+    if (i > 0 && lines[i - 1].kind !== 'same') continue;
+    if (i + 2 < lines.length && lines[i + 2].kind !== 'same') continue;
+    const changed = changedSpan(lines[i].text, lines[i + 1].text);
+    // A line that changes as a whole has nothing to single out.
+    const kept =
+      lines[i].text.slice(0, changed.start) +
+      lines[i].text.slice(lines[i].text.length - changed.end);
+    if (kept.trim()) {
+      spans.set(i, changed);
+      spans.set(i + 1, changed);
+    }
+  }
+  return spans;
+}
+
+type DiffEntry =
+  | { kind: 'line'; index: number; line: DiffLine }
+  | { kind: 'collapsed'; start: number; end: number };
+
+/** Collapses long unchanged runs far from any edit so the changed lines stay in view. */
+function collapseDiffLines(lines: DiffLine[], expandedStarts: ReadonlySet<number>): DiffEntry[] {
+  const changedIndices: number[] = [];
+  lines.forEach((line, index) => {
+    if (line.kind !== 'same') changedIndices.push(index);
+  });
+  if (changedIndices.length === 0) {
+    return lines.map((line, index) => ({ kind: 'line', index, line }));
+  }
+
+  const visible = Array.from({ length: lines.length }, () => false);
+  for (const index of changedIndices) {
+    const from = Math.max(0, index - DIFF_CONTEXT_LINES);
+    const to = Math.min(lines.length - 1, index + DIFF_CONTEXT_LINES);
+    for (let i = from; i <= to; i++) visible[i] = true;
+  }
+
+  const entries: DiffEntry[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (visible[i]) {
+      entries.push({ kind: 'line', index: i, line: lines[i] });
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < lines.length && !visible[i]) i++;
+    const end = i;
+    if (end - start < MIN_COLLAPSED_LINES || expandedStarts.has(start)) {
+      for (let j = start; j < end; j++) {
+        entries.push({ kind: 'line', index: j, line: lines[j] });
+      }
+    } else {
+      entries.push({ kind: 'collapsed', start, end });
+    }
+  }
+  return entries;
+}
+
+function DiffLineText({ text, span }: { text: string; span?: DiffSpan }) {
   if (!span) return text;
   // The spaces around the changed words stay unmarked.
   const changed = text.slice(span.start, text.length - span.end);
@@ -155,7 +258,9 @@ function DiffLineText({ text, span }: { text: string; span?: { start: number; en
   return (
     <>
       {text.slice(0, start)}
-      <mark className="rounded-sm bg-current/20 px-0.5 text-inherit">{middle}</mark>
+      <mark className="rounded-sm bg-current/20 px-0.5 text-inherit [unicode-bidi:isolate]">
+        {middle}
+      </mark>
       {text.slice(end)}
     </>
   );
@@ -174,60 +279,93 @@ function LabeledContent({ label, children }: { label: string; children: ReactNod
 }
 
 /** One block with what an edit removes and adds, instead of the old and new versions in full. */
-function ContentDiff({ label, before, after }: { label: string; before: string; after: string }) {
-  const lines = diffLines(before.split('\n'), after.split('\n'));
-  const removed = lines.filter((line) => line.kind === 'removed');
-  const added = lines.filter((line) => line.kind === 'added');
-  // A single line replaced in place marks the words that change within it.
-  const replaced =
-    removed.length === 1 && added.length === 1 && lines[lines.indexOf(removed[0]) + 1] === added[0];
-  const changed = replaced ? changedSpan(removed[0].text, added[0].text) : undefined;
-  // A line that changes as a whole has nothing to single out.
-  const kept =
-    changed &&
-    removed[0].text.slice(0, changed.start) +
-      removed[0].text.slice(removed[0].text.length - changed.end);
-  const span = kept?.trim() ? changed : undefined;
+function ContentDiff({
+  label,
+  ariaLabel,
+  before,
+  after,
+}: {
+  label?: string;
+  ariaLabel?: string;
+  before: string;
+  after: string;
+}) {
+  const [expandedStarts, setExpandedStarts] = useState<Set<number>>(() => new Set());
+  const { lines, spans } = useMemo(() => {
+    const computedLines = diffLines(splitDiffLines(before), splitDiffLines(after));
+    return { lines: computedLines, spans: lineChangedSpans(computedLines) };
+  }, [before, after]);
+  const entries = collapseDiffLines(lines, expandedStarts);
 
-  return (
-    <LabeledContent label={label}>
-      <div className={cn('mt-1', codeBlockClassName)}>
-        {lines.map((line, index) => {
-          const sign = line.kind === 'removed' ? '−' : line.kind === 'added' ? '+' : ' ';
-          const content = (
-            <>
-              <span aria-hidden="true" className="w-5 shrink-0 text-center select-none">
-                {sign}
-              </span>
-              <span className="min-w-0 pr-2.5">
-                <DiffLineText text={line.text} span={line.kind === 'same' ? undefined : span} />
-              </span>
-            </>
-          );
-          const key = `${line.kind}:${index}`;
-          if (line.kind === 'removed') {
-            return (
-              <del key={key} className="flex bg-error/10 text-error no-underline">
-                {content}
-              </del>
-            );
-          }
-          if (line.kind === 'added') {
-            return (
-              <ins key={key} className="flex bg-success/10 text-success no-underline">
-                {content}
-              </ins>
-            );
-          }
+  const body = (
+    <div className={cn(label ? 'mt-1.5' : 'mt-3', diffBlockClassName)}>
+      {entries.map((entry) => {
+        if (entry.kind === 'collapsed') {
+          const count = entry.end - entry.start;
           return (
-            <div key={key} className="flex text-muted-foreground">
-              {content}
-            </div>
+            <button
+              key={`collapsed:${entry.start}`}
+              type="button"
+              onClick={() => setExpandedStarts((current) => new Set(current).add(entry.start))}
+              className="flex w-full items-center border-y border-border/40 bg-muted/35 py-0.5 text-left font-sans text-[11px] text-muted-foreground transition-colors hover:bg-muted/65 hover:text-foreground"
+            >
+              <span aria-hidden="true" className="w-5 shrink-0 text-center font-mono select-none">
+                ⋯
+              </span>
+              <span className="pr-2.5">
+                {count} unchanged {count === 1 ? 'line' : 'lines'}
+              </span>
+            </button>
           );
-        })}
-      </div>
-    </LabeledContent>
+        }
+
+        const { line, index } = entry;
+        const sign = line.kind === 'removed' ? '−' : line.kind === 'added' ? '+' : ' ';
+        const span = line.kind === 'same' ? undefined : spans.get(index);
+        const content = (
+          <>
+            <span aria-hidden="true" className="w-5 shrink-0 text-center select-none">
+              {sign}
+            </span>
+            <span className="min-w-0 pr-2.5">
+              <DiffLineText text={line.text} span={span} />
+            </span>
+          </>
+        );
+        const key = `${line.kind}:${index}`;
+        if (line.kind === 'removed') {
+          return (
+            <del
+              key={key}
+              className="flex bg-error/10 py-0.5 text-error no-underline [unicode-bidi:isolate]"
+            >
+              {content}
+            </del>
+          );
+        }
+        if (line.kind === 'added') {
+          return (
+            <ins
+              key={key}
+              className="flex bg-success/10 py-0.5 text-success no-underline [unicode-bidi:isolate]"
+            >
+              {content}
+            </ins>
+          );
+        }
+        return (
+          <div key={key} className="flex py-0.5 text-muted-foreground">
+            {content}
+          </div>
+        );
+      })}
+    </div>
   );
+
+  if (label) {
+    return <LabeledContent label={label}>{body}</LabeledContent>;
+  }
+  return <figure aria-label={ariaLabel ?? 'Content'}>{body}</figure>;
 }
 
 /** The workspace a prompt came from, while it's open, and its terminal while that's open too. */
@@ -574,12 +712,12 @@ export function SettingsApprovalDialog() {
                   {visibleChanges.map((change, index) => {
                     const typeDetail = change.details.find((detail) => detail.label === 'Type');
                     const supportingDetails = change.details.filter(
-                      (detail) => detail.label !== 'Type'
+                      (detail) => detail.label !== 'Type' || detail.previous !== undefined
                     );
 
                     return (
                       <section
-                        key={`${change.kind}:${change.title}:${index}`}
+                        key={`${active.id}:${change.kind}:${change.title}:${index}`}
                         className="rounded-xl border border-border/80 bg-muted/20 p-4 shadow-xs"
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
@@ -602,10 +740,18 @@ export function SettingsApprovalDialog() {
                           </Badge>
                         </div>
 
-                        {change.content !== undefined && (
-                          <pre className={cn('mt-3 px-3 py-2.5', codeBlockClassName)}>
-                            {change.content}
-                          </pre>
+                        {change.previousContent !== undefined && change.content !== undefined ? (
+                          <ContentDiff
+                            ariaLabel={change.contentLabel ?? 'Content'}
+                            before={change.previousContent}
+                            after={change.content}
+                          />
+                        ) : (
+                          change.content !== undefined && (
+                            <pre className={cn('mt-3 px-3 py-2.5', codeBlockClassName)}>
+                              {change.content}
+                            </pre>
+                          )
                         )}
 
                         {change.moreContent?.map((more) =>
@@ -627,10 +773,13 @@ export function SettingsApprovalDialog() {
 
                         {supportingDetails.length > 0 && (
                           <dl className="mt-3 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-border/60 pt-3 text-xs sm:grid-cols-2">
-                            {supportingDetails.map((detail) => {
+                            {supportingDetails.map((detail, detailIndex) => {
                               const isMono = MONO_DETAIL_LABELS.has(detail.label);
                               return (
-                                <div key={detail.label} className="min-w-0 space-y-0.5">
+                                <div
+                                  key={`${detail.label}:${detailIndex}`}
+                                  className="min-w-0 space-y-0.5"
+                                >
                                   <dt className="text-[11px] font-medium text-muted-foreground">
                                     {detail.label}
                                   </dt>

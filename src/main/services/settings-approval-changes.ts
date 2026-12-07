@@ -32,6 +32,66 @@ export function workspaceSetup(project: Project): WorkspaceSetupState {
   };
 }
 
+/** Pairs an edited change's new content, extra commands, and details against what they were before. */
+export function diffApprovalChange(
+  before: Omit<SettingsApprovalChange, 'operation'>,
+  after: Omit<SettingsApprovalChange, 'operation'>
+): SettingsApprovalChange {
+  const contentChanged = before.content !== after.content;
+  const previousContent = contentChanged ? (before.content ?? '') : undefined;
+  const content =
+    after.content !== undefined ? after.content : previousContent !== undefined ? '' : undefined;
+  const contentLabel = after.contentLabel ?? (contentChanged ? before.contentLabel : undefined);
+
+  const beforeMore = new Map((before.moreContent ?? []).map((item) => [item.label, item.content]));
+  const afterMoreLabels = new Set((after.moreContent ?? []).map((item) => item.label));
+  const moreContent: NonNullable<SettingsApprovalChange['moreContent']> = [
+    ...(after.moreContent ?? []).map((item) => {
+      const previous = beforeMore.get(item.label);
+      if (previous === undefined) return { ...item, previous: '' };
+      return previous !== item.content ? { ...item, previous } : item;
+    }),
+    ...(before.moreContent ?? [])
+      .filter((item) => !afterMoreLabels.has(item.label))
+      .map((item) => ({ label: item.label, content: '', previous: item.content })),
+  ];
+
+  const beforeDetailQueues = new Map<string, string[]>();
+  for (const detail of before.details) {
+    const queue = beforeDetailQueues.get(detail.label);
+    if (queue) queue.push(detail.value);
+    else beforeDetailQueues.set(detail.label, [detail.value]);
+  }
+  const afterDetailLabels = new Set(after.details.map((detail) => detail.label));
+  const details: SettingsApprovalChange['details'] = [
+    ...(before.title !== after.title &&
+    !afterDetailLabels.has('Name') &&
+    !beforeDetailQueues.has('Name')
+      ? [{ label: 'Name', value: after.title, previous: before.title }]
+      : []),
+    ...after.details.map((detail) => {
+      const queue = beforeDetailQueues.get(detail.label);
+      const previous = queue?.shift();
+      if (previous === undefined) return { ...detail, previous: 'Not set' };
+      return previous !== detail.value ? { ...detail, previous } : detail;
+    }),
+    ...Array.from(beforeDetailQueues.entries()).flatMap(([label, remaining]) =>
+      remaining.map((previous) => ({ label, value: 'Not set', previous }))
+    ),
+  ];
+
+  return {
+    operation: 'edit',
+    kind: after.kind,
+    title: after.title,
+    ...(contentLabel !== undefined && { contentLabel }),
+    ...(content !== undefined && { content }),
+    ...(previousContent !== undefined && { previousContent }),
+    ...(moreContent.length > 0 && { moreContent }),
+    details,
+  };
+}
+
 /** The Quick Commands `after` adds, edits and deletes relative to `before`. */
 export function describeActionChanges(
   before: Action[],
@@ -45,7 +105,12 @@ export function describeActionChanges(
     const previous = beforeMap.get(action.id);
     if (!previous) changes.push(describeAction('add', action, presets));
     else if (JSON.stringify(actionConfig(previous)) !== JSON.stringify(actionConfig(action))) {
-      changes.push(describeAction('edit', action, presets));
+      changes.push(
+        diffApprovalChange(
+          describeAction('edit', previous, presets),
+          describeAction('edit', action, presets)
+        )
+      );
     }
   }
   for (const action of before)
@@ -95,7 +160,8 @@ function describeAction(
 export function describeSetupChanges(
   before: WorkspaceSetupState,
   after: WorkspaceSetupState,
-  actions: readonly Action[]
+  actions: readonly Action[],
+  beforeActions: readonly Action[] = actions
 ): SettingsApprovalChange[] {
   const changes: SettingsApprovalChange[] = [];
   const beforeSteps = new Map(before.setupSteps.map((step) => [step.id, step]));
@@ -104,11 +170,16 @@ export function describeSetupChanges(
     const previous = beforeSteps.get(step.id);
     if (!previous) changes.push(describeSetupStep('add', step, actions));
     else if (JSON.stringify(previous) !== JSON.stringify(step)) {
-      changes.push(describeSetupStep('edit', step, actions));
+      changes.push(
+        diffApprovalChange(
+          describeSetupStep('edit', previous, beforeActions),
+          describeSetupStep('edit', step, actions)
+        )
+      );
     }
   }
   for (const step of before.setupSteps) {
-    if (!afterSteps.has(step.id)) changes.push(describeSetupStep('delete', step, actions));
+    if (!afterSteps.has(step.id)) changes.push(describeSetupStep('delete', step, beforeActions));
   }
   if (
     before.agentPlacement !== after.agentPlacement ||
@@ -119,19 +190,34 @@ export function describeSetupChanges(
       kind: 'agent-placement',
       title: 'Agent placement',
       details: [
-        { label: 'Placement', value: setupPlacementLabel(after.agentPlacement) },
-        { label: 'Layout order', value: String(after.agentLayoutOrder) },
+        {
+          label: 'Placement',
+          value: setupPlacementLabel(after.agentPlacement),
+          ...(before.agentPlacement !== after.agentPlacement && {
+            previous: setupPlacementLabel(before.agentPlacement),
+          }),
+        },
+        {
+          label: 'Layout order',
+          value: String(after.agentLayoutOrder),
+          ...(before.agentLayoutOrder !== after.agentLayoutOrder && {
+            previous: String(before.agentLayoutOrder),
+          }),
+        },
       ],
     });
-  if (before.trashCleanupScript !== after.trashCleanupScript)
+  if (before.trashCleanupScript !== after.trashCleanupScript) {
+    const disabled = Boolean(before.trashCleanupScript) && !after.trashCleanupScript;
     changes.push({
       operation: 'change',
       kind: 'trash-cleanup',
       title: 'Trash cleanup',
       contentLabel: 'Script',
-      content: after.trashCleanupScript || 'Disabled',
-      details: [],
+      content: disabled ? '' : after.trashCleanupScript || 'Disabled',
+      ...(before.trashCleanupScript && { previousContent: before.trashCleanupScript }),
+      details: disabled ? [{ label: 'Status', value: 'Disabled', previous: 'Enabled' }] : [],
     });
+  }
   return changes;
 }
 
