@@ -17,6 +17,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -3190,7 +3191,9 @@ describe('Continue on another machine through Docker OpenSSH', () => {
     } finally {
       if (previousClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = previousClaude;
-      await sshWorkspaceService.deleteWorkspace(backend, true, backend.branchName).catch(() => {});
+      await sshWorkspaceModule.sshWorkspaceService
+        .deleteWorkspace(backend, true, backend.branchName)
+        .catch(() => {});
       await host.remove('/tmp/origin.bundle').catch(() => {});
       rmSync(root, { recursive: true, force: true });
     }
