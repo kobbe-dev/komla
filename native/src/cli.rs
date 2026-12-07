@@ -213,7 +213,7 @@ const NOTIFY_USAGE: &str =
 [--icon <file|svg>] [--icon-color <color>]\n       komla notify [<title>] -- <command> [arguments]";
 const SETTINGS_USAGE: &str = "usage: komla settings <get|apply> \
 <actions|workspace-setup|automations|appearance|status-items|sidebar-panels|hooks|plugins|shortcuts|terminal|agents> \
-[--scope <scope>] [--file <path>]";
+[--scope <scope>] [--project <name-or-id>] [--file <path>]";
 const SETTINGS_SCHEMA_USAGE: &str =
     "usage: komla settings schema <status-items|sidebar-panels|hooks|plugins|shortcuts|terminal|agents> [--json]";
 const STATUS_USAGE: &str =
@@ -1048,6 +1048,7 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
                 | "unmark"
                 | "progress"
                 | "tags"
+                | "projects"
                 | "trash"
                 | "open"
                 | "status"
@@ -1354,7 +1355,7 @@ fn run_command_with_hook_input(
         }
         if matches!(
             args.first().map(String::as_str),
-            Some("settings" | "skill" | "mcp" | "tags" | "trash")
+            Some("settings" | "skill" | "mcp" | "tags" | "projects" | "trash")
         ) || args
             .get(..2)
             .is_some_and(|words| words == ["workspace", "trash"] || words == ["workspace", "move"])
@@ -1417,6 +1418,7 @@ cannot be used with --here"
         }
         Some("workspace") => workspace_command(&args[1..], &environment, api, output, errors),
         Some("tags") => tags_command(&args[1..], &environment, api, output),
+        Some("projects") => projects_command(&args[1..], &environment, api, output),
         Some("open") => open_command(&args[1..], &environment, api, output),
         Some("status") => status_command(&args[1..], &environment, api, input, output),
         Some("agent") => agent_command(&args[1..], &environment, api, input, output),
@@ -1462,27 +1464,81 @@ fn settings_command(
         return settings_schema(resource, json_output, api, output);
     }
     let scope = take_option(&mut options, "--scope")?;
+    let project = take_option(&mut options, "--project")?;
     let file = take_option(&mut options, "--file")?;
     ensure_no_arguments(&options)?;
+    let project = match project {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                usage!("--project needs a project id or name, as `komla projects` lists them");
+            }
+            Some(trimmed.to_owned())
+        }
+        None => None,
+    };
     let mut path = match resource.as_str() {
         "actions" => {
-            let scope = scope.ok_or_else(|| {
-                UsageError::new("actions require --scope global or current-project")
-            })?;
-            if scope != "global" && scope != "current-project" {
-                usage!("actions scope must be global or current-project");
+            if let Some(scope) = scope.as_deref() {
+                if scope != "global" && scope != "current-project" && scope != "all" {
+                    usage!("actions scope must be global, current-project or all");
+                }
             }
-            format!("/settings/actions?scope={scope}")
+            if project.is_some() {
+                if !matches!(scope.as_deref(), None | Some("current-project")) {
+                    usage!("--project cannot be used with --scope global or all");
+                }
+                "/settings/actions?scope=current-project".to_owned()
+            } else {
+                let scope = scope.ok_or_else(|| {
+                    UsageError::new(
+                        "actions require --scope global, current-project or all, or --project <name-or-id>",
+                    )
+                })?;
+                if scope == "all" && operation == "apply" {
+                    usage!("--scope all is only valid with settings get");
+                }
+                format!("/settings/actions?scope={scope}")
+            }
         }
-        "automations" => match scope.as_deref() {
-            None | Some("current-project") => "/settings/automations".to_owned(),
-            Some("scratch") => "/settings/automations/scratch".to_owned(),
-            Some(_) => usage!("automations scope must be current-project or scratch"),
-        },
-        "workspace-setup" | "appearance" | "status-items" | "sidebar-panels" | "hooks"
-        | "plugins" | "shortcuts" | "terminal" | "agents" => {
+        "automations" => {
+            if let Some(scope) = scope.as_deref() {
+                if scope != "current-project" && scope != "scratch" && scope != "all" {
+                    usage!("automations scope must be current-project, scratch or all");
+                }
+            }
+            if project.is_some() {
+                if !matches!(scope.as_deref(), None | Some("current-project")) {
+                    usage!("--project cannot be used with --scope scratch or all");
+                }
+                "/settings/automations".to_owned()
+            } else {
+                match scope.as_deref() {
+                    None | Some("current-project") => "/settings/automations".to_owned(),
+                    Some("scratch") => "/settings/automations/scratch".to_owned(),
+                    Some("all") => {
+                        if operation == "apply" {
+                            usage!("--scope all is only valid with settings get");
+                        }
+                        "/settings/automations/all".to_owned()
+                    }
+                    Some(_) => unreachable!(),
+                }
+            }
+        }
+        "workspace-setup" => {
             if scope.is_some() {
                 usage!("{resource} does not accept --scope");
+            }
+            "/settings/workspace-setup".to_owned()
+        }
+        "appearance" | "status-items" | "sidebar-panels" | "hooks" | "plugins" | "shortcuts"
+        | "terminal" | "agents" => {
+            if scope.is_some() {
+                usage!("{resource} does not accept --scope");
+            }
+            if project.is_some() {
+                usage!("{resource} does not accept --project");
             }
             format!("/settings/{resource}")
         }
@@ -1491,6 +1547,9 @@ fn settings_command(
              status-items, sidebar-panels, hooks, plugins, shortcuts, terminal or agents"
         ),
     };
+    if let Some(project) = project.as_deref() {
+        append_query(&mut path, "project", project);
+    }
     if !environment.scoped_url && environment.terminal_id.is_none() {
         append_query(&mut path, "cwd", &environment.cwd);
     }
@@ -1508,9 +1567,14 @@ fn settings_command(
         _ => usage!("settings operation must be get, apply or schema"),
     };
     let response = api.request(method, &path, &body, allow_long_running)?;
-    // Komla answers NOT_FOUND to a path it doesn't have, as one from before Scratch automations.
+    // Komla answers NOT_FOUND to a path it doesn't have, as one from before Scratch or all automations.
     if response.status == 404 && path.starts_with("/settings/automations/scratch") {
         bail!("this Komla can't manage Scratch automations yet; update it, or use Settings → Automations");
+    }
+    if response.status == 404 && path.starts_with("/settings/automations/all") {
+        bail!(
+            "this Komla can't list all automations yet; update it, or use Settings → Automations"
+        );
     }
     write_success(response, output)
 }
@@ -1609,16 +1673,30 @@ fn workspace_command(
         "list" => {
             let json_output = take_flag(&mut options, "--json")?;
             let include_trashed = take_flag(&mut options, "--all")?;
+            let project = take_option(&mut options, "--project")?;
             if !options.is_empty() || environment.target_workspace_id.is_some() {
-                usage!("usage: komla workspace list [--all] [--json]");
+                usage!("usage: komla workspace list [--all] [--project <name-or-id>] [--json]");
             }
-            let request = if include_trashed {
-                json!({"type": "workspace.list", "includeTrashed": true})
-            } else {
-                json!({"type": "workspace.list"})
+            let project = match project {
+                Some(value) => {
+                    let trimmed = value.trim();
+                    if trimmed.is_empty() {
+                        usage!("--project needs a project id or name, as `komla projects` lists them");
+                    }
+                    Some(trimmed.to_owned())
+                }
+                None => None,
             };
-            let result = match execute_operation(api, environment, request) {
-                Err(error) if is_unreachable(&error) => {
+            let mut request = serde_json::Map::new();
+            request.insert("type".to_owned(), json!("workspace.list"));
+            if include_trashed {
+                request.insert("includeTrashed".to_owned(), json!(true));
+            }
+            if let Some(project) = project.as_deref() {
+                request.insert("project".to_owned(), json!(project));
+            }
+            let result = match execute_operation(api, environment, Value::Object(request)) {
+                Err(error) if is_unreachable(&error) && project.is_none() => {
                     let Some(result) = api.list_workspaces_offline(include_trashed) else {
                         return Err(error);
                     };
@@ -1921,6 +1999,34 @@ fn tags_command(
         }
         let name = tag.get("name").and_then(Value::as_str).unwrap_or("");
         writeln!(output, "{name}  ({})", looks.join(", "))?;
+    }
+    Ok(())
+}
+
+fn projects_command(
+    args: &[String],
+    environment: &CliEnvironment,
+    api: &mut dyn KomlaApi,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let mut options = args.to_vec();
+    let json_output = take_flag(&mut options, "--json")?;
+    if !options.is_empty() {
+        usage!("usage: komla projects [--json]");
+    }
+    let result = execute_operation(api, environment, json!({"type": "project.list"}))?;
+    if json_output {
+        return write_operation_result(&result, true, output);
+    }
+    for project in result
+        .get("projects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let id = project.get("id").and_then(Value::as_str).unwrap_or("");
+        let name = project.get("name").and_then(Value::as_str).unwrap_or("");
+        writeln!(output, "{id}  {name}")?;
     }
     Ok(())
 }
@@ -2337,13 +2443,20 @@ fn agent_command(
         Some("presets") => {
             let mut options = args[1..].to_vec();
             let include_inactive = take_flag(&mut options, "--all")?;
+            let project = take_option(&mut options, "--project")?;
             let json_output = take_flag(&mut options, "--json")?;
             ensure_no_arguments(&options)?;
-            let result = execute_operation(
-                api,
-                environment,
-                json!({"type": "agent.presets", "includeInactive": include_inactive}),
-            )?;
+            let mut request = serde_json::Map::new();
+            request.insert("type".to_owned(), json!("agent.presets"));
+            request.insert("includeInactive".to_owned(), json!(include_inactive));
+            if let Some(value) = project {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    usage!("--project needs a project id or name, as `komla projects` lists them");
+                }
+                request.insert("project".to_owned(), json!(trimmed));
+            }
+            let result = execute_operation(api, environment, Value::Object(request))?;
             write_operation_result(&result, json_output, output)
         }
         Some("launch") => {
@@ -4003,6 +4116,7 @@ fn execute_operation(
         Some(
             "context.get"
                 | "agent.presets"
+                | "project.list"
                 | "workspace.list"
                 | "tag.list"
                 | "terminal.list"
@@ -4656,6 +4770,17 @@ fn percent_encode(value: &str) -> String {
 
 fn write_success(response: HttpResponse, output: &mut dyn Write) -> anyhow::Result<()> {
     if !(200..300).contains(&response.status) {
+        if let Some(code) = serde_json::from_str::<Value>(&response.body)
+            .ok()
+            .and_then(|value| value.pointer("/error/code")?.as_str().map(str::to_owned))
+        {
+            return Err(OperationFailure {
+                code,
+                message: http_error_message(&response),
+                details: None,
+            }
+            .into());
+        }
         bail!(http_error_message(&response));
     }
     output.write_all(response.body.as_bytes())?;
@@ -5549,7 +5674,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         .unwrap_err();
         assert_eq!(
             error.to_string(),
-            "automations scope must be current-project or scratch"
+            "automations scope must be current-project, scratch or all"
         );
         assert!(api.requests.is_empty());
     }
@@ -6950,6 +7075,210 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
+    fn projects_command_lists_projects_as_text_or_json() {
+        let mut api = fake_api(vec![json!({
+            "ok": true,
+            "result": {
+                "projects": [
+                    {"id": "p1", "name": "Alpha"},
+                    {"id": "p2", "name": "Beta"}
+                ]
+            }
+        })]);
+        let output = run_with(&mut api, &["projects"], "").unwrap();
+        assert_eq!(request_body(&api, 0), json!({"type": "project.list"}));
+        assert_eq!(output, "p1  Alpha\np2  Beta\n");
+
+        let mut api = fake_api(vec![json!({
+            "ok": true,
+            "result": {"projects": [{"id": "p1", "name": "Alpha"}]}
+        })]);
+        let output = run_with(&mut api, &["projects", "--json"], "").unwrap();
+        let parsed: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(parsed["projects"][0]["name"], "Alpha");
+    }
+
+    #[test]
+    fn settings_supports_scope_all_for_get_and_project_override() {
+        let mut api = fake_api(vec![json!({"scope": "all", "automations": []})]);
+        run_with(
+            &mut api,
+            &["settings", "get", "automations", "--scope", "all"],
+            "",
+        )
+        .unwrap();
+        assert_eq!(api.requests[0].method, "GET");
+        assert!(api.requests[0]
+            .path
+            .starts_with("/settings/automations/all"));
+
+        let mut api = fake_api(vec![]);
+        let error = run_with(
+            &mut api,
+            &["settings", "apply", "automations", "--scope", "all"],
+            r#"{"automations":[]}"#,
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("--scope all is only valid with settings get"));
+        assert!(api.requests.is_empty());
+
+        let mut api = fake_api(vec![json!({"scope": "all", "actions": []})]);
+        run_with(
+            &mut api,
+            &["settings", "get", "actions", "--scope", "all"],
+            "",
+        )
+        .unwrap();
+        assert!(api.requests[0]
+            .path
+            .starts_with("/settings/actions?scope=all"));
+
+        let mut api = fake_api(vec![]);
+        let error = run_with(
+            &mut api,
+            &["settings", "apply", "actions", "--scope", "all"],
+            r#"{"actions":[]}"#,
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("--scope all is only valid with settings get"));
+
+        let mut api = fake_api(vec![json!({"automations": []})]);
+        run_with(
+            &mut api,
+            &["settings", "get", "automations", "--project", "My App"],
+            "",
+        )
+        .unwrap();
+        assert!(api.requests[0].path.contains("project=My%20App"));
+
+        let mut api = fake_api(vec![json!({"actions": []})]);
+        run_with(
+            &mut api,
+            &["settings", "get", "actions", "--project", "api"],
+            "",
+        )
+        .unwrap();
+        assert!(api.requests[0]
+            .path
+            .starts_with("/settings/actions?scope=current-project&project=api"));
+
+        let mut api = fake_api(vec![json!({"setupSteps": []})]);
+        run_with(
+            &mut api,
+            &["settings", "get", "workspace-setup", "--project", "api"],
+            "",
+        )
+        .unwrap();
+        assert!(api.requests[0].path.contains("project=api"));
+
+        let mut api = fake_api(vec![]);
+        let error = run_with(
+            &mut api,
+            &["settings", "get", "hooks", "--project", "api"],
+            "",
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("hooks does not accept --project"));
+
+        let mut api = fake_api(vec![]);
+        let error = run_with(
+            &mut api,
+            &[
+                "settings",
+                "get",
+                "actions",
+                "--project",
+                "api",
+                "--scope",
+                "bogus",
+            ],
+            "",
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("actions scope must be global, current-project or all"));
+
+        let mut api = FakeApi {
+            responses: VecDeque::from([HttpResponse {
+                status: 404,
+                body: json!({
+                    "error": {
+                        "code": "PROJECT_NOT_FOUND",
+                        "message": "Project \"missing\" was not found.",
+                        "details": []
+                    }
+                })
+                .to_string(),
+            }]),
+            requests: Vec::new(),
+            target: None,
+            routed: None,
+        };
+        let error = run_with(
+            &mut api,
+            &["settings", "get", "automations", "--project", "missing"],
+            "",
+        )
+        .unwrap_err();
+        assert_eq!(exit_code(&error), exit::TARGET);
+
+        let mut api = FakeApi {
+            responses: VecDeque::from([HttpResponse {
+                status: 404,
+                body: json!({"error": {"code": "NOT_FOUND", "message": "Not found."}}).to_string(),
+            }]),
+            requests: Vec::new(),
+            target: None,
+            routed: None,
+        };
+        let error = run_with(
+            &mut api,
+            &["settings", "get", "automations", "--scope", "all"],
+            "",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("can't list all automations yet"));
+    }
+
+    #[test]
+    fn workspace_list_and_agent_presets_forward_project_option() {
+        let mut api = fake_api(vec![json!({"ok": true, "result": {"workspaces": []}})]);
+        run_with(
+            &mut api,
+            &["workspace", "list", "--project", "api", "--json"],
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            request_body(&api, 0),
+            json!({"type": "workspace.list", "project": "api"})
+        );
+
+        let mut api = fake_api(vec![json!({"ok": true, "result": {"presets": []}})]);
+        run_with(
+            &mut api,
+            &["agent", "presets", "--project", "api", "--json"],
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            request_body(&api, 0),
+            json!({"type": "agent.presets", "includeInactive": false, "project": "api"})
+        );
+
+        let mut api = fake_api(vec![]);
+        let error = run_with(&mut api, &["projects", "--workspace", "w1"], "").unwrap_err();
+        assert!(error.to_string().contains("--workspace"));
+    }
+
+    #[test]
     fn workspace_option_is_refused_where_it_cannot_apply() {
         for args in [
             vec!["trash", "--workspace", "workspace-2"],
@@ -8118,7 +8447,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
 
         assert!(error
             .to_string()
-            .contains("actions scope must be global or current-project"));
+            .contains("actions scope must be global, current-project or all"));
         assert!(api.requests.is_empty());
     }
 

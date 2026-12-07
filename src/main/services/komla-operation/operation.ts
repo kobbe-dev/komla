@@ -706,7 +706,7 @@ export interface WorkspaceNotification {
 
 export type KomlaOperation =
   | { type: 'context.get' }
-  | { type: 'agent.presets'; includeInactive?: boolean }
+  | { type: 'agent.presets'; includeInactive?: boolean; project?: string }
   | {
       type: 'agent.launch';
       destination: 'tab' | 'workspace';
@@ -727,7 +727,7 @@ export type KomlaOperation =
       /** The machine a new workspace starts on: `local`, or an SSH host by name, id or user@hostname. */
       host?: string;
     }
-  | { type: 'workspace.list'; includeTrashed?: boolean }
+  | { type: 'workspace.list'; includeTrashed?: boolean; project?: string }
   /** The projects a workspace launch can name. */
   | { type: 'project.list' }
   /** The user's tags, which `workspace.tag` gives a workspace with the look the user gave it. */
@@ -1105,11 +1105,11 @@ export class KomlaOperationService {
       case 'context.get':
         return this.getContext(context);
       case 'agent.presets':
-        return this.getAgentPresets(context, operation.includeInactive === true);
+        return this.getAgentPresets(context, operation.includeInactive === true, operation.project);
       case 'agent.launch':
         return this.launchAgent(context, operation);
       case 'workspace.list':
-        return this.listWorkspaces(context, operation.includeTrashed === true);
+        return this.listWorkspaces(context, operation.includeTrashed === true, operation.project);
       case 'tag.list':
         return this.listTags();
       case 'project.list':
@@ -3503,7 +3503,8 @@ export class KomlaOperationService {
 
   private getAgentPresets(
     context: KomlaOperationContext,
-    includeInactive: boolean
+    includeInactive: boolean,
+    projectSelector?: string
   ): KomlaOperationResults['agent.presets'] {
     const presets = this.dependencies.listPresets();
     const activeEntries = this.dependencies.getActivePresets();
@@ -3516,7 +3517,9 @@ export class KomlaOperationService {
           .find((preset) => preset.id === pin.presetId)
           ?.launchModes.find((mode) => mode.id === pin.modeId)?.id
       : undefined;
-    const environment = this.namedEnvironment(this.workspaceLaunchEnvironment(context));
+    const environment = this.namedEnvironment(
+      this.workspaceLaunchEnvironment(context, projectSelector)
+    );
     return {
       ...(defaultPresetId
         ? {
@@ -3619,11 +3622,19 @@ export class KomlaOperationService {
    */
   private listWorkspaces(
     context: KomlaOperationContext,
-    includeTrashed: boolean
+    includeTrashed: boolean,
+    projectSelector?: string
   ): KomlaOperationResults['workspace.list'] {
+    const filterProject = projectSelector
+      ? this.resolveProjectSelector(projectSelector, {
+          ...context,
+          sshOnly: context.sshOnly || Boolean(context.sshHostId),
+        })
+      : undefined;
     const workspaces = this.dependencies
       .listWorkspaces()
       .filter((workspace) => includeTrashed || workspace.status !== 'trashed')
+      .filter((workspace) => !filterProject || workspace.projectId === filterProject.id)
       .filter(
         (workspace) =>
           !context.sshHostId ||
@@ -4291,17 +4302,26 @@ export class KomlaOperationService {
    * rules `workspaceLaunchParams` places it with. A pinned host that isn't ready is still named:
    * the launch is refused rather than started elsewhere.
    */
-  private workspaceLaunchEnvironment(context: KomlaOperationContext): DesiredWorkspaceEnvironment {
+  private workspaceLaunchEnvironment(
+    context: KomlaOperationContext,
+    projectSelector?: string
+  ): DesiredWorkspaceEnvironment {
     // As `resolveWorkspaceLaunchTarget` finds it, so a caller in a project's folder outside
     // every workspace hears where that project starts.
+    const resolvedWorkspace = this.resolveWorkspace(context);
     const contextResolution =
-      !this.resolveWorkspace(context) && context.cwd
+      !projectSelector && !resolvedWorkspace && context.cwd
         ? this.dependencies.resolveProjectByCwd(context.cwd, context.sshHostId)
         : undefined;
-    const workspace = this.resolveWorkspace(context) ?? contextResolution?.sourceWorkspace;
-    const project = workspace?.projectId
-      ? this.dependencies.getProject(workspace.projectId)
-      : contextResolution?.project;
+    const workspace = resolvedWorkspace ?? contextResolution?.sourceWorkspace;
+    const project = projectSelector
+      ? this.resolveProjectSelector(projectSelector, {
+          ...context,
+          sshOnly: context.sshOnly || Boolean(context.sshHostId),
+        })
+      : workspace?.projectId
+        ? this.dependencies.getProject(workspace.projectId)
+        : contextResolution?.project;
     const source = this.launchSourceWorkspace(project, workspace);
     if (source?.backend?.kind === 'ssh') return this.workspaceEnvironment(source);
     if (context.sshHostId) return { kind: 'ssh', hostId: context.sshHostId };

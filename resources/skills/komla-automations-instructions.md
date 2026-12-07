@@ -8,9 +8,10 @@ them with `komla settings apply automations`, following the steps in `komla skil
 
 `komla settings get automations` lists the current project's automations, the `targets` they can
 run on and the `agents` they can start; `--scope scratch` lists those that run in Scratch
-workspaces instead, and needs no project. Apply `{"automations": [...]}` alone, with the same
-`--scope`: every automation to keep, with its `id`, and new ones without one. An automation left
-out is deleted.
+workspaces instead, `--project <name-or-id>` targets another project from `komla projects`, and
+`--scope all` (get only) lists every project's and Scratch's automations together. Apply
+`{"automations": [...]}` alone, with the same `--scope` or `--project`: every automation to keep,
+with its `id`, and new ones without one. An automation left out is deleted.
 
 Some ideas: every morning, fix what broke in the last CI run on main; every Monday, update
 dependencies; every night, find flaky tests; every Friday, draft a changelog from the week's merged

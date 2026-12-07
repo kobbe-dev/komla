@@ -169,6 +169,12 @@ export interface AgentPresetsRequest {
   type: 'agent.presets';
   /** Lists the agents the user turned off as well. */
   includeInactive?: boolean;
+  /**
+   * The project, by id or name, whose default launch environment each preset reports.
+   * @minLength 1
+   * @maxLength 256
+   */
+  project?: string;
 }
 
 /** Launches an AI coding agent in a new tab or a new workspace. */
@@ -272,6 +278,12 @@ export interface WorkspaceWakeRequest {
 export interface WorkspaceListRequest {
   type: 'workspace.list';
   includeTrashed?: boolean;
+  /**
+   * Filter to workspaces belonging to this project, by id or name.
+   * @minLength 1
+   * @maxLength 256
+   */
+  project?: string;
 }
 
 /** The user's tags, in their list's order. */

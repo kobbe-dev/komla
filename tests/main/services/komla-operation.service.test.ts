@@ -3207,6 +3207,79 @@ describe('KomlaOperationService', () => {
     expect(fromHost.workspaces.map((workspace) => workspace.id)).toEqual(['w3']);
   });
 
+  it('filters workspace.list by project id or name and reports preset environment for a named project', async () => {
+    const projectA = {
+      id: 'p1',
+      name: 'Alpha',
+      agentLaunchEnvironment: { kind: 'ssh' as const, hostId: 'host-1' },
+    };
+    const projectB = { id: 'p2', name: 'Beta' };
+    const service = new KomlaOperationService(
+      createDependencies({
+        listProjects: () => [projectA, projectB],
+        getProject: (id) => [projectA, projectB].find((p) => p.id === id),
+        isSshHostReady: (hostId) => hostId === 'host-1',
+        listPresets: () => [
+          {
+            id: 'codex',
+            name: 'Codex',
+            openCommand: 'codex',
+            promptCommand: 'codex {{prompt}}',
+            launchModes: [{ id: 'default', name: 'Default', args: '' }],
+          },
+        ],
+        getActivePresets: () => [{ presetId: 'codex' }],
+        listWorkspaces: () => [
+          { id: 'w1', name: 'alpha-1', projectId: 'p1', status: 'active' },
+          { id: 'w2', name: 'beta-1', projectId: 'p2', status: 'active' },
+        ],
+      })
+    );
+
+    const filtered = (await service.execute({}, { type: 'workspace.list', project: 'alpha' })) as {
+      workspaces: { id: string }[];
+    };
+    expect(filtered.workspaces.map((w) => w.id)).toEqual(['w1']);
+
+    await expect(
+      service.execute({}, { type: 'workspace.list', project: 'nope' })
+    ).rejects.toMatchObject({ code: 'PROJECT_NOT_FOUND' });
+
+    const presetsForAlpha = (await service.execute(
+      {},
+      { type: 'agent.presets', project: 'Alpha' }
+    )) as { presets: Array<{ environment: { kind: string; hostId?: string } }> };
+    expect(presetsForAlpha.presets[0]?.environment).toMatchObject({
+      kind: 'ssh',
+      hostId: 'host-1',
+    });
+
+    const presetsForBeta = (await service.execute(
+      {},
+      { type: 'agent.presets', project: 'p2' }
+    )) as { presets: Array<{ environment: { kind: string } }> };
+    expect(presetsForBeta.presets[0]?.environment).toEqual({ kind: 'local' });
+
+    const dirService = new KomlaOperationService(
+      createDependencies({
+        listProjects: () => [
+          projectA,
+          { id: 'dir-1', name: 'LocalDir', kind: 'directory' as const },
+        ],
+        getProject: (id) =>
+          id === 'p1'
+            ? projectA
+            : id === 'dir-1'
+              ? { id: 'dir-1', name: 'LocalDir', kind: 'directory' as const }
+              : undefined,
+        listWorkspaces: () => [],
+      })
+    );
+    await expect(
+      dirService.execute({ sshHostId: 'host-1' }, { type: 'workspace.list', project: 'LocalDir' })
+    ).rejects.toMatchObject({ code: 'PROJECT_NOT_FOUND' });
+  });
+
   it('lists the tags for komla tag, marking an icon in place of its image and hidden ones', async () => {
     const service = new KomlaOperationService(
       createDependencies({

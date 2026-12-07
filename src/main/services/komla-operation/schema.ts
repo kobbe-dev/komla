@@ -252,6 +252,14 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
         .boolean()
         .optional()
         .describe('Lists the agents the user turned off as well.'),
+      project: z
+        .string()
+        .min(1)
+        .max(MAX_PROJECT_NAME_LEN)
+        .optional()
+        .describe(
+          'The project, by id or name, whose default launch environment each preset reports.'
+        ),
     })
     .strict()
     .describe(
@@ -371,7 +379,16 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     .strict()
     .describe("Ends the workspace's snooze now."),
   z
-    .object({ type: z.literal('workspace.list'), includeTrashed: z.boolean().optional() })
+    .object({
+      type: z.literal('workspace.list'),
+      includeTrashed: z.boolean().optional(),
+      project: z
+        .string()
+        .min(1)
+        .max(MAX_PROJECT_NAME_LEN)
+        .optional()
+        .describe('Filter to workspaces belonging to this project, by id or name.'),
+    })
     .strict()
     .describe(
       "The workspaces a call can name with `workspace`; through an SSH host's tunnel, only that host's."

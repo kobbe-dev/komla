@@ -2573,5 +2573,259 @@ describe('SettingsManagementService', () => {
       expect(result).toEqual({ status: 'cancelled', applied: false });
       expect(automationDeps.delete).not.toHaveBeenCalled();
     });
+
+    it('reads all automations across projects and Scratch with scope all', async () => {
+      const { service, setAutomations, getAutomations } = withHost();
+      setAutomations([
+        ...getAutomations(),
+        {
+          id: 'scratch-1',
+          name: 'Daily summary',
+          prompt: 'Summarize open work',
+          scratch: true,
+          target: { kind: 'local' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 8 * * *', timeZone: 'Europe/Oslo' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'other-project',
+          name: 'API checks',
+          prompt: 'Check API health',
+          projectId: 'project-2',
+          target: { kind: 'local' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 9 * * *', timeZone: 'Europe/Oslo' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'remote-only',
+          name: 'Other device job',
+          prompt: 'Run checks',
+          projectName: 'remote-repo',
+          target: { kind: 'ssh', hostId: 'ssh-1' },
+          agentName: 'Codex',
+          schedule: { cron: '0 10 * * *', timeZone: 'UTC' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+
+      const read = await service.readAllAutomations();
+
+      expect(read.scope).toBe('all');
+      expect(read.targets).toHaveLength(2);
+      expect(read.automations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'triage',
+            project: { id: 'project-1', name: 'Komla' },
+          }),
+          expect.objectContaining({
+            id: 'nightly',
+            project: { id: 'project-1', name: 'Komla' },
+          }),
+          expect.objectContaining({
+            id: 'scratch-1',
+            scratch: true,
+          }),
+          expect.objectContaining({
+            id: 'other-project',
+            project: { id: 'project-2', name: 'Other' },
+          }),
+          expect.objectContaining({
+            id: 'remote-only',
+            projectName: 'remote-repo',
+          }),
+        ])
+      );
+    });
+
+    it('reads and targets another project when context.project is provided', async () => {
+      const { service, setAutomations, getAutomations } = withHost();
+      setAutomations([
+        ...getAutomations(),
+        {
+          id: 'p2-auto',
+          name: 'P2 nightly',
+          prompt: 'Run tests',
+          projectId: 'project-2',
+          target: { kind: 'local' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 3 * * *', timeZone: 'Europe/Oslo' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+
+      const byName = await service.readAutomations({ project: 'other' });
+      expect(byName.project).toEqual({ id: 'project-2', name: 'Other' });
+      expect(byName.automations.map(({ id }) => id)).toEqual(expect.arrayContaining(['p2-auto']));
+
+      const byId = await service.readAutomations({ project: 'project-2' });
+      expect(byId.project).toEqual({ id: 'project-2', name: 'Other' });
+
+      await expect(service.readAutomations({ project: 'missing-project' })).rejects.toMatchObject({
+        code: 'PROJECT_NOT_FOUND',
+        status: 404,
+      });
+    });
+
+    it('reads all actions across global and projects with readAllActions', () => {
+      const { service } = fixture();
+
+      const read = service.readAllActions();
+      expect(read).toEqual({
+        scope: 'all',
+        actions: [
+          expect.objectContaining({ id: 'global', scope: 'global' }),
+          expect.objectContaining({
+            id: 'local',
+            scope: 'project',
+            projects: [{ id: 'project-1', name: 'Komla' }],
+          }),
+          expect.objectContaining({
+            id: 'shared',
+            scope: 'project',
+            projects: [
+              { id: 'project-1', name: 'Komla' },
+              { id: 'project-2', name: 'Other' },
+            ],
+          }),
+          expect.objectContaining({
+            id: 'other',
+            scope: 'project',
+            projects: [{ id: 'project-2', name: 'Other' }],
+          }),
+        ],
+      });
+
+      const byProject = service.readActions({ project: 'other' }, 'current-project');
+      expect(byProject).toMatchObject({
+        scope: 'current-project',
+        project: { id: 'project-2', name: 'Other' },
+        actions: [
+          expect.objectContaining({ id: 'shared' }),
+          expect.objectContaining({ id: 'other' }),
+        ],
+      });
+    });
+
+    it('rejects ambiguous project names with 409 PROJECT_AMBIGUOUS', async () => {
+      const { service, projects } = fixture();
+      projects.push({ ...projects[1]!, id: 'project-3', name: 'Other' });
+
+      expect(() => service.readActions({ project: 'other' }, 'current-project')).toThrow(
+        expect.objectContaining({ code: 'PROJECT_AMBIGUOUS', status: 409 })
+      );
+      await expect(service.readAutomations({ project: 'other' })).rejects.toMatchObject({
+        code: 'PROJECT_AMBIGUOUS',
+        status: 409,
+      });
+    });
+
+    it('warns on cross-project proposals and disambiguates duplicate project names', async () => {
+      const { service, approve, projects, workspace } = fixture();
+      projects.push({ ...projects[1]!, id: 'project-3', name: 'Other' });
+
+      await service.proposeWorkspaceSetup(
+        { terminalId: 'terminal-1', project: 'project-2' },
+        { setupSteps: [{ type: 'run', command: 'npm install' }] }
+      );
+
+      expect(approve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resource: 'workspace-setup',
+          project: { id: 'project-2', name: 'Other (project-2)' },
+          workspace,
+          warning: 'This request came from Komla and will modify Other.',
+        }),
+        undefined
+      );
+    });
+
+    it('omits currentEnvironment when reading another project workspace setup or mismatched sshHostId', () => {
+      const { service } = fixture();
+
+      const otherSetup = service.readWorkspaceSetup({
+        terminalId: 'terminal-1',
+        project: 'other',
+      });
+      expect(otherSetup.project).toEqual({ id: 'project-2', name: 'Other' });
+      expect(otherSetup.setupCapabilities.currentEnvironment).toBeUndefined();
+
+      const spoofedSsh = service.readWorkspaceSetup({
+        workspaceId: 'workspace-1',
+        sshHostId: 'ssh-1',
+        project: 'Komla',
+      });
+      expect(spoofedSsh.setupCapabilities.currentEnvironment).toBeUndefined();
+    });
+
+    it('scopes cross-project reads and selectors to sshHostId', async () => {
+      const { service, projects, setAutomations, getAutomations } = withHost();
+      projects.push({
+        ...projects[1]!,
+        id: 'dir-project',
+        name: 'Local Notes',
+        kind: 'directory',
+      });
+      setAutomations([
+        ...getAutomations(),
+        {
+          id: 'dir-auto',
+          name: 'Local dir job',
+          prompt: 'Summarize',
+          projectId: 'dir-project',
+          target: { kind: 'ssh', hostId: 'ssh-1' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 8 * * *', timeZone: 'UTC' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+
+      const sshAutomations = await service.readAllAutomations({ sshHostId: 'ssh-1' });
+      expect(sshAutomations.targets).toEqual([
+        expect.objectContaining({ target: { kind: 'ssh', hostId: 'ssh-1' } }),
+      ]);
+      expect(sshAutomations.automations.map(({ id }) => id)).toEqual(['triage']);
+
+      expect(() =>
+        service.readActions({ project: 'Local Notes', sshHostId: 'ssh-1' }, 'current-project')
+      ).toThrow(expect.objectContaining({ code: 'PROJECT_NOT_FOUND', status: 404 }));
+
+      const { service: actionsService, projects: actionProjects, getActions } = fixture();
+      actionProjects.push({
+        ...actionProjects[1]!,
+        id: 'dir-project',
+        name: 'Local Notes',
+        kind: 'directory',
+      });
+      getActions().push({
+        id: 'dir-only',
+        title: 'Local only',
+        content: 'echo secret',
+        type: 'command',
+        projectIds: ['dir-project'],
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+      const sshActions = actionsService.readAllActions({ sshHostId: 'ssh-1' });
+      expect(sshActions.actions.map(({ id }) => id)).not.toContain('dir-only');
+    });
   });
 });

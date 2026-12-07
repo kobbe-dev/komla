@@ -107,11 +107,11 @@ again or dismiss. The file is then the workspace's like any other, so an agent t
 it: the command keeps the value out of the chat, its transcript and the terminal, not out of the
 workspace. The user can turn it off with `secret.ask` in Settings → Agent access.
 
-`komla workspace list [--all] [--json]` lists the workspaces, with those in the Trash under
-`--all`: each one's `id`, `name`, `project`, `branch`, `path`, `environment`, `agentActive`, the
+`komla workspace list [--all] [--project <name-or-id>] [--json]` lists the workspaces, with those in the Trash under
+`--all` and those of one project under `--project`: each one's `id`, `name`, `project`, `branch`, `path`, `environment`, `agentActive`, the
 `attention` it shows, its `tag` and the `linkedWorkspaceIds` it's linked to, its `markers` (each
 one's `key`, `label` and `spinner`), and the label of the `progress` it shows. Through an SSH host's tunnel it lists that host's
-workspaces only. `--workspace <id>` makes any command that acts on a workspace (`tag`, `mark`, `progress`, `title`,
+workspaces only. `komla projects [--json]` lists the projects in Komla (`id` and `name`) that `--project` takes on `launch`, `workspace list`, `agent presets` and `settings`. `--workspace <id>` makes any command that acts on a workspace (`tag`, `mark`, `progress`, `title`,
 `snooze`, `status set`, `notify`, `launch`, `context` and the rest) act on that one in
 place of the calling terminal's, so one script can keep every workspace current. It never
 reaches past the SSH host a request came from. `trash` refuses it, as does `notify -- <command>`,
@@ -640,8 +640,11 @@ independent of the MCP enablement setting:
 ```text
 komla settings get|apply actions --scope global
 komla settings get|apply actions --scope current-project
-komla settings get|apply workspace-setup
-komla settings get|apply automations [--scope scratch]
+komla settings get|apply actions --project <name-or-id>
+komla settings get actions --scope all
+komla settings get|apply workspace-setup [--project <name-or-id>]
+komla settings get|apply automations [--scope scratch | --project <name-or-id>]
+komla settings get automations --scope all
 komla settings get|apply appearance
 ```
 

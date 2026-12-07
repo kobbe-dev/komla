@@ -1143,6 +1143,87 @@ describe('HttpServerService', () => {
       expect(parseJsonResponse(res)).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
     });
 
+    it('serves GET /settings/actions?scope=all and rejects PUT with scope=all or invalid project combinations', async () => {
+      mockActionService.list.mockReturnValue([
+        {
+          id: 'g1',
+          title: 'Global',
+          content: 'echo hi',
+          type: 'command',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+      httpServerService.start();
+
+      const getAll = await sendRequest('GET', '/settings/actions?scope=all');
+      expect(getAll.res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      expect(parseJsonResponse(getAll.res)).toEqual({
+        scope: 'all',
+        actions: [expect.objectContaining({ id: 'g1', scope: 'global' })],
+      });
+
+      const putAll = await sendRequest(
+        'PUT',
+        '/settings/actions?scope=all',
+        JSON.stringify({ actions: [] }),
+        { 'content-type': 'application/json' }
+      );
+      expect(putAll.res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+      expect(parseJsonResponse(putAll.res)).toMatchObject({ error: { code: 'INVALID_SCOPE' } });
+
+      const putAllAuto = await sendRequest(
+        'PUT',
+        '/settings/automations/all',
+        JSON.stringify({ automations: [] }),
+        { 'content-type': 'application/json' }
+      );
+      expect(putAllAuto.res.writeHead).toHaveBeenCalledWith(405, expect.any(Object));
+
+      const projectWithGlobal = await sendRequest(
+        'GET',
+        '/settings/actions?scope=global&project=p1'
+      );
+      expect(projectWithGlobal.res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+      expect(parseJsonResponse(projectWithGlobal.res)).toMatchObject({
+        error: { code: 'INVALID_SCOPE' },
+      });
+
+      const emptyProject = await sendRequest('GET', '/settings/workspace-setup?project=%20');
+      expect(emptyProject.res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+      expect(parseJsonResponse(emptyProject.res)).toMatchObject({
+        error: { code: 'INVALID_SCOPE' },
+      });
+
+      const longProject = await sendRequest(
+        'GET',
+        `/settings/workspace-setup?project=${'a'.repeat(257)}`
+      );
+      expect(longProject.res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+      expect(parseJsonResponse(longProject.res)).toMatchObject({
+        error: { code: 'INVALID_SCOPE' },
+      });
+
+      for (const path of [
+        '/settings/automations/all?project=p1',
+        '/settings/automations/scratch?project=p1',
+        '/settings/hooks?project=p1',
+      ]) {
+        const rejected = await sendRequest('GET', path);
+        expect(rejected.res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+        expect(parseJsonResponse(rejected.res)).toMatchObject({
+          error: { code: 'INVALID_SCOPE' },
+        });
+      }
+
+      const getAllAuto = await sendRequest('GET', '/settings/automations/all');
+      expect(getAllAuto.res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      expect(parseJsonResponse(getAllAuto.res)).toMatchObject({
+        scope: 'all',
+        automations: expect.any(Array),
+      });
+    });
+
     it('resends a pending approval when its target dialog mounts after initial delivery', async () => {
       mockActionService.list.mockReturnValue([]);
       const window = createMockBrowserWindow();

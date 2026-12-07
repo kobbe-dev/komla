@@ -193,16 +193,32 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         group: Group::Workspaces,
+        name: "projects",
+        index: "",
+        usages: &["[--json]"],
+        summary: "List projects and their ids, for --project",
+        description: &[
+            "Lists the projects in Komla with their ids and names, which --project takes on launch, workspace list, agent presets and settings.",
+        ],
+        options: &[JSON],
+        examples: &["komla projects", "komla projects --json"],
+    },
+    Command {
+        group: Group::Workspaces,
         name: "workspace list",
         index: "",
-        usages: &["[--all] [--json]"],
+        usages: &["[--all] [--project <name-or-id>] [--json]"],
         summary: "List workspaces and their ids, for --workspace",
         description: &[
             "Lists the workspaces with their ids, branches, attention, tags, markers and progress. `komla workspace <title|snooze|wake|tag|untag|mark|unmark|progress|trash>` is the same as the command without `workspace`.",
             "On an SSH host that can't reach Komla, it lists the host's own workspaces, without the tags, links, attention and agent state only Komla knows.",
         ],
-        options: &[("--all", "Also list those in the Trash."), JSON],
-        examples: &["komla workspace list --json"],
+        options: &[
+            ("--all", "Also list those in the Trash."),
+            ("--project <name-or-id>", "List only workspaces of that project."),
+            JSON,
+        ],
+        examples: &["komla workspace list --json", "komla workspace list --project api"],
     },
     Command {
         group: Group::Workspaces,
@@ -283,12 +299,16 @@ const COMMANDS: &[Command] = &[
         group: Group::Agents,
         name: "agent presets",
         index: "",
-        usages: &["[--all] [--json]"],
+        usages: &["[--all] [--project <name-or-id>] [--json]"],
         summary: "List the agents, modes and effort levels launch can start",
         description: &[
             "Lists agent presets with their modes and effort levels, whose names --preset, --mode and --effort take; --json also has their ids. Presets marked inactive or unavailable can't be launched, nor can modes marked unavailable; --json says why. A mode marked isolated SSH host starts only on an SSH host the user marked isolated. An agent can title its levels otherwise, such as Model.",
         ],
-        options: &[("--all", "Also list inactive presets."), JSON],
+        options: &[
+            ("--all", "Also list inactive presets."),
+            ("--project <name-or-id>", "Show the launch environment for that project instead of the current one."),
+            JSON,
+        ],
         examples: &[],
     },
     Command {
@@ -465,21 +485,30 @@ const COMMANDS: &[Command] = &[
         group: Group::Settings,
         name: "settings",
         index: "<get|apply>",
-        usages: &["get <resource> [--scope <scope>]", "apply <resource> [--scope <scope>] [--file <path>]"],
+        usages: &[
+            "get <resource> [--scope <scope>] [--project <name-or-id>]",
+            "apply <resource> [--scope <scope>] [--project <name-or-id>] [--file <path>]",
+        ],
         summary: "Read settings, or change them once confirmed",
         description: &[
-            "Reads or replaces Quick Commands (actions), Workspace Setup (workspace-setup), the project's or Scratch automations, the theme (appearance), status bar items (status-items), sidebar panels (sidebar-panels), hooks, which plugins run (plugins), keyboard shortcuts (shortcuts), terminal settings (terminal), or agent presets' arguments and level pickers (agents).",
+            "Reads or replaces Quick Commands (actions), Workspace Setup (workspace-setup), automations, the theme (appearance), status bar items (status-items), sidebar panels (sidebar-panels), hooks, which plugins run (plugins), keyboard shortcuts (shortcuts), terminal settings (terminal), or agent presets' arguments and level pickers (agents).",
             "apply takes JSON on stdin or from --file and waits while Komla shows the change and the user applies or cancels it.",
         ],
         options: &[
             (
                 "--scope <scope>",
-                "For actions: global, or current-project for this project's. For automations: scratch for those whose runs start in Scratch workspaces.",
+                "For actions: global, current-project, or all (get only). For automations: current-project, scratch for Scratch workspaces, or all (get only, across all projects and Scratch).",
+            ),
+            (
+                "--project <name-or-id>",
+                "For actions, automations or workspace-setup: target that project instead of the current one, by id or name from `komla projects`.",
             ),
             ("--file <path>", "For apply: the JSON to apply, in place of stdin."),
         ],
         examples: &[
             "komla settings get actions --scope current-project",
+            "komla settings get automations --scope all",
+            "komla settings get automations --project api",
             "komla settings apply hooks --file hooks.json",
         ],
     },

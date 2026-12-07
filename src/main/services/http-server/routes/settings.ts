@@ -146,11 +146,13 @@ const settingsWorkspaceSetupPayloadSchema = z
 /** A settings resource: what its GET reads, and what its PUT takes and proposes. */
 interface SettingsRoute {
   resource: SettingsApprovalRequest['resource'];
-  /** Quick Commands' scope, or `scratch` for automations that belong to no project. */
-  scope?: SettingsActionScope | 'scratch';
-  payload: z.ZodType;
+  /** Quick Commands' scope, or `scratch`/`all` for automations and read-only cross-project listings. */
+  scope?: SettingsActionScope | 'scratch' | 'all';
+  /** Whether this route accepts a `?project=` query parameter to override the current project. */
+  acceptsProject?: boolean;
+  payload?: z.ZodType;
   read(service: SettingsManagementService, context: SettingsRequestContext): unknown;
-  propose(
+  propose?(
     service: SettingsManagementService,
     context: SettingsRequestContext,
     desired: unknown,
@@ -177,6 +179,7 @@ function actionsRoute(scope: SettingsActionScope): SettingsRoute {
   return settingsRoute({
     resource: 'actions',
     scope,
+    acceptsProject: scope === 'current-project',
     payload: settingsActionsPayloadSchema,
     read: (service, context) => service.readActions(context, scope),
     propose: (service, context, desired, signal) =>
@@ -184,9 +187,16 @@ function actionsRoute(scope: SettingsActionScope): SettingsRoute {
   });
 }
 
-const ACTIONS_ROUTES: Record<SettingsActionScope, SettingsRoute> = {
+const ALL_ACTIONS_ROUTE: SettingsRoute = {
+  resource: 'actions',
+  scope: 'all',
+  read: (service, context) => service.readAllActions(context),
+};
+
+const ACTIONS_ROUTES: Record<SettingsActionScope | 'all', SettingsRoute> = {
   global: actionsRoute('global'),
   'current-project': actionsRoute('current-project'),
+  all: ALL_ACTIONS_ROUTE,
 };
 
 // Every resource but Quick Commands, whose routes depend on the requested scope.
@@ -195,6 +205,7 @@ const SETTINGS_ROUTES = new Map<string, SettingsRoute>([
     '/settings/workspace-setup',
     settingsRoute({
       resource: 'workspace-setup',
+      acceptsProject: true,
       payload: settingsWorkspaceSetupPayloadSchema,
       read: (service, context) => service.readWorkspaceSetup(context),
       propose: (service, context, desired, signal) =>
@@ -205,6 +216,7 @@ const SETTINGS_ROUTES = new Map<string, SettingsRoute>([
     '/settings/automations',
     settingsRoute({
       resource: 'automations',
+      acceptsProject: true,
       payload: settingsAutomationsPayloadSchema,
       read: (service, context) => service.readAutomations(context),
       propose: (service, context, desired, signal) =>
@@ -223,6 +235,14 @@ const SETTINGS_ROUTES = new Map<string, SettingsRoute>([
       propose: (service, context, desired, signal) =>
         service.proposeAutomations(context, desired, signal, 'scratch'),
     }),
+  ],
+  [
+    '/settings/automations/all',
+    {
+      resource: 'automations',
+      scope: 'all',
+      read: (service, context) => service.readAllAutomations(context),
+    },
   ],
   [
     '/settings/appearance',
@@ -253,12 +273,17 @@ function logSettingsOutcome(
   outcome: string,
   errorCode?: string
 ): void {
-  // Scratch automations belong to no project, whichever one the caller is in.
-  const project = route.scope === 'scratch' ? undefined : service.targetProject(context);
+  // Scratch and cross-project listings belong to no single project, whichever one the caller is in.
+  const project =
+    route.scope === 'scratch' || route.scope === 'all' ? undefined : service.targetProject(context);
   logger.info('Settings management request', {
     resource: route.resource,
     ...(route.scope ? { scope: route.scope } : {}),
     ...(project ? { project: { id: project.id, name: project.name } } : {}),
+    ...(context.project ? { explicitProject: true } : {}),
+    ...(context.sshHostId ? { sshHostId: context.sshHostId } : {}),
+    ...(context.workspaceId ? { workspaceId: context.workspaceId } : {}),
+    ...(context.terminalId ? { terminalId: context.terminalId } : {}),
     outcome,
     ...(errorCode ? { errorCode } : {}),
   });
@@ -298,9 +323,59 @@ export function handleSettingsManagementRequest(
       writeSettingsError(res, 404, 'NOT_FOUND', 'Not found.');
       return;
     }
-    const scope = isActions ? url.searchParams.get('scope') : null;
-    if (isActions && scope !== 'global' && scope !== 'current-project') {
-      writeSettingsError(res, 400, 'INVALID_SCOPE', 'scope must be global or current-project.');
+    const rawProject = url.searchParams.get('project');
+    const projectParam = rawProject?.trim() || undefined;
+    if (rawProject !== null) {
+      if (!projectParam) {
+        writeSettingsError(res, 400, 'INVALID_SCOPE', 'project must not be empty.');
+        return;
+      }
+      if (projectParam.length > 256) {
+        writeSettingsError(res, 400, 'INVALID_SCOPE', 'project must be at most 256 characters.');
+        return;
+      }
+    }
+    const rawScope = isActions ? url.searchParams.get('scope') : null;
+    const scope = isActions && !rawScope && projectParam ? 'current-project' : rawScope;
+    if (isActions && scope !== 'global' && scope !== 'current-project' && scope !== 'all') {
+      writeSettingsError(
+        res,
+        400,
+        'INVALID_SCOPE',
+        'scope must be global, current-project, or all.'
+      );
+      return;
+    }
+    if (isActions && scope === 'all' && req.method === 'PUT') {
+      writeSettingsError(
+        res,
+        400,
+        'INVALID_SCOPE',
+        'scope=all is read-only; apply global or a project instead.'
+      );
+      return;
+    }
+    const route = isActions ? ACTIONS_ROUTES[scope as SettingsActionScope | 'all'] : namedRoute!;
+    if (projectParam && !route.acceptsProject) {
+      writeSettingsError(
+        res,
+        400,
+        'INVALID_SCOPE',
+        'project can only be used with project-scoped settings.'
+      );
+      return;
+    }
+    if (req.method === 'PUT' && (!route.propose || !route.payload)) {
+      res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'GET' });
+      res.end(
+        JSON.stringify({
+          error: {
+            code: 'METHOD_NOT_ALLOWED',
+            message: 'This resource is read-only; only GET is supported.',
+            details: [],
+          },
+        })
+      );
       return;
     }
     const headerTerminalId = singleHeader(req.headers['x-komla-terminal-id']);
@@ -318,9 +393,9 @@ export function handleSettingsManagementRequest(
       workspaceId: singleHeader(req.headers['x-komla-workspace-id']),
       sshHostId: singleHeader(req.headers['x-komla-ssh-host-id']),
       cwd: url.searchParams.get('cwd') ?? undefined,
+      project: projectParam,
     };
     const service = getSettingsManagementService();
-    const route = isActions ? ACTIONS_ROUTES[scope as SettingsActionScope] : namedRoute!;
     try {
       // A plugin just copied into the plugins folder may not have been read yet.
       if (route.resource === 'plugins') await pluginsService.scan();
@@ -358,7 +433,7 @@ export function handleSettingsManagementRequest(
       res.on('close', () => {
         if (!res.writableEnded) controller.abort();
       });
-      const parsed = route.payload.safeParse(raw);
+      const parsed = route.payload!.safeParse(raw);
       if (!parsed.success) {
         writeSettingsError(
           res,
@@ -372,7 +447,7 @@ export function handleSettingsManagementRequest(
         );
         return;
       }
-      const result = await route.propose(service, context, parsed.data, controller.signal);
+      const result = await route.propose!(service, context, parsed.data, controller.signal);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

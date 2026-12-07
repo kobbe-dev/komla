@@ -55,6 +55,7 @@ import type {
   Workspace,
 } from '../../shared/types';
 import type {
+  Automation,
   AutomationTarget,
   AutomationTargetSnapshot,
   SaveAutomationParams,
@@ -69,6 +70,8 @@ export interface SettingsRequestContext {
   workspaceId?: string;
   sshHostId?: string;
   cwd?: string;
+  /** An explicit project selector (id or name) from `--project`, overriding implicit context. */
+  project?: string;
 }
 export interface SettingsAction {
   id?: string;
@@ -89,6 +92,16 @@ export type SettingsActionsRepresentation =
       project: { id: string; name: string };
       actions: SettingsAction[];
     };
+
+export interface AllSettingsActionsRepresentation {
+  scope: 'all';
+  actions: Array<
+    SettingsAction & {
+      scope: 'global' | 'project';
+      projects?: Array<{ id: string; name: string }>;
+    }
+  >;
+}
 
 export interface WorkspaceSetupRepresentation extends WorkspaceSetupState {
   project: { id: string; name: string };
@@ -166,6 +179,20 @@ export interface AutomationsRepresentation {
     /** Its reasoning levels, for `reasoningLevelId`, when its level picker is shown. */
     levels?: Array<{ id: string; name: string; skipsPermissionPrompts?: true }>;
   }>;
+}
+
+export interface AllAutomationsRepresentation {
+  scope: 'all';
+  targets: AutomationsRepresentation['targets'];
+  automations: Array<
+    SettingsAutomation & {
+      project?: { id: string; name: string };
+      /** Shown for an SSH automation whose repository isn't a project on this computer. */
+      projectName?: string;
+      scratch?: true;
+    }
+  >;
+  agents: AutomationsRepresentation['agents'];
 }
 
 export interface SettingsProposalResult<T> {
@@ -329,8 +356,10 @@ export type SettingsManagementErrorCode =
   | 'INVALID_BACKGROUND'
   | 'MULTI_PROJECT_ACTION_REQUIRED'
   | 'NO_APPROVAL_WINDOW'
+  | 'PROJECT_AMBIGUOUS'
   | 'PROJECT_CONTEXT_CONFLICT'
   | 'PROJECT_CONTEXT_REQUIRED'
+  | 'PROJECT_NOT_FOUND'
   | 'SETTINGS_READ_FAILED'
   | 'STALE_ACTION_METADATA'
   | 'STALE_VERSION'
@@ -343,7 +372,7 @@ export class SettingsManagementError extends Error {
   constructor(
     public readonly code: SettingsManagementErrorCode,
     message: string,
-    public readonly status: 400 | 409 | 412 | 422 | 500 | 503,
+    public readonly status: 400 | 404 | 409 | 412 | 422 | 500 | 503,
     public readonly details: unknown[] = [],
     public readonly shouldNotify: boolean = true
   ) {
@@ -463,6 +492,24 @@ function automationConfig(automation: SettingsAutomation) {
   };
 }
 
+function toSettingsAutomation(automation: Automation): SettingsAutomation {
+  return {
+    id: automation.id,
+    name: automation.name,
+    prompt: automation.prompt,
+    target: automation.target,
+    ...(automation.presetId ? { presetId: automation.presetId } : {}),
+    ...(automation.launchModeId ? { launchModeId: automation.launchModeId } : {}),
+    ...(automation.reasoningLevelId ? { reasoningLevelId: automation.reasoningLevelId } : {}),
+    ...(automation.extraArguments ? { extraArguments: automation.extraArguments } : {}),
+    ...(automation.startBranch ? { startBranch: automation.startBranch } : {}),
+    ...(!automation.presetId && automation.agentName ? { agentName: automation.agentName } : {}),
+    schedule: { cron: automation.schedule.cron, timeZone: automation.schedule.timeZone },
+    enabled: automation.enabled,
+    missedRunGraceMinutes: automation.missedRunGraceMinutes,
+  };
+}
+
 /** The approval dialog's warning for automations it switches on. */
 function automationsWarning(skipPrompts: string[]): string {
   const warning = 'Komla starts these agents with their prompts on schedule, without asking.';
@@ -491,6 +538,10 @@ export class SettingsManagementService {
    * makes, it doesn't question identity that disagrees.
    */
   targetProject(context: SettingsRequestContext): Project | undefined {
+    const selector = context.project?.trim();
+    if (selector) {
+      return this.findProjectBySelector(selector, context);
+    }
     const terminalWorkspace = context.terminalId
       ? this.deps.workspaces.findWorkspaceByTerminalId(context.terminalId)
       : undefined;
@@ -505,6 +556,25 @@ export class SettingsManagementService {
     }
     if (!context.cwd) return undefined;
     return this.deps.resolveProjectByCwd(context.cwd, context.sshHostId).project;
+  }
+
+  readAllActions(context: SettingsRequestContext = {}): AllSettingsActionsRepresentation {
+    const all = this.deps.actions.list();
+    const actions: AllSettingsActionsRepresentation['actions'] = [];
+    for (const action of all) {
+      const base = publicAction(action);
+      if (!action.projectIds?.length) {
+        actions.push({ ...base, scope: 'global' as const });
+        continue;
+      }
+      const projects = action.projectIds
+        .map((id) => ({ id, project: this.deps.projects.get(id) }))
+        .filter(({ project }) => !context.sshHostId || project?.kind !== 'directory')
+        .map(({ id, project }) => ({ id, name: project?.name ?? id }));
+      if (context.sshHostId && projects.length === 0) continue;
+      actions.push({ ...base, scope: 'project' as const, projects });
+    }
+    return { scope: 'all', actions };
   }
 
   readActions(
@@ -568,15 +638,25 @@ export class SettingsManagementService {
     this.acquire(key);
     try {
       const changes = this.describeActionChanges(all, next);
+      const asked = this.askedFrom(
+        context,
+        resolved ? resolved.workspace : this.findWorkspace(context)
+      );
+      const crossProject = resolved
+        ? this.crossProjectWarning(asked.workspace, resolved.project)
+        : undefined;
       const approved = await this.deps.approve(
         {
           resource: 'actions',
           scope,
-          project: resolved ? { id: resolved.project.id, name: resolved.project.name } : undefined,
+          project: resolved ? this.approvalProject(resolved.project) : undefined,
           // Global Quick Commands belong to no project, so their caller is found apart from it.
-          ...this.askedFrom(context, resolved ? resolved.workspace : this.findWorkspace(context)),
+          ...asked,
           changes,
-          multiProjectWarning: this.multiProjectWarning(all, next),
+          multiProjectWarning: this.combineWarnings(
+            crossProject,
+            this.multiProjectWarning(all, next)
+          ),
         },
         signal
       );
@@ -601,7 +681,14 @@ export class SettingsManagementService {
         }
         throw error;
       }
-      return { status: 'applied', applied: true, value: this.readActions(context, scope) };
+      return {
+        status: 'applied',
+        applied: true,
+        value: this.readActions(
+          resolved ? { ...context, project: resolved.project.id } : context,
+          scope
+        ),
+      };
     } finally {
       this.pending.delete(key);
     }
@@ -614,7 +701,11 @@ export class SettingsManagementService {
     return {
       project: { id: project.id, name: project.name },
       ...setup,
-      setupCapabilities: this.setupCapabilities(context, workspace, project),
+      setupCapabilities: this.setupCapabilities(
+        context,
+        workspace?.projectId === project.id ? workspace : undefined,
+        project
+      ),
     };
   }
 
@@ -655,19 +746,23 @@ export class SettingsManagementService {
     const key = `workspace-setup:${resolved.project.id}`;
     this.acquire(key);
     try {
+      const asked = this.askedFrom(context, resolved.workspace);
+      const crossProject = this.crossProjectWarning(asked.workspace, resolved.project);
       const approved = await this.deps.approve(
         {
           resource: 'workspace-setup',
-          project: { id: resolved.project.id, name: resolved.project.name },
-          ...this.askedFrom(context, resolved.workspace),
+          project: this.approvalProject(resolved.project),
+          ...asked,
           changes: this.describeSetupChanges(workspaceSetup(resolved.project), normalized),
+          ...(crossProject ? { warning: crossProject } : {}),
         },
         signal
       );
       if (!approved || signal?.aborted) {
         return { status: 'cancelled', applied: false };
       }
-      if (hashTag(workspaceSetup(this.resolveProject(context).project)) !== proposalTag) {
+      const currentProject = this.deps.projects.get(resolved.project.id);
+      if (!currentProject || hashTag(workspaceSetup(currentProject)) !== proposalTag) {
         throw new SettingsManagementError('STALE_VERSION', 'Workspace Setup has changed.', 412);
       }
       this.requireUnchangedStorageRevision(
@@ -684,7 +779,11 @@ export class SettingsManagementService {
         }
         throw error;
       }
-      return { status: 'applied', applied: true, value: this.readWorkspaceSetup(context) };
+      return {
+        status: 'applied',
+        applied: true,
+        value: this.readWorkspaceSetup({ ...context, project: resolved.project.id }),
+      };
     } finally {
       this.pending.delete(key);
     }
@@ -700,6 +799,71 @@ export class SettingsManagementService {
       this.automationHostProblem(owner),
     ]);
     return this.representAutomations(owner, snapshots, hostProblem);
+  }
+
+  async readAllAutomations(
+    context: SettingsRequestContext = {}
+  ): Promise<AllAutomationsRepresentation> {
+    const allSnapshots = await this.deps.automations.listCurrent({
+      waitMs: AUTOMATIONS_READ_WAIT_MS,
+    });
+    const snapshots = context.sshHostId
+      ? allSnapshots.filter(
+          (snapshot) =>
+            snapshot.target.kind === 'ssh' && snapshot.target.hostId === context.sshHostId
+        )
+      : allSnapshots;
+    const targets: AllAutomationsRepresentation['targets'] = [];
+    for (const snapshot of snapshots) {
+      if (snapshot.target.kind === 'local') {
+        targets.push({ target: snapshot.target, name: 'This computer' });
+        continue;
+      }
+      const problem = snapshot.loading
+        ? 'Still reading this host’s automations, so they may be missing or out of date. Read them again shortly.'
+        : snapshot.error
+          ? `Couldn’t read this host’s automations: ${snapshot.error}`
+          : snapshot.scheduler.available
+            ? undefined
+            : (snapshot.scheduler.message ?? 'This host can’t start automations on schedule.');
+      targets.push({
+        target: snapshot.target,
+        name: this.deps.automations.hostName(snapshot.target.hostId) ?? snapshot.target.hostId,
+        ...(problem ? { problem } : {}),
+      });
+    }
+    const automations = snapshots
+      .flatMap((snapshot) => snapshot.automations)
+      .filter((automation) => {
+        if (!context.sshHostId || !automation.projectId) return true;
+        return this.deps.projects.get(automation.projectId)?.kind !== 'directory';
+      })
+      .map((automation) => {
+        const base = toSettingsAutomation(automation);
+        if (automation.scratch === true) {
+          return { ...base, scratch: true as const };
+        }
+        if (automation.projectId) {
+          const project = this.deps.projects.get(automation.projectId);
+          return {
+            ...base,
+            project: {
+              id: automation.projectId,
+              name: project?.name ?? automation.projectName ?? automation.projectId,
+            },
+          };
+        }
+        return {
+          ...base,
+          ...(automation.projectName ? { projectName: automation.projectName } : {}),
+        };
+      });
+    return {
+      scope: 'all',
+      targets,
+      automations,
+      agents: this.automationAgents(automations),
+    };
   }
 
   async proposeAutomations(
@@ -734,15 +898,26 @@ export class SettingsManagementService {
     const key = `automations:${owner.kind === 'project' ? owner.project.id : 'scratch'}`;
     this.acquire(key);
     try {
+      const asked = this.askedFrom(context, workspace);
+      const crossProject =
+        owner.kind === 'project'
+          ? this.crossProjectWarning(asked.workspace, owner.project)
+          : undefined;
+      const warning = this.combineWarnings(
+        crossProject,
+        plan.startsAgents ? automationsWarning(plan.skipPrompts) : undefined
+      );
+      const ownerFields =
+        owner.kind === 'project'
+          ? { project: this.approvalProject(owner.project) }
+          : automationOwnerFields(owner);
       const approved = await this.deps.approve(
         {
           resource: 'automations',
-          ...automationOwnerFields(owner),
-          ...this.askedFrom(context, workspace),
+          ...ownerFields,
+          ...asked,
           changes: plan.changes,
-          ...(plan.startsAgents && {
-            warning: automationsWarning(plan.skipPrompts),
-          }),
+          ...(warning ? { warning } : {}),
         },
         signal
       );
@@ -838,23 +1013,7 @@ export class SettingsManagementService {
           ? automation.scratch === true
           : automation.projectId === owner.project.id
       )
-      .map((automation) => ({
-        id: automation.id,
-        name: automation.name,
-        prompt: automation.prompt,
-        target: automation.target,
-        ...(automation.presetId ? { presetId: automation.presetId } : {}),
-        ...(automation.launchModeId ? { launchModeId: automation.launchModeId } : {}),
-        ...(automation.reasoningLevelId ? { reasoningLevelId: automation.reasoningLevelId } : {}),
-        ...(automation.extraArguments ? { extraArguments: automation.extraArguments } : {}),
-        ...(automation.startBranch ? { startBranch: automation.startBranch } : {}),
-        ...(!automation.presetId && automation.agentName
-          ? { agentName: automation.agentName }
-          : {}),
-        schedule: { cron: automation.schedule.cron, timeZone: automation.schedule.timeZone },
-        enabled: automation.enabled,
-        missedRunGraceMinutes: automation.missedRunGraceMinutes,
-      }));
+      .map(toSettingsAutomation);
   }
 
   private representAutomations(
@@ -1506,10 +1665,57 @@ export class SettingsManagementService {
     }
   }
 
+  private visibleProjects(context?: SettingsRequestContext): Project[] {
+    const projects = this.deps.projects.list();
+    return context?.sshHostId
+      ? projects.filter((project) => project.kind !== 'directory')
+      : projects;
+  }
+
+  private matchProjectSelector(
+    selector: string,
+    context?: SettingsRequestContext
+  ): { project?: Project; matches: Project[]; projects: Project[] } {
+    const projects = this.visibleProjects(context);
+    const exact = projects.find((project) => project.id === selector);
+    if (exact) return { project: exact, matches: [exact], projects };
+    const matches = projects.filter(
+      (project) => project.name.localeCompare(selector, undefined, { sensitivity: 'accent' }) === 0
+    );
+    return { project: matches.length === 1 ? matches[0] : undefined, matches, projects };
+  }
+
+  private findProjectBySelector(
+    selector: string,
+    context?: SettingsRequestContext
+  ): Project | undefined {
+    return this.matchProjectSelector(selector, context).project;
+  }
+
+  private resolveProjectBySelector(selector: string, context?: SettingsRequestContext): Project {
+    const { project, matches, projects } = this.matchProjectSelector(selector, context);
+    if (project) return project;
+    throw new SettingsManagementError(
+      matches.length > 1 ? 'PROJECT_AMBIGUOUS' : 'PROJECT_NOT_FOUND',
+      matches.length > 1
+        ? `Project name "${selector}" is ambiguous.`
+        : `Project "${selector}" was not found.`,
+      matches.length > 1 ? 409 : 404,
+      (matches.length > 1 ? matches : projects).map(({ id, name }) => ({ id, name }))
+    );
+  }
+
   private resolveProject(context: SettingsRequestContext): {
     project: Project;
     workspace?: Workspace;
   } {
+    const selector = context.project?.trim();
+    if (selector) {
+      return {
+        project: this.resolveProjectBySelector(selector, context),
+        workspace: this.findWorkspace(context),
+      };
+    }
     const terminalWorkspace = context.terminalId
       ? this.deps.workspaces.findWorkspaceByTerminalId(context.terminalId)
       : undefined;
@@ -1871,20 +2077,60 @@ export class SettingsManagementService {
 
   // The caller's workspace when it has one, so Komla asks in that workspace's window.
   private findWorkspace(context: SettingsRequestContext): Workspace | undefined {
+    const allowed = (candidate: Workspace | undefined): Workspace | undefined => {
+      if (!candidate) return undefined;
+      if (
+        context.sshHostId &&
+        (candidate.backend?.kind !== 'ssh' || candidate.backend.hostId !== context.sshHostId)
+      ) {
+        return undefined;
+      }
+      return candidate;
+    };
     let workspace = context.terminalId
-      ? this.deps.workspaces.findWorkspaceByTerminalId(context.terminalId)
+      ? allowed(this.deps.workspaces.findWorkspaceByTerminalId(context.terminalId))
       : undefined;
     if (!workspace && context.workspaceId) {
-      workspace = this.deps.workspaces.get(context.workspaceId);
+      workspace = allowed(this.deps.workspaces.get(context.workspaceId));
     }
     if (!workspace && context.cwd) {
       try {
-        workspace = this.deps.resolveProjectByCwd(context.cwd, context.sshHostId).workspace;
+        workspace = allowed(
+          this.deps.resolveProjectByCwd(context.cwd, context.sshHostId).workspace
+        );
       } catch {
         // Komla falls back to the focused window.
       }
     }
     return workspace;
+  }
+
+  private approvalProject(project: Project): { id: string; name: string } {
+    const duplicate = this.deps.projects
+      .list()
+      .filter(
+        (candidate) =>
+          candidate.name.localeCompare(project.name, undefined, { sensitivity: 'accent' }) === 0
+      );
+    return {
+      id: project.id,
+      name: duplicate.length > 1 ? `${project.name} (${project.id})` : project.name,
+    };
+  }
+
+  private crossProjectWarning(
+    workspace: Workspace | undefined,
+    targetProject: Project
+  ): string | undefined {
+    if (!workspace?.projectId || workspace.projectId === targetProject.id) return undefined;
+    const sourceProject = this.deps.projects.get(workspace.projectId);
+    const sourceLabel = sourceProject?.name ?? workspace.projectId;
+    return `This request came from ${sourceLabel} and will modify ${targetProject.name}.`;
+  }
+
+  private combineWarnings(...warnings: Array<string | undefined>): string | undefined {
+    const present = warnings.filter((warning): warning is string => Boolean(warning));
+    return present.length ? present.join('\n') : undefined;
   }
 
   private describeActionChanges(before: Action[], after: Action[]): SettingsApprovalChange[] {
