@@ -37,6 +37,7 @@ import {
   type PtyPhase,
   type PtyStartupMode,
 } from '../lib/pty-phase';
+import { guardPtyInputSocket } from '../lib/pty-socket-guard';
 import { buildTerminalEnv, getShell, getShellArgs } from '../lib/shell';
 import { addToShellHistoryCommand } from '../lib/shell-history';
 import { isZshShell } from '../lib/shell-kind';
@@ -328,24 +329,28 @@ function spawnPty(
   options: pty.IWindowsPtyForkOptions,
   terminalId: string
 ): { ptyProcess: pty.IPty; bundledConpty: boolean } {
+  let spawned: { ptyProcess: pty.IPty; bundledConpty: boolean };
   if (
     process.platform !== 'win32' ||
     bundledConptyUnavailable ||
     configService.get().windowsUseConptyDll === false
   ) {
-    return { ptyProcess: pty.spawn(shell, args, options), bundledConpty: false };
+    spawned = { ptyProcess: pty.spawn(shell, args, options), bundledConpty: false };
+  } else {
+    try {
+      spawned = {
+        ptyProcess: pty.spawn(shell, args, { ...options, useConptyDll: true }),
+        bundledConpty: true,
+      };
+    } catch (error) {
+      if (!BUNDLED_CONPTY_LOAD_ERROR.test(String(error))) throw error;
+      bundledConptyUnavailable = true;
+      logger.warn('Bundled ConPTY failed to load, using the Windows one', { terminalId, error });
+      spawned = { ptyProcess: pty.spawn(shell, args, options), bundledConpty: false };
+    }
   }
-  try {
-    return {
-      ptyProcess: pty.spawn(shell, args, { ...options, useConptyDll: true }),
-      bundledConpty: true,
-    };
-  } catch (error) {
-    if (!BUNDLED_CONPTY_LOAD_ERROR.test(String(error))) throw error;
-    bundledConptyUnavailable = true;
-    logger.warn('Bundled ConPTY failed to load, using the Windows one', { terminalId, error });
-    return { ptyProcess: pty.spawn(shell, args, options), bundledConpty: false };
-  }
+  guardPtyInputSocket(spawned.ptyProcess, logger, { terminalId });
+  return spawned;
 }
 
 // On shutdown we wait this long for each PTY's native exit event to land

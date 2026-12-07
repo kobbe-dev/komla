@@ -8,6 +8,7 @@ import {
   powerShellCommandArgs,
   powerShellCommandWithExitCode,
 } from '../lib/powershell-native-arguments';
+import { guardPtyInputSocket } from '../lib/pty-socket-guard';
 import { buildTerminalEnv, getShell, getShellArgs } from '../lib/shell';
 import { isWslShell } from '../lib/shell-command';
 import { wslEnv } from '../lib/wsl';
@@ -86,6 +87,7 @@ class BackgroundProcessService {
       cwd,
       env,
     });
+    guardPtyInputSocket(ptyProcess, logger, { workspaceId, name });
 
     const tracked: TrackedProcess = {
       pty: ptyProcess,

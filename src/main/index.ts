@@ -254,6 +254,12 @@ const pendingRelaunch = app.isPackaged && handlePendingUpdateRelaunch();
 delete process.env.OSC7577_TOKEN;
 
 // Global error handlers - must be registered early
+// Guard stdio streams against broken/non-blocking pipe errors (EPIPE/EAGAIN) so
+// console logging never turns into an uncaughtException.
+for (const stream of [process.stdout, process.stderr]) {
+  stream?.on?.('error', () => undefined);
+}
+
 process.on('unhandledRejection', (reason) => {
   const error = reason instanceof Error ? reason : new Error(String(reason));
   logger.error('Unhandled promise rejection', {
