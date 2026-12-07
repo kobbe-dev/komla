@@ -516,6 +516,86 @@ async function ensureJsoncLanguageSupport(monaco: typeof import('monaco-editor')
   });
 }
 
+interface MonacoEditorGutterItem {
+  range: {
+    startLineNumber: number;
+    endLineNumberExclusive: number;
+  };
+}
+
+interface MonacoEditorGutterInstance {
+  _editor: { getModel(): { getLineCount(): number } | null } | null;
+  itemProvider?: {
+    getIntersectingGutterItems(range: unknown, reader: unknown): MonacoEditorGutterItem[];
+  };
+}
+
+interface MonacoEditorGutterClass {
+  prototype: {
+    render(this: MonacoEditorGutterInstance, reader: unknown): void;
+  };
+}
+
+const PATCHED_GUTTER_PROTOTYPES = new WeakSet<object>();
+const PATCHED_GUTTER_PROVIDERS = new WeakSet<object>();
+
+function isValidGutterItemRange(
+  range: MonacoEditorGutterItem['range'],
+  lineCount: number
+): boolean {
+  const { startLineNumber, endLineNumberExclusive } = range;
+  return (
+    startLineNumber >= 1 &&
+    endLineNumberExclusive >= 1 &&
+    startLineNumber <= endLineNumberExclusive &&
+    endLineNumberExclusive <= lineCount + 1
+  );
+}
+
+/**
+ * Guard Monaco's DiffEditor gutter against stale diff mappings after the modified model shrinks.
+ * DiffEditorViewModel schedules diff recomputation on a 200ms debounce, so an intermediate
+ * EditorGutter.render() can still see line ranges past model.getLineCount() and throw
+ * "Illegal value for lineNumber" in getBottomForLineNumber().
+ */
+export function patchEditorGutterForStaleRanges(EditorGutterClass: MonacoEditorGutterClass): void {
+  const proto = EditorGutterClass?.prototype;
+  if (!proto || typeof proto.render !== 'function' || PATCHED_GUTTER_PROTOTYPES.has(proto)) {
+    return;
+  }
+  PATCHED_GUTTER_PROTOTYPES.add(proto);
+  const originalRender = proto.render;
+
+  proto.render = function patchedRender(this: MonacoEditorGutterInstance, reader: unknown) {
+    const provider = this.itemProvider;
+    if (
+      provider &&
+      typeof provider.getIntersectingGutterItems === 'function' &&
+      !PATCHED_GUTTER_PROVIDERS.has(provider)
+    ) {
+      PATCHED_GUTTER_PROVIDERS.add(provider);
+      const originalGetItems = provider.getIntersectingGutterItems.bind(provider);
+      provider.getIntersectingGutterItems = (range, r) => {
+        const items = originalGetItems(range, r);
+        const model = this._editor?.getModel();
+        if (!model) return [];
+        const lineCount = model.getLineCount();
+        if (lineCount < 1) return [];
+        let allValid = true;
+        for (const item of items) {
+          if (!isValidGutterItemRange(item.range, lineCount)) {
+            allValid = false;
+            break;
+          }
+        }
+        if (allValid) return items;
+        return items.filter((item) => isValidGutterItemRange(item.range, lineCount));
+      };
+    }
+    return originalRender.call(this, reader);
+  };
+}
+
 export function ensureMonacoInitialized(): Promise<void> {
   if (monacoInitPromise) {
     return monacoInitPromise;
@@ -530,6 +610,7 @@ export function ensureMonacoInitialized(): Promise<void> {
       jsonWorkerModule,
       tsWorkerModule,
       overviewRulerFeatureModule,
+      editorGutterModule,
       languagesModule,
     ] = await Promise.all([
       import('monaco-editor'),
@@ -540,6 +621,8 @@ export function ensureMonacoInitialized(): Promise<void> {
       import('monaco-editor/esm/vs/language/typescript/ts.worker?worker'),
       // @ts-expect-error — internal Monaco module, no public types
       import('monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js'),
+      // @ts-expect-error — internal Monaco module, no public types
+      import('monaco-editor/esm/vs/editor/browser/widget/diffEditor/utils/editorGutter.js'),
       // @ts-expect-error — internal Monaco module, no public types
       import('monaco-editor/esm/vs/editor/common/languages.js'),
     ]);
@@ -554,6 +637,10 @@ export function ensureMonacoInitialized(): Promise<void> {
     ).OverviewRulerFeature;
     overviewRulerFeature.ONE_OVERVIEW_WIDTH = 6;
     overviewRulerFeature.ENTIRE_DIFF_OVERVIEW_WIDTH = 12;
+
+    patchEditorGutterForStaleRanges(
+      (editorGutterModule as { EditorGutter: MonacoEditorGutterClass }).EditorGutter
+    );
 
     const editorWorker = editorWorkerModule.default;
     const cssWorker = cssWorkerModule.default;

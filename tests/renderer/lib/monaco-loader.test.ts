@@ -91,6 +91,11 @@ vi.mock(
   'monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
   () => ({ OverviewRulerFeature: { ONE_OVERVIEW_WIDTH: 15, ENTIRE_DIFF_OVERVIEW_WIDTH: 30 } })
 );
+vi.mock('monaco-editor/esm/vs/editor/browser/widget/diffEditor/utils/editorGutter.js', () => ({
+  EditorGutter: class FakeEditorGutter {
+    render() {}
+  },
+}));
 vi.mock('monaco-editor/esm/vs/language/json/jsonMode.js', () => ({
   setupMode: (defaults: unknown) => fake.state.setupJsonMode?.(defaults),
 }));
@@ -392,5 +397,98 @@ describe('setMonacoPalette', () => {
 
     expect(listener).toHaveBeenCalledTimes(1);
     expect(loader.getKomlaEditorTheme()).toMatchObject({ type: 'light', bg: '#ffffff' });
+  });
+});
+
+describe('patchEditorGutterForStaleRanges', () => {
+  it('filters out stale gutter items whose range exceeds model.getLineCount() + 1', async () => {
+    const { patchEditorGutterForStaleRanges } =
+      await import('../../../src/renderer/lib/monaco-loader');
+
+    type GutterItem = {
+      id: string;
+      range: { startLineNumber: number; endLineNumberExclusive: number };
+    };
+    let renderedItems: GutterItem[] = [];
+
+    class FakeEditorGutter {
+      _editor: { getModel(): { getLineCount(): number } | null };
+      itemProvider: { getIntersectingGutterItems(range: unknown, reader: unknown): GutterItem[] };
+
+      constructor(editor: { getModel(): { getLineCount(): number } | null }, items: GutterItem[]) {
+        this._editor = editor;
+        this.itemProvider = {
+          getIntersectingGutterItems: () => items,
+        };
+      }
+
+      render(reader: unknown) {
+        renderedItems = this.itemProvider.getIntersectingGutterItems({ start: 1, end: 10 }, reader);
+      }
+    }
+
+    patchEditorGutterForStaleRanges(FakeEditorGutter);
+    // Double-patching should be a no-op.
+    patchEditorGutterForStaleRanges(FakeEditorGutter);
+
+    const validNormal: GutterItem = {
+      id: 'a',
+      range: { startLineNumber: 2, endLineNumberExclusive: 5 },
+    };
+    const validEofEmpty: GutterItem = {
+      id: 'b',
+      range: { startLineNumber: 6, endLineNumberExclusive: 6 },
+    };
+    const validBofEmpty: GutterItem = {
+      id: 'c',
+      range: { startLineNumber: 1, endLineNumberExclusive: 1 },
+    };
+    const stalePastEnd: GutterItem = {
+      id: 'd',
+      range: { startLineNumber: 4, endLineNumberExclusive: 12 },
+    };
+    const staleBeforeStart: GutterItem = {
+      id: 'e',
+      range: { startLineNumber: 0, endLineNumberExclusive: 2 },
+    };
+
+    const gutter = new FakeEditorGutter({ getModel: () => ({ getLineCount: () => 5 }) }, [
+      validNormal,
+      validEofEmpty,
+      validBofEmpty,
+      stalePastEnd,
+      staleBeforeStart,
+    ]);
+    gutter.render(null);
+
+    expect(renderedItems.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('returns empty items when the editor model is detached while still reading the provider', async () => {
+    const { patchEditorGutterForStaleRanges } =
+      await import('../../../src/renderer/lib/monaco-loader');
+
+    let renderedItems: Array<{
+      range: { startLineNumber: number; endLineNumberExclusive: number };
+    }> = [];
+    const getIntersectingGutterItems = vi.fn(() => [
+      { range: { startLineNumber: 1, endLineNumberExclusive: 3 } },
+    ]);
+    const visibleRange = { start: 1, end: 5 };
+    const readerToken = { id: 'reader' };
+
+    class FakeEditorGutter {
+      _editor = { getModel: () => null };
+      itemProvider = { getIntersectingGutterItems };
+      render(reader: unknown) {
+        renderedItems = this.itemProvider.getIntersectingGutterItems(visibleRange, reader);
+      }
+    }
+
+    patchEditorGutterForStaleRanges(FakeEditorGutter);
+    new FakeEditorGutter().render(readerToken);
+
+    expect(getIntersectingGutterItems).toHaveBeenCalledWith(visibleRange, readerToken);
+    expect(renderedItems).toEqual([]);
   });
 });
