@@ -256,6 +256,13 @@ export type {
   PromptDraftWindowStatus,
 } from './prompt-draft-window';
 
+// Quick Look file viewer, popped out into a window of its own
+export type {
+  QuickLookViewMode,
+  QuickLookWindowItem,
+  QuickLookWindowPayload,
+} from './quick-look-window';
+
 // Toast layer drawn above native browser previews
 export { TOAST_OVERLAY_MESSAGE_MAX_LENGTH } from './toast-overlay';
 export type {

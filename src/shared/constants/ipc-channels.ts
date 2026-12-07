@@ -477,6 +477,13 @@ export const IPC = {
   PROMPT_DRAFT_WINDOW_CLOSE: 'prompt-draft-window:close', // draft page → main
   PROMPT_DRAFT_WINDOW_POP_IN: 'prompt-draft-window:pop-in', // draft page → main
 
+  // Quick Look file viewer, popped out into a window of its own
+  QUICK_LOOK_POP_OUT: 'quick-look:pop-out', // app window → main
+  QUICK_LOOK_WINDOW_STATE_REQUEST: 'quick-look-window:state-request', // viewer page → main
+  QUICK_LOOK_WINDOW_STATE: 'quick-look-window:state', // main → viewer page
+  QUICK_LOOK_WINDOW_THEME: 'quick-look-window:theme', // main → viewer page
+  QUICK_LOOK_WINDOW_READY: 'quick-look-window:ready', // viewer page → main
+
   // Toast layer drawn above browser previews
   TOAST_OVERLAY_SHOW: 'toast-overlay:show',
   TOAST_OVERLAY_HIDE: 'toast-overlay:hide',

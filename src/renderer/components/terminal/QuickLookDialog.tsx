@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowSquareOut,
   ArrowUp,
   CaretLeft,
   CaretRight,
@@ -60,6 +61,7 @@ import { ensureMonacoInitialized } from '@/lib/monaco-loader';
 import { useEditorSurfaceBackground } from '@/lib/palette-runtime';
 import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { isInPromptDraft } from '@/lib/prompt-draft';
+import { readRootTheme } from '@/lib/root-theme';
 import { claimShortcutEvent } from '@/lib/shortcut-claims';
 import { closestFileName, similarFileNames } from '@/lib/similar-file-names';
 import { isMissingFileError, workspaceFileSuggestions } from '@/lib/suggest-workspace-files';
@@ -109,7 +111,7 @@ const EditorPane = lazy(async () => {
 
 type ViewMode = 'preview' | 'source';
 
-const VIEW_MODE_OPTIONS = [
+export const VIEW_MODE_OPTIONS = [
   { value: 'preview', label: 'Preview', icon: <Eye className="size-3.5" /> },
   { value: 'source', label: 'Source', icon: <Code className="size-3.5" /> },
 ] as const;
@@ -126,7 +128,7 @@ const STEP_BUTTON_CLASS =
   'absolute top-1/2 -translate-y-1/2 rounded-full border border-foreground/10 bg-background/80 text-foreground shadow-lg backdrop-blur-sm transition-opacity hover:bg-background opacity-0 group-hover/body:opacity-100 focus-visible:opacity-100';
 
 /** The source editor on screen and the file in it, for the lines selected there. */
-interface ShownEditor {
+export interface ShownEditor {
   item: QuickLookItem;
   editor: monacoEditor.ICodeEditor;
 }
@@ -151,7 +153,7 @@ const ReferenceTargetContext = createContext<ReferenceTarget>({
  * How an agent prompt refers to an item: `@` and its path, with the lines selected in its source,
  * as the file panel's Copy @path gives them.
  */
-function referenceTo(item: QuickLookItem, shown: ShownEditor | null): string {
+export function referenceTo(item: QuickLookItem, shown: ShownEditor | null): string {
   return formatFileReference(
     quickLookReferencePath(item),
     shown?.item === item ? shown.editor : null
@@ -164,11 +166,11 @@ function copyText(text: string, shown = text) {
 }
 
 /** With a trailing space, so the paste is ready for the rest of the prompt. */
-function copyReference(reference: string) {
+export function copyReference(reference: string) {
   copyText(`${reference} `, reference);
 }
 
-function getCopyReferenceShortcutLabel(): string {
+export function getCopyReferenceShortcutLabel(): string {
   return formatShortcutForDisplay('Cmd+Shift+C', window.api?.platform);
 }
 
@@ -395,6 +397,31 @@ function QuickLookContent({
           </div>
         </ReferenceMenu>
         <PromptDraftButton />
+        {!isFolder && (
+          <IconButton
+            label="Pop out"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              window.api.popOutQuickLook({
+                workspaceId,
+                item: {
+                  path: item.path,
+                  terminalId: item.terminalId,
+                  source: item.source,
+                  ...(item.hostPath !== undefined && { hostPath: item.hostPath }),
+                  ...(item.lineNumber !== undefined && { lineNumber: item.lineNumber }),
+                  ...(item.correctedFrom !== undefined && { correctedFrom: item.correctedFrom }),
+                },
+                onSshHost,
+                viewMode,
+                theme: readRootTheme(),
+              });
+              close();
+            }}
+          >
+            <ArrowSquareOut className="size-4" />
+          </IconButton>
+        )}
         {(kind === 'html' || kind === 'markdown') && (
           // A click leaves focus on the viewer, so the arrows still step through the files.
           <div onMouseDown={(event) => event.preventDefault()}>
@@ -513,7 +540,7 @@ function useViewMode(item: QuickLookItem) {
  * A right-click menu of the ways to refer to a file or folder: its `@path` for an agent prompt,
  * copied or put into the terminal behind the viewer, and its path as printed and in full.
  */
-function ReferenceMenu({
+export function ReferenceMenu({
   item,
   reference,
   children,
@@ -861,7 +888,7 @@ function focusViewer(event: MouseEvent<HTMLElement>) {
   event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
 }
 
-function EntryIcon({ item, className }: { item: QuickLookItem; className: string }) {
+export function EntryIcon({ item, className }: { item: QuickLookItem; className: string }) {
   return isQuickLookFolder(item) ? (
     <Folder className={cn('shrink-0 text-muted-foreground', className)} />
   ) : (
@@ -1010,7 +1037,7 @@ interface BodyProps {
   name: string;
 }
 
-function QuickLookBody({
+export function QuickLookBody({
   viewMode,
   shownEditor,
   ...props
@@ -1161,7 +1188,7 @@ function ViewerStatus({
 }
 
 /** Says the file on screen is the one a link to a file that isn't there surely meant. */
-function CorrectedNotice({ printed }: { printed: string }) {
+export function CorrectedNotice({ printed }: { printed: string }) {
   return (
     <p
       role="status"
@@ -1401,7 +1428,7 @@ function decodeText(data: string): DecodedText {
 }
 
 /** The folder part of a path, with its trailing separator; empty for a bare name. */
-function folderOf(path: string): string {
+export function folderOf(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '');
   return trimmed.slice(0, trimmed.length - fileName(path).length);
 }
@@ -1417,12 +1444,12 @@ const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/gu;
  * Text kept in left-to-right order inside right-to-left text, as a <bdi> would keep it but with
  * no element of its own. Its own bidi controls go, so none can end the isolate early.
  */
-function isolatedLtr(text: string): string {
+export function isolatedLtr(text: string): string {
   return LEFT_TO_RIGHT_ISOLATE + text.replace(BIDI_CONTROLS, '') + POP_DIRECTIONAL_ISOLATE;
 }
 
 /** The last name in a path, a folder's without its trailing separator. */
-function fileName(path: string): string {
+export function fileName(path: string): string {
   return (
     path
       .replace(/[\\/]+$/, '')
@@ -1440,7 +1467,7 @@ function isSidebarToggle(event: KeyboardEvent): boolean {
   );
 }
 
-function isCopyReference(event: KeyboardEvent): boolean {
+export function isCopyReference(event: KeyboardEvent): boolean {
   return (
     (event.metaKey || event.ctrlKey) &&
     event.shiftKey &&

@@ -1,5 +1,6 @@
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { agentsMenuBarService } from '../../services/agents-menu-bar.service';
+import { quickLookWindowService } from '../../services/quick-look-window.service';
 import { windowService } from '../../services/window.service';
 import { onIpc } from '../validation/ipc-validators';
 
@@ -20,7 +21,10 @@ export function registerAgentsMenuBarHandlers(): void {
   });
 
   onIpc(IPC.AGENTS_MENU_BAR_THEME, (event, [theme]) => {
-    if (fromKomlaWindow(event)) agentsMenuBarService.setTheme(theme);
+    if (fromKomlaWindow(event)) {
+      agentsMenuBarService.setTheme(theme);
+      quickLookWindowService.setTheme(theme);
+    }
   });
 
   onIpc(IPC.AGENTS_MENU_BAR_STATE_REQUEST, (event) => {

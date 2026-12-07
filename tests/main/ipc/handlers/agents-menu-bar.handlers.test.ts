@@ -25,6 +25,10 @@ vi.mock('../../../../src/main/services/agents-menu-bar.service', () => ({
   agentsMenuBarService: service,
 }));
 
+vi.mock('../../../../src/main/services/quick-look-window.service', () => ({
+  quickLookWindowService: { setTheme: vi.fn() },
+}));
+
 vi.mock('../../../../src/main/services/window.service', () => ({
   windowService: {
     getWindowId: (webContentsId: number) => (webContentsId === 1 ? 'w1' : undefined),

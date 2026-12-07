@@ -12,6 +12,7 @@ import { registerNotesHandlers } from './notes.handlers';
 import { registerPluginsHandlers } from './plugins.handlers';
 import { registerProjectHandlers } from './project.handlers';
 import { registerPromptDraftHandlers } from './prompt-draft.handlers';
+import { registerQuickLookHandlers } from './quick-look.handlers';
 import { registerRemoteControlHandlers } from './remote-control.handlers';
 import { registerSecretRequestsHandlers } from './secret-requests.handlers';
 import { registerSettingsHandlers } from './settings.handlers';
@@ -40,6 +41,7 @@ export function registerIpcHandlers(): void {
   registerToastOverlayHandlers();
   registerAgentsMenuBarHandlers();
   registerPromptDraftHandlers();
+  registerQuickLookHandlers();
   registerAppHandlers();
   registerWindowHandlers();
   registerAskpassHandlers();

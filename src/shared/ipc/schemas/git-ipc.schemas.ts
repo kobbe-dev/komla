@@ -93,7 +93,7 @@ const terminalSourcePathSchema = z
     message: 'must be an absolute POSIX path or start with ~/',
   })
   .refine((value) => !value.includes('\0'), { message: 'must not contain null bytes' });
-const viewerFileSourceSchema = z.discriminatedUnion('kind', [
+export const viewerFileSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('workspace'), filePath: untrimmedSafePathSchema }).strict(),
   z.object({ kind: z.literal('terminal'), fullPath: terminalSourcePathSchema }).strict(),
 ]);

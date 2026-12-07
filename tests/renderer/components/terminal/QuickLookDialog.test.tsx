@@ -75,6 +75,7 @@ const api = {
   getViewerPreviewUrl: vi.fn(),
   listViewerFolder: vi.fn(),
   copyToClipboard: vi.fn(),
+  popOutQuickLook: vi.fn(),
   sendInput: vi.fn(),
   openExternal: vi.fn(),
   openPath: vi.fn(),
@@ -1439,6 +1440,41 @@ describe('QuickLookDialog', () => {
       await user.keyboard('{Control>}{Shift>}c{/Shift}{/Control}');
       expect(api.copyToClipboard).not.toHaveBeenCalled();
       expect(prompt()).toHaveValue('@/tmp/shots/a.png ');
+    });
+  });
+
+  describe('Pop out', () => {
+    it('pops out the current file into its own window and closes Quick Look', async () => {
+      api.getViewerPreviewUrl.mockResolvedValue('komla-preview://tok-1/overview.html');
+      const user = userEvent.setup();
+      renderViewer();
+      openViewer([terminalItem('/tmp/docs/overview.html')]);
+      await screen.findByTitle('/tmp/docs/overview.html browser preview');
+
+      await user.click(screen.getByRole('button', { name: 'Pop out' }));
+
+      expect(api.popOutQuickLook).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          item: expect.objectContaining({
+            path: '/tmp/docs/overview.html',
+            terminalId: 'term-1',
+            source: { kind: 'terminal', fullPath: '/tmp/docs/overview.html' },
+          }),
+          onSshHost: false,
+          viewMode: 'preview',
+        })
+      );
+      expect(useQuickLookStore.getState().session).toBeNull();
+    });
+
+    it('hides Pop out when viewing a folder', async () => {
+      api.listViewerFolder.mockResolvedValue(listing('a.png'));
+      renderViewer();
+      openViewer([terminalItem('/tmp/shots/')]);
+      await screen.findByRole('list', { name: 'Contents of shots' });
+
+      expect(screen.queryByRole('button', { name: 'Pop out' })).not.toBeInTheDocument();
     });
   });
 });

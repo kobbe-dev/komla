@@ -12,6 +12,7 @@ import { notesContract } from './notes.contract';
 import { pluginsContract } from './plugins.contract';
 import { projectContract } from './project.contract';
 import { promptDraftContract } from './prompt-draft.contract';
+import { quickLookContract } from './quick-look.contract';
 import { remoteControlContract } from './remote-control.contract';
 import { secretRequestsContract } from './secret-requests.contract';
 import { settingsContract } from './settings.contract';
@@ -52,6 +53,7 @@ export const ipcContract = {
   ...pluginsContract,
   ...projectContract,
   ...promptDraftContract,
+  ...quickLookContract,
   ...remoteControlContract,
   ...secretRequestsContract,
   ...settingsContract,

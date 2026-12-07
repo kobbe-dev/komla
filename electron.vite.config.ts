@@ -72,7 +72,12 @@ export default defineConfig({
       __KOMLA_HAS_UTILITY_TOKEN__: JSON.stringify(utilityToken !== ''),
     },
     build: {
+      isolatedEntries: true,
       rolldownOptions: {
+        input: {
+          index: resolve('src/preload/index.ts'),
+          'quick-look': resolve('src/preload/quick-look.ts'),
+        },
         output: {
           format: 'cjs',
           entryFileNames: '[name].cjs',
@@ -101,6 +106,8 @@ export default defineConfig({
           'agents-menu-bar': resolve('src/renderer/agents-menu-bar.html'),
           // The prompt draft, popped out into a window of its own (see prompt-draft-window.service.ts).
           'prompt-draft': resolve('src/renderer/prompt-draft.html'),
+          // Quick Look file viewer, popped out into a window of its own (see quick-look-window.service.ts).
+          'quick-look': resolve('src/renderer/quick-look.html'),
         },
       },
       // AudioWorklet processors must be emitted as standalone files — Vite's

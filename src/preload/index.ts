@@ -108,6 +108,7 @@ import type {
   PromptDraftText,
   PromptDraftWindowContext,
   PromptDraftWindowStatus,
+  QuickLookWindowPayload,
   ToastOverlayContent,
   ToastOverlayEvent,
   ToastOverlayState,
@@ -2488,6 +2489,27 @@ const api = {
 
   popInPromptDraft: (draft: PromptDraftText): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_POP_IN, draft),
+
+  popOutQuickLook: (payload: QuickLookWindowPayload): void =>
+    ipcRenderer.send(IPC.QUICK_LOOK_POP_OUT, payload),
+
+  requestQuickLookWindowState: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
+
+  onQuickLookWindowState: (callback: (payload: QuickLookWindowPayload) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, payload: QuickLookWindowPayload): void =>
+      callback(payload);
+    ipcRenderer.on(IPC.QUICK_LOOK_WINDOW_STATE, handler);
+    return () => ipcRenderer.removeListener(IPC.QUICK_LOOK_WINDOW_STATE, handler);
+  },
+
+  onQuickLookWindowTheme: (callback: (theme: AgentsMenuBarTheme) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, theme: AgentsMenuBarTheme): void =>
+      callback(theme);
+    ipcRenderer.on(IPC.QUICK_LOOK_WINDOW_THEME, handler);
+    return () => ipcRenderer.removeListener(IPC.QUICK_LOOK_WINDOW_THEME, handler);
+  },
+
+  quickLookWindowReady: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_READY),
 
   showToastOverlay: (state: ToastOverlayState): void =>
     ipcRenderer.send(IPC.TOAST_OVERLAY_SHOW, state),

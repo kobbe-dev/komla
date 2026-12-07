@@ -72,6 +72,7 @@ import { projectService } from './services/project.service';
 import { promptDraftWindowService } from './services/prompt-draft-window.service';
 import { ptyService } from './services/pty.service';
 import { pullRequestStatusService } from './services/pull-request-status.service';
+import { quickLookWindowService } from './services/quick-look-window.service';
 import {
   clearRecentFolders,
   getRecentFolders,
@@ -700,6 +701,7 @@ void app.whenReady().then(async () => {
   // Reassign orphaned workspaces when a window closes and notify remaining windows
   windowService.onWindowClosed = (closedWindowId) => {
     promptDraftWindowService.appWindowClosed(closedWindowId);
+    quickLookWindowService.appWindowClosed();
     // Use main window as target (will elect new one if needed)
     const targetWindowId = windowService.getMainWindowId();
     const affected = workspaceService.reassignWindowWorkspaces(closedWindowId, targetWindowId);
