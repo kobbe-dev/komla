@@ -374,7 +374,7 @@ fn launch_outside_a_workspace_leaves_a_crashed_komla_to_start_offline() {
     assert!(!output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains(
-            "--preset, --mode, --effort, --project, --host, and a command are unavailable"
+            "--preset, --mode, --effort, --project, --scratch, --host, and a command are unavailable"
         ),
         "{output:?}"
     );

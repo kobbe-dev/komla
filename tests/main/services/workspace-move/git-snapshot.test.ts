@@ -51,6 +51,7 @@ beforeEach(() => {
   execFileSync('mkdir', ['-p', local]);
   git(root, 'init', '--bare', '-b', 'main', origin);
   git(root, 'clone', origin, source);
+  git(source, 'config', 'core.autocrlf', 'false');
   writeFileSync(join(source, 'README.md'), 'hello\n');
   writeFileSync(join(source, 'gone.txt'), 'to be deleted\n');
   writeFileSync(join(source, 'staged.txt'), 'one\n');
@@ -59,6 +60,7 @@ beforeEach(() => {
   git(source, 'commit', '-m', 'initial');
   git(source, 'push', 'origin', 'main');
   git(root, 'clone', origin, target);
+  git(target, 'config', 'core.autocrlf', 'false');
 
   // The source's branch: a commit origin never saw, then changes of every kind.
   git(source, 'checkout', '-b', 'feature');
