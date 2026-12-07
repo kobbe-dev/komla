@@ -709,7 +709,18 @@ describe('SshTab', () => {
       ).toBeVisible();
       await user.keyboard('{Escape}');
       expect(within(dialog).getByRole('heading', { name: 'Add SSH host' })).toBeInTheDocument();
-      expect(within(dialog).getByRole('switch', { name: 'Treat as isolated' })).toBeChecked();
+      expect(
+        within(dialog).queryByRole('switch', {
+          name: 'Allow agents to skip permission prompts here',
+        })
+      ).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Advanced' }));
+      expect(
+        within(dialog).getByRole('switch', {
+          name: 'Allow agents to skip permission prompts here',
+        })
+      ).not.toBeChecked();
+      await user.click(within(dialog).getByRole('button', { name: 'Advanced' }));
       await user.click(within(dialog).getByRole('switch', { name: 'Forward SSH agent' }));
       expect(within(dialog).getByText(/needs its own Git credentials/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Checking changes nothing on the machine/)).toBeVisible();
@@ -746,7 +757,7 @@ describe('SshTab', () => {
         expect.objectContaining({
           setupPending: true,
           komlaFolder: '/home/dev/.komla',
-          isolated: true,
+          isolated: false,
         })
       );
       expect(screen.getByText(/New workspaces start here/)).toBeInTheDocument();
@@ -1510,7 +1521,14 @@ describe('SshTab', () => {
       renderSsh();
 
       await user.click(screen.getByRole('button', { name: 'Edit SSH host' }));
-      const isolated = await screen.findByRole('switch', { name: 'Treat as isolated' });
+      const dialog = await screen.findByRole('dialog');
+      const advanced = within(dialog).getByRole('button', { name: 'Advanced' });
+      if (advanced.getAttribute('aria-expanded') === 'false') {
+        await user.click(advanced);
+      }
+      const isolated = within(dialog).getByRole('switch', {
+        name: 'Allow agents to skip permission prompts here',
+      });
       expect(isolated).not.toBeChecked();
       await user.click(isolated);
       await user.click(screen.getByRole('button', { name: 'Check changes' }));

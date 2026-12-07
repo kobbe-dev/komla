@@ -121,6 +121,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       initialDraft.identityFile ||
       initialDraft.extraSshArgs ||
       initialDraft.portForwards.length > 0 ||
+      initialDraft.isolated ||
       initialDraft.launchesElsewhere
     )
   );
@@ -375,10 +376,6 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
                   checked={draft.forwardAgent}
                   isEdit={isEdit}
                   onCheckedChange={(checked) => updateDraft('forwardAgent', checked)}
-                />
-                <IsolatedHostRow
-                  checked={draft.isolated}
-                  onCheckedChange={(checked) => updateDraft('isolated', checked)}
                 />
                 <AdvancedOptions
                   draft={draft}
@@ -850,6 +847,10 @@ function AdvancedOptions({
             showStatus={isEdit}
             onChange={(forwards) => onChange('portForwards', forwards)}
           />
+          <IsolatedHostRow
+            checked={draft.isolated}
+            onCheckedChange={(checked) => onChange('isolated', checked)}
+          />
           <LaunchesElsewhereRow
             checked={draft.launchesElsewhere}
             onCheckedChange={(checked) => onChange('launchesElsewhere', checked)}
@@ -980,10 +981,11 @@ function IsolatedHostRow({
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0 text-xs leading-relaxed">
         <label htmlFor={id} className="cursor-pointer text-sm font-medium">
-          Treat as isolated
+          Allow agents to skip permission prompts here
         </label>
         <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
-          Agents may start others here that skip permission prompts
+          Agents may start or move others here in modes that skip permission prompts without asking
+          you each time.
         </p>
       </div>
       <Switch

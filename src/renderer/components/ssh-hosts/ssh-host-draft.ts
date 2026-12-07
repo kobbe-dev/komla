@@ -37,7 +37,7 @@ export const EMPTY_DRAFT: HostDraft = {
   port: '',
   identityFile: '',
   forwardAgent: true,
-  isolated: true,
+  isolated: false,
   launchesElsewhere: false,
   extraSshArgs: '',
   portForwards: [],
