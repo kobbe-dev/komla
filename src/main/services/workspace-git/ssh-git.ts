@@ -291,14 +291,20 @@ function backgroundFetchScript(
     '  mkdir "$lock" 2>/dev/null || exit 0',
     '  locked=1',
     'fi',
-    // A host where the lock can't be made at all still fetches, without it.
+    // A host where the lock can't be made at all still fetches, without it. One that made the
+    // lock but can't record itself in it (a full disk) skips this fetch, and leaves the lock for
+    // `setup_lock_is_stale` to recover.
     'if [ -n "${locked:-}" ]; then',
-    `  printf '%s\\n' "$$" > "$lock/pid"`,
-    '  release_lock() {',
-    '    if [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$lock"; fi',
-    '  }',
-    '  trap release_lock 0',
-    "  trap 'exit 1' HUP INT TERM",
+    `  if { printf '%s\\n' "$$" > "$lock/pid"; } 2>/dev/null; then`,
+    '    release_lock() {',
+    '      if [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$lock"; fi',
+    '    }',
+    '    trap release_lock 0',
+    "    trap 'exit 1' HUP INT TERM",
+    '  else',
+    `    printf '%s\\n' "couldn't write the setup lock in $lock" >&2`,
+    '    exit 1',
+    '  fi',
     'fi',
     Object.entries(set)
       .map(([name, value]) => `${name}=${shellQuotePosix(value)}`)

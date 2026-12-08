@@ -24,15 +24,44 @@ export function remoteSetupLockPath(remoteRepoPath: string): string {
   return `${remoteProjectRepoRoot(remoteRepoPath)}/.setup-lock`;
 }
 
+export const OWNERLESS_SETUP_LOCK_STALE_SECONDS = 10;
+
 /**
- * Shell lines defining `setup_lock_is_stale LOCK`: the process that holds the lock has exited. A
- * lock without an owner yet belongs to a holder that has just taken it.
+ * Shell lines defining `setup_lock_is_stale LOCK`: the process that holds the lock has exited,
+ * or the lock has no owner and has sat past the brief window a new holder needs to write its pid
+ * (for example, if the host ran out of disk space or the holder was killed right after `mkdir`).
+ * A holder that can't write its pid leaves the lock as it is for this to recover, rather than
+ * removing it and perhaps removing a lock someone else has just taken at the same path.
  */
 export function staleSetupLockLines(): string[] {
   return [
+    'setup_lock_mtime() {',
+    '  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || true',
+    '}',
     'setup_lock_is_stale() {',
     '  lock_owner=$(cat "$1/pid" 2>/dev/null || true)',
-    '  [ -n "$lock_owner" ] && ! kill -0 "$lock_owner" 2>/dev/null',
+    '  case "$lock_owner" in',
+    "    ''|0|*[!0-9]*)",
+    '      lock_mtime=$(setup_lock_mtime "$1")',
+    // Age is measured against a file made beside the lock now, so a network filesystem whose
+    // server clock differs from this host's gives the same answer; `date` only if that fails.
+    // One shared name, so a check killed before its `rm` leaves at most one file behind.
+    '      lock_clock="$1.clock"',
+    '      if { : > "$lock_clock"; } 2>/dev/null; then',
+    '        lock_now=$(setup_lock_mtime "$lock_clock")',
+    '        rm -f "$lock_clock"',
+    '      else',
+    '        lock_now=$(date +%s 2>/dev/null || true)',
+    '      fi',
+    '      case "$lock_mtime:$lock_now" in',
+    "        ''|*:|:*|*[!0-9:]*) return 1 ;;",
+    '      esac',
+    `      [ "$((lock_now - lock_mtime))" -ge ${OWNERLESS_SETUP_LOCK_STALE_SECONDS} ]`,
+    '      ;;',
+    '    *)',
+    '      ! kill -0 "$lock_owner" 2>/dev/null',
+    '      ;;',
+    '  esac',
     '}',
   ];
 }

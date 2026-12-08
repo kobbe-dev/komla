@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'fs';
 import { tmpdir } from 'os';
@@ -34,6 +35,7 @@ vi.mock('../../../src/main/services/remote-companion.service', () => ({
 }));
 
 import { sshWorkspaceGit } from '../../../src/main/services/workspace-git/ssh-git';
+import { OWNERLESS_SETUP_LOCK_STALE_SECONDS } from '../../../src/main/services/workspace-git/ssh-origin-fetch';
 
 const execFileAsync = promisify(execFile);
 
@@ -269,6 +271,26 @@ describe('sshWorkspaceGit.fetchOriginWithoutPrompts', () => {
       sshWorkspaceGit.fetchOriginWithoutPrompts('host-1', clone, 20_000)
     ).resolves.toEqual({ moved: false });
     expect(existsSync(lock), "another setup's lock removed").toBe(true);
+
+    // An ownerless lock that sat past the grace window (e.g. holder died or hit ENOSPC
+    // before writing its pid) is stale and taken over, even with a 0-byte pid file.
+    writeFileSync(join(lock, 'pid'), '');
+    const staleAt = new Date(Date.now() - (OWNERLESS_SETUP_LOCK_STALE_SECONDS + 5) * 1000);
+    utimesSync(lock, staleAt, staleAt);
+    await expect(
+      sshWorkspaceGit.fetchOriginWithoutPrompts('host-1', clone, 20_000)
+    ).resolves.toEqual({ moved: true });
+    expect(existsSync(lock), 'stale empty-pid lock left behind').toBe(false);
+
+    // Same when no pid file was created at all.
+    mkdirSync(lock);
+    utimesSync(lock, staleAt, staleAt);
+    await git(elsewhere, 'commit', '--quiet', '--allow-empty', '-m', 'pushed a third time');
+    await git(elsewhere, 'push', '--quiet', 'origin', 'HEAD:main');
+    await expect(
+      sshWorkspaceGit.fetchOriginWithoutPrompts('host-1', clone, 20_000)
+    ).resolves.toEqual({ moved: true });
+    expect(existsSync(lock), 'stale ownerless lock left behind').toBe(false);
   });
 
   it('skips a clone without origin', async () => {
