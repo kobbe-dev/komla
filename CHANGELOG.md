@@ -5,7 +5,6 @@
 ### New
 
 - **Signed Windows builds.** The Windows installer and app are now code signed.
-- **Continue on another machine.** Move a workspace — its unpushed commits, uncommitted changes, and Claude Code or Codex session — between this computer and an SSH host, or between hosts, from the workspace menu or `komla workspace move --host`.
 - **Secret requests.** An agent can ask you for an API key with `komla secret ask`. You type it into Komla, and it goes straight into the workspace's file, never through the chat.
 - **Scratch workspaces from the phone.**
 - **Agents come back after a restart.** Each agent resumes its own session in its old tab or split, on SSH hosts too. This works for agents that report how to resume, such as Pi, Copilot CLI and Mistral Vibe.
@@ -20,7 +19,7 @@
 - A status bar item shows Antigravity CLI's plan usage.
 - The status bar can run along the top of the window: right-click it and choose Move to top.
 - When a localhost link from an SSH workspace opens at another port, Komla says why.
-- The branch menu leads with the next step, and a paused rebase can be continued, skipped or aborted from it.
+- The branch and target buttons each show one set of ↑/↓ counts, the target menu leads with the next step, and a paused rebase can be continued, skipped or aborted.
 - File links in the terminal open with a plain click, like URLs.
 - A link to a gitignored file opens in Quick Look, and a link garbled by a line wrap opens the file it clearly meant.
 - Quick Look files can be popped out into their own window so they stay open while you work.
@@ -43,6 +42,8 @@
 - Antigravity CLI tabs on SSH hosts no longer stay spinning after a turn is cancelled or errors while detached.
 - Large repositories no longer fail SSH workspace setup when the first clone takes over two minutes.
 - Terminals no longer act as if they're inside the tmux session Komla was started from.
+- Agent status lines no longer repeat down the screen in SSH terminals.
+- A setup interrupted on an SSH host no longer blocks new workspaces there.
 
 ## [1.4.0]
 
