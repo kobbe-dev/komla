@@ -14,8 +14,6 @@ import {
   ClockCounterClockwise,
   Folder,
   Warning,
-  Terminal,
-  Sparkle,
   Check,
   DotsThree,
   ArrowBendDoubleUpRight,
@@ -29,6 +27,12 @@ import {
   useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
+import {
+  hasTargetNextSteps,
+  TargetNextStepItems,
+  useTargetBranchSteps,
+  useTargetMenuShown,
+} from '@/components/layout/target-branch-steps';
 import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
 import { BranchCleanupDialog } from '@/components/projects/BranchCleanupDialog';
 import { Button } from '@/components/ui/button';
@@ -55,12 +59,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CommitComposer } from '@/components/workspaces/file-viewer/CommitComposer';
-import { useActionLauncher } from '@/hooks/useActionLauncher';
-import { findActionForProject } from '@/lib/action-visibility';
 import { formatRelativeTime } from '@/lib/format-time';
 import { cn } from '@/lib/utils';
 import { useWorkspaceExceptTitles } from '@/lib/workspace-except-titles';
-import { useActionsStore } from '@/stores/actions.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
 import { latestGitOperation, useGitProgressStore } from '@/stores/git-progress.store';
@@ -71,16 +72,9 @@ import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isSshWorkspace, resolveWorkspaceTargetBranch } from '@/types';
 import { pushWithAutoRecover } from '@/utils/push-with-recover';
-import {
-  addRebaseFailureToast,
-  requestRebaseAbort,
-  resumeWorkspaceRebase,
-} from '@/utils/rebase-abort';
+import { requestRebaseAbort, resumeWorkspaceRebase } from '@/utils/rebase-abort';
 
 import {
-  resolveAheadAction,
-  resolveBehindAction,
-  resolveActionId,
   needsRepoPublish,
   resolveRemoteWriteAction,
   resolveUnpushedDisplay,
@@ -88,7 +82,7 @@ import {
 import { withGitDefaults } from '../../../shared/lib/project-git-defaults';
 
 import type { GitOperation } from '@/stores/git-progress.store';
-import type { BranchInfo, Project } from '@/types';
+import type { BranchInfo } from '@/types';
 
 type AddToastFn = (
   message: string,
@@ -123,8 +117,8 @@ async function forceDeleteLocalBranchWithOptionalRemote(
 }
 
 /**
- * The branch with the counts its card shows: ↑/↓ against the target, then the clouds against
- * origin. A paused rebase shows instead, with its conflicts.
+ * The branch with its counts against origin; ↑/↓ against the target are on the target branch's
+ * button, or here while that isn't shown. A paused rebase shows instead, with its conflicts.
  */
 function getTriggerContent(params: {
   isGitWorkspace: boolean;
@@ -136,8 +130,8 @@ function getTriggerContent(params: {
   unpushedDisplayCount: number;
   rebaseInProgress: boolean;
   rebaseConflicts: number;
-  aheadTargetBranch: number;
-  behindTargetBranch: number;
+  /** Against the target, when this button stands in for the target branch's. */
+  target?: { ahead: number; behind: number };
 }) {
   if (params.isGitWorkspace) {
     return (
@@ -154,11 +148,11 @@ function getTriggerContent(params: {
           </span>
         ) : (
           <>
-            {params.aheadTargetBranch > 0 && (
-              <span className="text-xs text-ahead">↑{params.aheadTargetBranch}</span>
+            {!!params.target?.ahead && (
+              <span className="text-xs text-ahead">↑{params.target.ahead}</span>
             )}
-            {params.behindTargetBranch > 0 && (
-              <span className="text-xs text-behind">↓{params.behindTargetBranch}</span>
+            {!!params.target?.behind && (
+              <span className="text-xs text-behind">↓{params.target.behind}</span>
             )}
             {params.hasUnpushedDisplay && <UnpushedCount count={params.unpushedDisplayCount} />}
             {params.hasRemote && params.behindRemote > 0 && (
@@ -214,16 +208,14 @@ function TriggerLabel({
 
 const commits = (count: number) => `${count} commit${count === 1 ? '' : 's'}`;
 
-// ↑/↓ count against the target branch; the clouds count against origin.
+// The clouds count against origin.
 function getTriggerTooltip(params: {
   isGitWorkspace: boolean;
-  targetBranch: string;
-  ahead: number;
-  behind: number;
   unpushed: number;
   behindRemote: number;
   rebaseInProgress: boolean;
   rebaseConflicts: number;
+  target?: { name: string; ahead: number; behind: number };
 }): string {
   if (!params.isGitWorkspace) return 'Project actions';
   if (params.rebaseInProgress) {
@@ -233,8 +225,9 @@ function getTriggerTooltip(params: {
   }
   return [
     'Branch actions',
-    params.ahead > 0 && `↑ ${commits(params.ahead)} ${params.targetBranch} doesn't have`,
-    params.behind > 0 && `↓ ${commits(params.behind)} behind ${params.targetBranch}`,
+    !!params.target?.ahead &&
+      `↑ ${commits(params.target.ahead)} ${params.target.name} doesn't have`,
+    !!params.target?.behind && `↓ ${commits(params.target.behind)} behind ${params.target.name}`,
     params.unpushed > 0 && `${commits(params.unpushed)} not pushed to origin`,
     params.behindRemote > 0 && `${commits(params.behindRemote)} on origin to pull`,
   ]
@@ -329,89 +322,6 @@ function DeleteBranchDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * The next step against the target, first in the menu: catch up with it (the project's choice of
- * rebase or merge), then send to it. The step to take now is in bold.
- */
-function NextStepItems({
-  targetBranch,
-  behind,
-  ahead,
-  behindAction,
-  aheadAction,
-  isRemoteWorkspace,
-  hasRemote,
-  isUpdating,
-  isFastForwarding,
-  onRebase,
-  onMerge,
-  onFastForward,
-  onCreatePr,
-  agentPrompt,
-}: {
-  targetBranch: string;
-  behind: number;
-  ahead: number;
-  behindAction: 'rebase' | 'merge';
-  aheadAction: ReturnType<typeof resolveAheadAction>;
-  isRemoteWorkspace: boolean;
-  hasRemote: boolean;
-  isUpdating: boolean;
-  isFastForwarding: boolean;
-  onRebase: () => void;
-  onMerge: () => void;
-  onFastForward: () => void;
-  onCreatePr: () => void;
-  agentPrompt: React.ReactNode;
-}) {
-  const sendIsNext = behind === 0;
-  const UpdateIcon = behindAction === 'rebase' ? GitFork : GitMerge;
-  return (
-    <>
-      {behind > 0 && (
-        <DropdownMenuItem
-          onClick={behindAction === 'rebase' ? onRebase : onMerge}
-          disabled={isUpdating}
-          className="font-medium"
-        >
-          {isUpdating ? <Spinner /> : <UpdateIcon className="text-behind" />}
-          <span>
-            {behindAction === 'rebase' ? `Rebase on ${targetBranch}` : `Merge ${targetBranch}`}
-          </span>
-          <span className="ml-auto text-xs font-normal text-behind">↓{behind}</span>
-        </DropdownMenuItem>
-      )}
-      {ahead > 0 && (aheadAction === 'merge' || isRemoteWorkspace) && (
-        <DropdownMenuItem
-          onClick={onFastForward}
-          disabled={isFastForwarding || !sendIsNext}
-          className={cn(sendIsNext && 'font-medium')}
-        >
-          {isFastForwarding ? <Spinner /> : <GitMerge className="text-ahead" />}
-          <span className="flex min-w-0 flex-col">
-            <span>Fast-forward {targetBranch}</span>
-            {!sendIsNext && (
-              <span className="text-xs font-normal text-muted-foreground">
-                Update from {targetBranch} first (↓{behind})
-              </span>
-            )}
-          </span>
-          <span className="ml-auto text-xs font-normal text-ahead">↑{ahead}</span>
-        </DropdownMenuItem>
-      )}
-      {!isRemoteWorkspace && ahead > 0 && aheadAction === 'pr' && (
-        <DropdownMenuItem onClick={onCreatePr} className={cn(sendIsNext && 'font-medium')}>
-          <GitPullRequest className="text-ahead" />
-          <span>{hasRemote ? 'Create PR' : 'Publish & create PR'}</span>
-          <span className="ml-auto text-xs font-normal text-ahead">↑{ahead}</span>
-        </DropdownMenuItem>
-      )}
-      {ahead > 0 && (aheadAction === 'agent-prompt' || isRemoteWorkspace) && agentPrompt}
-      {(behind > 0 || ahead > 0) && <DropdownMenuSeparator />}
-    </>
   );
 }
 
@@ -652,36 +562,6 @@ function ProjectItems({
   );
 }
 
-function AheadAgentPromptItem({
-  project,
-  targetBranch,
-  remoteDefaultBranch,
-  aheadTargetBranch,
-  onClick,
-}: {
-  project: Project | undefined;
-  targetBranch: string;
-  remoteDefaultBranch: string | undefined;
-  aheadTargetBranch: number;
-  onClick: () => void;
-}) {
-  const templateId = resolveActionId({
-    project,
-    targetBranch,
-    remoteDefaultBranch,
-  });
-  if (!templateId) return null;
-  const template = useActionsStore.getState().actions.find((t) => t.id === templateId);
-  if (!template) return null;
-  return (
-    <DropdownMenuItem onClick={onClick}>
-      {template.type === 'command' ? <Terminal /> : <Sparkle />}
-      <span>{template.title}</span>
-      <span className="ml-auto text-xs text-ahead">↑{aheadTargetBranch}</span>
-    </DropdownMenuItem>
-  );
-}
-
 interface UnifiedMenuProps {
   /** In the status bar, the trigger takes the status bar's compact item style. */
   inStatusBar?: boolean;
@@ -705,9 +585,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   // Loading states
   const [isPushing, setIsPushing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
-  const [isRebasing, setIsRebasing] = useState(false);
-  const [isMerging, setIsMerging] = useState(false);
-  const [isMergingToTargetBranch, setIsMergingToTargetBranch] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
   const [isCreatingBranch, setIsCreatingBranch] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -719,21 +596,16 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   const [publishRepoDialogOpen, setPublishRepoDialogOpen] = useState(false);
   const [branchCleanupOpen, setBranchCleanupOpen] = useState(false);
   const [commitComposerOpen, setCommitComposerOpen] = useState(false);
+  // Merging and rebasing; the next step against the target is in the target branch's menu
+  const steps = useTargetBranchSteps();
+  // Hidden from the status bar, or not shown for a workspace without a project: then the branch
+  // menu offers the next step against the target, with its ↑/↓
+  const targetMenuShown = useTargetMenuShown();
+  const ownsNextSteps = !targetMenuShown && hasTargetNextSteps(steps);
 
   const [deleteBranchDialog, setDeleteBranchDialog] = useState<DeleteBranchDialogState>(
     INITIAL_DELETE_BRANCH_DIALOG
   );
-
-  // Publish branch & create PR dialog
-  const [publishPrDialogOpen, setPublishPrDialogOpen] = useState(false);
-  const [publishingForPr, setPublishingForPr] = useState(false);
-
-  // Stash & retry dialog for operations blocked by uncommitted changes
-  const [stashDialog, setStashDialog] = useState<{
-    open: boolean;
-    operation: 'merge' | 'rebase';
-    branchName: string;
-  }>({ open: false, operation: 'rebase', branchName: '' });
 
   const remoteExpanded = config?.remoteBranchesExpanded ?? false;
 
@@ -767,7 +639,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
         });
   const isManaged = activeProject?.managed ?? false;
   const behindTargetBranch = gitStatus?.behindTargetBranch ?? 0;
-  const aheadTargetBranch = gitStatus?.aheadTargetBranch ?? 0;
   const targetBranch =
     resolveWorkspaceTargetBranch(
       activeWorkspace,
@@ -776,15 +647,10 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     ) || 'main';
   const hasRemote = gitStatus?.hasRemote ?? false;
   const hasOriginRemote = gitStatus?.hasOriginRemote ?? false;
-  const remoteDefaultBranch = gitStatus?.remoteDefaultBranch;
   const unpushedCommits = gitStatus?.unpushedCommits ?? 0;
   const behindRemote = gitStatus?.behindRemote ?? 0;
   const rebaseInProgress = gitStatus?.rebaseInProgress ?? false;
   const rebaseConflicts = gitStatus?.rebaseConflicts ?? 0;
-  const behindAction = resolveBehindAction({
-    project: activeProject,
-    hasRemote,
-  });
   const showPublishRepo = needsRepoPublish({
     hasOriginRemote,
     hasRemote,
@@ -798,14 +664,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   const showSyncActions = !rebaseInProgress;
   const showTargetBranchActions = showSyncActions && !isOnTargetBranch;
 
-  // Resolve ahead-of-target action
-  const aheadAction = resolveAheadAction({
-    project: activeProject,
-    targetBranch,
-    remoteDefaultBranch,
-    hasOriginRemote,
-  });
-
   const { show: hasUnpushedDisplay, count: unpushedDisplayCount } = resolveUnpushedDisplay({
     hasRemote,
     unpushedCommits,
@@ -815,13 +673,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   const projectSyncStatus = useProjectSyncStatusStore((s) =>
     activeProject ? s.statuses.get(activeProject.id) : undefined
   );
-  // This workspace's own status, as the target branch menu reads it.
-  const targetBranchHasRemote = gitStatus?.targetBranchHasRemote ?? false;
   const lastFetched = projectSyncStatus?.lastFetched ?? null;
-  const targetBranchWriteAction = resolveRemoteWriteAction({
-    hasOriginRemote,
-    hasRemote: targetBranchHasRemote,
-  });
 
   // Flash the trigger button when target branch changes
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -926,165 +778,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     } finally {
       endOperation(operationId);
       setIsPulling(false);
-    }
-  };
-
-  const handleRebaseOnTargetBranch = async (options?: { stash?: boolean }) => {
-    if (!activeWorkspace) return;
-
-    const operationId = `rebase-${activeWorkspace.id}-${Date.now()}`;
-    setIsRebasing(true);
-    startOperation(operationId, 'rebase', activeWorkspace.workingDirectory);
-    try {
-      const result = isRemoteWorkspace
-        ? await window.api.rebaseWorkspaceOnBranch(activeWorkspace.id, targetBranch, options)
-        : await window.api.rebaseOnTargetBranch(activeWorkspace.workingDirectory, options);
-      if (result.outcome.kind === 'uncommitted-changes') {
-        setStashDialog({
-          open: true,
-          operation: 'rebase',
-          branchName: targetBranch,
-        });
-        return;
-      }
-      await refreshActiveGitStatus();
-      if (!result.success) addRebaseFailureToast(result.message, activeWorkspace);
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    } finally {
-      endOperation(operationId);
-      setIsRebasing(false);
-    }
-  };
-
-  const handleRebaseOnBranch = async (branchName: string, options?: { stash?: boolean }) => {
-    if (!activeWorkspace) return;
-
-    const operationId = `rebase-${activeWorkspace.id}-${Date.now()}`;
-    setIsRebasing(true);
-    startOperation(operationId, 'rebase', activeWorkspace.workingDirectory);
-    try {
-      const result = isRemoteWorkspace
-        ? await window.api.rebaseWorkspaceOnBranch(activeWorkspace.id, branchName, options)
-        : await window.api.rebaseOnBranch(activeWorkspace.workingDirectory, branchName, options);
-      if (result.outcome.kind === 'uncommitted-changes') {
-        setStashDialog({ open: true, operation: 'rebase', branchName });
-        return;
-      }
-      await refreshActiveGitStatus();
-      if (!result.success) addRebaseFailureToast(result.message, activeWorkspace);
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    } finally {
-      endOperation(operationId);
-      setIsRebasing(false);
-    }
-  };
-
-  const handleMergeToTargetBranch = async () => {
-    if (!activeWorkspace) return;
-
-    const operationId = `merge-${activeWorkspace.id}-${Date.now()}`;
-    setIsMergingToTargetBranch(true);
-    startOperation(operationId, 'fast-forward', activeWorkspace.workingDirectory);
-    try {
-      const result = isRemoteWorkspace
-        ? await window.api.mergeWorkspaceToTargetBranch(activeWorkspace.id)
-        : await window.api.mergeToTargetBranch(activeWorkspace.workingDirectory);
-      await refreshActiveGitStatus();
-
-      if (!result.success) {
-        addToast(result.message, 'error');
-      } else if (
-        activeProject?.autoPushAfterMerge !== false &&
-        targetBranchWriteAction !== 'none'
-      ) {
-        // The push confirms itself, so the fast-forward needs no toast of its own.
-        void handlePushTargetBranch();
-      } else {
-        addToast(
-          result.message,
-          'success',
-          targetBranchWriteAction === 'none'
-            ? undefined
-            : {
-                action: {
-                  label:
-                    targetBranchWriteAction === 'publish' ? 'Publish branch' : 'Push to remote',
-                  onClick: () => {
-                    void handlePushTargetBranch();
-                  },
-                },
-              }
-        );
-      }
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    } finally {
-      endOperation(operationId);
-      setIsMergingToTargetBranch(false);
-    }
-  };
-
-  const handlePushTargetBranch = async () => {
-    if (!activeWorkspace) return;
-
-    const result = await pushWithAutoRecover({
-      workingDir: activeWorkspace.workingDirectory,
-      operationPrefix: 'push-main',
-      workspaceKey: activeWorkspace.id,
-      pushFn: isRemoteWorkspace
-        ? () => window.api.pushWorkspaceTargetBranch(activeWorkspace.id)
-        : window.api.pushTargetBranch,
-      pullFn: isRemoteWorkspace
-        ? () => window.api.pullWorkspaceTargetBranch(activeWorkspace.id)
-        : window.api.pullTargetBranch,
-      recoverySuccessMessage: `Pulled and pushed ${targetBranch}`,
-      startOperation,
-      endOperation,
-      addToast,
-    });
-    await refreshActiveGitStatus();
-    if (result.success && activeProject) {
-      await refreshProjectSyncStatus(activeProject.id, true);
-    }
-  };
-
-  const handleMergeFrom = async (branchName: string, options?: { stash?: boolean }) => {
-    if (!activeWorkspace) return;
-
-    const operationId = `merge-${activeWorkspace.id}-${Date.now()}`;
-    setIsMerging(true);
-    startOperation(operationId, 'merge', activeWorkspace.workingDirectory);
-    try {
-      const result = isRemoteWorkspace
-        ? await window.api.mergeWorkspaceFrom(activeWorkspace.id, branchName, options)
-        : await window.api.mergeFrom(activeWorkspace.workingDirectory, branchName, options);
-      if (result.outcome.kind === 'uncommitted-changes') {
-        setStashDialog({ open: true, operation: 'merge', branchName });
-        return;
-      }
-      if (!result.success) addToast(result.message, 'error');
-      await refreshActiveGitStatus();
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    } finally {
-      endOperation(operationId);
-      setIsMerging(false);
-    }
-  };
-
-  const handleStashAndRetry = async () => {
-    const { operation, branchName } = stashDialog;
-    setStashDialog((prev) => ({ ...prev, open: false }));
-    if (operation === 'rebase') {
-      if (branchName === targetBranch) {
-        await handleRebaseOnTargetBranch({ stash: true });
-      } else {
-        await handleRebaseOnBranch(branchName, { stash: true });
-      }
-    } else {
-      await handleMergeFrom(branchName, { stash: true });
     }
   };
 
@@ -1300,78 +993,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     }
   };
 
-  const handleCreatePr = async () => {
-    if (!activeWorkspace) return;
-
-    try {
-      // If the branch isn't published yet, show dialog to publish first
-      if (!hasRemote) {
-        setPublishPrDialogOpen(true);
-        return;
-      }
-
-      const url = await window.api.getCreatePrUrl(activeWorkspace.workingDirectory);
-      if (url) {
-        await window.api.openExternal(url);
-      } else {
-        addToast('Could not determine PR URL', 'error');
-      }
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    }
-  };
-
-  const handlePublishAndCreatePr = async () => {
-    if (!activeWorkspace) return;
-    setPublishingForPr(true);
-    try {
-      const pushResult = await window.api.push(activeWorkspace.workingDirectory);
-      if (!pushResult.success) {
-        addToast(pushResult.message, 'error');
-        return;
-      }
-      invalidateStatus(activeWorkspace.id);
-      void fetchStatusIfStale(
-        activeWorkspace.id,
-        activeWorkspace.workingDirectory,
-        activeWorkspace.projectId
-      );
-      const url = await window.api.getCreatePrUrl(activeWorkspace.workingDirectory);
-      if (url) {
-        await window.api.openExternal(url);
-      } else {
-        addToast('Could not determine PR URL', 'error');
-      }
-      setPublishPrDialogOpen(false);
-    } catch {
-      addToast('Failed to publish branch', 'error');
-    } finally {
-      setPublishingForPr(false);
-    }
-  };
-
-  const { runAction, actionInputDialog } = useActionLauncher(activeWorkspace?.id);
-  const handleRunAgentPrompt = async () => {
-    if (!activeWorkspace || !activeProject) return;
-    const actionId = resolveActionId({
-      project: activeProject,
-      targetBranch,
-      remoteDefaultBranch,
-    });
-    if (!actionId) return;
-    const template = findActionForProject(
-      useActionsStore.getState().actions,
-      actionId,
-      activeProject.id
-    );
-    if (!template) {
-      addToast('Quick command not available for this project', 'error');
-      return;
-    }
-    // ↑N runs its Action in front, without making it the run button's.
-    runAction(template, { kind: 'tab', setsDefault: false, front: true });
-  };
-
   const handleCompareBranch = (branchName: string) => {
     if (!activeWorkspace) return;
     useFileViewerStore.getState().setFileViewerDiffComparisonBranch(activeWorkspace.id, branchName);
@@ -1397,13 +1018,12 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     unpushedDisplayCount,
     rebaseInProgress,
     rebaseConflicts,
-    aheadTargetBranch: isOnTargetBranch ? 0 : aheadTargetBranch,
-    behindTargetBranch: isOnTargetBranch ? 0 : behindTargetBranch,
+    target: ownsNextSteps ? steps : undefined,
   });
 
   return (
     <>
-      {actionInputDialog}
+      {steps.dialogs}
       <DropdownMenu
         modal={false}
         onOpenChange={(open) => {
@@ -1434,10 +1054,10 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
             ) : (
               getTriggerTooltip({
                 isGitWorkspace,
-                targetBranch,
-                ahead: rebaseInProgress || isOnTargetBranch ? 0 : aheadTargetBranch,
-                behind: rebaseInProgress || isOnTargetBranch ? 0 : behindTargetBranch,
                 unpushed: hasUnpushedDisplay ? unpushedDisplayCount : 0,
+                target: ownsNextSteps
+                  ? { name: targetBranch, ahead: steps.ahead, behind: steps.behind }
+                  : undefined,
                 behindRemote: hasRemote ? behindRemote : 0,
                 rebaseInProgress,
                 rebaseConflicts,
@@ -1483,33 +1103,12 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
                 />
               ) : (
                 <>
-                  {showTargetBranchActions && (
-                    <NextStepItems
-                      targetBranch={targetBranch}
-                      behind={behindTargetBranch}
-                      ahead={aheadTargetBranch}
-                      behindAction={behindAction}
-                      aheadAction={aheadAction}
-                      isRemoteWorkspace={isRemoteWorkspace}
-                      hasRemote={hasRemote}
-                      isUpdating={isRebasing || isMerging}
-                      isFastForwarding={isMergingToTargetBranch}
-                      onRebase={() => void handleRebaseOnTargetBranch()}
-                      onMerge={() => void handleMergeFrom(targetBranch)}
-                      onFastForward={handleMergeToTargetBranch}
-                      onCreatePr={handleCreatePr}
-                      agentPrompt={
-                        <AheadAgentPromptItem
-                          project={activeProject}
-                          targetBranch={targetBranch}
-                          remoteDefaultBranch={remoteDefaultBranch}
-                          aheadTargetBranch={aheadTargetBranch}
-                          onClick={handleRunAgentPrompt}
-                        />
-                      }
-                    />
+                  {ownsNextSteps && (
+                    <>
+                      <TargetNextStepItems steps={steps} />
+                      <DropdownMenuSeparator />
+                    </>
                   )}
-
                   <SyncItems
                     isRemoteWorkspace={isRemoteWorkspace}
                     showPublishRepo={showPublishRepo}
@@ -1546,15 +1145,15 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
                 isFetching={isFetching}
                 hasOriginRemote={hasOriginRemote}
                 onSwitch={handleSwitchBranch}
-                onMerge={handleMergeFrom}
-                onRebase={handleRebaseOnBranch}
+                onMerge={steps.mergeFrom}
+                onRebase={steps.rebaseOn}
                 onDelete={handleDeleteBranch}
                 onCompare={handleCompareBranch}
                 onCreate={handleCreateAndSwitchBranch}
                 isCreating={isCreatingBranch}
                 isSwitching={isSwitching}
-                isMerging={isMerging}
-                isRebasing={isRebasing}
+                isMerging={steps.isMerging}
+                isRebasing={steps.isRebasing}
                 isDeleting={isDeleting}
                 allowCompare={!isRemoteWorkspace}
                 allowDelete={!isRemoteWorkspace}
@@ -1562,14 +1161,16 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
               <MoreMenu
                 targetBranch={targetBranch}
                 behind={showTargetBranchActions ? behindTargetBranch : 0}
-                behindAction={behindAction}
-                isUpdating={isRebasing || isMerging}
-                onRebase={() => void handleRebaseOnTargetBranch()}
-                onMerge={() => void handleMergeFrom(targetBranch)}
-                offersCreatePr={showSyncActions && aheadTargetBranch > 0 && aheadAction !== 'pr'}
+                behindAction={steps.behindAction}
+                isUpdating={steps.isRebasing || steps.isMerging}
+                onRebase={() => void steps.rebaseOnTarget()}
+                onMerge={() => void steps.mergeFrom(targetBranch)}
+                offersCreatePr={
+                  showTargetBranchActions && steps.ahead > 0 && steps.aheadAction !== 'pr'
+                }
                 isRemoteWorkspace={isRemoteWorkspace}
                 hasRemote={hasRemote}
-                onCreatePr={handleCreatePr}
+                onCreatePr={() => void steps.createPr()}
                 onHistory={() =>
                   requestFileViewerTransition({
                     kind: 'mode',
@@ -1650,59 +1251,6 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
         onStateChange={setDeleteBranchDialog}
         onConfirm={handleConfirmDeleteBranch}
       />
-
-      {/* Publish branch & create PR dialog */}
-      <Dialog
-        open={publishPrDialogOpen}
-        onOpenChange={(open) => !open && setPublishPrDialogOpen(false)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Branch not published</DialogTitle>
-            <DialogDescription>Publish it to origin to open its PR.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setPublishPrDialogOpen(false)}
-              disabled={publishingForPr}
-            >
-              Cancel
-            </Button>
-            <Button onClick={handlePublishAndCreatePr} disabled={publishingForPr}>
-              {publishingForPr ? 'Publishing…' : 'Publish & create PR'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Stash & retry confirmation dialog */}
-      <Dialog
-        open={stashDialog.open}
-        onOpenChange={(open) => !open && setStashDialog((prev) => ({ ...prev, open: false }))}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Uncommitted changes</DialogTitle>
-            <DialogDescription>
-              This branch has uncommitted changes. Stash them,{' '}
-              {stashDialog.operation === 'rebase' ? 'rebase on' : 'merge from'}{' '}
-              {stashDialog.branchName}, then re-apply?
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setStashDialog((prev) => ({ ...prev, open: false }))}
-            >
-              Cancel
-            </Button>
-            <Button onClick={handleStashAndRetry}>
-              Stash, {stashDialog.operation === 'rebase' ? 'rebase' : 'merge'} & unstash
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {activeProject && (
         <BranchCleanupDialog

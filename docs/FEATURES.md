@@ -51,7 +51,8 @@ Right-click the bar to hide or customize items.
 
 ## Built-in Git GUI
 
-Fetch, push, pull, rebase, merge from main, fast-forward the target branch, and switch branches from the git menu.
+Commit, fetch, push, pull, merge, rebase, and switch branches from the git menu, which counts against origin.
+The target branch button counts the branch against its target and leads with the next step: merge or rebase on it, then fast-forward it or open a PR. With that button hidden, the git menu shows them instead.
 Browse, create, delete, and compare local and remote branches.
 A built-in dialog handles SSH key passphrases and can remember them until Komla quits.
 Settings → Git sets branch prefixes, what the ahead/behind counts do, and background fetching, with per-project overrides.

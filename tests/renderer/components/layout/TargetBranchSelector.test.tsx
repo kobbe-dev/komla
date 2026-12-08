@@ -128,7 +128,7 @@ vi.mock('../../../../src/renderer/stores/toast.store', () => ({
 }));
 vi.mock('../../../../src/renderer/stores/git-progress.store', () => ({
   useGitProgressStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ startOperation: vi.fn(), endOperation: vi.fn() }),
+    selector({ operations: new Map(), startOperation: vi.fn(), endOperation: vi.fn() }),
 }));
 
 import { TargetBranchSelector } from '../../../../src/renderer/components/layout/TargetBranchSelector';
@@ -201,6 +201,36 @@ describe('TargetBranchSelector', () => {
     const push = screen.getByRole('menuitem', { name: /Push/ });
     expect(push).toHaveTextContent('2 not pushed');
     expect(push).not.toHaveTextContent('↑');
+  });
+
+  it("shows the branch's ↑/↓ against the target, and leads the menu with the step to take", async () => {
+    gitStatus.overrides = { aheadTargetBranch: 1, behindTargetBranch: 2 };
+    const mergeFrom = vi.fn().mockResolvedValue({ success: true, outcome: { kind: 'merged' } });
+    window.api = { ...window.api, mergeFrom } as unknown as typeof window.api;
+    await openMenu();
+
+    const trigger = screen.getByTitle('main').closest('button')!;
+    expect(trigger).toHaveTextContent('↑1');
+    expect(trigger).toHaveTextContent('↓2');
+    const items = screen.getAllByRole('menuitem');
+    // A pushed branch merges by default; the project's ↑N opens a PR.
+    expect(items[0]).toHaveTextContent('Merge main↓2');
+    expect(items[1]).toHaveTextContent('Create PR↑1');
+
+    fireEvent.click(items[0]);
+    await waitFor(() => {
+      expect(mergeFrom).toHaveBeenCalledWith('/worktrees/feature', 'main', undefined);
+    });
+  });
+
+  it('offers no next step from the target branch itself', async () => {
+    gitStatus.overrides = { aheadTargetBranch: 1, behindTargetBranch: 2 };
+    workspacesState.workspaces[0].baseBranch = 'feature';
+    await openMenu();
+
+    const trigger = screen.getByTitle('feature').closest('button')!;
+    expect(trigger).not.toHaveTextContent('↑');
+    expect(screen.queryByRole('menuitem', { name: /^Merge feature/ })).toBeNull();
   });
 
   it('keeps Sync when the target is up to date with its remote', async () => {

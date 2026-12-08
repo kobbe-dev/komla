@@ -149,10 +149,26 @@ vi.mock('../../../../src/renderer/stores/actions.store', () => ({
   useActionsStore: Object.assign(() => ({}), { getState: () => ({ actions: [] }) }),
 }));
 
+import {
+  TargetMenuShown,
+  TargetNextStepItems,
+  useTargetBranchSteps,
+} from '../../../../src/renderer/components/layout/target-branch-steps';
 import { UnifiedMenu } from '../../../../src/renderer/components/layout/UnifiedMenu';
 import { useGitProgressStore } from '../../../../src/renderer/stores/git-progress.store';
 
 type PickerProps = { onFetch: () => Promise<void> };
+
+/** The next step against the target, as the target branch menu leads with it. */
+function NextSteps() {
+  const steps = useTargetBranchSteps();
+  return (
+    <>
+      <TargetNextStepItems steps={steps} />
+      {steps.dialogs}
+    </>
+  );
+}
 
 describe('UnifiedMenu', () => {
   beforeEach(() => {
@@ -166,6 +182,7 @@ describe('UnifiedMenu', () => {
     state.hasRemote = false;
     state.unpushedCommits = 0;
     state.autoPushAfterMerge = undefined;
+    state.aheadTargetAction = 'merge';
     window.api = {
       fetchProject: vi.fn().mockResolvedValue({ success: true, message: 'Fetched' }),
       fetchFromRemote: vi.fn().mockResolvedValue({ success: true, message: 'Fetched' }),
@@ -186,22 +203,33 @@ describe('UnifiedMenu', () => {
     state.hasRemote = true;
     state.unpushedCommits = 2;
     state.aheadTargetBranch = 5;
-    render(<UnifiedMenu />);
+    render(
+      <>
+        <UnifiedMenu />
+        <TargetMenuShown />
+      </>
+    );
 
+    // ↑5 against the target is on the target's button.
     expect(screen.getByTestId('tooltip')).toHaveTextContent(
-      "Branch actions ↑ 5 commits develop doesn't have 2 commits not pushed to origin"
+      'Branch actions 2 commits not pushed to origin'
     );
   });
 
-  it('shows unpushed commits as a cloud count, beside ↑N for ahead of target', () => {
+  it('shows unpushed commits as a cloud count, leaving ↑N to the target button', () => {
     state.hasOriginRemote = true;
     state.hasRemote = true;
     state.unpushedCommits = 2;
     state.aheadTargetBranch = 5;
-    render(<UnifiedMenu />);
+    render(
+      <>
+        <UnifiedMenu />
+        <TargetMenuShown />
+      </>
+    );
 
     const trigger = screen.getAllByTitle('feature')[0].closest('button')!;
-    expect(trigger).toHaveTextContent('feature↑52 not pushed');
+    expect(trigger).toHaveTextContent('feature2 not pushed');
   });
 
   it('shows no cloud count for a branch not yet published to origin', () => {
@@ -226,7 +254,7 @@ describe('UnifiedMenu', () => {
   it('explains why Fast-forward target is disabled while the branch is behind', () => {
     state.aheadTargetBranch = 2;
     state.behindTargetBranch = 3;
-    render(<UnifiedMenu />);
+    render(<NextSteps />);
 
     const mergeItem = screen.getByRole('menuitem', { name: /Fast-forward develop/ });
     expect(mergeItem).toBeDisabled();
@@ -235,7 +263,7 @@ describe('UnifiedMenu', () => {
 
   it('does not show the reason when Fast-forward target is available', () => {
     state.aheadTargetBranch = 2;
-    render(<UnifiedMenu />);
+    render(<NextSteps />);
 
     const mergeItem = screen.getByRole('menuitem', { name: /Fast-forward develop/ });
     expect(mergeItem).toBeEnabled();
@@ -252,7 +280,7 @@ describe('UnifiedMenu', () => {
       .fn()
       .mockResolvedValue({ success: true, message: 'Published develop to origin' });
     window.api = { ...window.api, mergeToTargetBranch, pushTargetBranch } as typeof window.api;
-    render(<UnifiedMenu />);
+    render(<NextSteps />);
 
     fireEvent.click(screen.getByRole('menuitem', { name: /Fast-forward develop/ }));
 
@@ -268,7 +296,7 @@ describe('UnifiedMenu', () => {
       .mockResolvedValue({ success: true, message: 'Fast-forwarded develop' });
     const pushTargetBranch = vi.fn();
     window.api = { ...window.api, mergeToTargetBranch, pushTargetBranch } as typeof window.api;
-    render(<UnifiedMenu />);
+    render(<NextSteps />);
 
     fireEvent.click(screen.getByRole('menuitem', { name: /Fast-forward develop/ }));
 
@@ -286,13 +314,43 @@ describe('UnifiedMenu', () => {
       .fn()
       .mockResolvedValue({ success: true, message: 'Fast-forwarded develop' });
     window.api = { ...window.api, mergeToTargetBranch } as typeof window.api;
-    render(<UnifiedMenu />);
+    render(<NextSteps />);
 
     fireEvent.click(screen.getByRole('menuitem', { name: /Fast-forward develop/ }));
 
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith('Fast-forwarded develop', 'success', undefined)
     );
+  });
+
+  it('holds back merging and rebasing in one menu while another runs one', () => {
+    state.aheadTargetBranch = 2;
+    state.behindTargetBranch = 3;
+    useGitProgressStore.getState().startOperation('merge-1', 'merge', '/worktrees/feature');
+    render(<NextSteps />);
+
+    expect(screen.getByRole('menuitem', { name: /^(Merge|Rebase on) develop/ })).toBeDisabled();
+  });
+
+  it("doesn't hold back merging while the target merges from origin", () => {
+    state.behindTargetBranch = 3;
+    useGitProgressStore
+      .getState()
+      .startOperation('merge-main-remote-ws-1', 'merge', '/worktrees/feature');
+    render(<NextSteps />);
+
+    expect(screen.getByRole('menuitem', { name: /^(Merge|Rebase on) develop/ })).toBeEnabled();
+  });
+
+  it('offers no next step, and no stray separator, when ↑N does nothing', () => {
+    state.aheadTargetAction = 'disabled';
+    state.aheadTargetBranch = 2;
+    render(<UnifiedMenu />);
+
+    expect(screen.queryByRole('menuitem', { name: /Fast-forward|Create PR/ })).toBeNull();
+    // The menu opens on the branch's own actions, with nothing above them.
+    expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Commit…');
+    expect(document.querySelector('hr + hr')).toBeNull();
   });
 
   it('reports a failed fetch for a workspace without a project', async () => {

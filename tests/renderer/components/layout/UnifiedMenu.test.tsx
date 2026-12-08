@@ -178,6 +178,7 @@ vi.mock('../../../../src/renderer/stores/actions.store', () => ({
   useActionsStore: Object.assign(() => ({}), { getState: () => ({ actions: [] }) }),
 }));
 
+import { TargetMenuShown } from '../../../../src/renderer/components/layout/target-branch-steps';
 import { UnifiedMenu } from '../../../../src/renderer/components/layout/UnifiedMenu';
 import { useGitProgressStore } from '../../../../src/renderer/stores/git-progress.store';
 import { useWorkspacesStore } from '../../../../src/renderer/stores/workspaces.store';
@@ -328,16 +329,31 @@ describe('UnifiedMenu commit entry', () => {
     expect(screen.getByRole('button', { name: /abort rebase/i })).toBeInTheDocument();
   });
 
-  it('puts the update the project chose first, and the other under More', () => {
+  it("leaves the target's next step to the target menu, keeping the other update under More", () => {
+    render(
+      <>
+        <UnifiedMenu />
+        <TargetMenuShown />
+      </>
+    );
+
+    const items = screen.getAllByRole('button').map((button) => button.textContent);
+    const rebase = items.findIndex((text) => text?.startsWith('Rebase on trunk'));
+    const commit = items.findIndex((text) => text === 'Commit…');
+    // A pushed branch merges by default, from the target menu; rebase is the alternative.
+    expect(items.some((text) => text?.startsWith('Merge trunk'))).toBe(false);
+    expect(rebase).toBeGreaterThan(commit);
+  });
+
+  it('offers the next step and ↑/↓ itself while no target branch menu shows', () => {
     render(<UnifiedMenu />);
 
     const items = screen.getAllByRole('button').map((button) => button.textContent);
     const merge = items.findIndex((text) => text?.startsWith('Merge trunk'));
-    const rebase = items.findIndex((text) => text?.startsWith('Rebase on trunk'));
     const commit = items.findIndex((text) => text === 'Commit…');
-    // A pushed branch merges by default; rebase is the alternative, after the branch's own work.
+    expect(merge).toBeGreaterThan(-1);
     expect(merge).toBeLessThan(commit);
-    expect(rebase).toBeGreaterThan(commit);
+    expect(screen.getAllByTitle('feature')[0].closest('button')).toHaveTextContent('↓1');
   });
 
   it('holds back sync and target-branch actions while a rebase is paused', () => {
@@ -355,7 +371,6 @@ describe('UnifiedMenu commit entry', () => {
     expect(screen.queryByText('rebasing')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /abort rebase/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /rebase on trunk/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /merge trunk/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^push$/i })).toBeInTheDocument();
   });
 

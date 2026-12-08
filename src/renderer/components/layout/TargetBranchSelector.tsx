@@ -26,6 +26,14 @@ import {
   useBranchTooltipSide,
   branchTriggerClass,
 } from '@/components/layout/status-bar/StatusBarButton';
+import {
+  hasTargetNextSteps,
+  TARGET_PUSH_PREFIX,
+  TargetMenuShown,
+  TargetNextStepItems,
+  useTargetBranchSteps,
+  useTargetPushRunning,
+} from '@/components/layout/target-branch-steps';
 import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +47,7 @@ import {
 import { MenuHeader } from '@/components/ui/menu-header';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import { useWorkspaceExceptTitles } from '@/lib/workspace-except-titles';
 import { useConfigStore } from '@/stores/config.store';
 import { useGitProgressStore } from '@/stores/git-progress.store';
@@ -56,12 +65,24 @@ import { projectRepoPath } from '../../../shared/lib/project-repo-path';
 import type { RemoteWriteAction } from '../../../shared/lib/ahead-action';
 import type { BranchInfo } from '@/types';
 
-/** What the target is for, and where it stands against origin when it differs. */
-function targetTooltip(target: string, ahead: number, behind: number): string {
+const commits = (count: number) => `${count} commit${count === 1 ? '' : 's'}`;
+
+/**
+ * What the target is for, how far the workspace's branch is from it, and where the target stands
+ * against origin when it differs.
+ */
+function targetTooltip(
+  target: string,
+  branch: { ahead: number; behind: number },
+  ahead: number,
+  behind: number
+): string {
   return [
     `Target branch: diffs, PRs and ↑/↓ compare with ${target}`,
-    ahead > 0 && `${ahead} commit${ahead === 1 ? '' : 's'} of ${target} not pushed to origin`,
-    behind > 0 && `${behind} commit${behind === 1 ? '' : 's'} on origin's ${target} to pull`,
+    branch.ahead > 0 && `↑ ${commits(branch.ahead)} ${target} doesn't have`,
+    branch.behind > 0 && `↓ ${commits(branch.behind)} behind ${target}`,
+    ahead > 0 && `${commits(ahead)} of ${target} not pushed to origin`,
+    behind > 0 && `${commits(behind)} on origin's ${target} to pull`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -106,6 +127,10 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
   const [isPushingTargetBranch, setIsPushingTargetBranch] = useState(false);
   const [isPullingTargetBranch, setIsPullingTargetBranch] = useState(false);
   const [publishRepoDialogOpen, setPublishRepoDialogOpen] = useState(false);
+  // The workspace's branch against this target, and the merge or fast-forward between them
+  const steps = useTargetBranchSteps();
+  // A push of the target from any menu, such as the one after a fast-forward
+  const targetPushRunning = useTargetPushRunning(activeWorkspace?.workingDirectory);
 
   const remoteExpanded = config?.remoteBranchesExpanded ?? false;
 
@@ -307,7 +332,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
     try {
       const result = await pushWithAutoRecover({
         workingDir: activeWorkspace.workingDirectory,
-        operationPrefix: 'push-main',
+        operationPrefix: TARGET_PUSH_PREFIX,
         workspaceKey: activeWorkspace.id,
         pushFn: isRemoteWorkspace
           ? () => window.api.pushWorkspaceTargetBranch(activeWorkspace.id)
@@ -401,9 +426,13 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
   const showRemoteBranches = showsRemoteBranches(remoteExpanded, filter);
 
   const noDrag = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
+  const showNextSteps = hasTargetNextSteps(steps);
+  const branchAhead = steps.offered ? steps.ahead : 0;
+  const branchBehind = steps.offered ? steps.behind : 0;
 
   return (
     <>
+      <TargetMenuShown />
       <ArrowRight className="-mx-1 size-3 shrink-0 opacity-40" />
       <DropdownMenu
         modal={false}
@@ -429,9 +458,11 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
                 <span className="max-w-[120px] truncate font-mono text-ui" title={currentTarget}>
                   {currentTarget}
                 </span>
+                {branchAhead > 0 && <span className="text-xs text-ahead">↑{branchAhead}</span>}
+                {branchBehind > 0 && <span className="text-xs text-behind">↓{branchBehind}</span>}
                 {targetAheadOrigin > 0 && <UnpushedCount count={targetAheadOrigin} />}
                 {targetBehindOrigin > 0 && <BehindRemoteCount count={targetBehindOrigin} />}
-                {isPullingTargetBranch || isPushingTargetBranch ? (
+                {isPullingTargetBranch || isPushingTargetBranch || targetPushRunning ? (
                   <Spinner size="xs" />
                 ) : (
                   <CaretDown className="size-3 opacity-50" />
@@ -440,7 +471,12 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
             </DropdownMenuTrigger>
           </TooltipTrigger>
           <TooltipContent side={tooltipSide} className="whitespace-pre-line">
-            {targetTooltip(currentTarget, targetAheadOrigin, targetBehindOrigin)}
+            {targetTooltip(
+              currentTarget,
+              { ahead: branchAhead, behind: branchBehind },
+              targetAheadOrigin,
+              targetBehindOrigin
+            )}
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent
@@ -453,24 +489,29 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
           }}
           onKeyDownCapture={(e) => handleMenuKeyDownAroundFilter(e, filterRef.current)}
         >
-          {/* The target against origin comes first in its own subtle top tray, separate from the
-              branch picker below */}
+          {/* The next step between the workspace's branch and the target leads, as what's done
+              here most */}
+          {showNextSteps && <TargetNextStepItems steps={steps} />}
+          {/* The target against origin in its own subtle tray, separate from the branch picker
+              below */}
           {showRemoteSection && (
             <TargetRemoteSection
+              afterNextSteps={showNextSteps}
               target={currentTarget}
               publishOnly={showPublishTarget}
               ahead={targetBranchAheadRemote}
               behind={targetBranchBehindRemote}
               writeAction={targetBranchWriteAction}
               isPulling={isPullingTargetBranch}
-              isPushing={isPushingTargetBranch}
+              isPushing={isPushingTargetBranch || targetPushRunning}
               onPull={handlePullTargetBranch}
               onMergeRemote={handleMergeTargetBranchFromRemote}
               onPush={handlePushTargetBranch}
             />
           )}
-          {/* Change target branch section: the menu's header, unless origin actions go first */}
-          {showRemoteSection ? (
+          {/* Change target branch section: the menu's header, unless other actions go first */}
+          {showNextSteps && !showRemoteSection && <DropdownMenuSeparator />}
+          {showRemoteSection || showNextSteps ? (
             <DropdownMenuLabel className="flex items-center gap-1.5">
               <GitBranch className="size-3" />
               Target branch for this workspace
@@ -650,6 +691,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {steps.dialogs}
       {showPublishRepo && (
         <PublishRepoDialog
           open={publishRepoDialogOpen}
@@ -676,6 +718,8 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
 
 interface TargetRemoteSectionProps {
   target: string;
+  /** Below the next steps rather than at the menu's top. */
+  afterNextSteps: boolean;
   /** The target isn't on origin, so publishing it is all there is to do. */
   publishOnly: boolean;
   ahead: number;
@@ -694,6 +738,7 @@ interface TargetRemoteSectionProps {
  */
 function TargetRemoteSection({
   target,
+  afterNextSteps,
   publishOnly,
   ahead,
   behind,
@@ -707,7 +752,12 @@ function TargetRemoteSection({
   // Pull does what Sync does when the target is only behind, so show just one of them.
   const pullReplacesSync = behind > 0 && ahead === 0;
   return (
-    <div className="-mx-1 -mt-1 mb-1 border-b border-foreground/10 bg-foreground/[0.03] px-1 pt-1 pb-1.5">
+    <div
+      className={cn(
+        '-mx-1 mb-1 border-b border-foreground/10 bg-foreground/[0.03] px-1 pt-1 pb-1.5',
+        afterNextSteps ? 'mt-1 border-t' : '-mt-1'
+      )}
+    >
       <DropdownMenuLabel className="flex items-center gap-1.5">
         <Cloud className="size-3" />
         <span className="min-w-0 leading-4 break-all whitespace-normal">
