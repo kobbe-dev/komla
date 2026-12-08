@@ -55,6 +55,8 @@ fi
 R2_BUCKET="${KOMLA_R2_BUCKET:-komla-releases}"
 R2_FLAGS_BINARY=(--remote --cache-control="public, immutable, max-age=31536000")
 R2_FLAGS_META=(--remote --cache-control="no-cache")
+# The keys phase_upload has uploaded, for purge_cdn_cache.
+UPLOADED_KEYS=()
 DIST_DIR="dist"
 STATE_FILE=".release-state.json"
 RETENTION_COUNT=20
@@ -371,6 +373,24 @@ should_build_arch() {
 
 # ---- incremental builds ----------------------------------------------------
 
+# The artifact whose presence says a platform and arch are built.
+platform_artifact() {
+  case "$1-$2" in
+    mac-arm64)    echo "$DIST_DIR/komla-${VERSION}-arm64.zip" ;;
+    mac-x64)      echo "$DIST_DIR/komla-${VERSION}-x64.zip" ;;
+    win-x64)      echo "$DIST_DIR/komla-${VERSION}-x64-setup.exe" ;;
+    win-arm64)    echo "$DIST_DIR/komla-${VERSION}-arm64-setup.exe" ;;
+    linux-x64)    echo "$DIST_DIR/komla-${VERSION}-x86_64.AppImage" ;;
+    linux-arm64)  echo "$DIST_DIR/komla-${VERSION}-arm64.AppImage" ;;
+  esac
+}
+
+# What a build is made from: the version commit's tree. Redoing the version commit, as a release
+# rolled back and run again does, gives the same tree for the same source.
+build_source_id() {
+  git rev-parse 'HEAD^{tree}'
+}
+
 should_rebuild() {
   local platform="$1" arch="$2"
   local artifact
@@ -379,18 +399,38 @@ should_rebuild() {
     return 0
   fi
 
-  case "$platform-$arch" in
-    mac-arm64)    artifact="$DIST_DIR/komla-${VERSION}-arm64.zip" ;;
-    mac-x64)      artifact="$DIST_DIR/komla-${VERSION}-x64.zip" ;;
-    win-x64)      artifact="$DIST_DIR/komla-${VERSION}-x64-setup.exe" ;;
-    win-arm64)    artifact="$DIST_DIR/komla-${VERSION}-arm64-setup.exe" ;;
-    linux-x64)    artifact="$DIST_DIR/komla-${VERSION}-x86_64.AppImage" ;;
-    linux-arm64)  artifact="$DIST_DIR/komla-${VERSION}-arm64.AppImage" ;;
-    *)            return 0 ;;
-  esac
+  artifact=$(platform_artifact "$platform" "$arch")
+  [[ -n "$artifact" ]] || return 0
 
   # Rebuild if artifact doesn't exist
-  [[ ! -f "$artifact" ]]
+  [[ -f "$artifact" ]] || return 0
+
+  # An artifact of this version left from an earlier, rolled-back release may have been built from
+  # other source, and shipping it would leave out what changed since.
+  if [[ "$(cat "${artifact}.built-from" 2>/dev/null)" != "$(build_source_id)" ]]; then
+    warn "$(basename "$artifact") was built from other source, rebuilding"
+    return 0
+  fi
+
+  return 1
+}
+
+# Records what the platforms' artifacts were built from, for should_rebuild.
+stamp_built_artifacts() {
+  local source_id plat_arch plat arch artifact
+  source_id=$(build_source_id)
+  for plat_arch in mac-arm64 mac-x64 win-x64 win-arm64 linux-x64 linux-arm64; do
+    plat="${plat_arch%-*}" arch="${plat_arch#*-}"
+    case "$plat" in
+      mac) should_build "mac" || continue ;;
+      win) should_build "windows" || continue ;;
+      linux) should_build "linux" || continue ;;
+    esac
+    should_build_arch "$arch" || continue
+    artifact=$(platform_artifact "$plat" "$arch")
+    [[ -f "$artifact" ]] && echo "$source_id" > "${artifact}.built-from"
+  done
+  return 0
 }
 
 # ---- upload with retry -----------------------------------------------------
@@ -452,6 +492,8 @@ upload_with_retry() {
     return 0
   fi
 
+  UPLOADED_KEYS+=("$key")
+
   # Check if already uploaded with matching hash
   if [[ "$FORCE_REBUILD" != "true" ]] && is_already_uploaded "$src" "$key"; then
     success "  $key already uploaded (hash matches), skipping"
@@ -483,6 +525,46 @@ upload_with_retry() {
   done
 
   die "Upload failed after $max_attempts attempts: $key"
+}
+
+# Binaries are served with a year-long immutable cache, and deleting them from R2 doesn't purge
+# Cloudflare's copies. A version uploaded before, by a release that was then rolled back, would
+# go on serving the old bytes under the new manifests, so every upload purges its URLs.
+purge_cdn_cache() {
+  [[ $# -gt 0 ]] || return 0
+  local keys=("$@")
+
+  if [[ -z "${CLOUDFLARE_ZONE_ID:-}" || -z "${CLOUDFLARE_CACHE_PURGE_TOKEN:-}" ]]; then
+    warn "CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN aren't set in .env, so the CDN cache isn't purged."
+    warn "If v${VERSION} was uploaded before, purge its URLs: Cloudflare dashboard › komla.dev › Caching › Purge Cache › Custom Purge"
+    return 0
+  fi
+
+  info "Purging ${#keys[@]} URL(s) from the CDN cache"
+  local i payload response
+  # Cloudflare takes up to 30 URLs per purge.
+  for ((i = 0; i < ${#keys[@]}; i += 30)); do
+    payload=$(node -e '
+      const files = process.argv.slice(1).map((key) => "https://downloads.komla.dev/" + key);
+      console.log(JSON.stringify({ files }));
+    ' "${keys[@]:i:30}")
+    if ! response=$(curl -sS --max-time 30 -X POST \
+        "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/purge_cache" \
+        -H "Authorization: Bearer ${CLOUDFLARE_CACHE_PURGE_TOKEN}" \
+        -H "Content-Type: application/json" \
+        --data "$payload" 2>&1); then
+      warn "Could not reach Cloudflare to purge the CDN cache: $response"
+      return 0
+    fi
+    if [[ "$(node -e '
+      try { process.stdout.write(String(JSON.parse(process.argv[1]).success === true)); }
+      catch { process.stdout.write("false"); }
+    ' "$response")" != "true" ]]; then
+      warn "Cloudflare refused to purge the CDN cache: $response"
+      return 0
+    fi
+  done
+  success "CDN cache purged"
 }
 
 
@@ -534,6 +616,9 @@ verify_all_uploads() {
   done < "$checksums_file"
 
   if [[ $failures -gt 0 ]]; then
+    warn "If the files in R2 are right, Cloudflare may still serve an earlier upload of v${VERSION}:"
+    warn "purge their URLs (Cloudflare dashboard › komla.dev › Caching › Purge Cache › Custom Purge),"
+    warn "then run: npm run release -- ${VERSION} --resume-from=verify"
     die "Upload verification failed for $failures file(s)"
   fi
 
@@ -1284,6 +1369,7 @@ phase_smoke_test() {
 phase_upload() {
   info "Uploading binaries to R2 (bucket: $R2_BUCKET)"
   R2_FLAGS=("${R2_FLAGS_BINARY[@]}")
+  UPLOADED_KEYS=()
 
   # macOS DMGs (manual download) + ZIPs + blockmaps (auto-updater)
   if should_build "mac"; then
@@ -1320,6 +1406,9 @@ phase_upload() {
       upload_with_retry "$DIST_DIR/komla-${VERSION}-arm64.AppImage" "${UPLOAD_PREFIX}/komla-${VERSION}-arm64.AppImage"
     fi
   fi
+
+  # Before the manifests point at them, so no updater fetches a stale copy.
+  purge_cdn_cache ${UPLOADED_KEYS[@]+"${UPLOADED_KEYS[@]}"}
 }
 
 phase_upload_manifests() {
@@ -1674,6 +1763,8 @@ build_all_platforms() {
     phase_build_windows
     phase_build_linux
   fi
+
+  stamp_built_artifacts
 }
 
 # ---- parse arguments -------------------------------------------------------
