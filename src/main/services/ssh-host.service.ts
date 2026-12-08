@@ -3,10 +3,13 @@ import { join } from 'path';
 
 import {
   komlaSshRemoteDataPort,
+  isSshHostLaunchTarget,
   isSshKomlaFolder,
   isValidSshHostname,
+  sortSshHostLaunchTargets,
   type SshHost,
   type SshHostCapabilities,
+  type SshHostLaunchTarget,
   type SshPortForward,
 } from '../../shared/types';
 import { writeFileAtomicSync } from '../lib/atomic-write';
@@ -114,6 +117,7 @@ function normalizeHost(host: SshHost): SshHost {
     throw new Error('SSH port must be between 1 and 65535');
   }
   const portForwards = normalizePortForwards(id, host.portForwards);
+  const launchTargets = normalizeLaunchTargets(id, host.launchTargets);
 
   return {
     id,
@@ -128,11 +132,36 @@ function normalizeHost(host: SshHost): SshHost {
     ...(host.forwardAgent ? { forwardAgent: true } : {}),
     ...(host.isolated ? { isolated: true } : {}),
     ...(host.launchesElsewhere ? { launchesElsewhere: true } : {}),
+    ...(launchTargets ? { launchTargets } : {}),
     ...(host.extraSshArgs?.length ? { extraSshArgs: [...host.extraSshArgs] } : {}),
     ...(portForwards.length ? { portForwards } : {}),
     ...(host.setupPending ? { setupPending: true } : {}),
     ...(host.capabilities ? { capabilities: structuredClone(host.capabilities) } : {}),
   };
+}
+
+function normalizeLaunchTargets(
+  hostId: string,
+  targets: readonly SshHostLaunchTarget[] | undefined
+): SshHostLaunchTarget[] | undefined {
+  if (!targets?.length) return undefined;
+  const self = `ssh:${hostId}`;
+  const valid: SshHostLaunchTarget[] = [];
+  for (const target of targets) {
+    if (!isSshHostLaunchTarget(target) || target === self) continue;
+    valid.push(target);
+  }
+  const sorted = sortSshHostLaunchTargets(valid);
+  return sorted.length > 0 ? sorted : undefined;
+}
+
+function parseLaunchTargets(hostId: string, value: unknown): SshHostLaunchTarget[] | undefined {
+  if (value === undefined) return undefined;
+  if (Array.isArray(value) && value.every((entry) => isSshHostLaunchTarget(entry))) {
+    return normalizeLaunchTargets(hostId, value);
+  }
+  logger.warn('ignoring invalid SSH launch targets data');
+  return undefined;
 }
 
 function parseExtraSshArgs(value: unknown): string[] | undefined {
@@ -193,6 +222,7 @@ function parseStoredHost(value: unknown): SshHost {
     throw new Error('a host is missing its id, name or hostname');
   }
   const extraSshArgs = parseExtraSshArgs(host.extraSshArgs);
+  const launchTargets = parseLaunchTargets(id, host.launchTargets);
   const portForwards = parsePortForwards(id, host.portForwards);
   const capabilities = parseCapabilities(host.capabilities);
   const validPort = Number.isInteger(port) && (port as number) >= 1 && (port as number) <= 65535;
@@ -207,6 +237,7 @@ function parseStoredHost(value: unknown): SshHost {
     ...(host.forwardAgent === true ? { forwardAgent: true } : {}),
     ...(host.isolated === true ? { isolated: true } : {}),
     ...(host.launchesElsewhere === true ? { launchesElsewhere: true } : {}),
+    ...(launchTargets ? { launchTargets } : {}),
     ...(extraSshArgs ? { extraSshArgs } : {}),
     ...(portForwards ? { portForwards } : {}),
     ...(host.setupPending === true ? { setupPending: true } : {}),
@@ -262,6 +293,17 @@ export class SshHostService {
         .map((forward) => forward.localPort) ?? []
     );
     const hosts = this.readStored();
+    const knownHostIds = new Set(hosts.map((existingHost) => existingHost.id));
+    if (normalized.launchTargets) {
+      const validTargets = normalized.launchTargets.filter(
+        (target) => target === 'local' || knownHostIds.has(target.slice('ssh:'.length))
+      );
+      if (validTargets.length > 0) {
+        normalized.launchTargets = validTargets;
+      } else {
+        delete normalized.launchTargets;
+      }
+    }
     for (const existingHost of hosts) {
       if (existingHost.id === normalized.id) continue;
       const conflictingForward = existingHost.portForwards?.find(
@@ -289,7 +331,15 @@ export class SshHostService {
 
   delete(hostId: string): boolean {
     const hosts = this.readStored();
-    const remaining = hosts.filter((host) => host.id !== hostId);
+    const deletedTarget = `ssh:${hostId}`;
+    const remaining = hosts
+      .filter((host) => host.id !== hostId)
+      .map((host) => {
+        if (!host.launchTargets?.includes(deletedTarget as SshHostLaunchTarget)) return host;
+        const nextTargets = host.launchTargets.filter((target) => target !== deletedTarget);
+        const { launchTargets: _removed, ...rest } = host;
+        return nextTargets.length > 0 ? { ...rest, launchTargets: nextTargets } : rest;
+      });
     if (remaining.length === hosts.length) return false;
     this.persist(remaining);
     return true;

@@ -92,4 +92,19 @@ describe('SSH host drafts', () => {
       'Host must not include a username, port, URL, or path.'
     );
   });
+
+  it('round-trips per-target launch permissions in canonical order', () => {
+    const draft = {
+      ...EMPTY_DRAFT,
+      id: 'hetzner',
+      name: 'Hetzner',
+      hostname: 'hetzner.example.com',
+      launchTargets: ['ssh:dev-box', 'local'] as const,
+    };
+    const host = draftToHost({ ...draft, launchTargets: [...draft.launchTargets] });
+    expect(host.launchTargets).toEqual(['local', 'ssh:dev-box']);
+    expect(
+      draftToHost({ ...EMPTY_DRAFT, hostname: 'hetzner.example.com' }, 'hetzner').launchTargets
+    ).toBeUndefined();
+  });
 });

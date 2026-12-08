@@ -159,6 +159,7 @@ export type {
   SshAgent,
   SshHost,
   SshHostCapabilities,
+  SshHostLaunchTarget,
   SshHostSetupResult,
   SshHostStatus,
   SshIntegrationStatus,
@@ -176,8 +177,12 @@ export type {
 export {
   komlaSshRemoteDataPort,
   SSH_KOMLA_FOLDER,
+  hostLaunchTargetKey,
+  isHostLaunchTargetAllowed,
+  isSshHostLaunchTarget,
   isSshKomlaFolder,
   isValidSshHostname,
+  sortSshHostLaunchTargets,
 } from './ssh';
 export type { RemoteSshWorkspace, SshWorkspaceManifest } from './ssh-workspace-manifest';
 

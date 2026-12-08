@@ -27,10 +27,15 @@ export interface SshHost {
   /** The user treats the host as a sandbox, so agents may start modes there that skip prompts. */
   isolated?: boolean;
   /**
-   * The user lets agents on this host start workspaces on this computer and other SSH hosts
-   * (`komla launch --host`) without asking each time.
+   * Legacy blanket flag: lets agents on this host start or move workspaces on any other machine
+   * without asking. Prefer `launchTargets` for per-destination permissions.
    */
   launchesElsewhere?: boolean;
+  /**
+   * Machines agents on this host may start or move workspaces on without asking each time:
+   * `'local'` for this computer, or `'ssh:<hostId>'` for another configured SSH host.
+   */
+  launchTargets?: SshHostLaunchTarget[];
   extraSshArgs?: string[];
   portForwards?: SshPortForward[];
   setupPending?: boolean;
@@ -216,4 +221,44 @@ export function isValidSshHostname(value: string): boolean {
   if (colonCount === 1) return false;
 
   return true;
+}
+
+/**
+ * A destination machine an SSH host is allowed to start or move workspaces on without asking:
+ * `'local'` for this computer, or `'ssh:<hostId>'` for another configured SSH host.
+ */
+export type SshHostLaunchTarget = 'local' | `ssh:${string}`;
+
+export function isSshHostLaunchTarget(value: unknown): value is SshHostLaunchTarget {
+  if (value === 'local') return true;
+  if (typeof value !== 'string' || !value.startsWith('ssh:')) return false;
+  const hostId = value.slice('ssh:'.length);
+  return hostId.length > 0 && hostId.length <= 256 && hostId.trim() === hostId;
+}
+
+export function hostLaunchTargetKey(
+  target: { kind: 'local' } | { kind: 'ssh'; hostId: string }
+): SshHostLaunchTarget {
+  return target.kind === 'local' ? 'local' : `ssh:${target.hostId}`;
+}
+
+export function isHostLaunchTargetAllowed(
+  host: Pick<SshHost, 'launchesElsewhere' | 'launchTargets'> | undefined,
+  target: { kind: 'local' } | { kind: 'ssh'; hostId: string }
+): boolean {
+  if (!host) return false;
+  if (host.launchesElsewhere) return true;
+  return host.launchTargets?.includes(hostLaunchTargetKey(target)) ?? false;
+}
+
+/** Canonical ordering for `launchTargets`: `'local'` first, then SSH host targets sorted by key. */
+export function sortSshHostLaunchTargets(
+  targets: readonly SshHostLaunchTarget[]
+): SshHostLaunchTarget[] {
+  return [...new Set(targets)].sort((a, b) => {
+    if (a === b) return 0;
+    if (a === 'local') return -1;
+    if (b === 'local') return 1;
+    return a.localeCompare(b);
+  });
 }

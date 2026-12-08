@@ -188,6 +188,40 @@ describe('SshHostService', () => {
     expect(sshHostService.list()).toEqual([]);
   });
 
+  it('normalizes launchTargets, drops unknown hosts on save, and prunes deleted hosts', () => {
+    sshHostService.save({
+      id: 'dev-box',
+      name: 'dev-box',
+      hostname: 'dev-box.example.com',
+    });
+    sshHostService.save({
+      id: 'hetzner',
+      name: 'Hetzner',
+      hostname: 'hetzner.example.com',
+      launchTargets: ['ssh:dev-box', 'ssh:hetzner', 'ssh:ghost', 'ssh:dev-box', 'local'],
+    });
+
+    expect(sshHostService.get('hetzner')?.launchTargets).toEqual(['local', 'ssh:dev-box']);
+
+    expect(sshHostService.delete('dev-box')).toBe(true);
+    expect(sshHostService.get('hetzner')?.launchTargets).toEqual(['local']);
+
+    // Deleting the only allowed SSH target drops launchTargets to undefined rather than [].
+    sshHostService.save({
+      id: 'staging',
+      name: 'Staging',
+      hostname: 'staging.example.com',
+    });
+    sshHostService.save({
+      id: 'hetzner',
+      name: 'Hetzner',
+      hostname: 'hetzner.example.com',
+      launchTargets: ['ssh:staging'],
+    });
+    expect(sshHostService.delete('staging')).toBe(true);
+    expect(sshHostService.get('hetzner')?.launchTargets).toBeUndefined();
+  });
+
   it('rejects invalid host records', () => {
     expect(() =>
       sshHostService.save({

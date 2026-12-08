@@ -47,6 +47,12 @@ import {
   type WorkspaceTagDefinition,
   type WorkspaceTagTone,
 } from '../../../shared/lib/workspace-tags';
+import {
+  hostLaunchTargetKey,
+  isHostLaunchTargetAllowed,
+  type SshHost,
+  type SshHostLaunchTarget,
+} from '../../../shared/types/ssh';
 import { isStatusIconSegment, MAX_STATUS_ITEM_ICONS } from '../../../shared/types/status-items';
 import {
   isWorkspaceAttentionActionable,
@@ -88,7 +94,6 @@ import type {
   VirtualDesktopStartedEvent,
   VirtualDesktopViewer,
 } from '../../../shared/types/dev-preview';
-import type { SshHost } from '../../../shared/types/ssh';
 import type {
   StatusItemContent,
   StatusItemStyle,
@@ -529,7 +534,17 @@ export interface KomlaOperationDependencies {
   };
   isSshHostReady(hostId: string): boolean;
   listSshHosts(): ReadonlyArray<
-    Pick<SshHost, 'id' | 'name' | 'isolated' | 'hostname' | 'user' | 'port' | 'launchesElsewhere'>
+    Pick<
+      SshHost,
+      | 'id'
+      | 'name'
+      | 'isolated'
+      | 'hostname'
+      | 'user'
+      | 'port'
+      | 'launchesElsewhere'
+      | 'launchTargets'
+    >
   >;
   /** The branch checked out in a workspace; undefined or "HEAD" when its HEAD is detached. */
   getCheckedOutBranch(workspace: KomlaOperationWorkspace): Promise<string | undefined>;
@@ -624,15 +639,15 @@ export interface KomlaOperationDependencies {
   allowTerminalSendAlways(): void;
   /**
    * Asks the user in a Komla window to let an agent on an SSH host start a workspace on another
-   * machine: `always` allows that host from now on. `unanswered` when the prompt ended without
-   * their choice, as when `signal` aborts or no window could show it.
+   * machine: `always` allows that host to act on that target from now on. `unanswered` when the
+   * prompt ended without their choice, as when `signal` aborts or no window could show it.
    */
   approveHostLaunch(
     request: HostLaunchApprovalRequest,
     signal: AbortSignal
   ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
-  /** Lets agents on the SSH host start workspaces elsewhere without asking, as the user chose. */
-  allowHostLaunchesElsewhere(hostId: string): void;
+  /** Lets agents on the SSH host start or move workspaces on `target` without asking. */
+  allowHostLaunchTarget(hostId: string, target: SshHostLaunchTarget): void;
   /**
    * Asks the user in a Komla window to let an agent start a launch mode that skips permission
    * prompts outside an isolated SSH host: `always` allows that mode anywhere from now on.
@@ -1904,8 +1919,12 @@ export class KomlaOperationService {
           turnStopped = 'Moving workspaces from an agent was turned off in Settings.';
         } else if (fromHostId && !approvedOnce) {
           const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === fromHostId);
-          if (!fromHost?.launchesElsewhere) {
-            turnStopped = `Agents on ${fromHost?.name ?? 'this SSH host'} are no longer allowed to launch elsewhere.`;
+          if (!isHostLaunchTargetAllowed(fromHost, target)) {
+            const targetName =
+              target.kind === 'local'
+                ? 'this computer'
+                : (this.sshHostName(target.hostId) ?? shown);
+            turnStopped = `Agents on ${fromHost?.name ?? 'this SSH host'} are no longer allowed to move workspaces to ${targetName}.`;
           }
         }
       }
@@ -1940,8 +1959,8 @@ export class KomlaOperationService {
 
   /**
    * Asks the user before an agent on an SSH host moves its workspace to another machine, unless
-   * they already let that host act elsewhere. Returns true when this specific move was approved in
-   * the prompt (so a deferred turn-end move still proceeds when `launchesElsewhere` stays off).
+   * they already let that host act on `target`. Returns true when this specific move was approved in
+   * the prompt (so a deferred turn-end move still proceeds when the target isn't always allowed).
    */
   private async requireHostMoveApproval(
     context: KomlaOperationContext,
@@ -1951,7 +1970,7 @@ export class KomlaOperationService {
     const hostId = context.sshHostId;
     if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
     const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
-    if (fromHost?.launchesElsewhere) return false;
+    if (isHostLaunchTargetAllowed(fromHost, target)) return false;
     const targetName =
       target.kind === 'local'
         ? 'this computer'
@@ -1981,7 +2000,9 @@ export class KomlaOperationService {
         signal
       )
     );
-    if (decision === 'always') this.dependencies.allowHostLaunchesElsewhere(hostId);
+    if (decision === 'always') {
+      this.dependencies.allowHostLaunchTarget(hostId, hostLaunchTargetKey(target));
+    }
     if (decision === 'apply' || decision === 'always') return true;
     throw decision === 'cancel'
       ? new KomlaOperationError(
@@ -2564,9 +2585,12 @@ export class KomlaOperationService {
       scratch: target.scratch,
       selection,
     });
-    // Persist "Always allow from <host>" only after both approval gates succeed.
+    // Persist "Always allow from <host> to <target>" only after both approval gates succeed.
     if (persistHostElsewhere && context.sshHostId) {
-      this.dependencies.allowHostLaunchesElsewhere(context.sshHostId);
+      this.dependencies.allowHostLaunchTarget(
+        context.sshHostId,
+        hostLaunchTargetKey(plannedEnvironment)
+      );
     }
     if (operation.fromCurrentBranch) {
       params.baseBranch = await this.currentBranchStartPoint(
@@ -3140,7 +3164,7 @@ export class KomlaOperationService {
     if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
     const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
     // A command runs whatever it names, past the launch-mode limits, so it always asks.
-    if (fromHost?.launchesElsewhere && !operation.command) return false;
+    if (isHostLaunchTargetAllowed(fromHost, target) && !operation.command) return false;
     const targetName =
       target.kind === 'local'
         ? 'this computer'

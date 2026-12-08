@@ -1,8 +1,10 @@
 import {
   komlaSshRemoteDataPort,
   isValidSshHostname,
+  sortSshHostLaunchTargets,
   type SshHost,
   type SshHostCapabilities,
+  type SshHostLaunchTarget,
   type SshHostSetupResult,
 } from '@/types';
 
@@ -16,6 +18,7 @@ export interface HostDraft {
   forwardAgent: boolean;
   isolated: boolean;
   launchesElsewhere: boolean;
+  launchTargets: SshHostLaunchTarget[];
   extraSshArgs: string;
   portForwards: PortForwardDraft[];
 }
@@ -39,6 +42,7 @@ export const EMPTY_DRAFT: HostDraft = {
   forwardAgent: true,
   isolated: false,
   launchesElsewhere: false,
+  launchTargets: [],
   extraSshArgs: '',
   portForwards: [],
 };
@@ -168,6 +172,7 @@ export function hostToDraft(host: SshHost): HostDraft {
     forwardAgent: host.forwardAgent ?? false,
     isolated: host.isolated ?? false,
     launchesElsewhere: host.launchesElsewhere ?? false,
+    launchTargets: host.launchTargets ? sortSshHostLaunchTargets(host.launchTargets) : [],
     extraSshArgs: formatExtraSshArgs(host.extraSshArgs),
     portForwards:
       host.portForwards?.map((forward) => ({
@@ -191,6 +196,8 @@ export function draftToHost(draft: HostDraft, newHostId?: string): SshHost {
     forwardAgent: draft.forwardAgent,
     isolated: draft.isolated,
     launchesElsewhere: draft.launchesElsewhere || undefined,
+    launchTargets:
+      draft.launchTargets.length > 0 ? sortSshHostLaunchTargets(draft.launchTargets) : undefined,
     extraSshArgs: parseExtraSshArgs(draft.extraSshArgs),
     portForwards:
       draft.portForwards.length > 0

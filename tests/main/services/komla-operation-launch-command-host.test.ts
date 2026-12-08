@@ -40,7 +40,7 @@ const codex: AgentPreset = {
 
 type Host = Pick<
   SshHost,
-  'id' | 'name' | 'isolated' | 'hostname' | 'user' | 'port' | 'launchesElsewhere'
+  'id' | 'name' | 'isolated' | 'hostname' | 'user' | 'port' | 'launchesElsewhere' | 'launchTargets'
 >;
 const hosts: Host[] = [
   { id: 'box', name: 'Build box', hostname: 'box.example.com', user: 'dev' },
@@ -135,7 +135,7 @@ function createDependencies(
     approveTerminalSend: vi.fn(async () => 'apply' as const),
     allowTerminalSendAlways: vi.fn(),
     approveHostLaunch: vi.fn(async () => 'apply' as const),
-    allowHostLaunchesElsewhere: vi.fn(),
+    allowHostLaunchTarget: vi.fn(),
     approveLaunchMode: vi.fn(async () => 'apply' as const),
     allowLaunchModeAnywhere: vi.fn(),
     openAddSshHost: vi.fn(),
@@ -492,31 +492,40 @@ describe('agent.launch --host from an SSH host', () => {
     expect(dependencies.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ environment: { kind: 'local' } })
     );
-    expect(dependencies.allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+    expect(dependencies.allowHostLaunchTarget).not.toHaveBeenCalled();
   });
 
-  it('remembers “always” for the host, and then doesn’t ask', async () => {
-    let allowed = false;
+  it('remembers “always” only for that host and target, and still asks for other targets', async () => {
+    const allowedTargets: Array<'local' | `ssh:${string}`> = [];
     const dependencies = createDependencies({
       listSshHosts: () =>
-        hosts.map((host) => (host.id === 'box' ? { ...host, launchesElsewhere: allowed } : host)),
+        hosts.map((host) =>
+          host.id === 'box' && allowedTargets.length > 0
+            ? { ...host, launchTargets: [...allowedTargets] }
+            : host
+        ),
       approveHostLaunch: vi.fn(async () => 'always' as const),
-      allowHostLaunchesElsewhere: vi.fn(() => {
-        allowed = true;
+      allowHostLaunchTarget: vi.fn((_hostId, target) => {
+        allowedTargets.push(target);
       }),
     });
     const service = new KomlaOperationService(dependencies);
 
     await launch(service, fromBox, { destination: 'workspace', host: 'gpu' });
-    await launch(service, fromBox, { destination: 'workspace', host: 'local' });
+    await launch(service, fromBox, { destination: 'workspace', host: 'gpu' });
 
-    expect(dependencies.allowHostLaunchesElsewhere).toHaveBeenCalledWith('box');
+    expect(dependencies.allowHostLaunchTarget).toHaveBeenCalledWith('box', 'ssh:gpu');
     expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(1);
     expect(dependencies.createWorkspace).toHaveBeenCalledTimes(2);
 
-    // A command runs whatever it names, so it still asks.
-    await launch(service, fromBox, { destination: 'workspace', host: 'local', command: ['sh'] });
+    // Allowing box -> gpu does not allow box -> local without asking.
+    await launch(service, fromBox, { destination: 'workspace', host: 'local' });
     expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(2);
+    expect(dependencies.allowHostLaunchTarget).toHaveBeenCalledWith('box', 'local');
+
+    // A command runs whatever it names, so it still asks even on an allowed target.
+    await launch(service, fromBox, { destination: 'workspace', host: 'gpu', command: ['sh'] });
+    expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(3);
   });
 
   it('keeps its agents out of this computer’s folder projects, and other hosts’ names', async () => {
@@ -720,10 +729,10 @@ describe('workspace.move', () => {
       .mockResolvedValueOnce('unanswered')
       .mockResolvedValueOnce('apply')
       .mockResolvedValueOnce('always');
-    const allowHostLaunchesElsewhere = vi.fn();
+    const allowHostLaunchTarget = vi.fn();
     const { dependencies, service } = moving({
       approveHostLaunch,
-      allowHostLaunchesElsewhere,
+      allowHostLaunchTarget,
       isAgentTurnActive: () => false,
     });
     const fromBox = { workspaceId: 'w-box', terminalId: 't-box', sshHostId: 'box' };
@@ -746,7 +755,7 @@ describe('workspace.move', () => {
 
     const once = await move(service, fromBox, 'local');
     expect(once).toMatchObject({ move: { workspaceId: 'w-box', host: 'local', afterTurn: false } });
-    expect(allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+    expect(allowHostLaunchTarget).not.toHaveBeenCalled();
     await vi.runAllTimersAsync();
     expect(dependencies.moveWorkspace).toHaveBeenCalledWith(
       'w-box',
@@ -756,7 +765,34 @@ describe('workspace.move', () => {
     );
 
     await move(service, fromBox, 'gpu');
-    expect(allowHostLaunchesElsewhere).toHaveBeenCalledWith('box');
+    expect(allowHostLaunchTarget).toHaveBeenCalledWith('box', 'ssh:gpu');
+    vi.useRealTimers();
+  });
+
+  it('stops a deferred turn-end move when the target is revoked before the turn ends', async () => {
+    let launchTargets: Array<'local' | `ssh:${string}`> | undefined = ['local'];
+    let endTurn: ((end: 'done' | 'interrupted') => void) | undefined;
+    const { dependencies, service } = moving({
+      listSshHosts: () =>
+        hosts.map((host) => (host.id === 'box' ? { ...host, launchTargets } : host)),
+      isAgentTurnActive: () => true,
+      watchAgentTurnEnd: vi.fn((_workspaceId, _terminalId, onEnd) => {
+        endTurn = onEnd;
+        return () => {};
+      }),
+    });
+    const fromBox = { workspaceId: 'w-box', terminalId: 't-box', sshHostId: 'box' };
+
+    await move(service, fromBox, 'local');
+    launchTargets = ['ssh:gpu'];
+    endTurn?.('done');
+
+    expect(dependencies.moveWorkspace).toHaveBeenCalledWith(
+      'w-box',
+      { kind: 'local' },
+      true,
+      'Agents on Build box are no longer allowed to move workspaces to this computer.'
+    );
     vi.useRealTimers();
   });
 

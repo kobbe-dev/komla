@@ -13,6 +13,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogBody,
@@ -39,9 +40,11 @@ import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import {
   isSshWorkspace,
+  sortSshHostLaunchTargets,
   SSH_KOMLA_FOLDER,
   type SshConfigHost,
   type SshHost,
+  type SshHostLaunchTarget,
   type SshHostSetupResult,
   type SshIntegrationStatus,
   type SshPortForwardStatus,
@@ -122,7 +125,8 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       initialDraft.extraSshArgs ||
       initialDraft.portForwards.length > 0 ||
       initialDraft.isolated ||
-      initialDraft.launchesElsewhere
+      initialDraft.launchesElsewhere ||
+      initialDraft.launchTargets.length > 0
     )
   );
   const [setupState, setSetupState] = useState<SetupState>('idle');
@@ -379,6 +383,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
                 />
                 <AdvancedOptions
                   draft={draft}
+                  otherHosts={hosts.filter((host) => host.id !== draft.id)}
                   onChange={updateDraft}
                   expanded={showAdvanced}
                   onExpandedChange={setShowAdvanced}
@@ -778,6 +783,7 @@ function ConnectionFields({
 
 function AdvancedOptions({
   draft,
+  otherHosts,
   onChange,
   expanded,
   onExpandedChange,
@@ -788,6 +794,7 @@ function AdvancedOptions({
   unsaved,
 }: {
   draft: HostDraft;
+  otherHosts: readonly SshHost[];
   onChange: DraftChange;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -851,9 +858,12 @@ function AdvancedOptions({
             checked={draft.isolated}
             onCheckedChange={(checked) => onChange('isolated', checked)}
           />
-          <LaunchesElsewhereRow
-            checked={draft.launchesElsewhere}
-            onCheckedChange={(checked) => onChange('launchesElsewhere', checked)}
+          <LaunchTargetsSection
+            launchesElsewhere={draft.launchesElsewhere}
+            launchTargets={draft.launchTargets}
+            otherHosts={otherHosts}
+            onLaunchesElsewhereChange={(checked) => onChange('launchesElsewhere', checked)}
+            onLaunchTargetsChange={(targets) => onChange('launchTargets', targets)}
           />
         </div>
       )}
@@ -999,32 +1009,89 @@ function IsolatedHostRow({
   );
 }
 
-function LaunchesElsewhereRow({
-  checked,
-  onCheckedChange,
+function LaunchTargetsSection({
+  launchesElsewhere,
+  launchTargets,
+  otherHosts,
+  onLaunchesElsewhereChange,
+  onLaunchTargetsChange,
 }: {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
+  launchesElsewhere: boolean;
+  launchTargets: readonly SshHostLaunchTarget[];
+  otherHosts: readonly SshHost[];
+  onLaunchesElsewhereChange: (checked: boolean) => void;
+  onLaunchTargetsChange: (targets: SshHostLaunchTarget[]) => void;
 }) {
-  const id = useId();
+  const headingId = useId();
+  const descriptionId = useId();
+  const anyId = useId();
+  const options: Array<{ key: SshHostLaunchTarget; label: string }> = [
+    { key: 'local', label: 'This computer' },
+    ...otherHosts.map((host) => ({
+      key: `ssh:${host.id}` as SshHostLaunchTarget,
+      label: host.name,
+    })),
+  ];
+
+  const toggleTarget = (target: SshHostLaunchTarget, checked: boolean) => {
+    const next = checked
+      ? sortSshHostLaunchTargets([...launchTargets, target])
+      : launchTargets.filter((entry) => entry !== target);
+    onLaunchTargetsChange(next);
+  };
+
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0 text-xs leading-relaxed">
-        <label htmlFor={id} className="cursor-pointer text-sm font-medium">
-          Let agents here start or move workspaces elsewhere
-        </label>
-        <p id={`${id}-description`} className="mt-0.5 text-muted-foreground">
-          Agents on this host may start or move workspaces on this computer and your other SSH hosts
-          without asking you each time. Running a command of their own there still asks.
+    <div className="space-y-2 text-xs leading-relaxed">
+      <div>
+        <div id={headingId} className="text-sm font-medium">
+          Let agents here start or move workspaces on
+        </div>
+        <p id={descriptionId} className="mt-0.5 text-muted-foreground">
+          Agents on this host may start or move workspaces on selected machines without asking you
+          each time. Running a command of their own there still asks.
         </p>
       </div>
-      <Switch
-        id={id}
-        aria-describedby={`${id}-description`}
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        className="mt-0.5"
-      />
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <label htmlFor={anyId} className="cursor-pointer text-xs font-medium text-foreground">
+            Any machine
+          </label>
+          <p className="mt-0.5 text-muted-foreground">
+            This computer and every SSH host, including ones you add later.
+          </p>
+        </div>
+        <Switch
+          id={anyId}
+          aria-describedby={descriptionId}
+          checked={launchesElsewhere}
+          onCheckedChange={onLaunchesElsewhereChange}
+          className="mt-0.5"
+        />
+      </div>
+      {!launchesElsewhere && (
+        <div
+          role="group"
+          aria-labelledby={headingId}
+          aria-describedby={descriptionId}
+          className="space-y-1.5 pt-0.5"
+        >
+          {options.map((option) => {
+            const checked = launchTargets.includes(option.key);
+            return (
+              <label
+                key={option.key}
+                className="flex cursor-pointer items-center gap-2 text-xs text-foreground"
+              >
+                <Checkbox
+                  checked={checked}
+                  onChange={(e) => toggleTarget(option.key, e.target.checked)}
+                />
+                <span>{option.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -137,7 +137,7 @@ host, afterTurn}}`, where `host` is the SSH host's name or `local`. It refuses `
 one already there, or one whose window has unsaved files (`WORKSPACE_NOT_MOVABLE`), a second move
 while one waits or runs (`WORKSPACE_MOVE_IN_PROGRESS`), another tab still working
 (`WORKSPACE_BUSY`), and, from an SSH host, asks the user before moving to any other machine unless
-the host is already allowed to start or move workspaces elsewhere (`HOST_MOVE_DECLINED` /
+the host is already allowed to start or move workspaces on that machine (`HOST_MOVE_DECLINED` /
 `HOST_MOVE_UNAPPROVED`). The user can turn it off with `workspace.move` in Settings → Agent access.
 
 `komla workspace link <id>...` links the workspace to each of the others, both ways, as Link
@@ -321,9 +321,10 @@ computer, it needs the branch on origin to start on a host (`CURRENT_BRANCH_NOT_
 (`PROJECT_NOT_ON_THIS_COMPUTER`). A command run on an SSH host acts only on that host, so from
 there `--host` naming this computer or another host asks the user first, showing what would start,
 and starts nothing if they decline (`HOST_LAUNCH_DECLINED`) or don't answer within two minutes
-(`HOST_LAUNCH_UNAPPROVED`). Always allow in that question, or Let agents here start workspaces
-elsewhere in the host's settings, lets that host's agents do it without asking, except a launch
-from a command, which runs whatever it names and so always asks. Remote control's
+(`HOST_LAUNCH_UNAPPROVED`). Always allow in that question lets that host's agents start or move
+workspaces on that one machine without asking; Let agents here start or move workspaces on, in the
+host's settings, picks the machines, or any machine. A launch from a command runs whatever it names
+and so always asks. Remote control's
 callers that may not use this computer still can't (`SSH_HOSTS_ONLY`). A host Komla doesn't know is
 never connected to (`SSH_HOST_NOT_FOUND`): from this computer, an address such as
 `dev@new-box` opens Add SSH Host with it filled in, for the user to add before launching again.

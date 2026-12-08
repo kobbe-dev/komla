@@ -18,8 +18,10 @@ import {
 } from '../../lib/workspace-tags';
 import {
   ACTION_SSH_EXECUTION_LOCATIONS,
+  isSshHostLaunchTarget,
   isSshKomlaFolder,
   isValidSshHostname,
+  type SshHostLaunchTarget,
   SETUP_DESTINATIONS,
   SETUP_STEP_KINDS,
   SETUP_STEP_PLACEMENTS,
@@ -81,6 +83,13 @@ export const sshHostSchema = z
     forwardAgent: z.boolean().optional(),
     isolated: z.boolean().optional(),
     launchesElsewhere: z.boolean().optional(),
+    launchTargets: z
+      .array(
+        z.string().refine((value): value is SshHostLaunchTarget => isSshHostLaunchTarget(value), {
+          message: 'Launch target must be "local" or "ssh:<hostId>"',
+        })
+      )
+      .optional(),
     extraSshArgs: z.array(z.string()).optional(),
     portForwards: z
       .array(

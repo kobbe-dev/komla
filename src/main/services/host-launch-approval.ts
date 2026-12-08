@@ -9,8 +9,8 @@ import type { SettingsApprovalDetail } from '../../shared/types';
 
 /**
  * Asks the user, in the window showing the calling workspace, to let an agent on an SSH host start
- * a workspace on another machine. `always` when they allow that host from now on; `unanswered`
- * when the prompt ended without their choice, or no window could show it.
+ * a workspace on another machine. `always` when they allow that host to act on that target from
+ * now on; `unanswered` when the prompt ended without their choice, or no window could show it.
  */
 export async function approveHostLaunch(
   request: HostLaunchApprovalRequest,
@@ -37,7 +37,10 @@ export async function approveHostLaunch(
     request.command
       ? settingsApprovalService.decide(prompt, signal)
       : settingsApprovalService.decideOrAlways(
-          { ...prompt, alwaysLabel: `Always allow from ${request.fromHost.name}` },
+          {
+            ...prompt,
+            alwaysLabel: `Always allow from ${request.fromHost.name} to ${request.target}`,
+          },
           signal
         );
   try {

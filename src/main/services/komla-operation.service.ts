@@ -239,15 +239,20 @@ const productionDependencies: KomlaOperationDependencies = {
     }
   },
   approveHostLaunch,
-  allowHostLaunchesElsewhere: (hostId) => {
+  allowHostLaunchTarget: (hostId, target) => {
     const host = sshHostService.get(hostId);
-    if (!host || host.launchesElsewhere) return;
+    if (!host || host.launchesElsewhere || host.launchTargets?.includes(target)) return;
+    if (target !== 'local' && !sshHostService.has(target.slice('ssh:'.length))) return;
     // The user allowed this launch either way, so a setting that can't be saved doesn't stop it.
     try {
-      sshHostService.save({ ...host, launchesElsewhere: true });
+      sshHostService.save({
+        ...host,
+        launchTargets: [...(host.launchTargets ?? []), target],
+      });
     } catch (error) {
-      logger.warn('Could not save that an SSH host may start workspaces elsewhere', {
+      logger.warn('Could not save that an SSH host may start workspaces on another machine', {
         hostId,
+        target,
         error: error instanceof Error ? error.message : String(error),
       });
       return;

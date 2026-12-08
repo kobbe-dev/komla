@@ -750,7 +750,7 @@ describe('KomlaOperationService', () => {
     it('defers persisting cross-host Always allow until launch-mode approval also succeeds and forbids remote Always allow', async () => {
       const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-2' });
       const approveHostLaunch = vi.fn(async () => 'always' as const);
-      const allowHostLaunchesElsewhere = vi.fn();
+      const allowHostLaunchTarget = vi.fn();
       const approveLaunchMode = vi.fn(async () => 'cancel' as const);
       const allowLaunchModeAnywhere = vi.fn();
       const { service } = launchService({
@@ -758,7 +758,7 @@ describe('KomlaOperationService', () => {
         listSshHosts: () => [{ id: 'box', name: 'Box', isolated: true }],
         createWorkspace,
         approveHostLaunch,
-        allowHostLaunchesElsewhere,
+        allowHostLaunchTarget,
         approveLaunchMode,
         allowLaunchModeAnywhere,
       });
@@ -789,7 +789,7 @@ describe('KomlaOperationService', () => {
         }),
         expect.any(AbortSignal)
       );
-      expect(allowHostLaunchesElsewhere).not.toHaveBeenCalled();
+      expect(allowHostLaunchTarget).not.toHaveBeenCalled();
       expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
       expect(createWorkspace).not.toHaveBeenCalled();
     });
