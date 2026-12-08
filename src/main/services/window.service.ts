@@ -338,10 +338,17 @@ class WindowService {
 
   /** Asks before quitting throws away unsaved edits. Returns whether to quit. */
   confirmQuit(): boolean {
+    // Asked already, as restarting to update does before it starts installing.
+    if (this.quitConfirmed) return true;
     const names = [...this.unsavedFiles.values()].flat();
     if (names.length > 0 && !confirmDiscard(names)) return false;
     this.quitConfirmed = true;
     return true;
+  }
+
+  /** Komla isn't quitting after all, as when an update fails to install: ask again next time. */
+  forgetQuitConfirmed(): void {
+    this.quitConfirmed = false;
   }
 
   getWindowId(webContentsId: number): string | undefined {

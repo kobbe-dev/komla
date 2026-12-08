@@ -18,8 +18,16 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { diesOnAppRestart } from '@/types';
 
 export function UpdateBanner() {
-  const { status, version, releaseNotes, dismissed, installUpdate, openDownload, dismiss } =
-    useUpdateStore();
+  const {
+    status,
+    version,
+    releaseNotes,
+    dismissed,
+    installing,
+    installUpdate,
+    openDownload,
+    dismiss,
+  } = useUpdateStore();
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   // Restarting kills every local PTY; remote sessions that can be resumed survive.
@@ -94,9 +102,9 @@ export function UpdateBanner() {
         actions={
           <>
             {whatsNew}
-            <BannerAction onClick={handleRestart}>
+            <BannerAction onClick={handleRestart} disabled={installing}>
               <ArrowsClockwise className="size-3" />
-              Restart to update
+              {installing ? 'Restarting…' : 'Restart to update'}
             </BannerAction>
           </>
         }

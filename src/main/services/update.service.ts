@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { join } from 'path';
 
 import { is } from '@electron-toolkit/utils';
-import { app, net } from 'electron';
+import { app, autoUpdater as nativeAutoUpdater, net } from 'electron';
 import { load } from 'js-yaml';
 
 import { IPC } from '../../shared/constants/ipc-channels';
@@ -202,6 +202,14 @@ function logUpdateError(message: string, err: unknown): void {
 export class UpdateService {
   private checkInterval: ReturnType<typeof setInterval> | null = null;
   private downloadedVersion: string | null = null;
+  /**
+   * The version Squirrel.Mac holds ready to install. electron-updater says an update is
+   * downloaded before Squirrel has fetched and unpacked its own copy, which takes a few seconds,
+   * and restarting before then does nothing until it has.
+   */
+  private squirrelVersion: string | null = null;
+  /** Restarting to update is under way: the user asked, and it hasn't failed. */
+  private installing = false;
   /** Set where electron-updater can't update this install, so Komla checks the feed itself. */
   private manualDownloadFeed: string | null = null;
   private autoUpdaterLoaded: Promise<AppUpdater> | null = null;
@@ -289,13 +297,31 @@ export class UpdateService {
     autoUpdater.on('update-downloaded', (info) => {
       logger.info(`Update downloaded: v${info.version}`);
       this.downloadedVersion = info.version;
-      windowService.broadcastWhenReady(IPC.APP_UPDATE_DOWNLOADED, info.version);
+      this.announceDownloaded();
     });
 
+    if (process.platform === 'darwin') {
+      // electron-updater hands its download to Squirrel.Mac right after saying it's downloaded.
+      nativeAutoUpdater.on('update-downloaded', () => {
+        logger.info(`Update staged by Squirrel: v${this.downloadedVersion}`);
+        this.squirrelVersion = this.downloadedVersion;
+        this.announceDownloaded();
+      });
+    }
+
     autoUpdater.on('error', (err) => {
+      this.installFailed();
       logUpdateError('Auto-updater error', err);
       windowService.broadcastWhenReady(IPC.APP_UPDATE_ERROR, getUpdateErrorMessage(err));
     });
+  }
+
+  /** Offers to restart to update, once the update can install. */
+  private announceDownloaded(): void {
+    const version = this.downloadedVersion;
+    if (!version) return;
+    if (process.platform === 'darwin' && this.squirrelVersion !== version) return;
+    windowService.broadcastWhenReady(IPC.APP_UPDATE_DOWNLOADED, version);
   }
 
   checkForUpdates(): void {
@@ -350,13 +376,26 @@ export class UpdateService {
       });
   }
 
-  installUpdate(): void {
+  /**
+   * Restarts to install the downloaded update. Returns false where the user keeps unsaved edits.
+   * They are asked here, before anything starts: on Windows the installer is running by the time
+   * Komla quits, and on macOS Squirrel waits for every window to close, so neither can be called
+   * off once the quit has begun.
+   */
+  installUpdate(): boolean {
+    // A second click would install twice once the first has closed the windows.
+    if (this.installing) return true;
+    if (!windowService.confirmQuit()) return false;
+    this.installing = true;
     logger.info('Installing update and restarting...');
     // Write a marker so the next launch can detect if it's still the old
     // version (macOS Squirrel race) and relaunch after a brief delay.
-    if (this.downloadedVersion) {
+    // On macOS what installs is what Squirrel has, which a later download may not have reached.
+    const installingVersion =
+      process.platform === 'darwin' ? this.squirrelVersion : this.downloadedVersion;
+    if (installingVersion) {
       try {
-        writePendingUpdate(this.downloadedVersion);
+        writePendingUpdate(installingVersion);
       } catch (err) {
         logger.warn('Failed to write pending-update marker', err);
       }
@@ -366,11 +405,20 @@ export class UpdateService {
       // electron-updater reports a failed install with its 'error' event; this is a failure to
       // load it or a throw.
       .catch((err) => {
+        this.installFailed();
         logUpdateError('Update install failed', err);
         // Komla keeps running this version, so the next launch isn't one that should relaunch.
         clearPendingUpdate();
         windowService.broadcastWhenReady(IPC.APP_UPDATE_ERROR, getUpdateErrorMessage(err));
       });
+    return true;
+  }
+
+  /** Komla keeps running this version: restarting can be asked again, unsaved edits included. */
+  private installFailed(): void {
+    if (!this.installing) return;
+    this.installing = false;
+    windowService.forgetQuitConfirmed();
   }
 
   dispose(): void {

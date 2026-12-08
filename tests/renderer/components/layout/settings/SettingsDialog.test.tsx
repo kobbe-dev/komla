@@ -137,7 +137,7 @@ vi.mock('../../../../../src/renderer/stores/update.store', () => ({
     version: null,
     releaseNotes: null,
     checkForUpdates: vi.fn(),
-    installUpdate: vi.fn(),
+    installUpdate: vi.fn().mockResolvedValue(undefined),
   }),
 }));
 

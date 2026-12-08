@@ -44,6 +44,14 @@ export interface QuitSequence {
   forgetQuitFromApp(): void;
 }
 
+/**
+ * How long the phases may run once the quit the app asked for is held. Quitting normally takes
+ * about a second; a step that never settles, such as one waiting on an unreachable SSH host,
+ * would otherwise leave the app running with every window closed, and a macOS update never
+ * installing, as nobody knows to quit again.
+ */
+export const APP_QUIT_WAIT_MS = 15_000;
+
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
 }
@@ -60,6 +68,8 @@ export function createQuitSequence(options: {
   /** Quits the app, once every phase is over. */
   quit: () => void;
   onStepFailed: (failure: QuitStepFailure) => void;
+  /** How long a held quit from the app waits for the phases. */
+  appQuitWaitMs?: number;
 }): QuitSequence {
   let state: QuitState = { kind: 'running' };
   let quitFromAppExpected = false;
@@ -120,6 +130,12 @@ export function createQuitSequence(options: {
       if (state.kind !== 'cleaning-up') return false;
       if (!quitFromAppExpected) return true;
       quitFromAppExpected = false;
+      // The held quit comes back by itself if the phases are still running by then, which lets it
+      // through as a quit asked for again would.
+      const wait = setTimeout(() => {
+        if (state.kind === 'cleaning-up') options.quit();
+      }, options.appQuitWaitMs ?? APP_QUIT_WAIT_MS);
+      (wait as { unref?: () => void }).unref?.();
       return false;
     },
     expectQuitFromApp() {

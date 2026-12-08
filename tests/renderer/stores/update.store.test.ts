@@ -12,7 +12,7 @@ function mockApi(): void {
     api: {
       checkForUpdates: vi.fn().mockResolvedValue(undefined),
       downloadUpdate: vi.fn(),
-      installUpdate: vi.fn(),
+      installUpdate: vi.fn().mockResolvedValue(undefined),
       openExternal: vi.fn().mockResolvedValue(undefined),
     },
   };
@@ -96,6 +96,27 @@ describe('update.store', () => {
   it('installUpdate calls api', () => {
     useUpdateStore.getState().installUpdate();
     expect(globalThis.window.api.installUpdate).toHaveBeenCalled();
+  });
+
+  it('installUpdate asks once while restarting, and again once the install failed', () => {
+    useUpdateStore.getState().installUpdate();
+    useUpdateStore.getState().installUpdate();
+    expect(useUpdateStore.getState().installing).toBe(true);
+    expect(globalThis.window.api.installUpdate).toHaveBeenCalledTimes(1);
+
+    useUpdateStore.getState().setError('Squirrel could not install');
+    useUpdateStore.getState().installUpdate();
+    expect(globalThis.window.api.installUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the restart again where the user kept unsaved edits', async () => {
+    vi.mocked(globalThis.window.api.installUpdate).mockResolvedValueOnce(false);
+    useUpdateStore.getState().installUpdate();
+    expect(useUpdateStore.getState().installing).toBe(true);
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useUpdateStore.getState().installing).toBe(false);
   });
 
   it('checkForUpdates sets checking and calls api', async () => {

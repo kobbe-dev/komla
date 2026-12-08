@@ -214,6 +214,7 @@ export function ReleaseNotesDialog({ open, onOpenChange }: ReleaseNotesDialogPro
     releaseNotes,
     releaseName,
     downloadUpdate,
+    installing,
     installUpdate,
     openDownload,
   } = useUpdateStore();
@@ -269,9 +270,9 @@ export function ReleaseNotesDialog({ open, onOpenChange }: ReleaseNotesDialogPro
             </Button>
           )}
           {status === 'ready' && (
-            <Button onClick={handleInstall}>
+            <Button onClick={handleInstall} disabled={installing}>
               <ArrowsClockwise className="mr-1.5 h-4 w-4" />
-              Restart to Update
+              {installing ? 'Restarting…' : 'Restart to Update'}
             </Button>
           )}
         </DialogFooter>

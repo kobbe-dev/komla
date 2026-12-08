@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createQuitSequence } from '../../../src/main/lib/quit-sequence';
+import { APP_QUIT_WAIT_MS, createQuitSequence } from '../../../src/main/lib/quit-sequence';
 import { createDeferred } from '../../setup';
 
 import type { QuitPhase, QuitStepFailure } from '../../../src/main/lib/quit-sequence';
@@ -264,6 +264,48 @@ describe('createQuitSequence', () => {
       pending.resolve();
       await turn();
       expect(log).toEqual(['save', 'quit']);
+    });
+
+    it('lets the held quit through once the phases have run too long, as for a step that never settles', () => {
+      vi.useFakeTimers();
+      try {
+        const { sequence, log } = setUp(() => [
+          { name: 'stuck', steps: { a: () => createDeferred<void>().promise } },
+        ]);
+
+        sequence.expectQuitFromApp();
+        sequence.request();
+        expect(sequence.letsQuitThrough()).toBe(false);
+
+        vi.advanceTimersByTime(APP_QUIT_WAIT_MS - 1);
+        expect(log).toEqual([]);
+        vi.advanceTimersByTime(1);
+        expect(log).toEqual(['quit']);
+        expect(sequence.letsQuitThrough()).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not quit again once the phases are over in time', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = createDeferred<void>();
+        const { sequence, log } = setUp(() => [
+          { name: 'only', steps: { a: () => pending.promise } },
+        ]);
+
+        sequence.expectQuitFromApp();
+        sequence.request();
+        sequence.letsQuitThrough();
+        pending.resolve();
+        await turn();
+        vi.advanceTimersByTime(APP_QUIT_WAIT_MS);
+
+        expect(log).toEqual(['quit']);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('forgets the quit the app expected once told it no longer comes', () => {

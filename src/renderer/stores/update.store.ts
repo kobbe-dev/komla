@@ -27,6 +27,11 @@ interface UpdateState {
   downloadUrl: string | null;
   error: string | null;
   dismissed: boolean;
+  /**
+   * Restarting to update is under way. On macOS the windows can take a few seconds to close, and
+   * until they do this says the click was taken.
+   */
+  installing: boolean;
 
   // Actions
   setChecking: () => void;
@@ -53,6 +58,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   downloadUrl: null,
   error: null,
   dismissed: false,
+  installing: false,
 
   setChecking: () => {
     set({ status: 'checking', error: null });
@@ -96,6 +102,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   setError: (message) => {
+    set({ installing: false });
     // A later check that fails, as when offline, leaves the version to download offered.
     if (get().status === 'manual') return;
     set({ status: 'error', error: message });
@@ -124,7 +131,15 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   installUpdate: () => {
-    void window.api.installUpdate();
+    if (get().installing) return;
+    set({ installing: true });
+    window.api
+      .installUpdate()
+      // Not started where the user kept unsaved edits.
+      .then((started) => {
+        if (!started) set({ installing: false });
+      })
+      .catch(() => set({ installing: false }));
   },
 
   openDownload: () => {

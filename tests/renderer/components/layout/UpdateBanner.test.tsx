@@ -25,9 +25,14 @@ const installUpdate = vi.fn();
 
 describe('UpdateBanner', () => {
   beforeEach(() => {
-    installUpdate.mockReset();
+    installUpdate.mockReset().mockResolvedValue(undefined);
     window.api = { installUpdate } as unknown as typeof window.api;
-    useUpdateStore.setState({ status: 'ready', version: '2.0.0', dismissed: false });
+    useUpdateStore.setState({
+      status: 'ready',
+      version: '2.0.0',
+      dismissed: false,
+      installing: false,
+    });
     workspacesState.workspaces = [];
   });
 
@@ -38,6 +43,7 @@ describe('UpdateBanner', () => {
 
     expect(installUpdate).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restarting…' })).toHaveProperty('disabled', true);
   });
 
   it('asks before stopping running terminals and agents', () => {

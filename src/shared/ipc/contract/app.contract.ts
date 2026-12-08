@@ -36,7 +36,7 @@ export const appContract = {
   [IPC.ANNOUNCEMENTS_DISMISS]: invoke(announcementsDismissArgsSchema).returns<void>(),
   [IPC.APP_GET_VERSION]: invoke().returns<string>(),
   [IPC.APP_GET_BASE_PATH]: invoke().returns<string>(),
-  [IPC.APP_INSTALL_UPDATE]: invoke().returns<void>(),
+  [IPC.APP_INSTALL_UPDATE]: invoke().returns<boolean>(),
   [IPC.APP_CHECK_UPDATES]: invoke().returns<void>(),
   [IPC.APP_DOWNLOAD_UPDATE]: invoke().returns<void>(),
   [IPC.FEEDBACK_SELECT_SCREENSHOTS]: invoke().returns<string[]>(),

@@ -2257,7 +2257,8 @@ const api = {
   getHostResources: (): Promise<{ cpuCount: number; totalMemoryGB: number }> =>
     ipcRenderer.invoke(IPC.APP_GET_HOST_RESOURCES),
 
-  installUpdate: (): Promise<void> => ipcRenderer.invoke(IPC.APP_INSTALL_UPDATE),
+  /** Resolves false where the user kept unsaved edits, so the restart didn't start. */
+  installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.APP_INSTALL_UPDATE),
 
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke(IPC.APP_CHECK_UPDATES),
 

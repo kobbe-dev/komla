@@ -433,6 +433,7 @@ export function SettingsDialog({
     version: updateVersion,
     releaseNotes: updateReleaseNotes,
     checkForUpdates,
+    installing: updateInstalling,
     installUpdate,
     openDownload,
   } = useUpdateStore();
@@ -944,10 +945,11 @@ export function SettingsDialog({
                     <button
                       type="button"
                       onClick={installUpdate}
-                      className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                      disabled={updateInstalling}
+                      className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
                     >
                       <ArrowsClockwise className="size-3" />
-                      Restart
+                      {updateInstalling ? 'Restarting…' : 'Restart'}
                     </button>
                     {updateReleaseNotes && (
                       <button

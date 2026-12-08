@@ -552,6 +552,23 @@ describe('WindowService', () => {
       expect(showMessageBoxSync).not.toHaveBeenCalled();
     });
 
+    it('asks once for an update restart and the quit that follows, and again once it failed', async () => {
+      const { windowService } = await import('../../../src/main/services/window.service');
+      const { windowId } = windowService.createWindow();
+      windowService.setUnsavedFiles(windowId, ['app.ts']);
+
+      showMessageBoxSync.mockReturnValueOnce(DISCARD);
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(showMessageBoxSync).toHaveBeenCalledTimes(1);
+
+      windowService.forgetQuitConfirmed();
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(windowService.confirmQuit()).toBe(false);
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(close(createdWindows[0]).preventDefault).toHaveBeenCalled();
+    });
+
     it('quits without asking when nothing is unsaved', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();

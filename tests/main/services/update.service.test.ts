@@ -3,8 +3,21 @@ import { join } from 'path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { app, net } from 'electron';
 
+// Squirrel.Mac, as Electron's own autoUpdater
+const nativeUpdater = vi.hoisted(() => {
+  const handlers: Record<string, Array<() => void>> = {};
+  return {
+    handlers,
+    on: (event: string, handler: () => void) => {
+      (handlers[event] ??= []).push(handler);
+    },
+    emit: (event: string) => handlers[event]?.forEach((handler) => handler()),
+  };
+});
+
 // Mock electron modules
 vi.mock('electron', () => ({
+  autoUpdater: { on: nativeUpdater.on },
   app: {
     isPackaged: false,
     getPath: vi.fn(() => '/mock/home'),
@@ -23,9 +36,13 @@ vi.mock('electron', () => ({
 
 // Mock window service
 const mockBroadcastWhenReady = vi.fn();
+const mockConfirmQuit = vi.fn(() => true);
+const mockForgetQuitConfirmed = vi.fn();
 vi.mock('../../../src/main/services/window.service', () => ({
   windowService: {
     broadcastWhenReady: (...args: unknown[]) => mockBroadcastWhenReady(...args),
+    confirmQuit: () => mockConfirmQuit(),
+    forgetQuitConfirmed: () => mockForgetQuitConfirmed(),
   },
 }));
 
@@ -123,6 +140,8 @@ describe('UpdateService', () => {
     }
 
     eventHandlers = {};
+    mockConfirmQuit.mockReturnValue(true);
+    for (const key of Object.keys(nativeUpdater.handlers)) delete nativeUpdater.handlers[key];
     mockAutoUpdater.on.mockImplementation((event: string, handler: Function) => {
       eventHandlers[event] = handler;
       return mockAutoUpdater;
@@ -475,7 +494,92 @@ describe('UpdateService', () => {
     });
   });
 
+  describe('on macOS', () => {
+    const originalPlatform = process.platform;
+
+    beforeEach(async () => {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+      updateService.init();
+      await vi.dynamicImportSettled();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    });
+
+    it('offers to restart only once Squirrel has the update ready to install', () => {
+      eventHandlers['update-downloaded']({ version: '1.2.3' });
+      expect(mockBroadcastWhenReady).not.toHaveBeenCalledWith('app:update-downloaded', '1.2.3');
+
+      nativeUpdater.emit('update-downloaded');
+      expect(mockBroadcastWhenReady).toHaveBeenCalledWith('app:update-downloaded', '1.2.3');
+    });
+
+    it('notes the version Squirrel has as the one restarting installs, not a later download', async () => {
+      eventHandlers['update-downloaded']({ version: '1.2.3' });
+      nativeUpdater.emit('update-downloaded');
+      eventHandlers['update-downloaded']({ version: '1.3.0' });
+
+      updateService.installUpdate();
+      await vi.dynamicImportSettled();
+
+      expect(JSON.parse(mockFs[markerPath]).version).toBe('1.2.3');
+    });
+
+    it('offers it again at once when a later check finds the version Squirrel already has', () => {
+      eventHandlers['update-downloaded']({ version: '1.2.3' });
+      nativeUpdater.emit('update-downloaded');
+      mockBroadcastWhenReady.mockClear();
+
+      eventHandlers['update-downloaded']({ version: '1.2.3' });
+      expect(mockBroadcastWhenReady).toHaveBeenCalledWith('app:update-downloaded', '1.2.3');
+
+      mockBroadcastWhenReady.mockClear();
+      eventHandlers['update-downloaded']({ version: '1.3.0' });
+      expect(mockBroadcastWhenReady).not.toHaveBeenCalled();
+    });
+  });
+
   describe('manual actions', () => {
+    it('asks about unsaved edits before installing, and installs nothing when the user keeps them', async () => {
+      mockConfirmQuit.mockReturnValueOnce(false);
+      updateService.init();
+      await vi.dynamicImportSettled();
+      eventHandlers['update-downloaded']({ version: '2.0.0' });
+
+      expect(updateService.installUpdate()).toBe(false);
+      await vi.dynamicImportSettled();
+
+      expect(mockAutoUpdater.quitAndInstall).not.toHaveBeenCalled();
+      expect(mockFs[markerPath]).toBeUndefined();
+      expect(updateService.installUpdate()).toBe(true);
+    });
+
+    it('asks about unsaved edits again after an install that failed', async () => {
+      updateService.init();
+      await vi.dynamicImportSettled();
+      updateService.installUpdate();
+
+      eventHandlers['error'](new Error('Squirrel could not install'));
+
+      expect(mockForgetQuitConfirmed).toHaveBeenCalledTimes(1);
+    });
+
+    it('installs once however often the user asks, until the install fails', async () => {
+      updateService.init();
+      await vi.dynamicImportSettled();
+
+      updateService.installUpdate();
+      updateService.installUpdate();
+      await vi.dynamicImportSettled();
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+
+      eventHandlers['error'](new Error('Squirrel could not install'));
+      updateService.installUpdate();
+      await vi.dynamicImportSettled();
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(2);
+    });
+
     it('should trigger manual update check', async () => {
       updateService.checkForUpdates();
       await vi.dynamicImportSettled();

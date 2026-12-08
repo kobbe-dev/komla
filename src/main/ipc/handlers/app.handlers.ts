@@ -151,9 +151,7 @@ export function registerAppHandlers(): void {
     return getKomlaBasePath();
   });
 
-  handleIpc(IPC.APP_INSTALL_UPDATE, async (): Promise<void> => {
-    updateService.installUpdate();
-  });
+  handleIpc(IPC.APP_INSTALL_UPDATE, async (): Promise<boolean> => updateService.installUpdate());
 
   handleIpc(IPC.APP_CHECK_UPDATES, async (): Promise<void> => {
     updateService.checkForUpdates();

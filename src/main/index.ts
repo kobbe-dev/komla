@@ -917,6 +917,9 @@ void app.whenReady().then(async () => {
   void telemetryService.sendDailyHeartbeat();
 
   app.on('activate', () => {
+    // A click on the Dock icon while quitting, as after restarting to update closed every window,
+    // would open a window in an app on its way out.
+    if (quitSequence.state().kind !== 'running') return;
     if (BrowserWindow.getAllWindows().length === 0) {
       openNewWindow();
     }
