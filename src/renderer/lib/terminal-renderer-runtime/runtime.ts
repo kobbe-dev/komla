@@ -59,7 +59,11 @@ const MAX_WEBGL_CONTEXTS = 14;
 const VISIBLE_REPAIR_DELAY_MS = 100;
 // Each PTY resize sends SIGWINCH and full-screen agent UIs redraw everything, so coalesce
 // resizes during split-drag/window-resize while still fitting xterm locally every frame.
-const PTY_RESIZE_DEBOUNCE_MS = 100;
+const PTY_RESIZE_DEBOUNCE_MS = 150;
+// Handles whose drag holds PTY resizes until release. The sidebar's has its own attribute, as
+// browser panes hide while an inline or split handle drags but not the sidebar's.
+const RESIZE_HANDLE_SELECTOR =
+  '.sash, [data-inline-resize-handle="true"], [data-pty-resize-hold="true"]';
 // A column change reflows the whole scrollback (~7 ms at 5,000 lines), so continuous container
 // resizes of a large buffer apply rows every frame and settle columns once resizing stops.
 const COLUMN_RESIZE_DEBOUNCE_MS = 100;
@@ -142,6 +146,7 @@ interface TerminalRendererEntry {
   // False until the replay snapshot and the font have arrived; the PTY keeps its size till then.
   ptySized: boolean;
   ptyResizeTimer: ReturnType<typeof setTimeout> | null;
+  pendingPtyResize: boolean;
   columnResizeTimer: ReturnType<typeof setTimeout> | null;
   // Detached while shown, until the task ends: attaching it again then moves it, as a split
   // re-mounts its panes, rather than showing it.
@@ -323,6 +328,8 @@ export class TerminalRendererRuntime {
   private readonly remoteSizes = new Map<string, { cols: number; rows: number }>();
   private sizeAuthorityCleanup: (() => void) | null = null;
   private fontLoadCleanup: (() => void) | null = null;
+  private resizeDragActive = false;
+  private resizeDragCleanup: (() => void) | null = null;
 
   attach(request: AttachTerminalRendererRequest): void {
     let entry = this.entries.get(request.terminalId);
@@ -431,6 +438,9 @@ export class TerminalRendererRuntime {
       this.sizeAuthorityCleanup = null;
       this.fontLoadCleanup?.();
       this.fontLoadCleanup = null;
+      this.resizeDragCleanup?.();
+      this.resizeDragCleanup = null;
+      this.resizeDragActive = false;
     }
   }
 
@@ -902,6 +912,7 @@ export class TerminalRendererRuntime {
       lastPtySize: { cols: terminal.cols, rows: terminal.rows },
       ptySized: false,
       ptyResizeTimer: null,
+      pendingPtyResize: false,
       columnResizeTimer: null,
       movingWhileShown: false,
       unreportedOutput: 0,
@@ -911,6 +922,7 @@ export class TerminalRendererRuntime {
     this.ensureResetListener();
     this.ensureSizeAuthorityListener();
     this.ensureFontLoadListener();
+    this.ensureResizeDragListener();
 
     // xterm reports right-button presses to a program tracking the mouse, and some act on them
     // (Claude Code pastes) while the pane menu opens too. Unless the setting sends right-clicks to
@@ -1170,6 +1182,10 @@ export class TerminalRendererRuntime {
 
   private schedulePtyResize(entry: TerminalRendererEntry): void {
     this.cancelPtyResize(entry);
+    if (this.resizeDragActive) {
+      entry.pendingPtyResize = true;
+      return;
+    }
     entry.ptyResizeTimer = setTimeout(() => {
       entry.ptyResizeTimer = null;
       // A pending column change syncs the PTY when it lands, so the app redraws only once.
@@ -1186,6 +1202,11 @@ export class TerminalRendererRuntime {
   private syncPtySize(entry: TerminalRendererEntry, force: boolean): void {
     this.cancelPtyResize(entry);
     if (!entry.ptySized) return;
+    if (!force && this.resizeDragActive) {
+      entry.pendingPtyResize = true;
+      return;
+    }
+    entry.pendingPtyResize = false;
     // xterm shows a phone's size while it holds it; the desktop keeps this window's for release.
     const size = this.remoteSizes.has(entry.terminalId)
       ? this.windowSize(entry)
@@ -1346,6 +1367,52 @@ export class TerminalRendererRuntime {
     };
     fonts.addEventListener('loadingdone', redraw);
     this.fontLoadCleanup = () => fonts.removeEventListener('loadingdone', redraw);
+  }
+
+  /**
+   * Holds PTY resize IPC while the user drags a split, sidebar or inline panel handle so agent
+   * TUIs (especially over SSH/tmux) receive one settled SIGWINCH on release instead of a burst.
+   */
+  private ensureResizeDragListener(): void {
+    if (this.resizeDragCleanup || typeof window === 'undefined') return;
+    const start = (event: MouseEvent): void => {
+      if (event.button !== 0) return;
+      if (event.target instanceof Element && event.target.closest(RESIZE_HANDLE_SELECTOR)) {
+        this.resizeDragActive = true;
+      }
+    };
+    const end = (): void => {
+      if (!this.resizeDragActive) return;
+      this.resizeDragActive = false;
+      for (const entry of this.entries.values()) {
+        if (entry.disposed || !entry.pendingPtyResize) continue;
+        entry.pendingPtyResize = false;
+        // The last fit can lag the final move by a frame, so a shown pane fits now to send the
+        // settled size. A hidden one sends the size it holds, as a terminal sized mid-drag does.
+        if (entry.visible) {
+          this.cancelColumnResize(entry);
+          this.fit(entry);
+        }
+        this.syncPtySize(entry, false);
+      }
+    };
+    // A move with no button down ends a hold whose release went elsewhere, as over a page.
+    const move = (event: PointerEvent): void => {
+      if (this.resizeDragActive && event.buttons === 0) end();
+    };
+    // Capture phase, so a handle that stops propagation still ends the hold; pointercancel ends
+    // a drag whose pointer capture is lost without a mouseup.
+    const endEvents = ['mouseup', 'pointerup', 'pointercancel'] as const;
+    window.addEventListener('mousedown', start, true);
+    window.addEventListener('pointermove', move, true);
+    for (const type of endEvents) window.addEventListener(type, end, true);
+    window.addEventListener('blur', end);
+    this.resizeDragCleanup = () => {
+      window.removeEventListener('mousedown', start, true);
+      window.removeEventListener('pointermove', move, true);
+      for (const type of endEvents) window.removeEventListener(type, end, true);
+      window.removeEventListener('blur', end);
+    };
   }
 
   private ensureSizeAuthorityListener(): void {

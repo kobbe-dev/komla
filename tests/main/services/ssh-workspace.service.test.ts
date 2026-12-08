@@ -514,6 +514,7 @@ describe('generateTmuxServerScript', () => {
         );
         expect(calls).toContain('-L komla-v1 set-option -g prefix None');
         expect(calls).toContain('-L komla-v1 set-option -as terminal-features *:hyperlinks');
+        expect(calls).toContain('-L komla-v1 set-option -as terminal-features *:sync');
         expect(calls).toContain('-L komla-v1 set-option -sa terminal-features ,xterm-256color:RGB');
         expect(calls).toContain('-L komla-v1 set-option -g allow-passthrough on');
         expect(calls).toContain('-L komla-v1 set-option -s set-clipboard on');
@@ -523,7 +524,7 @@ describe('generateTmuxServerScript', () => {
         expect(calls).toContain(
           '-L komla-v1 set-hook -g client-attached run-shell -b "kill -CONT #{pane_pid} 2>/dev/null || true"'
         );
-        expect(calls.at(-1)).toBe('-L komla-v1 set-option -g @komla_config_version 11');
+        expect(calls.at(-1)).toBe('-L komla-v1 set-option -g @komla_config_version 12');
       } finally {
         rmSync(tempPath, { recursive: true, force: true });
       }
@@ -1718,9 +1719,12 @@ describe('sshWorkspaceService', () => {
 
     expect(command).not.toContain('/helpers/terminal.sh');
     expect(command).toContain('tmux -L komla-v1 new-session -d -s');
+    expect(command).toContain(
+      'new-session -d -s "$session_name" -x "$komla_cols" -y "$komla_rows"'
+    );
     expect(command).toContain('komla-term-inline');
-    expect(command).toMatch(/@komla_config_version 2>[^\n]+ != ['"]+11['"]+ \]; then/);
-    expect(command).toMatch(/set-option -g @komla_config_version ['"]+11['"]+/);
+    expect(command).toMatch(/@komla_config_version 2>[^\n]+ != ['"]+12['"]+ \]; then/);
+    expect(command).toMatch(/set-option -g @komla_config_version ['"]+12['"]+/);
     expect(command).toContain('tmux -L komla-v1 set-option -g set-titles on');
     expect(command).toContain('tmux -L komla-v1 set-option -g set-titles-string "#{pane_title}"');
     expect(command).toContain('codex --resume');
@@ -2240,7 +2244,7 @@ describe('sshWorkspaceService', () => {
         const calls = readFileSync(tmuxLog, 'utf8').trim().split('\n');
         const attach = calls.findIndex((call) => call.includes(' attach-session '));
         const bind = calls.findIndex((call) => call.includes(' bind-key -n User0 '));
-        const configured = calls.indexOf('-L komla-v1 set-option -g @komla_config_version 11');
+        const configured = calls.indexOf('-L komla-v1 set-option -g @komla_config_version 12');
 
         expect(result.status, result.stderr).toBe(0);
         expect(calls.some((call) => call.includes(' new-session '))).toBe(false);

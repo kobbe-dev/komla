@@ -305,6 +305,7 @@ function SidebarResizeHandle({
       aria-valuenow={width}
       aria-valuemin={MIN_SIDEBAR_WIDTH}
       aria-valuemax={MAX_SIDEBAR_WIDTH}
+      data-pty-resize-hold="true"
       tabIndex={0}
       className={cn(
         'no-drag absolute right-0 top-0 z-20 h-full w-1 cursor-col-resize transition-colors focus-visible:bg-primary/50 focus-visible:outline-hidden',

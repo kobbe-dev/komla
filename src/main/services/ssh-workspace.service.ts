@@ -140,7 +140,7 @@ const CLAUDE_VERSION_COMMAND = [
 const SSH_DATA_MARKER_FILE = '.komla-managed';
 const SSH_DATA_MARKER_CONTENT = 'komla-ssh-data-v1';
 const TMUX_HISTORY_LIMIT = 10_000;
-const TMUX_CONFIG_VERSION = 11;
+const TMUX_CONFIG_VERSION = 12;
 // Komla's terminals always decode UTF-8, so the client writes it even when the remote command's
 // locale names none, as zsh gets on RHEL-family hosts. Clients of other devices stay attached
 // where the window takes the size of the client used last, tmux's default since 3.1; before it,
@@ -579,6 +579,10 @@ function remoteTmuxServerSetupCommand(): string {
     // Passes OSC 8 hyperlinks through to Komla's terminal. tmux before 3.4 drops them, and
     // before 3.2 has no terminal-features option.
     `  tmux -L ${TMUX_SOCKET_NAME} set-option -as terminal-features '*:hyperlinks' 2>/dev/null || true`,
+    // Wraps tmux's repaints to xterm.js in DEC 2026 synchronized output so partial frames don't
+    // paint mid-update over SSH, as tmux 3.5a does. Older tmux sends iTerm2's DCS form, which
+    // xterm.js ignores, and before 3.2 has no terminal-features option.
+    `  tmux -L ${TMUX_SOCKET_NAME} set-option -as terminal-features '*:sync' 2>/dev/null || true`,
     // Carries the OSC 7501 statuses the companion's PTY proxy wraps. tmux before 3.3 passes them
     // through without it.
     `  tmux -L ${TMUX_SOCKET_NAME} set-option -g allow-passthrough on 2>/dev/null || true`,
@@ -954,7 +958,18 @@ function remoteTerminalCreationCommand(
     // The new shell starts on the link, so it points at this connection's agent first.
     ...(agentLink ? [pruneAgentLinksCommand(agentLink), pointAgentLinkCommand(agentLink)] : []),
     ...(launchFile ? writeLaunchFileLines(launchDirectory, `${launchFile}$$`, loginCommand) : []),
-    `if tmux -L ${TMUX_SOCKET_NAME} new-session -d -s "$session_name" ${sessionCommand}; then`,
+    // Start the detached session at the SSH PTY's current size so the shell and any agent TUI
+    // don't render at tmux's 80x24 default and immediately take a SIGWINCH on attach. The size
+    // goes in as quoted words, as zsh, a login shell this may run in, doesn't split variables.
+    'komla_cols=80 komla_rows=24',
+    'if komla_size=$(stty size 2>/dev/null); then',
+    '  komla_r=${komla_size%% *} komla_c=${komla_size#* }',
+    '  case "$komla_r:$komla_c" in',
+    '    *[!0-9:]* | 0* | *:0* | :* | *:) ;;',
+    '    *) [ "$komla_r" = "$komla_size" ] || komla_rows=$komla_r komla_cols=$komla_c ;;',
+    '  esac',
+    'fi',
+    `if tmux -L ${TMUX_SOCKET_NAME} new-session -d -s "$session_name" -x "$komla_cols" -y "$komla_rows" ${sessionCommand}; then`,
     ...sessionEnvironmentCommands.map((line) => `  ${line}`),
     ...(agentLink ? [`  ${agentLinkOptionCommand('"$session_name"', agentLink)}`] : []),
     `  ${rememberClientRouteCommand(environment, '"$session_name"', agentLink)}`,

@@ -2392,6 +2392,39 @@ describe('PtyService', () => {
       expect(spawnedPtys[0].resize).toHaveBeenCalledWith(200, 50);
     });
 
+    it('skips redundant PTY resizes when dimensions are unchanged while still ending size wait', async () => {
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+
+      ptyService.spawn('term-1', '/home/user', null);
+      expect(spawnedPtys[0].kill.mock.calls).toEqual([['SIGSTOP']]);
+
+      ptyService.resize('term-1', spawnedPtys[0].cols, spawnedPtys[0].rows);
+      expect(spawnedPtys[0].resize).not.toHaveBeenCalled();
+      expect(spawnedPtys[0].kill.mock.calls).toEqual([['SIGSTOP'], ['SIGCONT']]);
+
+      ptyService.resize('term-1', 200, 50);
+      expect(spawnedPtys[0].resize).toHaveBeenCalledTimes(1);
+      ptyService.resize('term-1', 200, 50);
+      expect(spawnedPtys[0].resize).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks resizes against the size it applied, not one a deferred resize has yet to set', async () => {
+      // Windows' node-pty sets its cols/rows only once ConPTY is ready and the queued resize runs.
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+
+      ptyService.spawn('term-1', '/home/user', null);
+      const spawned = spawnedPtys[0];
+      const initial = { cols: spawned.cols, rows: spawned.rows };
+      spawned.resize.mockImplementation(() => {});
+
+      ptyService.resize('term-1', 200, 50);
+      ptyService.resize('term-1', initial.cols, initial.rows);
+      expect(spawned.resize.mock.calls).toEqual([
+        [200, 50],
+        [initial.cols, initial.rows],
+      ]);
+    });
+
     it('should apply the latest pre-spawn resize when the terminal is created', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
 

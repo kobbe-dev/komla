@@ -1298,6 +1298,105 @@ describe('TerminalRendererRuntime', () => {
     runtime.dispose('term-drag');
   });
 
+  it('holds PTY resizes while dragging a resize handle and flushes once on release', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-handle-drag', makeHost());
+    const terminal = xtermState.terminals[0];
+    await vi.advanceTimersByTimeAsync(0);
+    vi.runOnlyPendingTimers();
+    api.resizePty.mockClear();
+
+    const handle = document.createElement('div');
+    handle.setAttribute('data-inline-resize-handle', 'true');
+    document.body.appendChild(handle);
+
+    let cols = 80;
+    xtermState.fit.mockImplementation(() => terminal.resize(++cols, 24));
+
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    for (let step = 0; step < 3; step++) {
+      resizeState.callbacks[0]?.([], {} as ResizeObserver);
+      vi.advanceTimersByTime(300);
+    }
+
+    expect(api.resizePty).not.toHaveBeenCalled();
+
+    // Release fits again, as the last fit can lag the final move, and sends that size once.
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    expect(api.resizePty).toHaveBeenCalledExactlyOnceWith('term-handle-drag', 84, 24);
+    vi.advanceTimersByTime(300);
+    expect(api.resizePty).toHaveBeenCalledTimes(1);
+
+    handle.remove();
+    runtime.dispose('term-handle-drag');
+  });
+
+  it('sends a hidden terminal its held size when a resize-handle drag ends', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-shown', makeHost());
+    await vi.advanceTimersByTimeAsync(0);
+    vi.runOnlyPendingTimers();
+    const handle = document.createElement('div');
+    handle.setAttribute('data-inline-resize-handle', 'true');
+    document.body.appendChild(handle);
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+    // A background tab's terminal finishes loading mid-drag, at a size other than its spawn size.
+    xtermState.fit.mockImplementation(() => xtermState.terminals.at(-1)?.resize(100, 30));
+    attach(runtime, 'term-background', makeHost(), false);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.runOnlyPendingTimers();
+    api.resizePty.mockClear();
+
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    expect(api.resizePty).toHaveBeenCalledExactlyOnceWith('term-background', 100, 30);
+
+    handle.remove();
+    runtime.dispose('term-background');
+    runtime.dispose('term-shown');
+  });
+
+  it('ends a resize-handle hold when the pointer is cancelled, and ignores other buttons', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-handle-cancel', makeHost());
+    const terminal = xtermState.terminals[0];
+    await vi.advanceTimersByTimeAsync(0);
+    vi.runOnlyPendingTimers();
+    api.resizePty.mockClear();
+
+    const handle = document.createElement('div');
+    handle.setAttribute('data-pty-resize-hold', 'true');
+    document.body.appendChild(handle);
+    let cols = 80;
+    xtermState.fit.mockImplementation(() => terminal.resize(++cols, 24));
+
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+    resizeState.callbacks[0]?.([], {} as ResizeObserver);
+    vi.advanceTimersByTime(300);
+    expect(api.resizePty).toHaveBeenCalledTimes(1);
+    api.resizePty.mockClear();
+
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    resizeState.callbacks[0]?.([], {} as ResizeObserver);
+    vi.advanceTimersByTime(300);
+    expect(api.resizePty).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pointercancel'));
+    expect(api.resizePty).toHaveBeenCalledTimes(1);
+
+    // A move with no button down ends a hold whose release never arrived.
+    api.resizePty.mockClear();
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    resizeState.callbacks[0]?.([], {} as ResizeObserver);
+    vi.advanceTimersByTime(300);
+    expect(api.resizePty).not.toHaveBeenCalled();
+    const move = new MouseEvent('pointermove', { buttons: 0 });
+    window.dispatchEvent(move);
+    expect(api.resizePty).toHaveBeenCalledTimes(1);
+
+    handle.remove();
+    runtime.dispose('term-handle-cancel');
+  });
+
   it('sends only the settled size when a split re-mounts a shown pane mid-layout', async () => {
     // A shell redraws its prompt for each size, and zsh left a copy of the prompt behind when
     // the PTY took a size the pane had already left, as a split re-mounts it at a passing width.

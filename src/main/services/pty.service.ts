@@ -125,6 +125,9 @@ export type { TerminalStatus };
 
 interface PtyProcess {
   pty: pty.IPty;
+  // The size last given to pty.resize() or spawn. Windows' node-pty updates its own cols/rows only
+  // once ConPTY is ready, so a resize before then can't be checked against those.
+  appliedSize: { cols: number; rows: number };
   terminalId: string;
   lastOutput: string;
   /** Written only by PtyService.advance(). */
@@ -672,6 +675,7 @@ class PtyService {
     };
     const processInfo: PtyProcess = {
       pty: ptyProcess,
+      appliedSize: { cols: initialSize.cols, rows: initialSize.rows },
       terminalId,
       lastOutput: '',
       phase: starting,
@@ -1360,9 +1364,12 @@ class PtyService {
     // spawn() reads a held lease itself; pendingSizes keeps only desktop sizes.
     const process = this.processes.get(terminalId);
     if (!process) return;
-    process.pty.resize(size.cols, size.rows);
+    if (process.appliedSize.cols !== size.cols || process.appliedSize.rows !== size.rows) {
+      process.pty.resize(size.cols, size.rows);
+      process.appliedSize = { cols: size.cols, rows: size.rows };
+      this.terminalPresentations.get(terminalId)?.resize(size.cols, size.rows);
+    }
     this.endSizeWait(process);
-    this.terminalPresentations.get(terminalId)?.resize(size.cols, size.rows);
   }
 
   private broadcastSizeAuthority(
