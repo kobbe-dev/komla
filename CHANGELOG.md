@@ -4,7 +4,17 @@
 
 ### New
 
-- **Agent Chat (beta).** Run Claude Code, Codex or Antigravity in a chat pane instead of a terminal, from New tab or Split → Agent Chat. Edits show as diffs, permission requests as buttons, and the model, effort and mode are pickers under the prompt. It uses the CLI you already have, with your login, and comes back with its conversation when the workspace starts again. In an SSH workspace it runs on the host, which needs Node.js 22 or later for Claude Code and Codex. Turn on Open in Agent Chat for an agent in Settings → Agents to start its new workspaces and tabs in a chat.
+- **Agent Chat (beta).** Run Claude Code, Codex or Antigravity in a chat pane, with diffs, permission buttons and model and mode pickers, from New tab or Split → Agent Chat.
+- **Low disk warnings.** Komla warns when a disk on this computer or an SSH host is running out of space.
+
+### Improvements
+
+- The status bar's git buttons show only the branch's ↑/↓ counts, with origin as a single cloud.
+- `komla trash --permanently` lets agents delete a workspace from the Trash, once allowed in Settings › Agent access.
+
+### Fixes
+
+- Restarting to update on macOS restarts cleanly, and asks about unsaved edits first.
 
 ## [1.5.0]
 
