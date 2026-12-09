@@ -48,6 +48,10 @@ vi.mock('../../../../src/main/services/plugin-host', () => ({
 vi.mock('../../../../src/main/services/window.service', () => ({
   windowService: { broadcastToAll: mockBroadcast },
 }));
+// The real service writes under the mocked home folder, which macOS can't create at /mock.
+vi.mock('../../../../src/main/services/config.service', () => ({
+  configService: { get: () => ({}) },
+}));
 
 async function handler(channel: string) {
   const { registerSidebarPanelsHandlers } =

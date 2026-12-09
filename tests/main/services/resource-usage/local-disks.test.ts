@@ -39,6 +39,8 @@ describe('readLocalDisks', () => {
     vi.useFakeTimers();
     try {
       const first = readLocalDisks([hung, cwd]);
+      // On macOS the read first stats the data volume, real I/O the fake clock doesn't wait for.
+      await vi.waitFor(() => expect(answer).toBeDefined());
       await vi.advanceTimersByTimeAsync(2_000);
       expect(await first).toHaveLength(1);
 

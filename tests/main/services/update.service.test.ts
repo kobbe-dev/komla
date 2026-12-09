@@ -128,8 +128,12 @@ describe('UpdateService', () => {
   let UpdateService: any;
   let updateService: any;
   let eventHandlers: Record<string, Function> = {};
+  const hostPlatform = process.platform;
 
   beforeEach(async () => {
+    // Default: a platform that offers to restart as soon as electron-updater has the update, as
+    // macOS waits for Squirrel too ('on macOS' covers that).
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.resetModules();
@@ -161,6 +165,7 @@ describe('UpdateService', () => {
   });
 
   afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: hostPlatform, configurable: true });
     vi.useRealTimers();
     vi.doUnmock('@electron-toolkit/utils');
     vi.unstubAllEnvs();
