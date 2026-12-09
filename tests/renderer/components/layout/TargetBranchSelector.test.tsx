@@ -180,38 +180,43 @@ describe('TargetBranchSelector', () => {
     expect(within(featureRow!).queryByLabelText("This workspace's target")).toBeNull();
   });
 
-  it('offers only Pull, not a duplicate Sync, when the target is just behind its remote', async () => {
-    gitStatus.overrides = { targetBranchAheadRemote: 0, targetBranchBehindRemote: 2 };
+  it("counts a target only behind origin once, in the branch's ↓, not again as a Pull", async () => {
+    // getBranchStatus compares the branch with origin's target then, so ↓ already holds them.
+    gitStatus.overrides = {
+      behindTargetBranch: 2,
+      targetBranchAheadRemote: 0,
+      targetBranchBehindRemote: 2,
+    };
     await openMenu();
 
+    // The branch's ↓2 is on the branch's button.
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent('2 to pull');
-    expect(trigger).not.toHaveTextContent('↓');
-    expect(screen.getByRole('menuitem', { name: /Pull/ })).toHaveTextContent('2 to pull');
-    expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
+    expect(trigger).toHaveTextContent(/^main$/);
+    expect(screen.queryByText('on origin')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Pull|Sync/ })).toBeNull();
   });
 
-  it('shows target commits origin lacks as a cloud count on the button and Push, not ↑N', async () => {
+  it('marks target commits origin lacks with a cloud, and counts them on Push', async () => {
     gitStatus.overrides = { targetBranchAheadRemote: 2, targetBranchBehindRemote: 0 };
     await openMenu();
 
+    // No number on the button: the status bar's numbers are the branch's ↑/↓.
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent('2 not pushed');
-    expect(trigger).not.toHaveTextContent('↑');
+    expect(trigger).toHaveTextContent(/^main2 not pushed$/);
+    expect(trigger.querySelector('.sr-only')).toHaveTextContent('2 not pushed');
     const push = screen.getByRole('menuitem', { name: /Push/ });
     expect(push).toHaveTextContent('2 not pushed');
     expect(push).not.toHaveTextContent('↑');
   });
 
-  it("shows the branch's ↑/↓ against the target, and leads the menu with the step to take", async () => {
+  it("leaves the branch's ↑/↓ to its own button, and leads the menu with the step to take", async () => {
     gitStatus.overrides = { aheadTargetBranch: 1, behindTargetBranch: 2 };
     const mergeFrom = vi.fn().mockResolvedValue({ success: true, outcome: { kind: 'merged' } });
     window.api = { ...window.api, mergeFrom } as unknown as typeof window.api;
     await openMenu();
 
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent('↑1');
-    expect(trigger).toHaveTextContent('↓2');
+    expect(trigger).toHaveTextContent(/^main$/);
     const items = screen.getAllByRole('menuitem');
     // A pushed branch merges by default; the project's ↑N opens a PR.
     expect(items[0]).toHaveTextContent('Merge main↓2');
@@ -233,12 +238,12 @@ describe('TargetBranchSelector', () => {
     expect(screen.queryByRole('menuitem', { name: /^Merge feature/ })).toBeNull();
   });
 
-  it('keeps Sync when the target is up to date with its remote', async () => {
+  it('shows no origin section when the target is up to date with its remote', async () => {
     gitStatus.overrides = { targetBranchAheadRemote: 0, targetBranchBehindRemote: 0 };
     await openMenu();
 
-    expect(screen.getByRole('menuitem', { name: /Sync/ })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /Pull/ })).toBeNull();
+    expect(screen.queryByText('on origin')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Sync|Pull|Push/ })).toBeNull();
   });
 
   it("counts this workspace's own target, not a project status another workspace wrote", async () => {
@@ -251,19 +256,19 @@ describe('TargetBranchSelector', () => {
     expect(screen.queryByRole('menuitem', { name: /Pull/ })).toBeNull();
   });
 
-  it('keeps Sync next to Merge remote when the target has diverged', async () => {
+  it('offers Merge remote and Push above the picker when the target has diverged', async () => {
     gitStatus.overrides = { targetBranchAheadRemote: 1, targetBranchBehindRemote: 2 };
     await openMenu();
 
     const trigger = screen.getByTitle('main').closest('button')!;
-    expect(trigger).toHaveTextContent('1 not pushed');
-    expect(trigger).toHaveTextContent('2 to pull');
-    const sync = screen.getByRole('menuitem', { name: /Sync/ });
+    expect(trigger.querySelector('.sr-only')).toHaveTextContent('1 not pushed, 2 to pull');
     const mergeRemote = screen.getByRole('menuitem', { name: /Merge remote/ });
+    const push = screen.getByRole('menuitem', { name: /Push/ });
     const filter = screen.getByPlaceholderText('Find or create branch');
-    expect(sync).toBeInTheDocument();
-    expect(mergeRemote).toBeInTheDocument();
-    expect(sync.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mergeRemote).toHaveTextContent('2 to pull');
+    expect(push).toHaveTextContent('1 not pushed');
+    expect(push.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Sync/ })).toBeNull();
   });
 
   it('hides remote counts on the button when the target is not on origin', async () => {

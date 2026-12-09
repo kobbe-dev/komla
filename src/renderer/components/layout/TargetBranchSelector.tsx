@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  ArrowLineDown,
   CaretDown,
   Check,
   Cloud,
@@ -8,7 +7,6 @@ import {
   GitBranch,
   GitMerge,
   Plus,
-  ArrowsClockwise,
   ArrowCounterClockwise,
   Star,
 } from '@phosphor-icons/react';
@@ -34,7 +32,11 @@ import {
   useTargetBranchSteps,
   useTargetPushRunning,
 } from '@/components/layout/target-branch-steps';
-import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
+import {
+  BehindRemoteCount,
+  OriginSyncMark,
+  UnpushedCount,
+} from '@/components/layout/UnpushedCount';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -68,21 +70,15 @@ import type { BranchInfo } from '@/types';
 const commits = (count: number) => `${count} commit${count === 1 ? '' : 's'}`;
 
 /**
- * What the target is for, how far the workspace's branch is from it, and where the target stands
- * against origin when it differs.
+ * What the target is for, and where it stands against origin when it has commits origin lacks. A
+ * target only behind origin isn't mentioned: the branch's ↓ already counts against origin's target
+ * then. The branch's own ↑/↓ against the target are on the branch's button.
  */
-function targetTooltip(
-  target: string,
-  branch: { ahead: number; behind: number },
-  ahead: number,
-  behind: number
-): string {
+function targetTooltip(target: string, ahead: number, behind: number): string {
   return [
-    `Target branch: diffs, PRs and ↑/↓ compare with ${target}`,
-    branch.ahead > 0 && `↑ ${commits(branch.ahead)} ${target} doesn't have`,
-    branch.behind > 0 && `↓ ${commits(branch.behind)} behind ${target}`,
+    `Target branch: diffs, PRs and the branch's ↑/↓ compare with ${target}`,
     ahead > 0 && `${commits(ahead)} of ${target} not pushed to origin`,
-    behind > 0 && `${commits(behind)} on origin's ${target} to pull`,
+    ahead > 0 && behind > 0 && `${commits(behind)} on origin's ${target} to merge`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -247,13 +243,16 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
     hasOriginRemote,
     hasRemote: targetBranchHasRemote,
   });
-  // Whether this workspace's own target is on origin. Sync, Pull and Merge remote need it there;
+  // Whether this workspace's own target is on origin. Merge remote and Push need it there;
   // without it, the menu offers to publish it, unless Publish repo below already does.
   const targetOnOrigin = gitStatus?.targetBranchHasRemote ?? false;
   const targetAheadOrigin = hasOriginRemote && targetOnOrigin ? targetBranchAheadRemote : 0;
   const targetBehindOrigin = hasOriginRemote && targetOnOrigin ? targetBranchBehindRemote : 0;
   const showPublishTarget = hasOriginRemote && !targetOnOrigin && !showPublishRepo;
-  const showRemoteSection = (hasOriginRemote && targetOnOrigin) || showPublishTarget;
+  // The target's own sync with origin shows only when the target has commits origin lacks. A target
+  // only behind origin needs nothing here: the workspace's ↓ and its rebase or merge already use
+  // origin's target then (see getBranchStatus), so a Pull of the target would count them twice.
+  const showRemoteSection = targetAheadOrigin > 0 || showPublishTarget;
 
   async function handleTargetBranchChange(branch: string) {
     if (!activeProject || !activeWorkspace) return;
@@ -359,33 +358,6 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
     }
   };
 
-  const handlePullTargetBranch = async () => {
-    if (!activeWorkspace) return;
-    const operationId = `pull-main-${activeWorkspace.id}-${Date.now()}`;
-    setIsPullingTargetBranch(true);
-    startOperation(operationId, 'pull', activeWorkspace.workingDirectory);
-    try {
-      const result = isRemoteWorkspace
-        ? await window.api.pullWorkspaceTargetBranch(activeWorkspace.id)
-        : await window.api.pullTargetBranch(activeWorkspace.workingDirectory);
-      if (!result.success) addToast(result.message, 'error');
-      invalidateStatus(activeWorkspace.id);
-      void fetchStatusIfStale(
-        activeWorkspace.id,
-        activeWorkspace.workingDirectory,
-        activeWorkspace.projectId
-      );
-      if (result.success && activeProject) {
-        await refreshProjectSyncStatus(activeProject.id, true);
-      }
-    } catch (error) {
-      addToast((error as Error).message, 'error');
-    } finally {
-      endOperation(operationId);
-      setIsPullingTargetBranch(false);
-    }
-  };
-
   const handleMergeTargetBranchFromRemote = async () => {
     if (!activeWorkspace) return;
     const operationId = `merge-main-remote-${activeWorkspace.id}-${Date.now()}`;
@@ -427,8 +399,6 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
 
   const noDrag = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
   const showNextSteps = hasTargetNextSteps(steps);
-  const branchAhead = steps.offered ? steps.ahead : 0;
-  const branchBehind = steps.offered ? steps.behind : 0;
 
   return (
     <>
@@ -458,10 +428,11 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
                 <span className="max-w-[120px] truncate font-mono text-ui" title={currentTarget}>
                   {currentTarget}
                 </span>
-                {branchAhead > 0 && <span className="text-xs text-ahead">↑{branchAhead}</span>}
-                {branchBehind > 0 && <span className="text-xs text-behind">↓{branchBehind}</span>}
-                {targetAheadOrigin > 0 && <UnpushedCount count={targetAheadOrigin} />}
-                {targetBehindOrigin > 0 && <BehindRemoteCount count={targetBehindOrigin} />}
+                {/* Only commits origin lacks: a target just behind origin is in the branch's ↓ */}
+                <OriginSyncMark
+                  ahead={targetAheadOrigin}
+                  behind={targetAheadOrigin > 0 ? targetBehindOrigin : 0}
+                />
                 {isPullingTargetBranch || isPushingTargetBranch || targetPushRunning ? (
                   <Spinner size="xs" />
                 ) : (
@@ -471,12 +442,7 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
             </DropdownMenuTrigger>
           </TooltipTrigger>
           <TooltipContent side={tooltipSide} className="whitespace-pre-line">
-            {targetTooltip(
-              currentTarget,
-              { ahead: branchAhead, behind: branchBehind },
-              targetAheadOrigin,
-              targetBehindOrigin
-            )}
+            {targetTooltip(currentTarget, targetAheadOrigin, targetBehindOrigin)}
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent
@@ -504,7 +470,6 @@ export function TargetBranchSelector({ inStatusBar = false }: TargetBranchSelect
               writeAction={targetBranchWriteAction}
               isPulling={isPullingTargetBranch}
               isPushing={isPushingTargetBranch || targetPushRunning}
-              onPull={handlePullTargetBranch}
               onMergeRemote={handleMergeTargetBranchFromRemote}
               onPush={handlePushTargetBranch}
             />
@@ -727,14 +692,13 @@ interface TargetRemoteSectionProps {
   writeAction: RemoteWriteAction;
   isPulling: boolean;
   isPushing: boolean;
-  onPull: () => void;
   onMergeRemote: () => void;
   onPush: () => void;
 }
 
 /**
- * The target branch against origin: Publish for a target not on it; otherwise Sync unless a
- * specific Pull replaces it, plus Merge remote or Push when the counts call for them.
+ * The target branch against origin, shown only when it has commits origin lacks: Publish for a
+ * target not on origin; otherwise Push, after Merge remote when origin has moved on too.
  */
 function TargetRemoteSection({
   target,
@@ -745,12 +709,9 @@ function TargetRemoteSection({
   writeAction,
   isPulling,
   isPushing,
-  onPull,
   onMergeRemote,
   onPush,
 }: TargetRemoteSectionProps) {
-  // Pull does what Sync does when the target is only behind, so show just one of them.
-  const pullReplacesSync = behind > 0 && ahead === 0;
   return (
     <div
       className={cn(
@@ -772,20 +733,10 @@ function TargetRemoteSection({
         </DropdownMenuItem>
       ) : (
         <>
-          {!pullReplacesSync && (
-            <DropdownMenuItem onClick={onPull} disabled={isPulling}>
-              {isPulling ? <Spinner /> : <ArrowsClockwise />}
-              <span>Sync</span>
-            </DropdownMenuItem>
-          )}
           {behind > 0 && (
-            <DropdownMenuItem
-              onClick={ahead > 0 ? onMergeRemote : onPull}
-              disabled={isPulling}
-              className="gap-2"
-            >
-              {isPulling ? <Spinner /> : ahead > 0 ? <GitMerge /> : <ArrowLineDown />}
-              <span>{ahead > 0 ? 'Merge remote' : 'Pull'}</span>
+            <DropdownMenuItem onClick={onMergeRemote} disabled={isPulling} className="gap-2">
+              {isPulling ? <Spinner /> : <GitMerge />}
+              <span>Merge remote</span>
               <span className="ml-auto">
                 <BehindRemoteCount count={behind} />
               </span>

@@ -33,7 +33,11 @@ import {
   useTargetBranchSteps,
   useTargetMenuShown,
 } from '@/components/layout/target-branch-steps';
-import { BehindRemoteCount, UnpushedCount } from '@/components/layout/UnpushedCount';
+import {
+  BehindRemoteCount,
+  OriginSyncMark,
+  UnpushedCount,
+} from '@/components/layout/UnpushedCount';
 import { BranchCleanupDialog } from '@/components/projects/BranchCleanupDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -117,8 +121,9 @@ async function forceDeleteLocalBranchWithOptionalRemote(
 }
 
 /**
- * The branch with its counts against origin; ↑/↓ against the target are on the target branch's
- * button, or here while that isn't shown. A paused rebase shows instead, with its conflicts.
+ * The branch with ↑/↓ against its target, and a cloud without a count when it differs from its
+ * copy on origin, so the status bar holds one set of numbers. A paused rebase shows instead, with
+ * its conflicts.
  */
 function getTriggerContent(params: {
   isGitWorkspace: boolean;
@@ -130,7 +135,7 @@ function getTriggerContent(params: {
   unpushedDisplayCount: number;
   rebaseInProgress: boolean;
   rebaseConflicts: number;
-  /** Against the target, when this button stands in for the target branch's. */
+  /** Against the target, while merging and rebasing onto it are offered. */
   target?: { ahead: number; behind: number };
 }) {
   if (params.isGitWorkspace) {
@@ -154,10 +159,10 @@ function getTriggerContent(params: {
             {!!params.target?.behind && (
               <span className="text-xs text-behind">↓{params.target.behind}</span>
             )}
-            {params.hasUnpushedDisplay && <UnpushedCount count={params.unpushedDisplayCount} />}
-            {params.hasRemote && params.behindRemote > 0 && (
-              <BehindRemoteCount count={params.behindRemote} />
-            )}
+            <OriginSyncMark
+              ahead={params.hasUnpushedDisplay ? params.unpushedDisplayCount : 0}
+              behind={params.hasRemote ? params.behindRemote : 0}
+            />
           </>
         )}
       </>
@@ -599,7 +604,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
   // Merging and rebasing; the next step against the target is in the target branch's menu
   const steps = useTargetBranchSteps();
   // Hidden from the status bar, or not shown for a workspace without a project: then the branch
-  // menu offers the next step against the target, with its ↑/↓
+  // menu offers the next step against the target
   const targetMenuShown = useTargetMenuShown();
   const ownsNextSteps = !targetMenuShown && hasTargetNextSteps(steps);
 
@@ -1018,7 +1023,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
     unpushedDisplayCount,
     rebaseInProgress,
     rebaseConflicts,
-    target: ownsNextSteps ? steps : undefined,
+    target: steps.offered ? steps : undefined,
   });
 
   return (
@@ -1055,7 +1060,7 @@ export function UnifiedMenu({ inStatusBar = false }: UnifiedMenuProps = {}) {
               getTriggerTooltip({
                 isGitWorkspace,
                 unpushed: hasUnpushedDisplay ? unpushedDisplayCount : 0,
-                target: ownsNextSteps
+                target: steps.offered
                   ? { name: targetBranch, ahead: steps.ahead, behind: steps.behind }
                   : undefined,
                 behindRemote: hasRemote ? behindRemote : 0,

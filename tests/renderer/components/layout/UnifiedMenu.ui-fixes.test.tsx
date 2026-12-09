@@ -65,6 +65,7 @@ const state = {
   hasOriginRemote: false,
   hasRemote: false,
   unpushedCommits: 0,
+  behindRemote: 0,
   autoPushAfterMerge: undefined as boolean | undefined,
 };
 
@@ -114,7 +115,7 @@ vi.mock('../../../../src/renderer/stores/git-status.store', () => ({
             hasRemote: state.hasRemote,
             hasOriginRemote: state.hasOriginRemote,
             unpushedCommits: state.unpushedCommits,
-            behindRemote: 0,
+            behindRemote: state.behindRemote,
             currentBranch: 'feature',
             targetBranchHasRemote: false,
             targetBranchAheadRemote: 0,
@@ -181,6 +182,7 @@ describe('UnifiedMenu', () => {
     state.hasOriginRemote = false;
     state.hasRemote = false;
     state.unpushedCommits = 0;
+    state.behindRemote = 0;
     state.autoPushAfterMerge = undefined;
     state.aheadTargetAction = 'merge';
     window.api = {
@@ -198,7 +200,7 @@ describe('UnifiedMenu', () => {
     expect(trigger?.querySelectorAll('svg')).toHaveLength(2);
   });
 
-  it("says the branch's cloud count is commits origin doesn't have", () => {
+  it("spells out the branch's counts against the target and origin in the tooltip", () => {
     state.hasOriginRemote = true;
     state.hasRemote = true;
     state.unpushedCommits = 2;
@@ -210,13 +212,12 @@ describe('UnifiedMenu', () => {
       </>
     );
 
-    // ↑5 against the target is on the target's button.
     expect(screen.getByTestId('tooltip')).toHaveTextContent(
-      'Branch actions 2 commits not pushed to origin'
+      "Branch actions ↑ 5 commits develop doesn't have 2 commits not pushed to origin"
     );
   });
 
-  it('shows unpushed commits as a cloud count, leaving ↑N to the target button', () => {
+  it('counts against the target, with unpushed commits as a cloud without a number', () => {
     state.hasOriginRemote = true;
     state.hasRemote = true;
     state.unpushedCommits = 2;
@@ -228,8 +229,21 @@ describe('UnifiedMenu', () => {
       </>
     );
 
+    // The status bar's only numbers are ↑/↓ against the target; the cloud's count is read out.
     const trigger = screen.getAllByTitle('feature')[0].closest('button')!;
-    expect(trigger).toHaveTextContent('feature2 not pushed');
+    expect(trigger).toHaveTextContent(/^feature↑52 not pushed$/);
+    expect(trigger.querySelector('.sr-only')).toHaveTextContent('2 not pushed');
+  });
+
+  it('marks a branch that has diverged from origin with one cloud', () => {
+    state.hasOriginRemote = true;
+    state.hasRemote = true;
+    state.unpushedCommits = 1;
+    state.behindRemote = 3;
+    render(<UnifiedMenu />);
+
+    const trigger = screen.getAllByTitle('feature')[0].closest('button')!;
+    expect(trigger.querySelector('.sr-only')).toHaveTextContent('1 not pushed, 3 to pull');
   });
 
   it('shows no cloud count for a branch not yet published to origin', () => {
