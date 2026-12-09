@@ -13,11 +13,12 @@ import { invoke } from './define';
 
 import type { FeedbackResult } from '../../../renderer/types';
 import type { AgentUsage } from '../../types/agent-usage';
-import type { MachineResourceUsage } from '../../types/resource-usage';
+import type { DiskSpaceAlert, MachineResourceUsage } from '../../types/resource-usage';
 
 export const appContract = {
   [IPC.APP_GET_SYSTEM_METRICS]: invoke().returns<{ cpuPercent: number; memoryMB: number }>(),
   [IPC.RESOURCE_USAGE_GET]: invoke(resourceUsageArgsSchema).returns<MachineResourceUsage>(),
+  [IPC.DISK_SPACE_GET]: invoke().returns<DiskSpaceAlert[]>(),
   [IPC.AGENT_USAGE_GET]: invoke().returns<AgentUsage>(),
   [IPC.AGENT_USAGE_REFRESH]: invoke(agentUsageRefreshArgsSchema).returns<AgentUsage>(),
   [IPC.APP_GET_HOST_RESOURCES]: invoke().returns<{ cpuCount: number; totalMemoryGB: number }>(),

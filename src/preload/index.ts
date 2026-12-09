@@ -141,7 +141,7 @@ import type { NoteSummary } from '../shared/types/notes';
 import type { NotificationIntegrationUpdate } from '../shared/types/notification-integration';
 import type { PluginInfo } from '../shared/types/plugins';
 import type { PullRequestStatus } from '../shared/types/pull-request';
-import type { MachineResourceUsage } from '../shared/types/resource-usage';
+import type { DiskSpaceAlert, MachineResourceUsage } from '../shared/types/resource-usage';
 import type {
   SecretRequest,
   SecretRequestAnswer,
@@ -2235,6 +2235,16 @@ const api = {
     hostId: string | null,
     options?: { prompt?: boolean; maxAgeMs?: number }
   ): Promise<MachineResourceUsage> => ipcRenderer.invoke(IPC.RESOURCE_USAGE_GET, hostId, options),
+
+  /** Disks running out of space, on this computer and SSH hosts with workspaces. */
+  getDiskSpaceAlerts: (): Promise<DiskSpaceAlert[]> => ipcRenderer.invoke(IPC.DISK_SPACE_GET),
+  onDiskSpaceAlertsChange: (callback: (alerts: DiskSpaceAlert[]) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, alerts: DiskSpaceAlert[]): void => {
+      callback(alerts);
+    };
+    ipcRenderer.on(IPC.DISK_SPACE_CHANGED, handler);
+    return () => ipcRenderer.removeListener(IPC.DISK_SPACE_CHANGED, handler);
+  },
 
   // Agent plan usage limits
   getAgentUsage: (): Promise<AgentUsage> => ipcRenderer.invoke(IPC.AGENT_USAGE_GET),

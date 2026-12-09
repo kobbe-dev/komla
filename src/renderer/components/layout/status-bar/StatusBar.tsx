@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { useDiskSpaceStore } from '@/hooks/useDiskSpaceAlerts';
 import { useOpenProject } from '@/hooks/useProject';
 import { useConfigStore } from '@/stores/config.store';
 import { applyStatusCommandResult } from '@/stores/status-items.store';
@@ -145,10 +146,13 @@ function StatusBarItems({
   const projectId = useOpenProject()?.id;
   // Custom items show once they have something to show; the branch items only for an open
   // workspace. Either kind can be hidden in its project.
+  // A disk running out of space shows on resource usage, even while it's hidden.
+  const diskRunningOut = useDiskSpaceStore((s) => s.alerts.length > 0);
   const shown = (id: StatusBarPlacedId) =>
     isCustomStatusItemKey(id)
       ? customItems.rendered.has(id)
-      : isStatusBarItemShown(config, id, projectId) &&
+      : (isStatusBarItemShown(config, id, projectId) ||
+          (id === 'system-metrics' && diskRunningOut)) &&
         (hasWorkspace || (id !== 'git-menu' && id !== 'target-branch'));
   const placement = statusBarPlacement(
     config,

@@ -51,6 +51,7 @@ import { WorkspaceTagDialogHost } from '@/components/workspaces/WorkspaceTagMenu
 import { useAgentsMenuBarItem } from '@/hooks/useAgentsMenuBarItem';
 import { useAppLifecycle } from '@/hooks/useAppLifecycle';
 import { useAskpassRequests } from '@/hooks/useAskpassRequests';
+import { useDiskSpaceAlerts } from '@/hooks/useDiskSpaceAlerts';
 import { useGitProgressEvents } from '@/hooks/useGitProgressEvents';
 import { usePoppedOutPromptDraft } from '@/hooks/usePoppedOutPromptDraft';
 import { useVirtualDesktopHint } from '@/hooks/useVirtualDesktopHint';
@@ -241,6 +242,7 @@ export default function App() {
   useVirtualDesktopHint();
   useGitProgressEvents();
   useAgentsMenuBarItem();
+  useDiskSpaceAlerts();
   usePoppedOutPromptDraft();
   useWindowTitle();
 

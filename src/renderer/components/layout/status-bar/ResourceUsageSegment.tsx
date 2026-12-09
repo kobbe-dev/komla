@@ -1,4 +1,12 @@
-import { CaretDown, CaretLeft, CaretRight, Cloud, Cpu, Desktop } from '@phosphor-icons/react';
+import {
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  Cloud,
+  Cpu,
+  Desktop,
+  HardDrive,
+} from '@phosphor-icons/react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -11,6 +19,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  diskAlertText,
+  formatFreeSpace,
+  useDiskSpaceStore,
+  worstAlert,
+} from '@/hooks/useDiskSpaceAlerts';
+import { useOpenProject } from '@/hooks/useProject';
 import { openWorkspace } from '@/lib/open-workspace';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
@@ -19,11 +34,15 @@ import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isSshWorkspace, type AppConfig, type SshHost, type Workspace } from '@/types';
 
+import { diskLevel } from '../../../../shared/lib/disk-space';
+
+import { isStatusBarItemShown } from './status-bar-items';
 import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 import { workspaceLabel } from './StatusBarWorkspaceRow';
 
 import type {
+  DiskSpace,
   KomlaProcessKind,
   KomlaProcessUsage,
   MachineResourceUsage,
@@ -532,6 +551,49 @@ function MemoryMeter({ usage }: { usage: MachineResourceUsage }) {
   );
 }
 
+const DISK_LEVEL_TEXT = { ok: 'text-foreground', low: 'text-warning', critical: 'text-error' };
+const DISK_LEVEL_BAR = { ok: 'bg-foreground/55', low: 'bg-warning', critical: 'bg-error' };
+
+/** Free space on each disk that holds the home folder, temp folder or workspaces. */
+function DiskMeters({ disks }: { disks: DiskSpace[] }) {
+  return (
+    <div className="mt-3 flex flex-col gap-2.5">
+      {disks.map(({ mountPoint, freeBytes, totalBytes }) => {
+        const level = diskLevel(freeBytes);
+        const used = Math.min(Math.max(1 - freeBytes / totalBytes, 0), 1);
+        return (
+          <div key={mountPoint} className="min-w-0">
+            <div className="flex min-w-0 items-baseline gap-1 text-ui whitespace-nowrap text-muted-foreground">
+              <span>Disk</span>
+              <span className="truncate" title={mountPoint}>
+                {mountPoint}
+              </span>
+              <span className="ml-auto shrink-0">
+                <span className={cn('text-[15px] leading-5 font-semibold', DISK_LEVEL_TEXT[level])}>
+                  {formatFreeSpace(freeBytes)}
+                </span>{' '}
+                free of {formatDiskSize(totalBytes)}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-foreground/10">
+              <span
+                className={cn('block h-full', DISK_LEVEL_BAR[level])}
+                style={{ width: `${used * 100}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A disk's size, in TB from one on. */
+function formatDiskSize(bytes: number): string {
+  const TB = 1024 * GB;
+  return bytes >= TB ? `${(bytes / TB).toFixed(1)} TB` : `${Math.round(bytes / GB)} GB`;
+}
+
 /** How full a whole machine is: the share of all its cores busy, and of its memory used. */
 interface MachineLoad {
   /** 0 to 1, or null until it can say. */
@@ -685,9 +747,17 @@ function MachineCard({
   }, [focusOnMount]);
   const MachineIcon = hostId === null ? Desktop : Cloud;
   const load = usage && !usage.error ? machineLoad(usage) : null;
+  const lowDisks = (usage?.machine.disks ?? []).filter(
+    (disk) => diskLevel(disk.freeBytes) !== 'ok'
+  );
   let summary = 'reading';
   if (usage?.error) summary = `couldn't be read: ${errorReason(usage.error)}`;
-  else if (load) summary = `${cpuLoadText(load)} CPU, ${memoryLoadText(load)} memory`;
+  else if (load) {
+    summary = `${cpuLoadText(load)} CPU, ${memoryLoadText(load)} memory`;
+    for (const disk of lowDisks) {
+      summary += `, disk ${disk.mountPoint} ${formatFreeSpace(disk.freeBytes)} free`;
+    }
+  }
   return (
     <button
       ref={ref}
@@ -716,6 +786,20 @@ function MachineCard({
             }
             fraction={memoryFraction(load)}
           />
+          {lowDisks.map((disk) => (
+            <span
+              key={disk.mountPoint}
+              className={cn(
+                'col-span-2 -mt-1 flex min-w-0 items-center gap-1.5 text-ui',
+                DISK_LEVEL_TEXT[diskLevel(disk.freeBytes)]
+              )}
+            >
+              <HardDrive aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate">
+                Disk {disk.mountPoint}: {formatFreeSpace(disk.freeBytes)} free
+              </span>
+            </span>
+          ))}
         </span>
       ) : (
         <span
@@ -872,6 +956,9 @@ function MachineDetail({
             </li>
           ))}
         </ul>
+        {shown.machine.disks && shown.machine.disks.length > 0 && (
+          <DiskMeters disks={shown.machine.disks} />
+        )}
         <div
           className={cn(
             COLUMNS,
@@ -1140,6 +1227,7 @@ function ResourceUsagePanel({ onOpenWorkspace }: { onOpenWorkspace: () => void }
 
   return (
     <>
+      <DiskAlerts />
       {open ? (
         <MachineDetail
           key={open.hostId ?? 'local'}
@@ -1276,34 +1364,99 @@ function useBarReading(source: BarSource): BarReading {
 
 /**
  * CPU and memory on the bar, of Komla, Komla and its workspaces, this computer or an SSH host as
- * the user picks; its popover breaks down what runs where, by workspace, on this computer and on
- * SSH hosts.
+ * the user picks, and the fullest disk while one runs out of space; its popover breaks down what
+ * runs where, by workspace, on this computer and on SSH hosts. Hidden from the bar, it still shows
+ * a disk running out of space, alone.
  */
 export function ResourceUsageSegment() {
+  const projectId = useOpenProject()?.id;
+  const shown = useConfigStore((s) => isStatusBarItemShown(s.config, 'system-metrics', projectId));
+  return shown ? <ResourceUsageReadingSegment /> : <ResourceUsageButton reading={null} />;
+}
+
+function ResourceUsageReadingSegment() {
+  const source = useResourceUsageBarSource();
+  return <ResourceUsageButton reading={useBarReading(source)} />;
+}
+
+function ResourceUsageButton({ reading }: { reading: BarReading | null }) {
   const popoverSide = useStatusBarPopoverSide();
   const [open, setOpen] = useState(false);
-  const source = useResourceUsageBarSource();
-  const reading = useBarReading(source);
+  const diskAlerts = useDiskSpaceStore((s) => s.alerts);
+  const hosts = useSshHostsStore((s) => s.hosts);
+  const hostName = (hostId: string) => hosts.find((host) => host.id === hostId)?.name ?? hostId;
+  const disk = worstAlert(diskAlerts);
+  if (!reading && !disk) return null;
+  const diskText = diskAlerts.map((alert) => diskAlertText(alert, hostName)).join('. ');
+  const label = [
+    `Resource usage${reading ? `: ${reading.about}: ${reading.cpu} CPU, ${reading.memory}` : ''}`,
+    disk && diskText,
+  ]
+    .filter(Boolean)
+    .join('. ');
+  const tooltip = [disk && diskText, reading?.about].filter(Boolean).join('. ');
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <StatusBarButton
-          aria-label={`Resource usage: ${reading.about}: ${reading.cpu} CPU, ${reading.memory}`}
-          tooltip={`${reading.about}. Click for workspaces and SSH hosts.`}
+          aria-label={label}
+          tooltip={`${tooltip}. Click for workspaces and SSH hosts.`}
           className="tabular-nums"
         >
-          <Cpu aria-hidden="true" className="size-3.5" />
-          <span>{reading.cpu}</span>
-          <span aria-hidden="true" className="text-muted-foreground-60">
-            ·
+          <span className="relative">
+            <Cpu aria-hidden="true" className="size-3.5" />
+            {disk && (
+              // A disk running out of space: what and where shows on hover and in the popover.
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute -top-0.5 -right-0.5 size-1.5 rounded-full',
+                  disk.level === 'critical' ? 'bg-error' : 'bg-warning'
+                )}
+              />
+            )}
           </span>
-          <span>{reading.memory}</span>
+          {reading && (
+            <>
+              <span>{reading.cpu}</span>
+              <span aria-hidden="true" className="text-muted-foreground-60">
+                ·
+              </span>
+              <span>{reading.memory}</span>
+            </>
+          )}
         </StatusBarButton>
       </PopoverTrigger>
       <PopoverContent side={popoverSide} align="end" className="w-[26rem] p-0 text-xs">
         {open && <ResourceUsagePanel onOpenWorkspace={() => setOpen(false)} />}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Each disk running out of space, fullest first, atop the popover. */
+function DiskAlerts() {
+  const alerts = useDiskSpaceStore((s) => s.alerts);
+  const hosts = useSshHostsStore((s) => s.hosts);
+  if (alerts.length === 0) return null;
+  const hostName = (hostId: string) => hosts.find((host) => host.id === hostId)?.name ?? hostId;
+  return (
+    <ul className="flex flex-col gap-1 border-b border-foreground/10 px-3 py-2">
+      {[...alerts]
+        .sort((a, b) => a.freeBytes - b.freeBytes)
+        .map((alert) => (
+          <li
+            key={`${alert.hostId ?? ''}:${alert.mountPoint}`}
+            className={cn(
+              'flex min-w-0 items-center gap-1.5 text-ui',
+              alert.level === 'critical' ? 'text-error' : 'text-warning'
+            )}
+          >
+            <HardDrive aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{diskAlertText(alert, hostName)}</span>
+          </li>
+        ))}
+    </ul>
   );
 }

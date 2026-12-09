@@ -45,6 +45,24 @@ export interface MachineResources {
   cpuPercent: number | null;
   memoryTotalBytes: number | null;
   memoryAvailableBytes: number | null;
+  /** The disks that hold the home folder, temp folder and workspaces, one per disk. */
+  disks?: DiskSpace[];
+}
+
+/** One disk's space. */
+export interface DiskSpace {
+  /** Where it's mounted, such as `/` or `C:\`. */
+  mountPoint: string;
+  totalBytes: number;
+  /** What an ordinary user can still write, so less than what's unused where root keeps some. */
+  freeBytes: number;
+}
+
+/** A disk running out of space, on this computer or an SSH host. */
+export interface DiskSpaceAlert extends DiskSpace {
+  /** The SSH host; null for this computer. */
+  hostId: string | null;
+  level: 'low' | 'critical';
 }
 
 /** What runs on this computer or on an SSH host, by workspace. */

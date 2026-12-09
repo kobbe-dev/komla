@@ -11,8 +11,9 @@ import { ptyService } from '../pty.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
 import { workspaceService } from '../workspace.service';
 
+import { readLocalDisks } from './local-disks';
 import {
-  HOST_PROCESS_SNAPSHOT_COMMAND,
+  hostProcessSnapshotCommand,
   LOCAL_PROCESS_SNAPSHOT_COMMAND,
   WINDOWS_PROCESS_SNAPSHOT_SCRIPT,
   parseProcessSnapshot,
@@ -57,6 +58,15 @@ export interface ResourceUsageReadOptions {
   prompt?: boolean;
   /** A reading younger than this, in ms, serves instead of a new one, as for each window's bar. */
   maxAgeMs?: number;
+}
+
+/** The folders whose disks this computer is checked on: home, temp and its workspaces'. */
+export function localDiskFolders(): string[] {
+  const workspaceFolders = workspaceService
+    .list()
+    .filter((workspace) => workspace.backend?.kind !== 'ssh' && workspace.status !== 'trashed')
+    .map((workspace) => workspace.workingDirectory);
+  return [os.homedir(), os.tmpdir(), ...workspaceFolders];
 }
 
 function isRemoteTerminal(workspace: Workspace, terminal: Workspace['terminals'][number]) {
@@ -133,6 +143,13 @@ class ResourceUsageService {
   private readonly cpuTimes = new Map<string, CpuTimes>();
   private readonly reads = new Map<string, Promise<MachineResourceUsage>>();
   private readonly latest = new Map<string, { readAt: number; usage: MachineResourceUsage }>();
+  private readonly readListeners = new Set<(usage: MachineResourceUsage) => void>();
+
+  /** Called with each new read of a machine. */
+  onRead(listener: (usage: MachineResourceUsage) => void): () => void {
+    this.readListeners.add(listener);
+    return () => this.readListeners.delete(listener);
+  }
 
   /** This computer, or an SSH host. Windows asking at once share one read. */
   get(
@@ -149,6 +166,7 @@ class ResourceUsageService {
     const read = (hostId === null ? this.local() : this.readHost(hostId, prompt))
       .then((usage) => {
         if (!usage.error) this.latest.set(machine, { readAt: Date.now(), usage });
+        for (const listener of this.readListeners) listener(usage);
         return usage;
       })
       .finally(() => this.reads.delete(key));
@@ -187,7 +205,10 @@ class ResourceUsageService {
     }
     try {
       const startedAt = Date.now();
-      const snapshot = await readLocalSnapshot();
+      const [snapshot, disks] = await Promise.all([
+        readLocalSnapshot(),
+        readLocalDisks(localDiskFolders()),
+      ]);
       const cpu = this.cpuSince(LOCAL, snapshot, startedAt, localCpuTicks());
       const launchers = electronLaunchers(snapshot.processes, electron.pids, process.pid);
       const { komla, ...usage } = attributeProcesses(snapshot, terminals, cpu.processes, {
@@ -197,7 +218,7 @@ class ResourceUsageService {
         komlaTrees: new Map([[process.pid, 'background']]),
       });
       return {
-        machine: { ...snapshot.machine, cpuPercent: cpu.machine },
+        machine: { ...snapshot.machine, cpuPercent: cpu.machine, disks },
         komla: mergeKomlaProcesses([...electron.usage, ...komla]),
         ...usage,
       };
@@ -220,9 +241,16 @@ class ResourceUsageService {
   private async readHost(hostId: string, prompt: boolean): Promise<MachineResourceUsage> {
     try {
       const startedAt = Date.now();
+      const workspaceFolders = workspaceService
+        .list()
+        .flatMap(({ backend, status }) =>
+          backend?.kind === 'ssh' && backend.hostId === hostId && status !== 'trashed'
+            ? [backend.remoteDirectory]
+            : []
+        );
       const output = await sshWorkspaceService.run(
         sshWorkspaceService.getHost(hostId),
-        HOST_PROCESS_SNAPSHOT_COMMAND,
+        hostProcessSnapshotCommand(workspaceFolders),
         { purpose: { kind: 'interactive' }, timeout: HOST_TIMEOUT_MS, prompt }
       );
       const snapshot = parseProcessSnapshot(output);

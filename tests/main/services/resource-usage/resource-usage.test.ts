@@ -6,8 +6,9 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  HOST_PROCESS_SNAPSHOT_COMMAND,
+  hostProcessSnapshotCommand,
   LOCAL_PROCESS_SNAPSHOT_COMMAND,
+  parseDisks,
   parseProcessSnapshot,
   parseWindowsProcessSnapshot,
 } from '../../../../src/main/services/resource-usage/process-snapshot';
@@ -24,6 +25,49 @@ import {
 const MB = 1024 ** 2;
 
 describe('process snapshot', () => {
+  it("reads each disk df lists once, by the name people know macOS's data volume", () => {
+    expect(
+      parseDisks([
+        'Filesystem     1024-blocks      Used Available Capacity Mounted on',
+        '/dev/sda1        104857600  94371840  10485760      91% /',
+        '/dev/sda1        104857600  94371840  10485760      91% /',
+        'map auto_home 2097152 1048576 1048576 50% /Volumes/My Disk',
+        '/dev/disk3s5 976490576 500000000 400000000 56% /System/Volumes/Data',
+        'not a disk',
+      ])
+    ).toEqual([
+      { mountPoint: '/', totalBytes: 104857600 * 1024, freeBytes: 10485760 * 1024 },
+      { mountPoint: '/Volumes/My Disk', totalBytes: 2097152 * 1024, freeBytes: 1048576 * 1024 },
+    ]);
+  });
+
+  it("leaves an SSH host's disks unread when df was stopped before listing them", () => {
+    const snapshot = parseProcessSnapshot(['@@komla-disks', 'unanswered'].join('\n'));
+    expect(snapshot.machine.disks).toBeUndefined();
+  });
+
+  it("checks an SSH host's workspace folders, quoted, and only absolute ones", () => {
+    const command = hostProcessSnapshotCommand(["/srv/it's here", "/srv/it's here", 'relative']);
+    expect(command).toContain(`set -- "$HOME" "\${TMPDIR:-/tmp}" '/srv/it'"'"'s here'\n`);
+    expect(command).not.toContain('relative');
+  });
+
+  it("reads an SSH host's disks from their own section", () => {
+    const snapshot = parseProcessSnapshot(
+      [
+        '@@komla-machine',
+        'cores 2',
+        '@@komla-disks',
+        'Filesystem 1024-blocks Used Available Capacity Mounted on',
+        '/dev/vda1 41152736 39000000 2152736 95% /',
+      ].join('\n')
+    );
+    expect(snapshot.machine.cores).toBe(2);
+    expect(snapshot.machine.disks).toEqual([
+      { mountPoint: '/', totalBytes: 41152736 * 1024, freeBytes: 2152736 * 1024 },
+    ]);
+  });
+
   it("reads Linux processes, Komla's tmux processes, and the machine", () => {
     const snapshot = parseProcessSnapshot(
       [
@@ -133,7 +177,8 @@ describe('process snapshot', () => {
 
   it.runIf(process.platform !== 'win32').each([
     ['this computer', LOCAL_PROCESS_SNAPSHOT_COMMAND],
-    ['an SSH host', HOST_PROCESS_SNAPSHOT_COMMAND],
+    // A workspace folder with a quote in its name, which df can't find, still lets it list the rest.
+    ['an SSH host', hostProcessSnapshotCommand([process.cwd(), "/no/such/'folder; exit 1"])],
   ])('reads %s, whatever the locale', (_, command) => {
     // Away from any tmux server Komla runs here.
     const tmuxDirectory = mkdtempSync(join(tmpdir(), 'resource-usage-tmux-'));
@@ -158,6 +203,13 @@ describe('process snapshot', () => {
     expect(snapshot.machine.memoryTotalBytes).toBeGreaterThan(
       snapshot.machine.memoryAvailableBytes!
     );
+    if (command !== LOCAL_PROCESS_SNAPSHOT_COMMAND) {
+      const [home] = snapshot.machine.disks!;
+      expect(home.totalBytes).toBeGreaterThan(home.freeBytes);
+      expect(home.mountPoint.startsWith('/')).toBe(true);
+    } else {
+      expect(snapshot.machine.disks).toBeUndefined();
+    }
     if (process.platform === 'linux') {
       expect(snapshot.cpuTicks!.total).toBeGreaterThan(snapshot.cpuTicks!.busy);
       expect(snapshot.sampledAt).toBeGreaterThan(0);

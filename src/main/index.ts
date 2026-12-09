@@ -89,6 +89,7 @@ import { remoteControlKeepAwakeService } from './services/remote-control-keep-aw
 import { remoteMayOpenAttention } from './services/remote-control-local-access';
 import { remoteControlPushService } from './services/remote-control-push.service';
 import { configureRemoteObservationKomlaPort } from './services/remote-workspace-observation.service';
+import { diskSpaceService } from './services/resource-usage/disk-space.service';
 import { forgetRemovedSecretFiles } from './services/secret-files.service';
 import { settingsHistoryService } from './services/settings-history.service';
 import { shortcutsService } from './services/shortcuts.service';
@@ -903,6 +904,9 @@ void app.whenReady().then(async () => {
   // Periodic performance snapshots to diagnose long-running sluggishness.
   diagnosticsService.start();
 
+  // Watches for disks running out of space, here and on SSH hosts with workspaces.
+  diskSpaceService.start();
+
   // Start collecting usage metrics (skipped in dev mode)
   registerActionUsageTracker((type) => metricsCollectorService.incrementAction(type));
   metricsCollectorService.start();
@@ -966,6 +970,7 @@ const QUIT_PHASES: readonly QuitPhase[] = [
     steps: {
       automations: () => automationService.stop(),
       diagnostics: () => diagnosticsService.stop(),
+      'disk space': () => diskSpaceService.stop(),
       'usage metrics': () => metricsCollectorService.stop(),
       'remote control keep-awake': () => remoteControlKeepAwakeService.stop(),
       'keep-awake': () => keepAwakeService.stop(),

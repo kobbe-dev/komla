@@ -15,6 +15,7 @@ import { feedbackService, FeedbackResult } from '../../services/feedback.service
 import { notesService } from '../../services/notes.service';
 import { getKomlaBasePath } from '../../services/paths';
 import { ptyService } from '../../services/pty.service';
+import { diskSpaceService } from '../../services/resource-usage/disk-space.service';
 import { resourceUsageService } from '../../services/resource-usage/resource-usage.service';
 import { updateService } from '../../services/update.service';
 import { newStagedAttachmentDir } from '../../services/workspace/staged-attachments';
@@ -24,7 +25,7 @@ import { worktreeWatcherService } from '../../services/worktree-watcher.service'
 import { handleIpc } from '../validation/ipc-validators';
 
 import type { AgentUsage } from '../../../shared/types/agent-usage';
-import type { MachineResourceUsage } from '../../../shared/types/resource-usage';
+import type { DiskSpaceAlert, MachineResourceUsage } from '../../../shared/types/resource-usage';
 
 export interface SystemMetrics {
   cpuPercent: number;
@@ -120,6 +121,7 @@ export function registerAppHandlers(): void {
     resourceUsageService.get(hostId, options)
   );
 
+  handleIpc(IPC.DISK_SPACE_GET, (): DiskSpaceAlert[] => diskSpaceService.get());
   handleIpc(IPC.AGENT_USAGE_GET, (): AgentUsage => agentUsageService.get());
   handleIpc(IPC.AGENT_USAGE_REFRESH, (_, [options]): Promise<AgentUsage> =>
     agentUsageService.refresh(options)

@@ -92,6 +92,9 @@ vi.mock('../../src/renderer/components/layout/SetupWizard', () => ({
 vi.mock('../../src/renderer/hooks/useAgentsMenuBarItem', () => ({
   useAgentsMenuBarItem: vi.fn(),
 }));
+vi.mock('../../src/renderer/hooks/useDiskSpaceAlerts', () => ({
+  useDiskSpaceAlerts: vi.fn(),
+}));
 vi.mock('../../src/renderer/hooks/useAppLifecycle', () => ({ useAppLifecycle: vi.fn() }));
 vi.mock('../../src/renderer/hooks/useAskpassRequests', () => ({
   useAskpassRequests: () => ({ request: null, respond: vi.fn() }),

@@ -509,6 +509,8 @@ export const IPC = {
   AGENT_USAGE_GET: 'agent-usage:get',
   AGENT_USAGE_REFRESH: 'agent-usage:refresh',
   AGENT_USAGE_CHANGED: 'agent-usage:changed', // main → renderer
+  DISK_SPACE_GET: 'disk-space:get',
+  DISK_SPACE_CHANGED: 'disk-space:changed', // main → renderer
 
   // App events (main → renderer)
   APP_UPDATE_AVAILABLE: 'app:update-available',

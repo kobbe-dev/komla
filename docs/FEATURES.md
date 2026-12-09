@@ -46,6 +46,7 @@ Collapsed project headers summarize how many workspaces need input, hit an error
 ## Status Bar
 
 A thin bar along the bottom shows what needs a glance: the git menu and target branch, Open in editor, notes, a commit graph, agent activity, sound mute, keep awake, SSH host status and forwarded ports, resource usage, and available updates.
+Komla checks free disk space on this computer every minute, and on SSH hosts with workspaces every five: when a disk holding the home folder, temp folder or workspaces drops under 10 GB free, a toast says so and resource usage gets an amber dot on the bar, showing even while that item is hidden; under 2 GB the dot turns red and the toast stays until dismissed. Hovering says which disk; the resource usage popover lists the alerts and each disk's free space.
 Agents can add their own items with `komla status set`, and `status-items.json` defines items backed by commands, with icons, colors, links, and popovers.
 Right-click the bar to hide or customize items.
 

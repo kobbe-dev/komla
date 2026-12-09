@@ -5,9 +5,10 @@
  * commands read this computer and SSH hosts; Windows has its own PowerShell script.
  */
 
+import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import { MANAGED_TMUX_SOCKET_NAME } from '../../../shared/lib/ssh-tmux-attach';
 
-import type { MachineResources } from '../../../shared/types/resource-usage';
+import type { DiskSpace, MachineResources } from '../../../shared/types/resource-usage';
 
 export interface ProcessSample {
   pid: number;
@@ -58,6 +59,8 @@ export interface ProcessSnapshot {
 const TMUX_SECTION = '@@komla-tmux';
 const PROCESSES_SECTION = '@@komla-processes';
 const MACHINE_SECTION = '@@komla-machine';
+const DISKS_SECTION = '@@komla-disks';
+const SECTIONS = [TMUX_SECTION, PROCESSES_SECTION, MACHINE_SECTION, DISKS_SECTION];
 
 // Each device's companion runs on a tmux server of its own, `komla-companion-<key>` (see
 // remote-companion.service), whose socket sits next to Komla's.
@@ -99,17 +102,51 @@ const PROCESS_AND_MACHINE_LINES = [
   'true',
 ];
 
+// So many workspaces don't make the command too long to send.
+const MAX_DISK_FOLDERS = 64;
+// Printed when df was stopped before it listed the disks.
+const DISKS_UNANSWERED = 'unanswered';
+
+/** The disks that hold a host's home and temp folders and these workspace folders. */
+function diskLines(folders: readonly string[]): string[] {
+  const workspaces = [...new Set(folders)]
+    .filter((folder) => folder.startsWith('/'))
+    .slice(0, MAX_DISK_FOLDERS)
+    .map((folder) => ` ${shellQuotePosix(folder)}`)
+    .join('');
+  return [
+    `printf '%s\\n' '${DISKS_SECTION}'`,
+    `set -- "$HOME" "\${TMPDIR:-/tmp}"${workspaces}`,
+    // A folder on a network mount that stopped answering would hang df, and with it the whole
+    // read. Where there's a timeout command, df is stopped instead, and only the disks go unread.
+    'limit=',
+    // Old BusyBox timeouts take other options, so this one is tried first.
+    "if timeout -s KILL 3 true >/dev/null 2>&1; then limit='timeout -s KILL 3'; fi",
+    // GNU df can leave out RAM disks, such as a tmpfs /tmp: their size is a share of memory, which
+    // resource usage shows already. Other dfs have no way to, and their systems rarely have one.
+    'ram_disks=',
+    "if $limit df -Pk -x tmpfs / >/dev/null 2>&1; then ram_disks='-x tmpfs -x devtmpfs -x ramfs'; fi",
+    '$limit df -Pk $ram_disks "$@" 2>/dev/null',
+    `if [ $? -eq 137 ]; then printf '%s\\n' '${DISKS_UNANSWERED}'; fi`,
+    'true',
+  ];
+}
+
 // ps prints decimal commas in some locales, and ssh can pass on the user's.
 const C_LOCALE = 'export LC_ALL=C';
 
 /** Reads this computer; Komla's tmux runs only on SSH hosts. */
 export const LOCAL_PROCESS_SNAPSHOT_COMMAND = [C_LOCALE, ...PROCESS_AND_MACHINE_LINES].join('\n');
 
-export const HOST_PROCESS_SNAPSHOT_COMMAND = [
-  C_LOCALE,
-  ...TMUX_LINES,
-  ...PROCESS_AND_MACHINE_LINES,
-].join('\n');
+/** Reads an SSH host, with the disks of its workspaces in these folders. */
+export function hostProcessSnapshotCommand(workspaceFolders: readonly string[] = []): string {
+  return [
+    C_LOCALE,
+    ...TMUX_LINES,
+    ...PROCESS_AND_MACHINE_LINES,
+    ...diskLines(workspaceFolders),
+  ].join('\n');
+}
 
 function positiveNumber(text: string | undefined): number | null {
   const value = Number(text);
@@ -226,11 +263,38 @@ function parseTmux(lines: string[]): Pick<ProcessSnapshot, 'panes' | 'tmux'> {
   };
 }
 
+// macOS keeps what users write on a volume of its own, in the same container as `/`, so they
+// share their space and the root is the name people know.
+export const MACOS_DATA_VOLUME = '/System/Volumes/Data';
+
+/** How people know a disk's mount point. */
+export function diskName(mountPoint: string): string {
+  return mountPoint === MACOS_DATA_VOLUME ? '/' : mountPoint;
+}
+
+// A line of `df -Pk`: filesystem, 1K blocks, used, available, capacity and mount point. Either
+// end may hold spaces.
+const DF_LINE = /^.*?\s+(\d+)\s+\d+\s+(\d+)\s+\d+%\s+(.+)$/;
+
+/** Each disk `df -Pk` lists, once. */
+export function parseDisks(lines: string[]): DiskSpace[] {
+  const disks = new Map<string, DiskSpace>();
+  for (const line of lines) {
+    const match = DF_LINE.exec(line.trim());
+    if (!match) continue;
+    const mountPoint = diskName(match[3]);
+    const totalBytes = Number(match[1]) * 1024;
+    if (totalBytes <= 0 || disks.has(mountPoint)) continue;
+    disks.set(mountPoint, { mountPoint, totalBytes, freeBytes: Number(match[2]) * 1024 });
+  }
+  return [...disks.values()];
+}
+
 export function parseProcessSnapshot(output: string): ProcessSnapshot {
   const sections = new Map<string, string[]>();
   let current: string[] | null = null;
   for (const line of output.split('\n')) {
-    if (line === TMUX_SECTION || line === PROCESSES_SECTION || line === MACHINE_SECTION) {
+    if (SECTIONS.includes(line)) {
       current = [];
       sections.set(line, current);
     } else if (line.trim()) {
@@ -239,11 +303,18 @@ export function parseProcessSnapshot(output: string): ProcessSnapshot {
   }
 
   const { panes, tmux } = parseTmux(sections.get(TMUX_SECTION) ?? []);
+  const { machine, ...rest } = parseMachine(sections.get(MACHINE_SECTION) ?? []);
+  const disks = sections.get(DISKS_SECTION);
   return {
     panes,
     tmux,
     processes: parseProcesses(sections.get(PROCESSES_SECTION) ?? []),
-    ...parseMachine(sections.get(MACHINE_SECTION) ?? []),
+    // Disks df was stopped before listing, or listed nothing for, are unread, not gone.
+    machine:
+      disks && disks.length > 0 && !disks.includes(DISKS_UNANSWERED)
+        ? { ...machine, disks: parseDisks(disks) }
+        : machine,
+    ...rest,
   };
 }
 
