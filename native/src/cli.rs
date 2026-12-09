@@ -1353,12 +1353,15 @@ fn run_command_with_hook_input(
         if target.is_empty() {
             usage!("--workspace needs a workspace id, as `komla workspace list --json` shows it");
         }
+        // Only `trash --permanently` takes another workspace: it deletes one already in the Trash.
+        let permanently = args.iter().any(|arg| arg == "--permanently");
         if matches!(
             args.first().map(String::as_str),
-            Some("settings" | "skill" | "mcp" | "tags" | "projects" | "trash")
-        ) || args
-            .get(..2)
-            .is_some_and(|words| words == ["workspace", "trash"] || words == ["workspace", "move"])
+            Some("settings" | "skill" | "mcp" | "tags" | "projects")
+        ) || (args.first().map(String::as_str) == Some("trash") && !permanently)
+            || args.get(..2).is_some_and(|words| {
+                (words == ["workspace", "trash"] && !permanently) || words == ["workspace", "move"]
+            })
         {
             usage!("--workspace works with workspace, status, notify, agent and context commands");
         }
@@ -1922,8 +1925,24 @@ without their tags or links."
         }
         "trash" => {
             let json_output = take_flag(&mut options, "--json")?;
+            let permanently = take_flag(&mut options, "--permanently")?;
             if !options.is_empty() {
-                usage!("usage: komla trash [--json]");
+                usage!("usage: komla trash [--json], or komla trash --permanently --workspace <id> [--json]");
+            }
+            if permanently {
+                // Deleting for good never queues: it can't be undone, so it happens now or not at all.
+                if environment.target_workspace_id.is_none() {
+                    usage!(
+                        "komla trash --permanently deletes a workspace already in the Trash for good, \
+named with --workspace <id>; `komla workspace list --all --json` shows the ids"
+                    );
+                }
+                let result =
+                    execute_operation(api, environment, json!({"type": "workspace.delete"}))?;
+                return write_operation_result(&result, json_output, output);
+            }
+            if environment.target_workspace_id.is_some() {
+                usage!("komla trash moves only the current workspace, so it takes no --workspace without --permanently");
             }
             execute_or_queue(
                 api,
@@ -4451,6 +4470,14 @@ fn write_operation_result(
             )?;
         } else {
             writeln!(output, "The workspace will move to the Trash in a moment.")?;
+        }
+        return Ok(());
+    }
+    if let Some(deleted) = result.get("deleted") {
+        if deleted.get("branchDeleted").and_then(Value::as_bool) == Some(true) {
+            writeln!(output, "Deleted the workspace and its branch for good.")?;
+        } else {
+            writeln!(output, "Deleted the workspace for good.")?;
         }
         return Ok(());
     }
@@ -7455,6 +7482,36 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
+    fn trash_permanently_deletes_the_workspace_it_names() {
+        for args in [
+            vec!["trash", "--permanently", "--workspace", "workspace-2"],
+            vec![
+                "--workspace",
+                "workspace-2",
+                "workspace",
+                "trash",
+                "--permanently",
+                "--json",
+            ],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            run_with(&mut api, &args, "").unwrap_or_else(|error| panic!("{args:?}: {error}"));
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, json!({"type": "workspace.delete"}), "{args:?}");
+            assert_eq!(api.target.as_deref(), Some("workspace-2"), "{args:?}");
+        }
+        for args in [
+            vec!["trash", "--permanently"],
+            vec!["trash", "--workspace", "workspace-2"],
+            vec!["workspace", "delete", "--workspace", "workspace-2"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            assert!(run_with(&mut api, &args, "").is_err(), "{args:?}");
+            assert!(api.requests.is_empty(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn link_and_unlink_send_the_workspace_ids() {
         for (args, expected) in [
             (
@@ -7580,6 +7637,24 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             (
                 json!({"trash": {"workspaceId": "w", "afterTurn": false}}),
                 "The workspace will move to the Trash in a moment.\n",
+            ),
+        ] {
+            let mut output = Vec::new();
+            write_operation_result(&result, false, &mut output).unwrap();
+            assert_eq!(String::from_utf8(output).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn delete_results_say_whether_the_branch_went() {
+        for (result, expected) in [
+            (
+                json!({"deleted": {"workspaceId": "w", "branchDeleted": true}}),
+                "Deleted the workspace and its branch for good.\n",
+            ),
+            (
+                json!({"deleted": {"workspaceId": "w", "branchDeleted": false}}),
+                "Deleted the workspace for good.\n",
             ),
         ] {
             let mut output = Vec::new();

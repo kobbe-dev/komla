@@ -24,6 +24,7 @@ export const MCP_BUILT_IN_TOOL_NAMES: readonly McpBuiltInToolName[] = MCP_BUILT_
 
 export interface McpToolEnabledConfig {
   agentDisabledCapabilities?: readonly string[];
+  agentEnabledCapabilities?: readonly string[];
 }
 
 export function isMcpToolEnabled(name: McpBuiltInToolName, config: McpToolEnabledConfig): boolean {

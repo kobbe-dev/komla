@@ -1,4 +1,8 @@
 import {
+  turnedOffCapabilityMessage,
+  type AgentCapabilityId,
+} from '../../shared/constants/agent-capabilities';
+import {
   RISKY_PANEL_CAPABILITIES,
   type SidebarPanelOperationResult,
 } from '../../shared/types/sidebar-panels';
@@ -9,8 +13,6 @@ import {
   type KomlaOperation,
   type KomlaOperationContext,
 } from './komla-operation/operation';
-
-import type { AgentCapabilityId } from '../../shared/constants/agent-capabilities';
 
 /*
  * Komla Operations a sidebar panel's page sends through `komla.call`, the end of its SDK client
@@ -42,6 +44,8 @@ export interface PanelOperationDependencies {
   parse(raw: unknown): KomlaOperation;
   /** The capabilities the operation needs, the one that names what it does first. */
   capabilitiesOf(operation: KomlaOperation): readonly AgentCapabilityId[];
+  /** Whether the user left the capability on in Settings → Agent access. */
+  isCapabilityEnabled(capability: AgentCapabilityId): boolean;
   execute(context: KomlaOperationContext, operation: KomlaOperation): Promise<unknown>;
   /** Asks the user whether the page may do it; true once they agree. */
   confirm(question: PanelOperationQuestion): Promise<boolean>;
@@ -63,6 +67,7 @@ const ACTIONS: Partial<Record<AgentCapabilityId, string>> = {
   'terminal.send': 'type into another terminal',
   'terminal.run': 'run a command in a new terminal',
   'workspace.trash': 'move a workspace to the Trash',
+  'workspace.delete': 'permanently delete a workspace in the Trash',
   'workspace.move': 'move a workspace to another machine',
   'workspace.link': 'link or unlink workspaces',
   'folder.open': 'open a folder in Komla',
@@ -119,14 +124,22 @@ export async function runSidebarPanelOperation(
     }
     // The capability that names what it does, as launching an agent with a command does.
     const capability = capabilities.find((needed) => RISKY_PANEL_CAPABILITIES.includes(needed));
+    if (capability && !activated) {
+      return failure(
+        'NEEDS_USER_ACTION',
+        `${operation.type} works only from a click or a key press in the panel.`,
+        { capability }
+      );
+    }
+    // One the user turned off would fail once run, so the user isn't asked to allow it first.
+    // Checked after the click, so a page learns nothing of the user's settings without one.
+    const turnedOff = capabilities.find((needed) => !dependencies.isCapabilityEnabled(needed));
+    if (turnedOff) {
+      return failure('CAPABILITY_DISABLED', turnedOffCapabilityMessage(turnedOff), {
+        capability: turnedOff,
+      });
+    }
     if (capability) {
-      if (!activated) {
-        return failure(
-          'NEEDS_USER_ACTION',
-          `${operation.type} works only from a click or a key press in the panel.`,
-          { capability }
-        );
-      }
       // Past the cut, a page could hide what runs behind harmless words the user reads.
       if ('command' in operation && requestText(operation, targetWorkspaceId).length > MAX_DETAIL) {
         return failure(

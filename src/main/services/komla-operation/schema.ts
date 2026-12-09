@@ -549,6 +549,12 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
       "Moves the calling workspace to the Trash once the agent's turn ends. It takes no `workspace`."
     ),
   z
+    .object({ type: z.literal('workspace.delete') })
+    .strict()
+    .describe(
+      'Permanently deletes a workspace already in the Trash, which can’t be undone, as `komla trash --permanently --workspace <id>` does. Only with a target workspace, never the calling one.'
+    ),
+  z
     .object({
       type: z.literal('workspace.move'),
       host: z

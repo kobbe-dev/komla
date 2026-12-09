@@ -37,6 +37,12 @@ export const AGENT_CAPABILITIES = [
     description: `Move the current workspace to the Trash once the agent’s turn ends, stopping its terminals. The user can restore it for ${TRASH_RETENTION_DAYS} days.`,
   },
   {
+    id: 'workspace.delete',
+    command: 'komla trash --permanently',
+    description:
+      'Permanently delete a workspace already in the Trash, as emptying the Trash does. It can’t be undone; its branch stays only if it has commits found nowhere else.',
+  },
+  {
     id: 'workspace.move',
     command: 'komla workspace move',
     description:
@@ -103,6 +109,18 @@ export type AgentCapabilityMcpTool = Extract<
 
 export interface AgentCapabilityConfig {
   agentDisabledCapabilities?: readonly string[];
+  /** The opt-in capabilities the user turned on. */
+  agentEnabledCapabilities?: readonly string[];
+}
+
+/**
+ * Capabilities that start off, as they can't be undone, until the user turns them on. A user who
+ * upgrades doesn't find one on, nor a group they switched off shown on again because of it.
+ */
+export const OPT_IN_AGENT_CAPABILITIES: readonly AgentCapabilityId[] = ['workspace.delete'];
+
+function isOptIn(id: string): boolean {
+  return (OPT_IN_AGENT_CAPABILITIES as readonly string[]).includes(id);
 }
 
 export function getAgentCapability(id: AgentCapabilityId) {
@@ -124,6 +142,7 @@ export function isAgentCapabilityEnabled(
   config: AgentCapabilityConfig
 ): boolean {
   if (!getAgentCapability(id)) return false;
+  if (isOptIn(id)) return (config.agentEnabledCapabilities ?? []).includes(id);
   return !(config.agentDisabledCapabilities ?? []).includes(id);
 }
 
@@ -167,8 +186,18 @@ export function agentCapabilitiesUpdate(
   config: AgentCapabilityConfig,
   ids: readonly AgentCapabilityId[],
   enabled: boolean
-): { agentDisabledCapabilities: string[] } {
-  const changed = new Set<string>(ids);
-  const others = (config.agentDisabledCapabilities ?? []).filter((id) => !changed.has(id));
-  return { agentDisabledCapabilities: enabled ? others : [...others, ...changed] };
+): { agentDisabledCapabilities: string[]; agentEnabledCapabilities?: string[] } {
+  const optIn = ids.filter(isOptIn);
+  const optOut = new Set<string>(ids.filter((id) => !isOptIn(id)));
+  const disabled = (config.agentDisabledCapabilities ?? []).filter((id) => !optOut.has(id));
+  const enabledOptIn = (config.agentEnabledCapabilities ?? []).filter(
+    (id) => !optIn.includes(id as AgentCapabilityId)
+  );
+  return {
+    agentDisabledCapabilities: enabled ? disabled : [...disabled, ...optOut],
+    // Changed only when an opt-in capability is, so other changes leave it as it was.
+    ...(optIn.length > 0
+      ? { agentEnabledCapabilities: enabled ? [...enabledOptIn, ...optIn] : enabledOptIn }
+      : {}),
+  };
 }

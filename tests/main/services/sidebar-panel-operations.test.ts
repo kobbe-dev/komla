@@ -20,6 +20,7 @@ function setup(panel: PanelOperationPanel | null = board, confirmed = true) {
     findPanel: vi.fn(() => panel ?? undefined),
     parse: parseKomlaOperation,
     capabilitiesOf: komlaOperationCapabilities,
+    isCapabilityEnabled: vi.fn((_capability: string) => true),
     execute: vi.fn(async () => ({ done: true })),
     confirm: vi.fn(async () => confirmed),
   } satisfies PanelOperationDependencies;
@@ -29,6 +30,36 @@ function setup(panel: PanelOperationPanel | null = board, confirmed = true) {
 const launch = { type: 'agent.launch', destination: 'tab', prompt: 'Fix the flaky test' };
 
 describe('runSidebarPanelOperation', () => {
+  it('fails a capability the user turned off without asking them first', async () => {
+    const dependencies = setup({ ...board, capabilities: ['workspace.delete'] });
+    dependencies.isCapabilityEnabled.mockImplementation(
+      (capability) => capability !== 'workspace.delete'
+    );
+    const result = await runSidebarPanelOperation(dependencies, {
+      workspaceId: 'ws-1',
+      panelId: 'board',
+      request: { type: 'workspace.delete' },
+      targetWorkspaceId: 'ws-2',
+      activated: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'CAPABILITY_DISABLED' } });
+    expect(dependencies.confirm).not.toHaveBeenCalled();
+    expect(dependencies.execute).not.toHaveBeenCalled();
+  });
+
+  it("tells a page without a click only that it needs one, not the user's settings", async () => {
+    const dependencies = setup({ ...board, capabilities: ['workspace.delete'] });
+    dependencies.isCapabilityEnabled.mockReturnValue(false);
+    const result = await runSidebarPanelOperation(dependencies, {
+      workspaceId: 'ws-1',
+      panelId: 'board',
+      request: { type: 'workspace.delete' },
+      targetWorkspaceId: 'ws-2',
+      activated: false,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'NEEDS_USER_ACTION' } });
+  });
+
   it("runs what needs no capability in the panel's workspace", async () => {
     const dependencies = setup();
     const result = await runSidebarPanelOperation(dependencies, {

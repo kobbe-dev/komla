@@ -24,6 +24,7 @@ komla snooze 2h                           # hides this workspace until then; kom
 komla snooze --until-notified             # until its next notification, such as your turn's end
 komla workspace list --json               # every workspace's id, branch and tag, dont do unless user wants this
 komla trash                               # moves this workspace to the Trash when your turn ends
+komla trash --permanently --workspace <id>  # DESTRUCTIVE: deletes a workspace already in the Trash for good; only when the user asks
 komla workspace move --host build-box     # when the user asks to move the work: continues it there, this conversation too, when your turn ends
 komla workspace link <id>                 # links another workspace, by its id, under linked-workspaces/
 komla open ~/notes                        # opens a folder on this computer in Komla; no agent

@@ -496,6 +496,7 @@ export interface KomlaOperationDependencies {
     agentLaunchDefaultLaunchModeId?: string | null;
     agentLaunchDefaultSshHostId?: string;
     agentDisabledCapabilities?: readonly string[];
+    agentEnabledCapabilities?: readonly string[];
     /** Allow `komla send` without asking first (still asks for `--force` and cross-host sends). */
     alwaysAllowTerminalSend?: boolean;
     /** Tag keys whose workspaces the sidebar moves to its Filtered shelf. */
@@ -685,6 +686,12 @@ export interface KomlaOperationDependencies {
   onTerminalReset(listener: (terminalId: string) => void): () => void;
   /** Asks the window showing the workspace to move it to the Trash, or to say why it wasn't. */
   requestTrash(request: WorkspaceTrashRequest): void;
+  /**
+   * Deletes a workspace in the Trash for good, keeping its branch when it has commits found
+   * nowhere else. Resolves to whether it deleted the branch, or undefined when the workspace
+   * left the Trash meanwhile.
+   */
+  deleteTrashedWorkspace(workspaceId: string): Promise<{ branchDeleted: boolean } | undefined>;
   /** Why the workspace can't move to `target`, in words for the user, or undefined. */
   moveBlocker(workspaceId: string, target: DesiredWorkspaceEnvironment): string | undefined;
   /** Whether the workspace is moving to another machine now. */
@@ -809,6 +816,8 @@ export type KomlaOperation =
       ifLabel?: string;
     }
   | { type: 'workspace.trash' }
+  /** Deletes the `--workspace` it names, which must be in the Trash, for good. */
+  | { type: 'workspace.delete' }
   /** `host` is `local` or an SSH host by name, id or user@hostname. */
   | { type: 'workspace.move'; host: string }
   /** `icon` is a base64 image data URL. */
@@ -1183,6 +1192,8 @@ export class KomlaOperationService {
         return this.markWorkspace(context, operation);
       case 'workspace.trash':
         return this.trashWorkspace(context);
+      case 'workspace.delete':
+        return this.deleteWorkspace(context);
       case 'workspace.move':
         return this.moveWorkspace(context, operation.host);
       case 'workspace.notify':
@@ -1826,6 +1837,50 @@ export class KomlaOperationService {
       }
     }
     return { trash: { workspaceId: workspace.id, afterTurn } };
+  }
+
+  /**
+   * Deletes a workspace in the Trash for good. It must be named with `--workspace` and be in the
+   * Trash already, so no single command takes a running workspace, or the caller's own, away.
+   */
+  private async deleteWorkspace(
+    context: KomlaOperationContext
+  ): Promise<KomlaOperationResults['workspace.delete']> {
+    if (!context.targeted) {
+      throw new KomlaOperationError(
+        'WORKSPACE_TARGET_REQUIRED',
+        '`komla trash --permanently` deletes only a workspace already in the Trash, named with --workspace <id>; `komla workspace list --all --json` lists them.',
+        400
+      );
+    }
+    const workspace = this.requireWorkspace(context);
+    const outOfScope =
+      (context.allowedProjectIds &&
+        !(workspace.projectId && context.allowedProjectIds.includes(workspace.projectId))) ||
+      (context.sshOnly && workspace.backend?.kind !== 'ssh');
+    if (outOfScope) {
+      throw new KomlaOperationError(
+        'WORKSPACE_NOT_FOUND',
+        `No workspace has the id ${workspace.id}; \`komla workspace list --json\` lists them.`,
+        404
+      );
+    }
+    if (workspace.status !== 'trashed') {
+      throw new KomlaOperationError(
+        'WORKSPACE_NOT_TRASHED',
+        'Only a workspace already in the Trash can be deleted permanently; `komla trash` moves one there first.',
+        409
+      );
+    }
+    const deleted = await this.dependencies.deleteTrashedWorkspace(workspace.id);
+    if (!deleted) {
+      throw new KomlaOperationError(
+        'WORKSPACE_NOT_TRASHED',
+        'The workspace left the Trash before it could be deleted.',
+        409
+      );
+    }
+    return { deleted: { workspaceId: workspace.id, branchDeleted: deleted.branchDeleted } };
   }
 
   /**

@@ -50,6 +50,19 @@ describe('AgentCapabilitiesBlock', () => {
     expect(screen.queryByRole('switch', { name: 'komla launch' })).not.toBeInTheDocument();
   });
 
+  it('shows permanent delete off until it is turned on, and turns it on alone', async () => {
+    const user = userEvent.setup();
+    const onToggle = renderBlock();
+    const deleteSwitch = screen.getByRole('switch', {
+      name: 'Permanently delete workspaces in the Trash',
+    });
+    expect(deleteSwitch).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Trash, move and link workspaces' })).toBeChecked();
+
+    await user.click(deleteSwitch);
+    expect(onToggle).toHaveBeenLastCalledWith(['workspace.delete'], true);
+  });
+
   it('turns all the actions of a group off and on together', async () => {
     const user = userEvent.setup();
     const onToggle = renderBlock();

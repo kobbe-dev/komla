@@ -381,6 +381,16 @@ export const komlaOperationResultSchemas = {
         .describe("`afterTurn`: it moves once the calling agent's turn ends."),
     })
     .strict(),
+  'workspace.delete': z
+    .object({
+      deleted: z
+        .object({ workspaceId: z.string(), branchDeleted: z.boolean() })
+        .strict()
+        .describe(
+          '`branchDeleted`: false when the branch stayed because it has commits found nowhere else, or there was none.'
+        ),
+    })
+    .strict(),
   'workspace.move': z
     .object({
       move: z

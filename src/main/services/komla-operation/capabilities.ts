@@ -46,6 +46,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'workspace.progress': 'workspace.tag',
   'workspace.mark': 'workspace.tag',
   'workspace.trash': 'workspace.trash',
+  'workspace.delete': 'workspace.delete',
   'workspace.move': 'workspace.move',
   // As `komla notify`: no Agent Capability, but off with the hooks endpoint.
   'workspace.notify': null,

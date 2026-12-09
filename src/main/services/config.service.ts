@@ -299,6 +299,7 @@ export interface AppConfig {
   agentLaunchDefaultLaunchModeId?: string | null; // Default launch mode for agent-launched workspaces and tabs
   agentLaunchDefaultSshHostId?: string; // SSH host for agent-launched workspaces
   agentDisabledCapabilities?: string[]; // Default-on agent capabilities the user disabled
+  agentEnabledCapabilities?: string[]; // Default-off agent capabilities the user enabled
   alwaysAllowTerminalSend?: boolean; // Allow komla send without asking first (still asks for --force and cross-host sends)
   disableMcpServer?: boolean; // Master kill switch: when true, the HTTP server stops serving /api/v1/mcp and /api/v1/workspace
   disableNotificationEndpoint?: boolean; // When true, the HTTP server stops serving /api/v1/notify
@@ -423,6 +424,7 @@ const DEFAULT_CONFIG: AppConfig = {
   tipsIntroPending: false,
   aiHelpersOffDismissed: false,
   agentDisabledCapabilities: [],
+  agentEnabledCapabilities: [],
   alwaysAllowTerminalSend: false,
   defaultSshWorkspaceMode: 'remote',
   voice: {
@@ -571,6 +573,7 @@ function normalizeConfig(rawConfig: Record<string, unknown>): NormalizedConfig {
       | undefined,
     agentLaunchDefaultSshHostId: pickWithDefault(rawConfig, 'agentLaunchDefaultSshHostId'),
     agentDisabledCapabilities: stringList(rawConfig.agentDisabledCapabilities) ?? [],
+    agentEnabledCapabilities: stringList(rawConfig.agentEnabledCapabilities) ?? [],
     alwaysAllowTerminalSend: pickWithDefault(rawConfig, 'alwaysAllowTerminalSend'),
     disableMcpServer: pickWithDefault(rawConfig, 'disableMcpServer'),
     disableNotificationEndpoint: pickWithDefault(rawConfig, 'disableNotificationEndpoint'),

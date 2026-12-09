@@ -1,8 +1,10 @@
 import { BrowserWindow, dialog } from 'electron';
 
+import { isAgentCapabilityEnabled } from '../../../shared/constants/agent-capabilities';
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { pageEvent } from '../../../shared/types/komla-events';
 import { onKomlaEvent } from '../../lib/komla-events';
+import { configService } from '../../services/config.service';
 import { htmlPreviewService } from '../../services/html-preview.service';
 import { komlaOperationCapabilities } from '../../services/komla-operation/capabilities';
 import { parseKomlaOperation } from '../../services/komla-operation/schema';
@@ -158,6 +160,8 @@ export function registerSidebarPanelsHandlers(): void {
           findPanel: (workspace, id) => sidebarPanelsService.find(workspace, id),
           parse: parseKomlaOperation,
           capabilitiesOf: komlaOperationCapabilities,
+          isCapabilityEnabled: (capability) =>
+            isAgentCapabilityEnabled(capability, configService.get()),
           execute: (context, operation) => komlaOperationService.execute(context, operation),
           confirm: (question) => confirmInWindow(event.sender, question),
         },

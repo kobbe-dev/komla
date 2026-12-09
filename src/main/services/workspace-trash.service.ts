@@ -131,20 +131,33 @@ async function branchHoldsNoUnpushedWork(workspace: Workspace): Promise<boolean>
   return count === '0';
 }
 
+/**
+ * Deletes a workspace in the Trash for good, keeping its branch when it has commits found nowhere
+ * else. Undefined when it isn't in the Trash, as when it was restored or deleted meanwhile.
+ */
+export async function deleteTrashedWorkspace(
+  workspaceId: string
+): Promise<{ branchDeleted: boolean } | undefined> {
+  const workspace = workspaceService.get(workspaceId);
+  if (workspace?.status !== 'trashed') return undefined;
+  // A branch with commits found nowhere else stays for the branch cleanup to offer.
+  const deleteBranch = await branchHoldsNoUnpushedWork(workspace);
+  if (workspaceService.get(workspaceId)?.status !== 'trashed') return undefined;
+  await workspaceService.delete(workspaceId, true, deleteBranch);
+  windowService.broadcastToAll(IPC.WORKSPACES_CHANGED);
+  return { branchDeleted: deleteBranch };
+}
+
 export const workspaceTrash = new WorkspaceTrash({
   workspaces: () => workspaceService.list(),
   deleteForGood: async (workspace) => {
     // It may have been restored, or deleted, while an earlier one was being deleted.
-    if (workspaceService.get(workspace.id)?.status !== 'trashed') return;
-    // A branch with commits found nowhere else stays for the branch cleanup to offer.
-    const deleteBranch = await branchHoldsNoUnpushedWork(workspace);
-    if (workspaceService.get(workspace.id)?.status !== 'trashed') return;
-    await workspaceService.delete(workspace.id, true, deleteBranch);
+    const deleted = await deleteTrashedWorkspace(workspace.id);
+    if (!deleted) return;
     logger.info('Deleted a workspace whose time in the Trash was up', {
       workspaceId: workspace.id,
-      deleteBranch,
+      deleteBranch: deleted.branchDeleted,
     });
-    windowService.broadcastToAll(IPC.WORKSPACES_CHANGED);
   },
   removeLeftoverLocalCopies: (stopped) =>
     localCopyService.removeLeftovers(

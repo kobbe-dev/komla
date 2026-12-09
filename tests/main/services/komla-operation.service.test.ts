@@ -76,6 +76,7 @@ function createDependencies(
     isAgentTurnActive: () => false,
     watchAgentTurnEnd: vi.fn(() => () => {}),
     requestTrash: vi.fn(),
+    deleteTrashedWorkspace: vi.fn(async () => ({ branchDeleted: false })),
     requestOpenFolder: vi.fn(() => true),
     openInVncApp: vi.fn(),
     linkWorkspaces: vi.fn(async () => {}),
@@ -3140,6 +3141,114 @@ describe('KomlaOperationService', () => {
         { type: 'workspace.tag' }
       )
     ).rejects.toMatchObject({ code: 'WORKSPACE_CONTEXT_CONFLICT' });
+  });
+
+  describe('workspace.delete', () => {
+    const workspaces: Record<string, KomlaOperationWorkspace> = {
+      trashed: { id: 'trashed', projectId: 'p1', status: 'trashed' },
+      active: { id: 'active', projectId: 'p1', status: 'active' },
+      'other-project': {
+        id: 'other-project',
+        projectId: 'p2',
+        status: 'trashed',
+      },
+      'ssh-trashed': {
+        id: 'ssh-trashed',
+        status: 'trashed',
+        backend: { kind: 'ssh', hostId: 'host-1' },
+      },
+    };
+    const setup = (deleteTrashedWorkspace = vi.fn(async () => ({ branchDeleted: true }))) => ({
+      deleteTrashedWorkspace,
+      service: new KomlaOperationService(
+        createDependencies({
+          getConfig: () => ({ agentEnabledCapabilities: ['workspace.delete'] }),
+          getWorkspace: (id) => workspaces[id],
+          deleteTrashedWorkspace,
+        })
+      ),
+    });
+
+    it('deletes a workspace in the Trash that --workspace names', async () => {
+      const { service, deleteTrashedWorkspace } = setup();
+      await expect(
+        service.execute({ workspaceId: 'trashed', targeted: true }, { type: 'workspace.delete' })
+      ).resolves.toEqual({
+        deleted: { workspaceId: 'trashed', branchDeleted: true },
+      });
+      expect(deleteTrashedWorkspace).toHaveBeenCalledExactlyOnceWith('trashed');
+    });
+
+    it('refuses the calling workspace and one out of the Trash', async () => {
+      const { service, deleteTrashedWorkspace } = setup();
+      await expect(
+        service.execute({ workspaceId: 'trashed' }, { type: 'workspace.delete' })
+      ).rejects.toMatchObject({
+        code: 'WORKSPACE_TARGET_REQUIRED',
+        statusCode: 400,
+      });
+      await expect(
+        service.execute({ workspaceId: 'active', targeted: true }, { type: 'workspace.delete' })
+      ).rejects.toMatchObject({
+        code: 'WORKSPACE_NOT_TRASHED',
+        statusCode: 409,
+      });
+      expect(deleteTrashedWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('fails when the workspace leaves the Trash before it goes', async () => {
+      const { service } = setup(vi.fn(async () => undefined));
+      await expect(
+        service.execute({ workspaceId: 'trashed', targeted: true }, { type: 'workspace.delete' })
+      ).rejects.toMatchObject({ code: 'WORKSPACE_NOT_TRASHED' });
+    });
+
+    it('reaches only the workspaces the caller may see', async () => {
+      const { service, deleteTrashedWorkspace } = setup();
+      await expect(
+        service.execute(
+          {
+            workspaceId: 'other-project',
+            targeted: true,
+            allowedProjectIds: ['p1'],
+          },
+          { type: 'workspace.delete' }
+        )
+      ).rejects.toMatchObject({ code: 'WORKSPACE_NOT_FOUND' });
+      await expect(
+        service.execute(
+          { workspaceId: 'trashed', targeted: true, sshOnly: true },
+          { type: 'workspace.delete' }
+        )
+      ).rejects.toMatchObject({ code: 'WORKSPACE_NOT_FOUND' });
+      await expect(
+        service.execute(
+          { workspaceId: 'trashed', targeted: true, sshHostId: 'host-1' },
+          { type: 'workspace.delete' }
+        )
+      ).rejects.toMatchObject({ code: 'WORKSPACE_CONTEXT_CONFLICT' });
+      expect(deleteTrashedWorkspace).not.toHaveBeenCalled();
+      await service.execute(
+        { workspaceId: 'ssh-trashed', targeted: true, sshHostId: 'host-1' },
+        { type: 'workspace.delete' }
+      );
+      expect(deleteTrashedWorkspace).toHaveBeenCalledExactlyOnceWith('ssh-trashed');
+    });
+
+    it('is off until the user turns it on, even with every other action on', async () => {
+      const deleteTrashedWorkspace = vi.fn();
+      const service = new KomlaOperationService(
+        createDependencies({
+          getConfig: () => ({ agentDisabledCapabilities: [] }),
+          getWorkspace: (id) => workspaces[id],
+          deleteTrashedWorkspace,
+        })
+      );
+      await expect(
+        service.execute({ workspaceId: 'trashed', targeted: true }, { type: 'workspace.delete' })
+      ).rejects.toMatchObject({ code: 'CAPABILITY_DISABLED' });
+      expect(deleteTrashedWorkspace).not.toHaveBeenCalled();
+    });
   });
 
   it('lists workspaces, leaving out the Trash and other SSH hosts', async () => {

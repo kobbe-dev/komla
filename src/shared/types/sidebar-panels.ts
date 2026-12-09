@@ -87,6 +87,8 @@ export const RISKY_PANEL_CAPABILITIES: readonly AgentCapabilityId[] = [
   // Runs any command the page names.
   'terminal.run',
   'workspace.trash',
+  // Can't be undone.
+  'workspace.delete',
   // Stops the workspace and carries its files and conversation to another machine.
   'workspace.move',
   'workspace.link',

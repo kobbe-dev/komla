@@ -255,6 +255,7 @@ export interface AppConfig {
   agentLaunchDefaultLaunchModeId?: string | null;
   agentLaunchDefaultSshHostId?: string;
   agentDisabledCapabilities?: string[];
+  agentEnabledCapabilities?: string[];
   alwaysAllowTerminalSend?: boolean;
   disableMcpServer?: boolean; // Master kill switch: when true, the HTTP server stops serving /api/v1/mcp and /api/v1/workspace
   disableNotificationEndpoint?: boolean; // When true, the HTTP server stops serving /api/v1/notify

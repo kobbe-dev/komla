@@ -114,8 +114,19 @@ one's `key`, `label` and `spinner`), and the label of the `progress` it shows. T
 workspaces only. `komla projects [--json]` lists the projects in Komla (`id` and `name`) that `--project` takes on `launch`, `workspace list`, `agent presets` and `settings`. `--workspace <id>` makes any command that acts on a workspace (`tag`, `mark`, `progress`, `title`,
 `snooze`, `status set`, `notify`, `launch`, `context` and the rest) act on that one in
 place of the calling terminal's, so one script can keep every workspace current. It never
-reaches past the SSH host a request came from. `trash` refuses it, as does `notify -- <command>`,
-which shows the terminal it runs in working.
+reaches past the SSH host a request came from. `trash` refuses it unless it has `--permanently`,
+and `notify -- <command>` refuses it too, since it shows the terminal it runs in working.
+
+`komla trash --permanently --workspace <id>` is destructive and can't be undone: it deletes a
+workspace that is already in the Trash for good, as emptying the Trash does. Its worktree and
+Komla's data for it go, and so does its branch unless the branch has commits found nowhere else.
+It takes only a workspace named with `--workspace` (`WORKSPACE_TARGET_REQUIRED` without one), so it
+never deletes the calling workspace, and only one in the Trash (`WORKSPACE_NOT_TRASHED`): plain
+`komla trash` moves a workspace there first, and `komla workspace list --all --json` shows the ids.
+Unlike plain `trash`, it never queues while Komla is away. The result is
+`{"deleted": {workspaceId, branchDeleted}}`. It is off until the user turns on Permanently delete
+workspaces in the Trash (`workspace.delete`) in Settings → Agent access, which no other switch
+turns on; until then it fails with `CAPABILITY_DISABLED`.
 
 `komla workspace move --host <local|name>` is Continue on Another Machine for an agent: once the
 calling agent's turn ends, as for `trash`, Komla stops the workspace and creates it on that machine

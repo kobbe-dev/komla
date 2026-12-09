@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   agentCapabilitiesUpdate,
+  isAgentCapabilityEnabled,
   turnedOffQueuedCommands,
 } from '../../../src/shared/constants/agent-capabilities';
 
@@ -34,6 +35,22 @@ describe('agentCapabilitiesUpdate', () => {
         '`komla tag` is turned off in Komla. Ask the user to turn it on in Settings → Agent access.',
     });
     expect(turnedOffQueuedCommands({})).toEqual({});
+  });
+
+  it('keeps permanent delete off until the user turns it on', () => {
+    expect(isAgentCapabilityEnabled('workspace.delete', {})).toBe(false);
+    expect(isAgentCapabilityEnabled('workspace.delete', { agentDisabledCapabilities: [] })).toBe(
+      false
+    );
+    const on = agentCapabilitiesUpdate({}, ['workspace.delete', 'workspace.trash'], true);
+    expect(on).toEqual({
+      agentDisabledCapabilities: [],
+      agentEnabledCapabilities: ['workspace.delete'],
+    });
+    expect(isAgentCapabilityEnabled('workspace.delete', on)).toBe(true);
+    const off = agentCapabilitiesUpdate(on, ['workspace.delete'], false);
+    expect(off).toEqual({ agentDisabledCapabilities: [], agentEnabledCapabilities: [] });
+    expect(isAgentCapabilityEnabled('workspace.delete', off)).toBe(false);
   });
 
   it('lists an action once however often it is turned off', () => {

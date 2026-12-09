@@ -34,6 +34,7 @@ import {
 import { workspaceLinksService } from './workspace-links.service';
 import { moveBlocker } from './workspace-move/workspace-move';
 import { unsavedFilesBlocker, workspaceMoveService } from './workspace-move.service';
+import { deleteTrashedWorkspace } from './workspace-trash.service';
 import { workspaceService } from './workspace.service';
 
 import type { NewWorkspaceDraft } from '../../shared/types/workspace';
@@ -329,6 +330,7 @@ const productionDependencies: KomlaOperationDependencies = {
       IPC.WORKSPACE_TRASH_REQUESTED,
       request
     ),
+  deleteTrashedWorkspace,
   openInVncApp,
 };
 

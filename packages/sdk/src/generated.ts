@@ -9,6 +9,7 @@ export const KOMLA_CAPABILITIES = [
   { id: 'workspace.snooze', description: 'Snooze the current workspace until a time or its next notification. Waking it stays allowed.' },
   { id: 'workspace.tag', description: 'Tag the current workspace to say what it waits on, such as "Waiting for review", mark it with anything else a script shows there, such as a pull request\'s number (komla mark), or show work under way, such as CI running (komla progress), or take any of them off.' },
   { id: 'workspace.trash', description: 'Move the current workspace to the Trash once the agent’s turn ends, stopping its terminals. The user can restore it for 7 days.' },
+  { id: 'workspace.delete', description: 'Permanently delete a workspace already in the Trash, as emptying the Trash does. It can’t be undone; its branch stays only if it has commits found nowhere else.' },
   { id: 'workspace.move', description: 'Move the current workspace to this computer or an SSH host once the agent’s turn ends, with its branch, uncommitted changes and the agent’s conversation, and resume the agent there.' },
   { id: 'workspace.link', description: 'Link the current workspace to other workspaces, so agents can read and edit their files through its linked-workspaces folder, or unlink them.' },
   { id: 'folder.open', description: 'Open a folder on this computer in Komla, as its own workspace.' },
@@ -43,6 +44,7 @@ export const KOMLA_OPERATION_TYPES = [
   'workspace.mark',
   'workspace.notify',
   'workspace.trash',
+  'workspace.delete',
   'workspace.move',
   'workspace.link',
   'workspace.unlink',
@@ -431,6 +433,11 @@ export interface WorkspaceTrashRequest {
   type: 'workspace.trash';
 }
 
+/** Permanently deletes a workspace already in the Trash, which can’t be undone, as `komla trash --permanently --workspace <id>` does. Only with a target workspace, never the calling one. */
+export interface WorkspaceDeleteRequest {
+  type: 'workspace.delete';
+}
+
 /** Continue on another machine: once the agent's turn ends, moves the calling workspace there with its branch, uncommitted changes and the agent's conversation, and resumes the agent there; the old workspace goes to the Trash. It takes no `workspace`. */
 export interface WorkspaceMoveRequest {
   type: 'workspace.move';
@@ -640,6 +647,7 @@ export type KomlaOperationRequest =
   | WorkspaceMarkRequest
   | WorkspaceNotifyRequest
   | WorkspaceTrashRequest
+  | WorkspaceDeleteRequest
   | WorkspaceMoveRequest
   | WorkspaceLinkRequest
   | WorkspaceUnlinkRequest
@@ -1030,6 +1038,15 @@ export interface WorkspaceTrashResult {
   };
 }
 
+/** What `workspace.delete` resolves to. */
+export interface WorkspaceDeleteResult {
+  /** `branchDeleted`: false when the branch stayed because it has commits found nowhere else, or there was none. */
+  deleted: {
+    workspaceId: string;
+    branchDeleted: boolean;
+  };
+}
+
 /** What `workspace.move` resolves to. */
 export interface WorkspaceMoveResult {
   /** `host`: the SSH host's name, or `local`. `afterTurn`: it moves once the calling agent's turn ends. */
@@ -1166,6 +1183,7 @@ export interface KomlaOperationResults {
   'workspace.mark': WorkspaceMarkResult;
   'workspace.notify': WorkspaceNotifyResult;
   'workspace.trash': WorkspaceTrashResult;
+  'workspace.delete': WorkspaceDeleteResult;
   'workspace.move': WorkspaceMoveResult;
   'workspace.link': WorkspaceLinkResult;
   'workspace.unlink': WorkspaceUnlinkResult;
@@ -1202,6 +1220,7 @@ export const KOMLA_OPERATION_CAPABILITIES = {
   'workspace.mark': 'workspace.tag',
   'workspace.notify': null,
   'workspace.trash': 'workspace.trash',
+  'workspace.delete': 'workspace.delete',
   'workspace.move': 'workspace.move',
   'workspace.link': 'workspace.link',
   'workspace.unlink': 'workspace.link',
