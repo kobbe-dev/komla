@@ -31,6 +31,18 @@ describe('normalizeSavedLayout', () => {
     expect(normalizeSavedLayout(layout)).toEqual(layout);
   });
 
+  it('keeps an agent chat with its session, and drops one of an agent it does not know', () => {
+    expect(
+      normalizeSavedLayout({
+        tabs: [
+          leaf({ kind: 'chat', agent: 'codex', sessionId: 'abc-123' }),
+          leaf({ kind: 'chat', agent: 'mystery', sessionId: 'abc-123' }),
+          leaf({ kind: 'chat', agent: 'claude' }),
+        ],
+      })
+    ).toEqual({ tabs: [leaf({ kind: 'chat', agent: 'codex', sessionId: 'abc-123' })] });
+  });
+
   it('turns a split left with one side into that side, and moves the tab on screen with it', () => {
     expect(
       normalizeSavedLayout({

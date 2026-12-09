@@ -9,6 +9,17 @@ Presets ship for Claude Code, Codex, Antigravity CLI, OpenCode, Gemini CLI, Grok
 Each agent preset has configurable open, continue, and prompt commands, launch modes, and reasoning effort levels, managed in Settings → Agents.
 Pick the agent, launch mode, and effort right in the new workspace dialog.
 
+## Agent Chat
+
+Run Claude Code, Codex or Antigravity in a chat pane instead of a terminal: New tab or Split → Agent Chat.
+Messages render as Markdown. Tool calls show as one line each, a run of them folds into a summary such as "Edited 2 files, ran 3 commands" once the agent moves on, and edits open as diffs. Permission requests are buttons.
+Model, effort and permission mode are pickers under the prompt box.
+It uses the CLI you already have, with your login and settings, through the Agent Client Protocol; Komla installs the adapter Claude Code and Codex need on first use.
+In an SSH workspace the agent runs on the host, over the workspace's SSH connection; Claude Code and Codex need Node.js 22 or later there.
+Chats resume their session when the workspace starts again.
+Settings → Agents → an agent → Open in Agent Chat starts that agent's new workspaces and tabs in a chat, with the workspace's prompt as its first message.
+It's in beta, so it says so where it shows.
+
 ## Smart Notifications
 
 Get alerted the moment an agent finishes, needs your input, or hits an error, without polling terminals.

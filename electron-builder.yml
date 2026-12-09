@@ -87,6 +87,8 @@ extraResources:
     to: icon.png
   - from: resources/skills/
     to: skills/
+  - from: resources/acp-adapters/
+    to: acp-adapters/
   - from: remote-web/public/
     to: remote-app/
   - from: native/artifacts/

@@ -26,7 +26,9 @@ import { worktreeWatcherService } from '../worktree-watcher.service';
 import {
   importPromptAttachments,
   publishCreated,
+  resolveChatLaunchAgent,
   resolveInitialCommand,
+  startChatLaunch,
   startsWorkingOnPrompt,
   resolveLaunchModeId,
   resolveLaunchPreset,
@@ -688,14 +690,19 @@ export class WorkspaceProvisioning {
         params.modelId
       );
     }
-    const command = resolveInitialCommand(
-      params,
-      activePreset,
-      workspace,
-      await importPromptAttachments(workspace, params, activePreset)
-    );
+    const attachmentRefs = await importPromptAttachments(workspace, params, activePreset);
+    // A preset that opens in Agent Chat starts its agent there, and the terminal as a shell.
+    const chatAgent = resolveChatLaunchAgent(params, activePreset);
+    const command = chatAgent
+      ? null
+      : resolveInitialCommand(params, activePreset, workspace, attachmentRefs);
+    if (chatAgent) {
+      workspace.agentInChat = true;
+      workspaceStore.saveWorkspaces();
+      startChatLaunch(workspace, chatAgent, params, attachmentRefs);
+    }
 
-    const working = startsWorkingOnPrompt(params, activePreset);
+    const working = !chatAgent && startsWorkingOnPrompt(params, activePreset);
     if (params.projectId) {
       const primaryTerminal = workspaceSetupService.start(workspace, command, 'create');
       if (primaryTerminal) {

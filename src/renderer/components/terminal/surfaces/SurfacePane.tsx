@@ -47,6 +47,7 @@ import {
 import { PaneDropLayer } from '../PaneDropTarget';
 import { PaneOutline } from '../PaneOutline';
 
+import { AgentChatSurface } from './AgentChatSurface';
 import { BrowserSurface } from './BrowserSurface';
 import { FileSurface } from './FileSurface';
 import { NoteSurface } from './NoteSurface';
@@ -293,6 +294,13 @@ export const SurfacePane = React.memo(function SurfacePane({
                   />
                 ) : surface.kind === 'note' ? (
                   <NoteSurface {...surfaceProps} name={surface.name} />
+                ) : surface.kind === 'chat' ? (
+                  <AgentChatSurface
+                    {...surfaceProps}
+                    agent={surface.agent}
+                    chatId={surface.chatId}
+                    sessionId={surface.sessionId}
+                  />
                 ) : (
                   <FileSurface {...surfaceProps} path={surface.path} />
                 )}

@@ -102,6 +102,8 @@ function presetAgentCommand(
   resumes: RestartResumes,
   host: ResumeHost
 ): string | null {
+  // Its agent runs in a chat pane, which resumes its own session.
+  if (workspace.agentInChat) return null;
   // A launch from a command that no preset runs starts that command again.
   if (workspace.agentCommand && !workspace.presetId) {
     return agentCommandLine(workspace.agentCommand, workspace);

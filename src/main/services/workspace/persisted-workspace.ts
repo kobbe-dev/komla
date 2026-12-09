@@ -128,6 +128,7 @@ export type PersistedWorkspace = {
   provisioningWorktreeCreated?: boolean;
   presetId?: string | null;
   agentCommand?: string[];
+  agentInChat?: boolean;
   launchModeId?: string | null;
   reasoningLevelId?: string | null;
   modelId?: string | null;
@@ -463,6 +464,7 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   const workspace: Workspace = {
     ...persisted,
     agentCommand: isCommandWords(persisted.agentCommand) ? persisted.agentCommand : undefined,
+    agentInChat: persisted.agentInChat === true ? true : undefined,
     promptSubmits: normalizePromptSubmits(persisted.promptSubmits),
     programResumes: normalizeProgramResumes(persisted.programResumes),
     tag:
@@ -644,6 +646,7 @@ export function serializeWorkspace(
     provisioningWorktreeCreated: w.provisioningWorktreeCreated,
     presetId: w.presetId,
     agentCommand: w.agentCommand,
+    agentInChat: w.agentInChat || undefined,
     launchModeId: w.launchModeId,
     reasoningLevelId: w.reasoningLevelId || undefined,
     modelId: w.modelId || undefined,

@@ -135,6 +135,15 @@ for source and Git, while ignored dependencies, secrets, caches, and other runti
 local. Moving its remote workspace to the Trash discards it; Komla recreates it on demand.
 _Avoid_: Local mirror, local checkout, local workspace.
 
+**Agent Chat**:
+A pane that runs Claude Code, Codex or Antigravity through the Agent Client Protocol (ACP) instead
+of in a terminal, showing its messages, tool calls, file changes and permission requests as a chat.
+It runs the user's own CLI with its login and settings, through an ACP adapter that Komla installs
+for Claude Code and Codex. An SSH workspace's chat runs on its host, with the adapter installed
+there. The Saved layout opens it again with the agent resuming its session. An agent preset can
+open in it instead of a terminal.
+_Avoid_: ACP pane, chat mode, GUI agent
+
 **Execution location**:
 Where a terminal or Setup step runs: the workspace itself (on the host or an SSH host) or, for an
 SSH workspace, its Local copy. Only execution on an SSH host can continue as a Managed Remote

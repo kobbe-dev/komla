@@ -11,6 +11,7 @@ import { MAX_RECENT_LINKS } from '../../lib/recent-links';
 import { MAX_SAVED_LAYOUT_PANES, MAX_SAVED_TERMINAL_NAME_LENGTH } from '../../lib/saved-layout';
 import { WORKSPACE_MARKER_KEY_PATTERN } from '../../lib/workspace-markers';
 import { MAX_WORKSPACE_TAG_LENGTH, MAX_WORKSPACE_TAG_TOOLTIP } from '../../lib/workspace-tags';
+import { AGENT_CHAT_AGENT_IDS, type AgentChatAgentId } from '../../types/agent-chat';
 import { STATUS_ITEM_ID_PATTERN } from '../../types/status-items';
 import { MAX_PROMPT_ATTACHMENTS } from '../../types/workspace';
 
@@ -104,6 +105,13 @@ const layoutPaneSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ kind: z.literal('note'), name: z.string().regex(NOTE_NAME_PATTERN) }).strict(),
+  z
+    .object({
+      kind: z.literal('chat'),
+      agent: z.enum(AGENT_CHAT_AGENT_IDS as [AgentChatAgentId, ...AgentChatAgentId[]]),
+      sessionId: idSchema,
+    })
+    .strict(),
   z.object({ kind: z.literal('agent') }).strict(),
   z.object({ kind: z.literal('setup-step'), stepId: idSchema }).strict(),
   z

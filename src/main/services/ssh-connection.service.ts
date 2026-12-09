@@ -291,6 +291,30 @@ class SshConnectionService {
     );
   }
 
+  /**
+   * Starts `remoteCommand` on the host with its stdin, stdout and stderr open both ways, for a
+   * long-lived process such as an agent served over stdio. It runs on the interactive lane's
+   * shared connection, which a first command opens as any command would, logging in if it must.
+   * Killing the ssh closes the remote command's
+   * stdin.
+   */
+  async openSession(host: SshHost, remoteCommand: string): Promise<ChildProcessWithoutNullStreams> {
+    assertSshHostConnected(host);
+    await this.run(host, 'true', { purpose: INTERACTIVE_PURPOSE });
+    const controlPath = sshControlPath(host, INTERACTIVE_PURPOSE);
+    if (controlPath && (await this.canJoin(host, controlPath))) {
+      return spawn('ssh', [...this.joinOnlyArgs(host, controlPath), remoteCommand], {
+        env: { ...process.env, SSH_ASKPASS_REQUIRE: 'never' },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
+    // Where ssh can't share connections, it logs in on its own, asking as a command would.
+    return spawn('ssh', sshArgs(host, remoteCommand, INTERACTIVE_PURPOSE), {
+      env: buildSshEnv(askpassService),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  }
+
   async runWithInput(
     host: SshHost,
     remoteCommand: string,

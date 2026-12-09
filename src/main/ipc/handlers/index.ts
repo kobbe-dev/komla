@@ -1,3 +1,4 @@
+import { registerAgentChatHandlers } from './agent-chat.handlers';
 import { registerAgentSettingsHandlers } from './agent-settings.handlers';
 import { registerAgentsMenuBarHandlers } from './agents-menu-bar.handlers';
 import { registerAppHandlers } from './app.handlers';
@@ -48,6 +49,7 @@ export function registerIpcHandlers(): void {
   registerVoiceHandlers();
   registerSoundsHandlers();
   registerNotesHandlers();
+  registerAgentChatHandlers();
   registerRemoteControlHandlers();
   registerSettingsHandlers();
   registerAutomationHandlers();

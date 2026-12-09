@@ -4,6 +4,7 @@ import { createPaneSurfaceId } from '../../shared/lib/pane-surface-id';
 
 import type { BrowserTabsState } from '../../shared/lib/browser-tabs';
 import type { WorkspaceBrowserTab } from '../../shared/types';
+import type { AgentChatAgentId } from '../../shared/types/agent-chat';
 
 export type PaneSurface =
   | {
@@ -22,6 +23,17 @@ export type PaneSurface =
       dirty?: boolean;
       /** The unsaved text, carried only while the workspace moves to another window. */
       draft?: string;
+    }
+  | {
+      kind: 'chat';
+      workspaceId: string;
+      agent: AgentChatAgentId;
+      /** The chat main runs for it, which goes along when the workspace moves to another window. */
+      chatId: string;
+      /** The agent's session, which a restart resumes. */
+      sessionId?: string;
+      /** The session's title, which names the tab. */
+      title?: string;
     };
 
 interface PaneSurfacesState {
@@ -37,6 +49,8 @@ interface PaneSurfacesState {
   setBrowserTabs: (id: string, tabs: BrowserTabsState) => void;
   setFileDirty: (id: string, dirty: boolean) => void;
   setFilePath: (id: string, path: string) => void;
+  /** Keeps a chat's session and title, which its tab and the saved layout read. */
+  setChatSession: (id: string, session: { sessionId?: string; title?: string }) => void;
   removeSurface: (id: string) => void;
 }
 
@@ -77,6 +91,15 @@ export const usePaneSurfacesStore = create<PaneSurfacesState>((set) => ({
       const surface = state.surfaces[id];
       if (surface?.kind !== 'file' || surface.path === path) return state;
       return { surfaces: { ...state.surfaces, [id]: { ...surface, path } } };
+    });
+  },
+
+  setChatSession: (id, { sessionId, title }) => {
+    set((state) => {
+      const surface = state.surfaces[id];
+      if (surface?.kind !== 'chat') return state;
+      if (surface.sessionId === sessionId && surface.title === title) return state;
+      return { surfaces: { ...state.surfaces, [id]: { ...surface, sessionId, title } } };
     });
   },
 

@@ -174,6 +174,37 @@ describe('WorkspaceMove', () => {
     });
   });
 
+  it('resumes an agent that ran in Agent Chat in a chat there, beside a shell', async () => {
+    source.agentInChat = true;
+    const { move, events, created } = setup();
+
+    await move.move(source.id, { kind: 'ssh', hostId: 'build-box' });
+
+    expect(created.command).toBeUndefined();
+    expect(created.params?.chatSession).toEqual({ agent: 'claude', sessionId: SESSION });
+    expect(events.at(-1)?.conversationNote).toBeUndefined();
+  });
+
+  it("stops the chats before it carries them, and resumes the chat's own session", async () => {
+    source.agentInChat = true;
+    const stopChats = vi.fn(() => [
+      { agent: 'claude' as const, sessionId: 'chat-session' },
+      { agent: 'codex' as const, sessionId: 'other' },
+    ]);
+    const { move, calls, created } = setup({
+      stopChats: async (id) => {
+        calls.push('stop chats');
+        return stopChats(id);
+      },
+    });
+
+    await move.move(source.id, { kind: 'ssh', hostId: 'build-box' });
+
+    expect(calls.slice(0, 3)).toEqual(['stop', 'stop chats', 'create']);
+    expect(stopChats).toHaveBeenCalledWith('ws-1');
+    expect(created.params?.chatSession).toEqual({ agent: 'claude', sessionId: 'chat-session' });
+  });
+
   it('tells an agent whose turn the move cut short to carry on', async () => {
     const { move, created } = setup({ isAgentTurnActive: (id) => id === 'term-1' });
 

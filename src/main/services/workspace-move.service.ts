@@ -126,6 +126,12 @@ export const workspaceMoveService = new WorkspaceMove({
     const workspace = workspaceService.get(workspaceId);
     if (workspace) workspaceService.broadcastWorkspaceUpdate(workspace);
   },
+  // Loaded already, by its IPC handlers; imported here only when used, so this module doesn't
+  // take Electron's windows in with it.
+  stopChats: async (workspaceId) => {
+    const { agentChatService } = await import('./agent-chat/agent-chat.service');
+    return agentChatService.stopWorkspace(workspaceId, 'Stopped while the workspace moved.');
+  },
   create: (params) => workspaceService.create(params),
   discardUnpublished,
   publish,

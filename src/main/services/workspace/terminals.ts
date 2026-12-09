@@ -650,6 +650,21 @@ export class WorkspaceTerminals {
         workspace.launchModeId = resolvedLaunchModeId;
         persistChanges = true;
       }
+      // An agent started in the shell beside a chat makes the agent the terminal's again, which a
+      // restart of the workspace brings back; a command, such as a Quick Command's, doesn't.
+      const agentStarted =
+        options.command === undefined
+          ? !!activePreset
+          : (options.commandKind ?? 'agent') === 'agent';
+      if (
+        workspace.agentInChat &&
+        terminalId === workspace.primaryTerminalId &&
+        !options.plainShell &&
+        agentStarted
+      ) {
+        workspace.agentInChat = undefined;
+        persistChanges = true;
+      }
       if (persistChanges) workspaceStore.saveWorkspaces();
       if (activePreset) agentPresetService.recordPresetUsage?.(activePreset.id, agentLaunchModeId);
       return terminal;
@@ -728,17 +743,28 @@ export class WorkspaceTerminals {
     workspace: Workspace,
     terminal: Terminal,
     presetId: string | undefined,
-    options: Options & { plainShell?: boolean }
-  ): { presetId: string | undefined; options: Options; keepWorkspaceAgent: boolean } {
+    options: Options & { plainShell?: boolean; sshAction?: 'reconnect' | 'replace' }
+  ): {
+    presetId: string | undefined;
+    options: Options & { plainShell?: boolean };
+    keepWorkspaceAgent: boolean;
+  } {
     const unchanged = { presetId, options, keepWorkspaceAgent: false };
+    const primary = terminal.id === workspace.primaryTerminalId;
     // An agent or command the user starts in its place replaces the launch's command for good.
     if (options.command !== undefined || presetId) {
       terminal.agentCommand = undefined;
-      if (terminal.id === workspace.primaryTerminalId) workspace.agentCommand = undefined;
+      if (primary) workspace.agentCommand = undefined;
       return unchanged;
     }
     // A shell, such as a reconnect's, leaves it for the next restart.
     if (options.plainShell) return unchanged;
+    // The shell beside a chat that runs the workspace's agent restarts as a shell, unless the
+    // agent is asked for, as by retrying an SSH terminal with it.
+    const agentAskedFor = options.sshAction === 'replace' || options.resumeAgent;
+    if (primary && workspace.agentInChat && !terminal.agentCommand && !agentAskedFor) {
+      return { presetId, options: { ...options, plainShell: true }, keepWorkspaceAgent: true };
+    }
     const command =
       terminal.agentCommand ??
       (terminal.id === workspace.primaryTerminalId && !workspace.presetId

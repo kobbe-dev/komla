@@ -19,6 +19,7 @@ import {
 import { useShortcutDisplay } from '@/hooks/useShortcuts';
 import { openBrowserPane, openNewNotePane, splitAgentBesidePane } from '@/lib/pane-surfaces';
 
+import { AgentChatMenuItems } from '../AgentChatMenuItems';
 import { AgentPresetMenuItems } from '../AgentPresetMenuItems';
 
 import type { SplitDirection } from '@/types/layout';
@@ -115,6 +116,7 @@ export function SplitPaneMenuItems({
             <NotePencil />
             Note
           </ContextMenuItem>
+          <AgentChatMenuItems workspaceId={workspaceId} menuType="context" placement={placement} />
           <ContextMenuSeparator />
           <AgentPresetMenuItems
             workspaceId={workspaceId}

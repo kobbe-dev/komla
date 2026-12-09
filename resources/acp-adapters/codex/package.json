@@ -1,0 +1,7 @@
+{
+  "name": "komla-acp-adapter-codex",
+  "private": true,
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.12.1"
+  }
+}

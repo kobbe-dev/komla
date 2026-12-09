@@ -473,6 +473,7 @@ const presetCreateSchema = z
     levelPicker: levelPickerSchema.optional(),
     models: z.array(modelOptionSchema).optional(),
     modelPicker: levelPickerSchema.optional(),
+    openInChat: z.boolean().optional(),
     isBuiltin: z.boolean(),
   })
   .strip();
@@ -488,6 +489,7 @@ const presetUpdateSchema = z
     levelPicker: levelPickerSchema.optional(),
     models: z.array(modelOptionSchema).optional(),
     modelPicker: levelPickerSchema.optional(),
+    openInChat: z.boolean().optional(),
     isBuiltin: z.boolean().optional(),
   })
   .strip();

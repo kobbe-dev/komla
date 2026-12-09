@@ -38,6 +38,7 @@ import { MAIN_BUNDLE_DIR } from './lib/module-path';
 import { reportChildProcessGone } from './lib/process-gone-reporter';
 import { createQuitSequence, type QuitPhase } from './lib/quit-sequence';
 import { actionService, registerActionUsageTracker } from './services/action.service';
+import { agentChatService } from './services/agent-chat/agent-chat.service';
 import { agentPresetService } from './services/agent-preset.service';
 import { agentTokenService } from './services/agent-token.service';
 import { agentsMenuBarService } from './services/agents-menu-bar.service';
@@ -998,6 +999,7 @@ const QUIT_PHASES: readonly QuitPhase[] = [
       'workspace commands': () => stopWorkspaceCommands(),
       'remote control server': () => stopPersistedDirectRemoteServer(),
       terminals: () => ptyService.killAll(),
+      'agent chats': () => agentChatService.closeAll(),
       'SSH port forwards': () => sshPortForwardService.dispose(),
       workspaces: () => workspaceService.dispose(),
       'worktree watchers': () => worktreeWatcherService.stopAll(),

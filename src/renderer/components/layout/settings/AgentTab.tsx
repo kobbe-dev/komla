@@ -1,5 +1,6 @@
 import {
   Bell,
+  ChatCircleDots,
   Plus,
   Robot,
   Trash,
@@ -11,6 +12,7 @@ import {
 import { useState, useEffect, useMemo } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
+import { AgentChatBetaBadge } from '@/components/terminal/surfaces/agent-chat/AgentChatBetaBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -28,6 +30,7 @@ import { useToastStore } from '@/stores/toast.store';
 import { deriveAgentName } from '@/utils/agent-name';
 
 import { POPULAR_OTHER_AGENTS, RECOMMENDED_AGENTS } from '../../../../shared/constants/agents';
+import { presetChatAgent } from '../../../../shared/lib/agent-chat-preset';
 import {
   hasDuplicateLevelNames,
   levelPickerOf,
@@ -35,6 +38,7 @@ import {
   storedLevelPicker,
   storedModelPicker,
 } from '../../../../shared/lib/level-picker';
+import { AGENT_CHAT_AGENT_NAMES } from '../../../../shared/types/agent-chat';
 
 import {
   agentNotificationStatus,
@@ -173,6 +177,7 @@ export function AgentTab({
   const [levelPicker, setLevelPicker] = useState<LevelPicker>({});
   const [models, setModels] = useState<ModelOption[]>([]);
   const [modelPicker, setModelPicker] = useState<LevelPicker>({});
+  const [openInChat, setOpenInChat] = useState(false);
   const [presetError, setPresetError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   // Self-integration prompt for custom agents — surfaced in the custom edit view.
@@ -190,6 +195,7 @@ export function AgentTab({
     levelPickerJson: string;
     modelsJson: string;
     modelPickerJson: string;
+    openInChat: boolean;
   } | null>(null);
 
   // Load templates on mount (intentional one-shot — deps intentionally empty)
@@ -224,7 +230,8 @@ export function AgentTab({
       JSON.stringify(reasoningLevels) !== initialState.reasoningLevelsJson ||
       pickerJson(levelPicker) !== initialState.levelPickerJson ||
       JSON.stringify(models) !== initialState.modelsJson ||
-      modelPickerJson(modelPicker) !== initialState.modelPickerJson;
+      modelPickerJson(modelPicker) !== initialState.modelPickerJson ||
+      openInChat !== initialState.openInChat;
 
     onDirtyChange?.(isDirty);
   }, [
@@ -239,6 +246,7 @@ export function AgentTab({
     levelPicker,
     models,
     modelPicker,
+    openInChat,
     initialState,
     onDirtyChange,
   ]);
@@ -273,6 +281,7 @@ export function AgentTab({
       setLevelPicker(levelPickerOf(preset));
       setModels(preset.models ?? []);
       setModelPicker(modelPickerOf(preset));
+      setOpenInChat(!!preset.openInChat);
       setInitialState({
         presetId: preset.id,
         name: preset.name,
@@ -284,6 +293,7 @@ export function AgentTab({
         levelPickerJson: pickerJson(preset.levelPicker),
         modelsJson: JSON.stringify(preset.models ?? []),
         modelPickerJson: modelPickerJson(preset.modelPicker),
+        openInChat: !!preset.openInChat,
       });
     }
     setIsCustomPreset(false);
@@ -305,6 +315,8 @@ export function AgentTab({
 
   const editingPreset = presets.find((p) => p.id === editingPresetId);
   const isShellOnly = editingPreset?.name === 'Shell Only';
+  // The agent a chat runs for the commands as they're typed, which can open in one.
+  const chatAgent = presetChatAgent({ openCommand, promptCommand });
   // Adding a non-featured built-in template: its commands are best-effort
   // defaults the user should verify against their installed CLI.
   const isBestEffortTemplate = pendingTemplate != null && !isCustomPreset && showSelfIntegration;
@@ -485,6 +497,12 @@ export function AgentTab({
         newAgentNotifications.canEnable
           ? newIntegrationAgent
           : null;
+      // Only an agent chats run can open in one, so for any other it stays off.
+      const savedOpenInChat =
+        openInChat &&
+        !!presetChatAgent({ openCommand: trimmedOpenCommand, promptCommand: trimmedPromptCommand });
+      const openInChatUpdate =
+        savedOpenInChat !== !!initialState?.openInChat ? { openInChat: savedOpenInChat } : {};
       let notificationsError = '';
       let savedPreset: AgentPreset | null = null;
       let savedPresetId = editingPresetId;
@@ -502,6 +520,7 @@ export function AgentTab({
           ...levelPickerUpdate,
           ...modelsUpdate,
           ...modelPickerUpdate,
+          ...openInChatUpdate,
         });
         await addActivePreset(newPreset.id);
         if (enablingNotificationsFor) {
@@ -523,6 +542,7 @@ export function AgentTab({
           ...levelPickerUpdate,
           ...modelsUpdate,
           ...modelPickerUpdate,
+          ...openInChatUpdate,
         });
       }
 
@@ -538,6 +558,7 @@ export function AgentTab({
         levelPickerJson: trimmedLevelPickerJson,
         modelsJson: trimmedModelsJson,
         modelPickerJson: trimmedModelPickerJson,
+        openInChat: savedOpenInChat,
       });
       setPresetName(trimmedName);
       setOpenCommand(trimmedOpenCommand);
@@ -548,6 +569,7 @@ export function AgentTab({
       setLevelPicker(levelPickerOf({ levelPicker: trimmedLevelPicker }));
       setModels(trimmedModels);
       setModelPicker(modelPickerOf({ modelPicker: trimmedModelPicker }));
+      setOpenInChat(savedOpenInChat);
 
       if (notificationsError) addToast(`Agent preset saved. ${notificationsError}`, 'error');
       else addToast('Agent preset saved', 'success');
@@ -631,6 +653,7 @@ export function AgentTab({
     setLevelPicker(levelPickerOf(templateData));
     setModels(templateData.models ?? []);
     setModelPicker(modelPickerOf(templateData));
+    setOpenInChat(false);
     setInitialState({
       presetId: '',
       name: initialName,
@@ -642,6 +665,7 @@ export function AgentTab({
       levelPickerJson: pickerJson(templateData.levelPicker),
       modelsJson: JSON.stringify(templateData.models ?? []),
       modelPickerJson: modelPickerJson(templateData.modelPicker),
+      openInChat: false,
     });
     setPresetError(null);
     setView('edit');
@@ -903,6 +927,30 @@ export function AgentTab({
                     onCheckedChange={setNotifyOnSave}
                   />
                 )}
+              </div>
+            )}
+
+            {chatAgent && (
+              <div className="flex items-start gap-3">
+                <ChatCircleDots className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center">
+                    <label htmlFor="agent-preset-open-in-chat" className="text-[13px] font-medium">
+                      Open in Agent Chat
+                    </label>
+                    <AgentChatBetaBadge />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    New workspaces and agent tabs start {AGENT_CHAT_AGENT_NAMES[chatAgent]} in a
+                    chat pane instead of its terminal.
+                  </p>
+                </div>
+                <Switch
+                  id="agent-preset-open-in-chat"
+                  className="shrink-0"
+                  checked={openInChat}
+                  onCheckedChange={setOpenInChat}
+                />
               </div>
             )}
 

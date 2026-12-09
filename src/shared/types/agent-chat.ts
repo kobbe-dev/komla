@@ -1,0 +1,123 @@
+/**
+ * An agent chat: an agent run through the Agent Client Protocol (ACP) instead of its terminal UI,
+ * whose messages, tool calls and permission requests a chat pane shows.
+ */
+
+/** The agents a chat can run. */
+export type AgentChatAgentId = 'claude' | 'codex' | 'antigravity';
+
+export const AGENT_CHAT_AGENT_IDS: readonly AgentChatAgentId[] = ['claude', 'codex', 'antigravity'];
+
+export const AGENT_CHAT_AGENT_NAMES: Record<AgentChatAgentId, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+};
+
+/** The CLI each agent is, which a chat runs and an agent preset's command starts. */
+export const AGENT_CHAT_CLIS: Record<AgentChatAgentId, string> = {
+  claude: 'claude',
+  codex: 'codex',
+  antigravity: 'agy',
+};
+
+export function isAgentChatAgentId(value: unknown): value is AgentChatAgentId {
+  return typeof value === 'string' && (AGENT_CHAT_AGENT_IDS as readonly string[]).includes(value);
+}
+
+export type AgentChatToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
+
+/** What a tool call shows: text it reported, a file's change, or output. */
+export type AgentChatToolContent =
+  | { type: 'text'; text: string }
+  | { type: 'diff'; path: string; oldText: string | null; newText: string };
+
+export interface AgentChatPermissionOption {
+  optionId: string;
+  name: string;
+  kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
+}
+
+export type AgentChatEntry =
+  | { id: string; type: 'user'; text: string }
+  | { id: string; type: 'agent'; text: string }
+  | { id: string; type: 'thought'; text: string }
+  | {
+      id: string;
+      type: 'tool';
+      toolCallId: string;
+      title: string;
+      kind: string;
+      status: AgentChatToolStatus;
+      content: AgentChatToolContent[];
+      /** Files it touches, relative to the workspace where they're inside it. */
+      locations: string[];
+    }
+  | {
+      id: string;
+      type: 'plan';
+      entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[];
+    }
+  | {
+      id: string;
+      type: 'permission';
+      toolCallId: string;
+      title: string;
+      options: AgentChatPermissionOption[];
+      /** The option chosen, or 'cancelled'; unset while it waits. */
+      outcome?: string;
+    }
+  | { id: string; type: 'notice'; text: string; tone: 'info' | 'error' };
+
+/** A setting of the session, such as its model, reasoning effort or permission mode. */
+export interface AgentChatConfigOption {
+  id: string;
+  name: string;
+  category?: string;
+  currentValue: string;
+  options: { value: string; name: string; description?: string }[];
+}
+
+export type AgentChatStatus =
+  /** Installing its adapter, starting the agent or loading its session. */
+  | 'starting'
+  | 'ready'
+  /** Working on a prompt. */
+  | 'working'
+  /** Its process ended or never started; `error` says why. */
+  | 'stopped';
+
+export interface AgentChatState {
+  chatId: string;
+  workspaceId: string;
+  agent: AgentChatAgentId;
+  status: AgentChatStatus;
+  /** What it's doing while it starts, such as installing its adapter. */
+  statusDetail?: string;
+  error?: string;
+  /** The agent's id of its session, which a restart resumes. */
+  sessionId?: string;
+  title?: string;
+  entries: AgentChatEntry[];
+  configOptions: AgentChatConfigOption[];
+  /** Slash commands the agent offers. */
+  commands: { name: string; description: string }[];
+  /** Tokens of its context window used, and its size. */
+  usage?: { used: number; size: number };
+}
+
+/** A change to a chat, sent from main to the windows. */
+export type AgentChatEvent =
+  | { chatId: string; type: 'state'; state: AgentChatState }
+  | { chatId: string; type: 'entries'; entries: AgentChatEntry[] }
+  | { chatId: string; type: 'closed' };
+
+export interface AgentChatStartRequest {
+  chatId: string;
+  workspaceId: string;
+  agent: AgentChatAgentId;
+  /** A session to resume, from the saved layout. */
+  sessionId?: string;
+  /** What to ask the agent first, once it's ready, for a new chat. */
+  initialPrompt?: string;
+}

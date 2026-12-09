@@ -1,11 +1,11 @@
 /**
- * A pane can show a browser page, a note or a file instead of a terminal. Its
+ * A pane can show a browser page, a note, a file or an agent chat instead of a terminal. Its
  * layout leaf then holds a surface id where a terminal id would go, so the
  * pane tree, tabs and drag-and-drop work for both without change.
  */
 export const PANE_SURFACE_ID_PREFIX = 'surface:';
 
-export type PaneSurfaceKind = 'browser' | 'note' | 'file';
+export type PaneSurfaceKind = 'browser' | 'note' | 'file' | 'chat';
 
 export function isPaneSurfaceId(id: string): boolean {
   return id.startsWith(PANE_SURFACE_ID_PREFIX);
@@ -19,7 +19,7 @@ export function createPaneSurfaceId(kind: PaneSurfaceKind): string {
 export function getPaneSurfaceKind(id: string): PaneSurfaceKind | null {
   if (!isPaneSurfaceId(id)) return null;
   const kind = id.slice(PANE_SURFACE_ID_PREFIX.length).split(':')[0];
-  return kind === 'browser' || kind === 'note' || kind === 'file' ? kind : null;
+  return kind === 'browser' || kind === 'note' || kind === 'file' || kind === 'chat' ? kind : null;
 }
 
 /**

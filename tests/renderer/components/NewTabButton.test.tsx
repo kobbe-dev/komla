@@ -31,6 +31,11 @@ let actionsState: Action[] = [];
 
 // --- Mocks ---
 
+// Its rows share the agents' names with the preset rows these tests find by name.
+vi.mock('../../../src/renderer/components/terminal/AgentChatMenuItems', () => ({
+  AgentChatMenuItems: () => null,
+}));
+
 vi.mock('../../../src/renderer/stores/workspaces.store', () => ({
   useWorkspacesStore: (selector: any) =>
     selector({
@@ -47,15 +52,19 @@ vi.mock('../../../src/renderer/stores/workspaces.store', () => ({
     }),
 }));
 
-vi.mock('../../../src/renderer/stores/agent-presets.store', () => ({
-  useAgentPresetsStore: (selector: any) =>
-    selector({
-      presets: presetsState,
-      activePresets: activePresetsState,
-      loadPresets,
-      setActivePreset,
+vi.mock('../../../src/renderer/stores/agent-presets.store', () => {
+  const state = () => ({
+    presets: presetsState,
+    activePresets: activePresetsState,
+    loadPresets,
+    setActivePreset,
+  });
+  return {
+    useAgentPresetsStore: Object.assign((selector: any) => selector(state()), {
+      getState: state,
     }),
-}));
+  };
+});
 
 vi.mock('../../../src/renderer/stores/actions.store', () => ({
   useActionsStore: (selector: any) => selector({ actions: actionsState, loadActions }),

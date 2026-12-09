@@ -133,6 +133,11 @@ const workspaceStoreState = {
   workspaces: [workspace],
 };
 
+// Its rows share the agents' names with the preset rows these tests find by name.
+vi.mock('../../../../src/renderer/components/terminal/AgentChatMenuItems', () => ({
+  AgentChatMenuItems: () => null,
+}));
+
 vi.mock('../../../../src/renderer/components/terminal/TerminalView', () => ({
   pasteClipboardIntoTerminal: mocks.pasteClipboardIntoTerminal,
   TerminalView: (props: Record<string, unknown>) => {

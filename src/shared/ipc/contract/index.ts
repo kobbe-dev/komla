@@ -1,3 +1,4 @@
+import { agentChatContract } from './agent-chat.contract';
 import { agentSettingsContract } from './agent-settings.contract';
 import { agentsMenuBarContract } from './agents-menu-bar.contract';
 import { appContract } from './app.contract';
@@ -39,6 +40,7 @@ import type { z } from 'zod';
  * it, so importing a schema at runtime would stop the preload loading at all.
  */
 export const ipcContract = {
+  ...agentChatContract,
   ...agentSettingsContract,
   ...agentsMenuBarContract,
   ...appContract,

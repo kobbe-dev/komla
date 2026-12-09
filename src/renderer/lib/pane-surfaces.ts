@@ -8,6 +8,7 @@ import { useTerminalCloseStore } from '@/stores/terminal-close.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { presetChatLaunch } from '../../shared/lib/agent-chat-preset';
 import {
   addBrowserTab,
   closeBrowserTab,
@@ -23,6 +24,7 @@ import { normalizeSavedLayout, savedLayoutPanes } from '../../shared/lib/saved-l
 import { describeUnsavedFiles } from '../../shared/lib/unsaved-files';
 import { isProvisioning } from '../../shared/lib/workspace-provision-state';
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
+import { AGENT_CHAT_AGENT_NAMES, type AgentChatAgentId } from '../../shared/types/agent-chat';
 
 import { getBrowserTabLabel, updatePaneBrowserTabs } from './browser-tabs';
 import { pathAfterMove, type FileTreeMove } from './file-tree-moves';
@@ -256,6 +258,57 @@ export async function openNewNotePane(
   }
   openPaneSurface(workspaceId, { kind: 'note', workspaceId, name: note.name }, placement);
   return true;
+}
+
+/** Opens a chat with an agent, run through ACP, in a new pane. */
+export function openAgentChatPane(
+  workspaceId: string,
+  agent: AgentChatAgentId,
+  placement: PaneSurfacePlacement
+): string {
+  return openPaneSurface(
+    workspaceId,
+    { kind: 'chat', workspaceId, agent, chatId: crypto.randomUUID() },
+    placement
+  );
+}
+
+/**
+ * Opens a chat for a preset that opens in Agent Chat, where `placement` says, and returns true;
+ * returns false for one that opens in a terminal.
+ */
+export function openPresetChat(
+  workspaceId: string,
+  presetId: string,
+  placement: PaneSurfacePlacement
+): boolean {
+  const presets = useAgentPresetsStore.getState();
+  const agent = presetChatLaunch(presets.presets.find((preset) => preset.id === presetId));
+  if (!agent) return false;
+  openAgentChatPane(workspaceId, agent, placement);
+  void presets.setActivePreset(presetId, null);
+  return true;
+}
+
+/**
+ * Opens the chat a new workspace's first agent started in, as the tab it shows, after the tab of
+ * its first terminal, whose layout must be set up already.
+ */
+export function openLaunchedChat(workspace: Workspace): void {
+  const launch = workspace.chatLaunch;
+  if (!launch) return;
+  const id = usePaneSurfacesStore.getState().addSurface({
+    kind: 'chat',
+    workspaceId: workspace.id,
+    agent: launch.agent,
+    chatId: launch.chatId,
+  });
+  const layout = useLayoutStore.getState();
+  layout.addTab(workspace.id, id);
+  useLayoutStore.setState((state) => ({
+    activeTabByWorkspace: { ...state.activeTabByWorkspace, [workspace.id]: id },
+  }));
+  void window.api.agentChatLaunchOpened(workspace.id, launch.chatId);
 }
 
 /**
@@ -578,6 +631,7 @@ export async function splitAgentBesidePane(
 ): Promise<boolean> {
   const tabId = useLayoutStore.getState().activeTabByWorkspace[workspaceId];
   if (!tabId) return false;
+  if (openPresetChat(workspaceId, presetId, { kind: 'split', direction, paneId })) return true;
   try {
     const terminal = await useWorkspacesStore
       .getState()
@@ -646,6 +700,11 @@ async function openBesidePane(
  * through closePagesOfRemovedPaneBrowserTabs.
  */
 function forgetPaneSurface(surfaceId: string): void {
+  const surface = usePaneSurfacesStore.getState().surfaces[surfaceId];
+  // A chat that went to another window goes on there.
+  if (surface?.kind === 'chat' && !handedOff.has(surfaceId)) {
+    void window.api.closeAgentChat(surface.chatId);
+  }
   fileDrafts.delete(surfaceId);
   openingFilePanes.delete(surfaceId);
   usePaneSurfacesStore.getState().removeSurface(surfaceId);
@@ -730,6 +789,11 @@ export function handOffWorkspacePaneSurfaces(workspaceId: string): Record<string
       return [id, surface.kind === 'file' && draft !== undefined ? { ...surface, draft } : surface];
     })
   );
+}
+
+/** Takes back a workspace's surfaces after its move to another window failed. */
+export function reclaimWorkspacePaneSurfaces(workspaceId: string): void {
+  for (const id of Object.keys(getWorkspacePaneSurfaces(workspaceId))) handedOff.delete(id);
 }
 
 export function adoptPaneSurfaces(surfaces: unknown): void {
@@ -925,9 +989,9 @@ export function saveWorkspaceLayouts(): () => void {
   };
 }
 
-/** A browser or note pane, which a saved layout opens again. */
+/** A browser, note or chat pane, which a saved layout opens again. */
 function isSavedSurface(surface: PaneSurface): boolean {
-  return surface.kind === 'browser' || surface.kind === 'note';
+  return surface.kind === 'browser' || surface.kind === 'note' || surface.kind === 'chat';
 }
 
 function showsSavedSurface(workspaceId: string): boolean {
@@ -1071,6 +1135,14 @@ function openSavedLayout(workspaceId: string): void {
           }));
           return id;
         }
+        case 'chat':
+          return addSurface({
+            kind: 'chat',
+            workspaceId,
+            agent: pane.agent,
+            chatId: crypto.randomUUID(),
+            sessionId: pane.sessionId,
+          });
         case 'note': {
           const surfaceId = addSurface({ kind: 'note', workspaceId, name: pane.name });
           notes.push({ surfaceId, name: pane.name });
@@ -1281,6 +1353,7 @@ export function getPaneSurfaceTitle(
   if (surface.kind === 'note') {
     return notes.find((note) => note.name === surface.name)?.title || UNTITLED_NOTE;
   }
+  if (surface.kind === 'chat') return surface.title || AGENT_CHAT_AGENT_NAMES[surface.agent];
   const tab = getActiveBrowserTab(surface);
   return tab && (tab.url || tab.title) ? getBrowserTabLabel(tab) : 'Browser';
 }

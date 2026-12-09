@@ -12,6 +12,7 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
+import { presetChatAgent } from '../../../shared/lib/agent-chat-preset';
 import { shellQuotePosix, shellQuotePowerShell } from '../../../shared/lib/shell-quote';
 import { isProvisioning } from '../../../shared/lib/workspace-provision-state';
 import {
@@ -44,6 +45,7 @@ import {
 
 import type { MoveMachine } from './machines';
 import type { DesiredWorkspaceEnvironment } from '../../../shared/lib/agent-environment';
+import type { AgentChatAgentId } from '../../../shared/types/agent-chat';
 import type { AgentPreset } from '../../../shared/types/agent-preset';
 
 /** Long enough for a stopped agent to exit and write the last of its conversation. */
@@ -93,6 +95,8 @@ export interface WorkspaceMoveDependencies {
   /** The set of workspaces moving now, which the rest of Komla checks. */
   moving?: Set<string>;
   stop(workspaceId: string): Promise<void>;
+  /** Stops the workspace's Agent Chats, returning their agents and sessions, newest last. */
+  stopChats?(workspaceId: string): Promise<{ agent: AgentChatAgentId; sessionId?: string }[]>;
   /** Starts a workspace a failed move stopped, as it was. */
   restart(workspaceId: string): Promise<void>;
   /** Records on the workspace left behind where it moved, which keeps it stopped for good. */
@@ -262,6 +266,8 @@ export class WorkspaceMove {
     const blocker = await snapshotBlocker(sourceMachine, from, source.branchName!);
     if (blocker) throw new WorkspaceMoveError('WORKSPACE_NOT_MOVABLE', blocker);
     await this.deps.stop(source.id);
+    // Its chats stop too, so their agents leave the worktree and the sessions as they are.
+    const chats = (await this.deps.stopChats?.(source.id)) ?? [];
     let moved = false;
     try {
       const result = await this.carryStopped(
@@ -270,7 +276,8 @@ export class WorkspaceMove {
         sourceMachine,
         targetMachine,
         from,
-        cutShort
+        cutShort,
+        chats
       );
       this.deps.markMoved(source, result.workspace);
       moved = true;
@@ -290,7 +297,8 @@ export class WorkspaceMove {
     sourceMachine: MoveMachine,
     targetMachine: MoveMachine,
     from: string,
-    cutShort: boolean
+    cutShort: boolean,
+    chats: readonly { agent: AgentChatAgentId; sessionId?: string }[]
   ): Promise<{ workspace: Workspace; conversationNote?: string }> {
     await (this.deps.sleep ?? delay)(AGENT_EXIT_GRACE_MS);
 
@@ -310,6 +318,13 @@ export class WorkspaceMove {
       const preset = this.deps.presetOf(source);
       const agent = carriedAgent(preset && this.deps.executableOf(preset));
       const sessionId = agent ? await latestSessionId(sessions, agent) : undefined;
+      // An agent that ran in Agent Chat starts in a chat there, resuming its chat's session, else
+      // the folder's latest.
+      const chatAgent = source.agentInChat ? presetChatAgent(preset) : null;
+      const chatSessionId =
+        chats.findLast((chat) => chat.agent === chatAgent && chat.sessionId)?.sessionId ??
+        sessionId;
+      const chatSession = chatAgent ? { agent: chatAgent, sessionId: chatSessionId } : undefined;
       let conversationNote: string | undefined;
 
       const fill = async (workspace: Workspace): Promise<string | undefined> => {
@@ -327,15 +342,18 @@ export class WorkspaceMove {
         await applyGitSnapshot(targetMachine, to, targetBundle, snapshot!);
         await rewriteSessionPaths(sessions, from, to);
         await placeAgentSessions(targetMachine, sessions, to);
-        const resume = this.resumeCommand(
-          preset,
-          workspace,
-          agent,
-          sessionId,
-          cutShort ? continuePrompt(sourceMachine.name, targetMachine.name, to) : undefined,
-          targetMachine.posix
-        );
-        if (!resume && preset) {
+        // A chat resumes the conversation itself, beside a shell.
+        const resume = chatSession
+          ? undefined
+          : this.resumeCommand(
+              preset,
+              workspace,
+              agent,
+              sessionId,
+              cutShort ? continuePrompt(sourceMachine.name, targetMachine.name, to) : undefined,
+              targetMachine.posix
+            );
+        if (!resume && preset && !chatSession?.sessionId) {
           conversationNote = !agent
             ? `Komla can carry only Claude Code's and Codex's conversations, so ${preset.name} starts a new one.`
             : unreachable
@@ -349,7 +367,9 @@ export class WorkspaceMove {
       // It goes for good, so the workspace comes back on its own branch, in its own folder.
       const earlier = this.deps.earlierCopies(source, target);
       for (const copy of earlier) await this.deps.removeEarlierCopy(copy);
-      const workspace = await this.deps.create(this.createParams(source, target, fill, earlier));
+      const workspace = await this.deps.create(
+        this.createParams(source, target, fill, earlier, chatSession)
+      );
       return { workspace, ...(conversationNote ? { conversationNote } : {}) };
     } catch (error) {
       const unpublished = created as Workspace | undefined;
@@ -385,7 +405,8 @@ export class WorkspaceMove {
     source: Workspace,
     target: MoveTarget,
     fill: (workspace: Workspace) => Promise<string | undefined>,
-    earlier: readonly Workspace[]
+    earlier: readonly Workspace[],
+    chatSession: CreateWorkspaceParams['chatSession']
   ): CreateWorkspaceParams {
     return {
       mode: 'worktree',
@@ -408,6 +429,7 @@ export class WorkspaceMove {
       // An SSH host starts a new branch unless told to check out the one it has.
       ...(target.kind === 'ssh' && earlier.length > 0 ? { checkoutExistingBranch: true } : {}),
       beforeTerminalsStart: fill,
+      ...(chatSession ? { chatSession } : {}),
     };
   }
 }

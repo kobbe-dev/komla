@@ -46,7 +46,9 @@ import {
   assertPromptAttachmentsExist,
   importPromptAttachments,
   publishCreated,
+  resolveChatLaunchAgent,
   resolveInitialCommand,
+  startChatLaunch,
   startsWorkingOnPrompt,
   resolveLaunchModeId,
   resolveLaunchPreset,
@@ -460,14 +462,14 @@ export class WorkspaceCreation {
       await prepareCreatedSshWorkspace(workspace);
     }
     const preparedCommand = await params.beforeTerminalsStart?.(workspace);
+    const chatAgent = preparedCommand == null ? resolveChatLaunchAgent(params, activePreset) : null;
+    if (chatAgent) workspace.agentInChat = true;
+    const attachmentRefs =
+      preparedCommand == null ? await importPromptAttachments(workspace, params, activePreset) : [];
+    // A preset that opens in Agent Chat starts its agent there, and the terminal as a shell.
     const command =
       preparedCommand ??
-      resolveInitialCommand(
-        params,
-        activePreset,
-        workspace,
-        await importPromptAttachments(workspace, params, activePreset)
-      );
+      (chatAgent ? null : resolveInitialCommand(params, activePreset, workspace, attachmentRefs));
     if (activePreset && !params.skipRecordUsage) {
       agentPresetService.recordPresetUsage?.(
         activePreset.id,
@@ -497,11 +499,12 @@ export class WorkspaceCreation {
         });
     }
 
+    if (chatAgent) startChatLaunch(workspace, chatAgent, params, attachmentRefs);
     return this.spawnPrimaryTerminal(
       workspace,
       params,
       command,
-      startsWorkingOnPrompt(params, activePreset)
+      !chatAgent && startsWorkingOnPrompt(params, activePreset)
     );
   }
 

@@ -114,6 +114,11 @@ import type {
   ToastOverlayState,
   LocalCopySyncStatus,
 } from '../shared/types';
+import type {
+  AgentChatEvent,
+  AgentChatStartRequest,
+  AgentChatState,
+} from '../shared/types/agent-chat';
 import type { AgentSkill, AgentSkillFamily, AgentSkillPlace } from '../shared/types/agent-skill';
 import type {
   AgentTokenCreated,
@@ -1375,6 +1380,35 @@ const api = {
     };
     ipcRenderer.on(IPC.NOTES_CHANGED, handler);
     return () => ipcRenderer.removeListener(IPC.NOTES_CHANGED, handler);
+  },
+
+  // Agent chats
+  startAgentChat: (request: AgentChatStartRequest): Promise<AgentChatState> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_START, request),
+  restartAgentChat: (chatId: string): Promise<AgentChatState | null> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_RESTART, chatId),
+  promptAgentChat: (chatId: string, text: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_PROMPT, chatId, text),
+  cancelAgentChat: (chatId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_CANCEL, chatId),
+  respondToAgentChatPermission: (
+    chatId: string,
+    entryId: string,
+    optionId: string
+  ): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_RESPOND_PERMISSION, chatId, entryId, optionId),
+  setAgentChatConfigOption: (chatId: string, configId: string, value: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_SET_CONFIG_OPTION, chatId, configId, value),
+  closeAgentChat: (chatId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_CLOSE, chatId),
+  agentChatLaunchOpened: (workspaceId: string, chatId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_LAUNCH_OPENED, workspaceId, chatId),
+  onAgentChatEvent: (callback: (event: AgentChatEvent) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, event: AgentChatEvent): void => {
+      callback(event);
+    };
+    ipcRenderer.on(IPC.AGENT_CHAT_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.AGENT_CHAT_EVENT, handler);
   },
 
   // Sounds

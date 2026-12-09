@@ -13,6 +13,7 @@ import {
   FileText,
   Globe,
   NotePencil,
+  ChatCircleDots,
   Plus,
 } from '@phosphor-icons/react';
 import React, {
@@ -84,6 +85,7 @@ import {
   confirmClosingPaneSurfaces,
   confirmStoppingWorkspace,
   getPaneSurfaceTitle,
+  openLaunchedChat,
 } from '@/lib/pane-surfaces';
 import { useSidebarCollapsed } from '@/lib/sidebar-collapsed';
 import { addTerminalForSplit } from '@/lib/split-terminal';
@@ -211,6 +213,8 @@ function topRowMetrics(windowControlsHere: boolean): { heightPx: number; caption
   };
 }
 const EMPTY_TERMINALS: Terminal[] = [];
+/** The chats new workspaces started in that this window opened, whose workspaces still say so. */
+const openedChatLaunches = new Set<string>();
 const EMPTY_NOTES: NoteSummary[] = [];
 // A tab marks the browsers and notes among its panes, in this order; terminals go unmarked.
 const TAB_SURFACE_ICONS: {
@@ -221,6 +225,7 @@ const TAB_SURFACE_ICONS: {
   { kind: 'browser', label: 'Browser', icon: <Globe className="size-3.5" /> },
   { kind: 'note', label: 'Note', icon: <NotePencil className="size-3.5" /> },
   { kind: 'file', label: 'File', icon: <FileText className="size-3.5" /> },
+  { kind: 'chat', label: 'Agent chat', icon: <ChatCircleDots className="size-3.5" /> },
 ];
 
 const INLINE_PREVIEW_DEFAULT_WIDTH_RATIO = 0.5;
@@ -1498,6 +1503,19 @@ export const TerminalTabs = memo(function TerminalTabs({
     inlineFileTreeByWorkspace,
     currentWindowId,
   ]);
+
+  // A new workspace whose first agent started in a chat shows it, once its terminal has a tab.
+  useEffect(() => {
+    for (const ws of workspaces) {
+      const launch = ws.chatLaunch;
+      const tabs = tabsByWorkspace[ws.id];
+      if (!launch || openedChatLaunches.has(launch.chatId) || !tabs?.length) continue;
+      if (isWorkspaceLayoutPlaceholder(ws.id, tabs)) continue;
+      if (ws.windowId != null && ws.windowId !== currentWindowId) continue;
+      openedChatLaunches.add(launch.chatId);
+      openLaunchedChat(ws);
+    }
+  }, [workspaces, tabsByWorkspace, currentWindowId]);
 
   const terminalById = useMemo(
     () => new Map(selectedWorkspaceTerminals.map((terminal) => [terminal.id, terminal])),

@@ -14,7 +14,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useActionLauncher } from '@/hooks/useActionLauncher';
 import { getActionMenuGroups } from '@/lib/action-menu-order';
-import { openBrowserPane, openNewNotePane } from '@/lib/pane-surfaces';
+import { openBrowserPane, openNewNotePane, openPresetChat } from '@/lib/pane-surfaces';
 import { useSkillMenuGroups } from '@/lib/skill-actions';
 import { cn } from '@/lib/utils';
 import { openNewActionEditor } from '@/stores/action-editor.store';
@@ -25,6 +25,7 @@ import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { AgentChatMenuItems } from './AgentChatMenuItems';
 import { AgentPresetMenuItems } from './AgentPresetMenuItems';
 
 export interface NewTabTerminalOption {
@@ -78,6 +79,7 @@ export function NewTabButton({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const launchAgent = async (presetId: string, launchModeId: string | null) => {
+    if (openPresetChat(workspaceId, presetId, { kind: 'tab' })) return;
     try {
       const terminal = await addAgentTab(
         workspaceId,
@@ -165,6 +167,11 @@ export function NewTabButton({
           <NotePencil />
           New note
         </DropdownMenuItem>
+        <AgentChatMenuItems
+          workspaceId={workspaceId}
+          menuType="dropdown"
+          placement={{ kind: 'tab' }}
+        />
         <DropdownMenuSeparator />
         <AgentPresetMenuItems
           workspaceId={workspaceId}

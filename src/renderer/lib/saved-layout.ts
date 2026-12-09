@@ -48,6 +48,11 @@ export function toSavedLayout(
       };
     }
     if (surface?.kind === 'note') return { kind: 'note', name: surface.name };
+    if (surface?.kind === 'chat') {
+      return surface.sessionId
+        ? { kind: 'chat', agent: surface.agent, sessionId: surface.sessionId }
+        : undefined;
+    }
     if (surface) return undefined;
     if (id === workspace.primaryTerminalId) return { kind: 'agent' };
     const terminal = workspace.terminals.find((candidate) => candidate.id === id);

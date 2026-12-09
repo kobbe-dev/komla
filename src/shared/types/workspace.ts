@@ -2,6 +2,7 @@
  * Workspace-related types shared between main and renderer processes.
  */
 
+import type { AgentChatAgentId } from './agent-chat';
 import type { Terminal, TerminalExecutionLocation } from './terminal';
 import type { DesiredWorkspaceEnvironment } from '../lib/agent-environment';
 import type { WorkspaceMarker } from '../lib/workspace-markers';
@@ -34,7 +35,8 @@ export interface WorkspaceBrowserPane {
 }
 
 /**
- * What a pane of a saved layout shows: a browser or a note, which opens again as it was, or the
+ * What a pane of a saved layout shows: a browser, a note or an agent chat, which opens again as it
+ * was, or the
  * agent's, a Setup step's or another terminal, whose place the terminal that starts in its stead
  * takes. Another terminal starts again as the agent that reported how to resume it (OSC 7577), or
  * else as a shell.
@@ -42,6 +44,8 @@ export interface WorkspaceBrowserPane {
 export type WorkspaceLayoutPane =
   | ({ kind: 'browser' } & WorkspaceBrowserPane)
   | { kind: 'note'; /** The note's file name. */ name: string }
+  /** An agent chat, whose session the agent resumes. */
+  | { kind: 'chat'; agent: AgentChatAgentId; sessionId: string }
   | { kind: 'agent' }
   | { kind: 'setup-step'; stepId: string }
   | { kind: 'terminal'; /** The terminal's id when saved. */ terminalId: string; name: string };
@@ -462,6 +466,16 @@ export interface Workspace {
   // Embedded terminals
   terminals: Terminal[];
   primaryTerminalId?: string;
+  /**
+   * The chat its first agent started in, for a preset that opens in Agent Chat, until its window
+   * opens it as a tab.
+   */
+  chatLaunch?: { chatId: string; agent: AgentChatAgentId };
+  /**
+   * Its first agent started in Agent Chat, so its primary terminal is a shell: restarting or
+   * moving it leaves the agent to the chat instead of starting it in the terminal too.
+   */
+  agentInChat?: boolean;
   lastDynamicTitle?: string;
   terminalLayout?: WorkspaceTerminalLayout;
 
@@ -641,6 +655,9 @@ export interface CreateWorkspaceParams {
   // terminals start, as a move fills it. A command it returns starts the first agent in place of
   // the preset's.
   beforeTerminalsStart?: (workspace: Workspace) => Promise<string | undefined>;
+  // Internal: the first agent starts in Agent Chat, resuming this session when there is one, as a
+  // move does for a workspace whose agent ran in a chat.
+  chatSession?: { agent: AgentChatAgentId; sessionId?: string };
   // Internal: workspaces a move carries on from, the one it leaves and stopped copies of it on the
   // target machine, whose branch this one may take as it is.
   sharesBranchWith?: string[];

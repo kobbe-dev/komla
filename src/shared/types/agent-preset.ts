@@ -72,6 +72,8 @@ export interface AgentPreset {
   levelPicker?: LevelPicker;
   models?: ModelOption[];
   modelPicker?: LevelPicker;
+  /** Opens its agent in an Agent Chat pane instead of a terminal, for an agent chats run. */
+  openInChat?: boolean;
   isBuiltin: boolean;
 }
 

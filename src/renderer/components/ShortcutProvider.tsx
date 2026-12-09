@@ -17,7 +17,7 @@ import { getFocusedPromptTerminalId } from '@/lib/focused-terminal';
 import { closeNote, createNote } from '@/lib/notes';
 import { openFolder } from '@/lib/open-folder';
 import { cancelOpenAfterHighlight, highlightThenOpen } from '@/lib/open-workspace';
-import { closePaneBrowserTab } from '@/lib/pane-surfaces';
+import { closePaneBrowserTab, openPresetChat } from '@/lib/pane-surfaces';
 import { closeFocusedPromptDraft, togglePromptDraft } from '@/lib/prompt-draft';
 import { registerShortcutAction, executeShortcutAction } from '@/lib/shortcut-actions';
 import { toggleSidebarCollapsed } from '@/lib/sidebar-collapsed';
@@ -380,6 +380,7 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
       window.dispatchEvent(new CustomEvent('open-settings', { detail: 'agent' }));
       return;
     }
+    if (openPresetChat(selectedWorkspaceId, target.presetId, { kind: 'tab' })) return;
     void (async () => {
       try {
         const terminal = await addAgentTab(

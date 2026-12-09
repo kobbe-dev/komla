@@ -16,6 +16,7 @@ import {
   confirmDiscardingUnsavedFiles,
   getUnsavedFileNames,
   handOffWorkspacePaneSurfaces,
+  reclaimWorkspacePaneSurfaces,
 } from '../lib/pane-surfaces';
 import { replaceEqualDeep } from '../lib/replace-equal-deep';
 import {
@@ -2301,6 +2302,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       layoutStore.clearWorkspaceLayout(workspaceId);
     } catch (error) {
       // Revert on error
+      reclaimWorkspacePaneSurfaces(workspaceId);
       void get().loadWorkspaces();
       const failure = {
         name: workspace?.name ?? workspaceId,

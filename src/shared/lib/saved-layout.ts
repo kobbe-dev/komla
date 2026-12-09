@@ -1,3 +1,5 @@
+import { isAgentChatAgentId } from '../types/agent-chat';
+
 import { MAX_BROWSER_PANES, normalizeBrowserPane } from './browser-tabs';
 import { NOTE_NAME_PATTERN } from './notes';
 
@@ -12,6 +14,7 @@ export const MAX_SAVED_LAYOUT_PANES = 64;
 /** The longest terminal name a saved layout keeps. */
 export const MAX_SAVED_TERMINAL_NAME_LENGTH = 256;
 const MAX_SETUP_STEP_ID_LENGTH = 256;
+const MAX_CHAT_SESSION_ID_LENGTH = 256;
 const MAX_TERMINAL_ID_LENGTH = 256;
 
 /** The panes of a saved layout's tab, left to right and top to bottom. */
@@ -23,7 +26,7 @@ export function savedLayoutPanes(node: WorkspaceLayoutNode): WorkspaceLayoutPane
 
 /** Whether a pane opens again as it was, rather than giving its place to a terminal. */
 export function isSavedPane(pane: WorkspaceLayoutPane): boolean {
-  return pane.kind === 'browser' || pane.kind === 'note';
+  return pane.kind === 'browser' || pane.kind === 'note' || pane.kind === 'chat';
 }
 
 /**
@@ -100,6 +103,20 @@ function normalizeNode(
   };
 }
 
+function normalizeNotePane(pane: Record<string, unknown>): WorkspaceLayoutPane | undefined {
+  return typeof pane['name'] === 'string' && NOTE_NAME_PATTERN.test(pane['name'])
+    ? { kind: 'note', name: pane['name'] }
+    : undefined;
+}
+
+function normalizeChatPane(pane: Record<string, unknown>): WorkspaceLayoutPane | undefined {
+  const { agent, sessionId } = pane;
+  if (!isAgentChatAgentId(agent) || typeof sessionId !== 'string' || !sessionId) return undefined;
+  return sessionId.length <= MAX_CHAT_SESSION_ID_LENGTH
+    ? { kind: 'chat', agent, sessionId }
+    : undefined;
+}
+
 function normalizePane(
   value: unknown,
   budget: { browsers: number }
@@ -115,9 +132,9 @@ function normalizePane(
       return { kind: 'browser', ...browser };
     }
     case 'note':
-      return typeof pane['name'] === 'string' && NOTE_NAME_PATTERN.test(pane['name'])
-        ? { kind: 'note', name: pane['name'] }
-        : undefined;
+      return normalizeNotePane(pane);
+    case 'chat':
+      return normalizeChatPane(pane);
     case 'agent':
       return { kind: 'agent' };
     case 'terminal': {

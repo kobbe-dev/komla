@@ -75,6 +75,11 @@ const hookTerminal = (
     hook
   );
 
+const mockAgentChatService = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock('../../../src/main/services/agent-chat/agent-chat.service', () => ({
+  agentChatService: mockAgentChatService,
+}));
+
 const mockRemoteCompanionService = vi.hoisted(() => ({
   ensureInstalled: vi.fn(),
   detectPlatform: vi.fn(() => Promise.resolve(['Linux', 'x86_64'])),
@@ -4761,6 +4766,72 @@ describe('WorkspaceService', () => {
         });
 
         expect(workspace.terminals[0].agentActive).toBeFalsy();
+      });
+
+      it('starts the agent in a chat for a preset that opens in Agent Chat', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+        mockAgentPresetService.getActive.mockReturnValue(
+          createClaudePreset({ id: 'chat', openInChat: true })
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        const workspace = await workspaceService.create({
+          mode: 'directory',
+          directoryPath: '/some/path',
+          initialPrompt: 'Help me with tests',
+        });
+
+        // Its terminal opens a shell, and the chat it started opens beside it.
+        expect(mockPtyService.spawn).not.toHaveBeenCalledWith(
+          expect.any(String),
+          '/some/path',
+          expect.stringContaining('claude')
+        );
+        expect(workspace.terminals[0].agentActive).toBeFalsy();
+        expect(workspace.chatLaunch).toEqual({ chatId: expect.any(String), agent: 'claude' });
+        await vi.waitFor(() =>
+          expect(mockAgentChatService.start).toHaveBeenCalledWith({
+            chatId: workspace.chatLaunch!.chatId,
+            workspaceId: workspace.id,
+            agent: 'claude',
+            initialPrompt: 'Help me with tests',
+          })
+        );
+
+        // Started again, its terminal stays a shell: the chat resumes the agent's session.
+        mockPtyService.spawn.mockClear();
+        await workspaceService.stop(workspace.id);
+        await workspaceService.restart(workspace.id);
+        expect(mockPtyService.spawn).toHaveBeenCalled();
+        expect(mockPtyService.spawn).not.toHaveBeenCalledWith(
+          expect.any(String),
+          '/some/path',
+          expect.stringContaining('claude')
+        );
+
+        // So does the terminal restarted on its own.
+        const primaryId = workspaceService.get(workspace.id)!.primaryTerminalId!;
+        mockPtyService.restart.mockClear();
+        await workspaceService.restartTerminal(primaryId);
+        expect(mockPtyService.restart).toHaveBeenCalledWith(
+          primaryId,
+          '/some/path',
+          null,
+          workspace.id,
+          undefined,
+          undefined
+        );
+
+        // A Quick Command run there leaves it so.
+        await workspaceService.restartTerminal(primaryId, undefined, undefined, 80, 24, {
+          command: 'npm test',
+          commandKind: 'host',
+        });
+        expect(workspaceService.get(workspace.id)!.agentInChat).toBe(true);
+
+        // Until the user starts the agent there, which then comes back with the workspace.
+        await workspaceService.restartTerminal(primaryId, 'chat');
+        expect(workspaceService.get(workspace.id)!.agentInChat).toBeUndefined();
       });
 
       it('shows the agent working from a prompt under a name of its own', async () => {

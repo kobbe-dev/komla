@@ -624,6 +624,18 @@ export const IPC = {
   // Notes events (main → renderer)
   NOTES_CHANGED: 'notes:changed',
 
+  // Agent chats
+  AGENT_CHAT_START: 'agent-chat:start',
+  AGENT_CHAT_RESTART: 'agent-chat:restart',
+  AGENT_CHAT_PROMPT: 'agent-chat:prompt',
+  AGENT_CHAT_CANCEL: 'agent-chat:cancel',
+  AGENT_CHAT_RESPOND_PERMISSION: 'agent-chat:respond-permission',
+  AGENT_CHAT_SET_CONFIG_OPTION: 'agent-chat:set-config-option',
+  AGENT_CHAT_CLOSE: 'agent-chat:close',
+  AGENT_CHAT_LAUNCH_OPENED: 'agent-chat:launch-opened',
+  // Agent chat events (main → renderer)
+  AGENT_CHAT_EVENT: 'agent-chat:event',
+
   // Sounds
   SOUNDS_LIST_CUSTOM: 'sounds:list-custom',
   SOUNDS_GET_DATA_URL: 'sounds:get-data-url',
