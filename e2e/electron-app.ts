@@ -36,9 +36,16 @@ export function sandboxShellHistory(dataDir: string): { HISTFILE: string } {
 export const ELECTRON_ENTRY = path.join(__dirname, '..', 'out', 'main', 'index.js');
 /** Launch arguments with an Electron profile of this checkout's own, which runs would otherwise
  *  share with every unpackaged Electron app on the machine. */
+/**
+ * After an app quits unexpectedly, macOS asks at its next launch whether to reopen its windows,
+ * in a modal alert that holds up startup and, with windows hidden, that no one sees. After the
+ * entry script, as Electron takes the first argument that isn't a switch as the app to run.
+ */
+const NO_RESTORE_PROMPT = ['-ApplePersistenceIgnoreState', 'YES'];
 export const ELECTRON_ARGS = [
   `--user-data-dir=${e2eSandboxDir('komla-e2e-profile')}`,
   ELECTRON_ENTRY,
+  ...NO_RESTORE_PROMPT,
 ];
 /** Renderer localStorage key of the one-time pane menu hint. */
 const PANE_MENU_HINT_STORAGE_KEY = 'komla:pane-menu-hint';
@@ -159,7 +166,9 @@ export async function launchElectronApp(
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) launchEnv[key] = value;
   }
-  const args = profileDir ? [`--user-data-dir=${profileDir}`, ELECTRON_ENTRY] : ELECTRON_ARGS;
+  const args = profileDir
+    ? [`--user-data-dir=${profileDir}`, ELECTRON_ENTRY, ...NO_RESTORE_PROMPT]
+    : ELECTRON_ARGS;
   const app = await _electron.launch({ args, env: launchEnv });
   try {
     await app.evaluate(({ Menu }) => {
