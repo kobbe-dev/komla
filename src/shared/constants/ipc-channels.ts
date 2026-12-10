@@ -633,6 +633,7 @@ export const IPC = {
   AGENT_CHAT_SET_CONFIG_OPTION: 'agent-chat:set-config-option',
   AGENT_CHAT_CLOSE: 'agent-chat:close',
   AGENT_CHAT_LAUNCH_OPENED: 'agent-chat:launch-opened',
+  AGENT_CHAT_AVAILABILITY: 'agent-chat:availability',
   // Agent chat events (main → renderer)
   AGENT_CHAT_EVENT: 'agent-chat:event',
 

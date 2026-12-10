@@ -21,6 +21,14 @@ export const AGENT_CHAT_CLIS: Record<AgentChatAgentId, string> = {
   antigravity: 'agy',
 };
 
+/** Which agents a workspace's chats can run, as found where they run: here or on its SSH host. */
+export interface AgentChatAvailability {
+  /** The agents whose CLI is installed there, or null when that couldn't be told. */
+  installed: AgentChatAgentId[] | null;
+  /** Why chats don't run there at all, when they don't. */
+  unsupported?: string;
+}
+
 export function isAgentChatAgentId(value: unknown): value is AgentChatAgentId {
   return typeof value === 'string' && (AGENT_CHAT_AGENT_IDS as readonly string[]).includes(value);
 }

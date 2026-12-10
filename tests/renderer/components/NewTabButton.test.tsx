@@ -157,7 +157,10 @@ vi.mock('../../../src/renderer/stores/shortcuts.store', () => ({
   formatShortcutForDisplay: (shortcut: string) => shortcut,
 }));
 
-global.window.api = {} as any;
+global.window.api = {
+  // Never answers, so Agent Chat offers every agent.
+  agentChatAvailability: () => new Promise(() => {}),
+} as any;
 
 const ranAction = (id: string) =>
   expect(launchAction).toHaveBeenCalledWith({

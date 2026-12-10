@@ -16,6 +16,7 @@ import { promisify } from 'util';
 import { is } from '@electron-toolkit/utils';
 
 import {
+  AGENT_CHAT_AGENT_IDS,
   AGENT_CHAT_AGENT_NAMES,
   AGENT_CHAT_CLIS,
   type AgentChatAgentId,
@@ -282,15 +283,42 @@ function loginShellPath(env: NodeJS.ProcessEnv): Promise<string | null> {
 
 /** `env` with the login shell's PATH first, then the directories only Komla's PATH has. */
 async function withLoginShellPath(env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
-  const shellPath = await loginShellPath(env);
+  return withShellPath(env, await loginShellPath(env));
+}
+
+function withShellPath(env: NodeJS.ProcessEnv, shellPath: string | null): NodeJS.ProcessEnv {
   if (!shellPath) return env;
   const directories = [...shellPath.split(':'), ...(env.PATH ?? '').split(':')].filter(Boolean);
   return { ...env, PATH: [...new Set(directories)].join(':') };
 }
 
+const WSL_UNSUPPORTED =
+  'Agent chats run on Windows itself for now, so they don’t start while Komla’s terminals run in WSL.';
+
 // Komla's own binary runs an adapter as Node, but what the adapter starts, the agent CLI and its
 // commands, must not: an Electron app the agent opens would run as plain Node too.
 const CLEAR_RUN_AS_NODE = 'data:text/javascript,delete process.env.ELECTRON_RUN_AS_NODE';
+
+/** Why chats don't start on this computer, when they don't. */
+export function localChatsUnsupported(): string | null {
+  return isWslMode() ? WSL_UNSUPPORTED : null;
+}
+
+/**
+ * The agents whose CLI a chat started here would find, looked up as `resolveAgentCommand` does,
+ * or null when the login shell didn't say its PATH: Komla's own PATH alone would miss agents
+ * that a chat started once the shell answers would find.
+ */
+export async function installedLocalAgents(
+  komlaEnv: NodeJS.ProcessEnv
+): Promise<AgentChatAgentId[] | null> {
+  const shellPath = await loginShellPath(komlaEnv);
+  if (shellPath === null && process.platform !== 'win32') return null;
+  const env = withShellPath(komlaEnv, shellPath);
+  return AGENT_CHAT_AGENT_IDS.filter(
+    (agent) => resolveExecutable(AGENT_LAUNCH_SPECS[agent].cli, env) !== null
+  );
+}
 
 /**
  * The command that serves the agent over ACP on stdio: the CLI itself where it can, else its
@@ -301,11 +329,7 @@ export async function resolveAgentCommand(
   komlaEnv: NodeJS.ProcessEnv,
   onProgress: (detail: string) => void
 ): Promise<AgentProcessCommand> {
-  if (isWslMode()) {
-    throw new Error(
-      'Agent chats run on Windows itself for now, so they don’t start while Komla’s terminals run in WSL.'
-    );
-  }
+  if (isWslMode()) throw new Error(WSL_UNSUPPORTED);
   const spec = AGENT_LAUNCH_SPECS[agent];
   const env = await withLoginShellPath(komlaEnv);
   const cli = resolveExecutable(spec.cli, env);

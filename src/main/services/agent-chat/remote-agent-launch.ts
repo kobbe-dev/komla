@@ -2,7 +2,11 @@ import { readFileSync } from 'fs';
 import path from 'path';
 
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
-import { AGENT_CHAT_AGENT_NAMES, type AgentChatAgentId } from '../../../shared/types/agent-chat';
+import {
+  AGENT_CHAT_AGENT_IDS,
+  AGENT_CHAT_AGENT_NAMES,
+  type AgentChatAgentId,
+} from '../../../shared/types/agent-chat';
 import { createLogger } from '../../lib/logger';
 import { sshConnectionService } from '../ssh-connection.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
@@ -21,6 +25,10 @@ import type { ChildProcessWithoutNullStreams } from 'child_process';
 const logger = createLogger('AgentChatRemoteLaunch');
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
+/** How long looking up the host's agents gets, its login shell's 10 seconds included. */
+const INSTALLED_AGENTS_TIMEOUT_MS = 20_000;
+const FOUND_MARKER = '__komla_agent_found__';
+const NO_SHELL_PATH_MARKER = '__komla_no_shell_path__';
 const SHELL_PATH_MARKER = '__KOMLA_SHELL_PATH__';
 /** The oldest Node the adapters run on. */
 const MIN_NODE_MAJOR = 22;
@@ -100,6 +108,51 @@ export function remoteInstallScript(
     `if [ -f ${shellQuotePosix(entry)} ]; then rm -rf "$staging"; exit 0; fi`,
     `rm -rf ${quoted} && mv "$staging" ${quoted}`,
   ].join('\n');
+}
+
+/**
+ * The script that prints a marker line for each agent whose CLI is on the host's PATH, as the
+ * launch script finds it, or one saying the login shell didn't tell its PATH.
+ */
+export function remoteInstalledAgentsScript(): string {
+  return [
+    LOGIN_SHELL_PATH,
+    `[ -n "$komla_path" ] || { echo ${NO_SHELL_PATH_MARKER}; exit 0; }`,
+    ...AGENT_CHAT_AGENT_IDS.map((agent) => {
+      const cli = shellQuotePosix(AGENT_LAUNCH_SPECS[agent].cli);
+      return `command -v ${cli} >/dev/null 2>&1 && echo ${FOUND_MARKER} ${agent}`;
+    }),
+    'true',
+  ].join('\n');
+}
+
+/**
+ * The agents the script's output marks found, or null when the host's login shell didn't say its
+ * PATH, as the bare one would miss agents a chat started later finds.
+ */
+export function parseRemoteInstalledAgents(stdout: string): AgentChatAgentId[] | null {
+  const lines = stdout.split('\n').map((line) => line.trim());
+  if (lines.includes(NO_SHELL_PATH_MARKER)) return null;
+  const found = new Set(
+    lines
+      .filter((line) => line.startsWith(`${FOUND_MARKER} `))
+      .map((line) => line.slice(FOUND_MARKER.length + 1))
+  );
+  return AGENT_CHAT_AGENT_IDS.filter((agent) => found.has(agent));
+}
+
+/**
+ * The agents installed on the host. It runs in the background, so ssh asks for no password: a
+ * host that would need one throws, as does one that's disconnected.
+ */
+export async function installedRemoteAgents(host: SshHost): Promise<AgentChatAgentId[] | null> {
+  // ssh hands the command to the user's shell, which may not be a POSIX one.
+  const stdout = await sshConnectionService.run(
+    host,
+    `sh -c ${shellQuotePosix(remoteInstalledAgentsScript())}`,
+    { timeout: INSTALLED_AGENTS_TIMEOUT_MS, prompt: false }
+  );
+  return parseRemoteInstalledAgents(stdout);
 }
 
 /** The script that serves the agent over ACP on the host's stdio, in the workspace's folder. */

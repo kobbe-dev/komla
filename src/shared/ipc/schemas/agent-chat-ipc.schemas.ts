@@ -19,6 +19,7 @@ export const agentChatStartArgsSchema = z.tuple([
     .strict(),
 ]);
 export const agentChatArgsSchema = z.tuple([chatIdSchema]);
+export const agentChatAvailabilityArgsSchema = z.tuple([idSchema]);
 export const agentChatLaunchOpenedArgsSchema = z.tuple([idSchema, chatIdSchema]);
 export const agentChatPromptArgsSchema = z.tuple([
   chatIdSchema,

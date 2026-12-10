@@ -26,6 +26,24 @@ function resolveAgentLaunchTarget({ presets, target }: AgentLaunchTargetLabelPro
   return { preset, mode, modeIndex };
 }
 
+// The negative margin takes it to a menu icon's 14px width, so its label lines up.
+const ICON_CHIP_CLASSES =
+  '-mx-[3px] flex size-5 shrink-0 items-center justify-center rounded-md shadow-xs ring-1 ring-inset';
+const PLAIN_CHIP_CLASSES = 'bg-muted/60 text-foreground ring-border/60';
+
+/** An agent's logo in the chip its menu rows show, as a preset row without a launch mode does. */
+export function AgentIconChip({
+  preset,
+}: {
+  preset: Parameters<typeof AgentPresetIcon>[0]['preset'];
+}) {
+  return (
+    <span aria-hidden="true" className={cn(ICON_CHIP_CLASSES, PLAIN_CHIP_CLASSES)}>
+      <AgentPresetIcon preset={preset} className="size-3.5" />
+    </span>
+  );
+}
+
 export function AgentLaunchTargetIcon({ presets, target }: AgentLaunchTargetLabelProps) {
   const { preset, mode, modeIndex } = resolveAgentLaunchTarget({ presets, target });
 
@@ -35,12 +53,9 @@ export function AgentLaunchTargetIcon({ presets, target }: AgentLaunchTargetLabe
       aria-label={mode ? `${mode.name} launch mode` : undefined}
       aria-hidden={mode ? undefined : true}
       title={mode?.name}
-      // The negative margin takes it to a menu icon's 14px width, so its label lines up.
       className={cn(
-        '-mx-[3px] flex size-5 shrink-0 items-center justify-center rounded-md shadow-xs ring-1 ring-inset',
-        mode
-          ? getLaunchModeAccentClass(mode, modeIndex)
-          : 'bg-muted/60 text-foreground ring-border/60'
+        ICON_CHIP_CLASSES,
+        mode ? getLaunchModeAccentClass(mode, modeIndex) : PLAIN_CHIP_CLASSES
       )}
     >
       <AgentPresetIcon preset={preset} className="size-3.5" />

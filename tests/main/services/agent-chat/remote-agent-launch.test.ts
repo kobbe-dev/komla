@@ -26,7 +26,9 @@ vi.mock('../../../../src/main/services/ssh-workspace.service', () => ({
 import { AGENT_LAUNCH_SPECS } from '../../../../src/main/services/agent-chat/agent-launch';
 import {
   adapterBin,
+  parseRemoteInstalledAgents,
   remoteInstallScript,
+  remoteInstalledAgentsScript,
   remoteLaunchScript,
 } from '../../../../src/main/services/agent-chat/remote-agent-launch';
 import { displayPath } from '../../../../src/main/services/agent-chat/transcript';
@@ -103,6 +105,28 @@ describe.skipIf(process.platform === 'win32')('remote agent scripts', () => {
     const oldNode = run(script('claude'));
     expect(oldNode.status).toBe(127);
     expect(oldNode.stderr).toContain('Claude Code chats need Node.js 22 or later on devbox.');
+  });
+
+  it('finds the agents on the host’s login PATH, whatever the login shell prints', () => {
+    program('claude', 'exit 0');
+    program('agy', 'exit 0');
+    const result = run(remoteInstalledAgentsScript());
+    expect(result.status).toBe(0);
+    expect(parseRemoteInstalledAgents(result.stdout)).toEqual(['claude', 'antigravity']);
+  });
+
+  it('can’t tell when the host’s login shell doesn’t say its PATH', () => {
+    program('claude', 'exit 0');
+    writeFileSync(join(root, 'login-shell'), '#!/bin/sh\necho Welcome!\n');
+    const result = run(remoteInstalledAgentsScript());
+    expect(result.status).toBe(0);
+    expect(parseRemoteInstalledAgents(result.stdout)).toBeNull();
+  });
+
+  it('finds no agents on a host without them', () => {
+    const result = run(remoteInstalledAgentsScript());
+    expect(result.status).toBe(0);
+    expect(parseRemoteInstalledAgents(result.stdout)).toEqual([]);
   });
 
   it('runs an agent that serves ACP itself without an adapter', () => {

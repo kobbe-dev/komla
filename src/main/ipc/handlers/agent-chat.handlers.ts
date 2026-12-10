@@ -1,4 +1,5 @@
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { agentChatAvailability } from '../../services/agent-chat/agent-availability';
 import { agentChatService } from '../../services/agent-chat/agent-chat.service';
 import { handleIpc } from '../validation/ipc-validators';
 
@@ -21,4 +22,5 @@ export function registerAgentChatHandlers(): void {
   handleIpc(IPC.AGENT_CHAT_LAUNCH_OPENED, (_, [workspaceId, chatId]) =>
     agentChatService.launchOpened(workspaceId, chatId)
   );
+  handleIpc(IPC.AGENT_CHAT_AVAILABILITY, (_, [workspaceId]) => agentChatAvailability(workspaceId));
 }

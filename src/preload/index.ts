@@ -115,6 +115,7 @@ import type {
   LocalCopySyncStatus,
 } from '../shared/types';
 import type {
+  AgentChatAvailability,
   AgentChatEvent,
   AgentChatStartRequest,
   AgentChatState,
@@ -1403,6 +1404,8 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_CHAT_CLOSE, chatId),
   agentChatLaunchOpened: (workspaceId: string, chatId: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_LAUNCH_OPENED, workspaceId, chatId),
+  agentChatAvailability: (workspaceId: string): Promise<AgentChatAvailability> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_AVAILABILITY, workspaceId),
   onAgentChatEvent: (callback: (event: AgentChatEvent) => void): (() => void) => {
     const handler = (_: Electron.IpcRendererEvent, event: AgentChatEvent): void => {
       callback(event);

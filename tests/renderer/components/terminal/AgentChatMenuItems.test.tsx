@@ -1,12 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentChatMenuItems } from '../../../../src/renderer/components/terminal/AgentChatMenuItems';
+import { useAgentChatAvailabilityStore } from '../../../../src/renderer/stores/agent-chat-availability.store';
+
+import type { AgentChatAvailability } from '../../../../src/shared/types/agent-chat';
 
 const openAgentChatPane = vi.fn();
 
@@ -22,15 +25,37 @@ vi.mock('../../../../src/renderer/components/ui/dropdown-menu', () => ({
   DropdownMenuItem: ({
     children,
     onSelect,
-  }: React.PropsWithChildren<{ onSelect?: () => void }>) => (
-    <button onClick={onSelect}>{children}</button>
+    disabled,
+  }: React.PropsWithChildren<{ onSelect?: () => void; disabled?: boolean }>) => (
+    <button onClick={onSelect} disabled={disabled}>
+      {children}
+    </button>
   ),
 }));
 
 describe('AgentChatMenuItems', () => {
+  const agentChatAvailability = vi.fn<(workspaceId: string) => Promise<AgentChatAvailability>>();
+
   beforeEach(() => {
     openAgentChatPane.mockClear();
+    useAgentChatAvailabilityStore.setState({ byWorkspace: {} });
+    // Never answers unless a test says, so the menu shows what it knew before.
+    agentChatAvailability.mockReset().mockReturnValue(new Promise(() => {}));
+    (window as unknown as { api: unknown }).api = { agentChatAvailability };
   });
+
+  function renderMenu() {
+    return render(
+      <AgentChatMenuItems workspaceId="ws-local" menuType="dropdown" placement={{ kind: 'tab' }} />
+    );
+  }
+
+  function agentButtons() {
+    return screen
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((name) => name !== '');
+  }
 
   it('opens a chat with the agent picked where the menu says', async () => {
     render(
@@ -40,6 +65,34 @@ describe('AgentChatMenuItems', () => {
     expect(screen.getByText('Beta')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Codex' }));
     expect(openAgentChatPane).toHaveBeenCalledWith('ws-local', 'codex', { kind: 'tab' });
+  });
+
+  it('offers every agent until it knows which are installed', () => {
+    renderMenu();
+    expect(agentButtons()).toEqual(['Claude Code', 'Codex', 'Antigravity']);
+    expect(agentChatAvailability).toHaveBeenCalledWith('ws-local');
+  });
+
+  it('offers only the agents installed where the workspace’s chats run', async () => {
+    agentChatAvailability.mockResolvedValue({ installed: ['claude', 'antigravity'] });
+    renderMenu();
+    await act(async () => {});
+    expect(agentButtons()).toEqual(['Claude Code', 'Antigravity']);
+  });
+
+  it('offers every agent when it couldn’t tell which are installed', async () => {
+    useAgentChatAvailabilityStore.setState({ byWorkspace: { 'ws-local': { installed: null } } });
+    renderMenu();
+    expect(agentButtons()).toEqual(['Claude Code', 'Codex', 'Antigravity']);
+  });
+
+  it('says why when chats don’t run there at all', () => {
+    useAgentChatAvailabilityStore.setState({
+      byWorkspace: { 'ws-local': { installed: [], unsupported: 'Not under WSL yet.' } },
+    });
+    renderMenu();
+    expect(screen.getByRole('button', { name: 'Not under WSL yet.' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Codex' })).not.toBeInTheDocument();
   });
 
   it('is not offered without a workspace to chat in', () => {
