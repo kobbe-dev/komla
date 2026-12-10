@@ -677,6 +677,36 @@ describe('ConfigService', () => {
       ]);
     });
 
+    it('keeps permanent delete off for a user who had turned off the Trash switch', async () => {
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({ agentDisabledCapabilities: ['workspace.trash', 'workspace.move'] })
+      );
+      const { configService } = await import('../../../src/main/services/config.service');
+      expect(configService.get().agentDisabledCapabilities).toEqual([
+        'workspace.trash',
+        'workspace.move',
+        'workspace.delete',
+      ]);
+    });
+
+    it('leaves delete as it was for a user who turned it on, or left the Trash switch on', async () => {
+      for (const stored of [
+        {
+          agentDisabledCapabilities: ['workspace.trash'],
+          agentEnabledCapabilities: ['workspace.delete'],
+        },
+        { agentDisabledCapabilities: ['preview.open'] },
+        { _version: 2, agentDisabledCapabilities: ['workspace.trash'] },
+      ]) {
+        mockExistsSync.mockReturnValue(true);
+        mockReadFileSync.mockReturnValue(JSON.stringify(stored));
+        vi.resetModules();
+        const { configService } = await import('../../../src/main/services/config.service');
+        expect(configService.get().agentDisabledCapabilities).not.toContain('workspace.delete');
+      }
+    });
+
     it('defaults disabled agent capabilities to [] when missing from persisted config', async () => {
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue(JSON.stringify({ theme: 'dark' }));

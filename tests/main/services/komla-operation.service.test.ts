@@ -3110,7 +3110,7 @@ describe('KomlaOperationService', () => {
     expect(workspace.tag).toBeUndefined();
   });
 
-  it('acts on the workspace --workspace names, but never trashes it', async () => {
+  it('acts on the workspace --workspace names', async () => {
     const workspaces: Record<string, KomlaOperationWorkspace> = {
       'workspace-2': { id: 'workspace-2' },
       'ssh-workspace': { id: 'ssh-workspace', backend: { kind: 'ssh', hostId: 'host-1' } },
@@ -3131,9 +3131,31 @@ describe('KomlaOperationService', () => {
       code: 'WORKSPACE_NOT_FOUND',
       message: expect.stringContaining('No workspace has the id missing'),
     });
+    // Another workspace goes to the Trash in a moment: no turn of the caller's holds it.
     await expect(
-      service.execute({ workspaceId: 'workspace-2', targeted: true }, { type: 'workspace.trash' })
-    ).rejects.toMatchObject({ code: 'WORKSPACE_TARGET_NOT_ALLOWED', statusCode: 403 });
+      service.execute(
+        { workspaceId: 'workspace-2', terminalId: 'caller', targeted: true },
+        { type: 'workspace.trash' }
+      )
+    ).resolves.toEqual({ trash: { workspaceId: 'workspace-2', afterTurn: false } });
+    // Naming its own workspace waits for its turn, as plain `komla trash` does.
+    workspaces['workspace-3'] = {
+      id: 'workspace-3',
+      terminals: [{ id: 'own', agentActive: true }],
+    };
+    const ownService = new KomlaOperationService(
+      createDependencies({
+        getWorkspace: (id) => workspaces[id],
+        updateWorkspace,
+        isAgentTurnActive: () => true,
+      })
+    );
+    await expect(
+      ownService.execute(
+        { workspaceId: 'workspace-3', terminalId: 'own', targeted: true },
+        { type: 'workspace.trash' }
+      )
+    ).resolves.toEqual({ trash: { workspaceId: 'workspace-3', afterTurn: true } });
     // An SSH host's tunnel still reaches only that host's workspaces.
     await expect(
       service.execute(
@@ -3235,11 +3257,11 @@ describe('KomlaOperationService', () => {
       expect(deleteTrashedWorkspace).toHaveBeenCalledExactlyOnceWith('ssh-trashed');
     });
 
-    it('is off until the user turns it on, even with every other action on', async () => {
+    it('can be turned off', async () => {
       const deleteTrashedWorkspace = vi.fn();
       const service = new KomlaOperationService(
         createDependencies({
-          getConfig: () => ({ agentDisabledCapabilities: [] }),
+          getConfig: () => ({ agentDisabledCapabilities: ['workspace.delete'] }),
           getWorkspace: (id) => workspaces[id],
           deleteTrashedWorkspace,
         })

@@ -428,12 +428,12 @@ export interface WorkspaceNotifyRequest {
   source?: string;
 }
 
-/** Moves the calling workspace to the Trash once the agent's turn ends. It takes no `workspace`. */
+/** Moves the calling workspace to the Trash once the agent's turn ends, or the target workspace in a moment. */
 export interface WorkspaceTrashRequest {
   type: 'workspace.trash';
 }
 
-/** Permanently deletes a workspace already in the Trash, which can’t be undone, as `komla trash --permanently --workspace <id>` does. Only with a target workspace, never the calling one. */
+/** Permanently deletes a workspace already in the Trash, which can’t be undone, as `komla trash --permanently --workspace <id>` does. Only with a target workspace. */
 export interface WorkspaceDeleteRequest {
   type: 'workspace.delete';
 }

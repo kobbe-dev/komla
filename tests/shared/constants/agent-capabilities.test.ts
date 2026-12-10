@@ -37,19 +37,10 @@ describe('agentCapabilitiesUpdate', () => {
     expect(turnedOffQueuedCommands({})).toEqual({});
   });
 
-  it('keeps permanent delete off until the user turns it on', () => {
-    expect(isAgentCapabilityEnabled('workspace.delete', {})).toBe(false);
-    expect(isAgentCapabilityEnabled('workspace.delete', { agentDisabledCapabilities: [] })).toBe(
-      false
-    );
-    const on = agentCapabilitiesUpdate({}, ['workspace.delete', 'workspace.trash'], true);
-    expect(on).toEqual({
-      agentDisabledCapabilities: [],
-      agentEnabledCapabilities: ['workspace.delete'],
-    });
-    expect(isAgentCapabilityEnabled('workspace.delete', on)).toBe(true);
-    const off = agentCapabilitiesUpdate(on, ['workspace.delete'], false);
-    expect(off).toEqual({ agentDisabledCapabilities: [], agentEnabledCapabilities: [] });
+  it('has permanent delete on until the user turns it off', () => {
+    expect(isAgentCapabilityEnabled('workspace.delete', {})).toBe(true);
+    const off = agentCapabilitiesUpdate({}, ['workspace.delete'], false);
+    expect(off).toEqual({ agentDisabledCapabilities: ['workspace.delete'] });
     expect(isAgentCapabilityEnabled('workspace.delete', off)).toBe(false);
   });
 

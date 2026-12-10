@@ -182,18 +182,18 @@ const COMMANDS: &[Command] = &[
         group: Group::Workspaces,
         name: "trash",
         index: "",
-        usages: &["[--json]", "--permanently --workspace <id> [--json]"],
+        usages: &["[--workspace <id>] [--json]", "--permanently --workspace <id> [--json]"],
         summary: "Move it to the Trash once your turn ends",
         description: &[
-            "Moves the current workspace to the Trash once the agent's turn finishes, stopping its terminals; the user can restore it for 7 days. It stays when the turn is interrupted or fails, or when another tab's agent works, waits for input or failed.",
-            "Run it last: when Komla can't follow the agent's turns, it moves a second later. Without --permanently it acts only on the current workspace, so it takes no --workspace.",
-            "--permanently is destructive and can't be undone: it deletes a workspace that is already in the Trash for good, named with --workspace, as emptying the Trash does. Its worktree and Komla's data for it go, and so does its branch unless it has commits found nowhere else. Use it only when the user asks. It's off until the user turns it on in Settings → Agent access. `komla workspace list --all --json` shows the ids.",
+            "Moves the current workspace to the Trash once the agent's turn finishes, stopping its terminals; the user can restore it for 7 days. It stays when the turn is interrupted or fails, or when another tab's agent works, waits for input or failed. With --workspace <id> it moves that workspace instead, in a moment, unless an agent there is working, waiting for input or failed.",
+            "Run it last: when Komla can't follow the agent's turns, it moves a second later.",
+            "--permanently is destructive and can't be undone: it deletes a workspace that is already in the Trash for good, named with --workspace, as emptying the Trash does. Its worktree and Komla's data for it go, and so does its branch unless it has commits found nowhere else. Use it only when the user asks. `komla workspace list --all --json` shows the ids.",
         ],
         options: &[
             ("--permanently", "Delete a workspace already in the Trash for good, which can't be undone. Needs --workspace <id>."),
             JSON,
         ],
-        examples: &["komla trash", "komla trash --permanently --workspace 7f3c9a2e"],
+        examples: &["komla trash", "komla trash --workspace 7f3c9a2e", "komla trash --permanently --workspace 7f3c9a2e"],
     },
     Command {
         group: Group::Workspaces,

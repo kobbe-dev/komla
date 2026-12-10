@@ -114,10 +114,10 @@ export interface AgentCapabilityConfig {
 }
 
 /**
- * Capabilities that start off, as they can't be undone, until the user turns them on. A user who
- * upgrades doesn't find one on, nor a group they switched off shown on again because of it.
+ * Capabilities that start off until the user turns them on. None do now: an agent that can run a
+ * shell command can already delete what it likes, so holding these back protects nothing.
  */
-export const OPT_IN_AGENT_CAPABILITIES: readonly AgentCapabilityId[] = ['workspace.delete'];
+export const OPT_IN_AGENT_CAPABILITIES: readonly AgentCapabilityId[] = [];
 
 function isOptIn(id: string): boolean {
   return (OPT_IN_AGENT_CAPABILITIES as readonly string[]).includes(id);

@@ -1801,19 +1801,13 @@ export class KomlaOperationService {
   }
 
   /**
-   * Moves the current workspace to the Trash once the calling agent's turn ends, so its last reply
-   * and done notification aren't cut off. Other tabs' agents would stop with it, so a busy one
-   * keeps it.
+   * Moves the current workspace, or the one named with `--workspace`, to the Trash. The caller's
+   * own goes once its turn ends, so its last reply and done notification aren't cut off. Other
+   * tabs' agents would stop with it, so a busy one keeps it.
    */
   private trashWorkspace(context: KomlaOperationContext): KomlaOperationResults['workspace.trash'] {
-    if (context.targeted) {
-      throw new KomlaOperationError(
-        'WORKSPACE_TARGET_NOT_ALLOWED',
-        'Only a workspace itself can move it to the Trash, so `komla trash` takes no --workspace.',
-        403
-      );
-    }
     const workspace = this.requireWorkspace(context);
+    if (context.targeted) this.requireInScope(context, workspace);
     if (workspace.status !== undefined && workspace.status !== 'active') {
       throw new KomlaOperationError(
         'WORKSPACE_NOT_ACTIVE',
@@ -1821,10 +1815,17 @@ export class KomlaOperationService {
         409
       );
     }
-    const blocker = trashBlocker(workspace, context.terminalId, false);
+    // An agent trashing another workspace isn't in it, so no turn of its own holds it. One that
+    // names its own waits for its turn, as plain `komla trash` does.
+    const caller = callerTerminal(context);
+    const terminalId = !context.targeted
+      ? context.terminalId
+      : workspace.terminals?.some((terminal) => terminal.id === caller)
+        ? caller
+        : undefined;
+    const blocker = trashBlocker(workspace, terminalId, false);
     if (blocker) throw new KomlaOperationError('WORKSPACE_BUSY', blocker, 409);
 
-    const { terminalId } = context;
     const afterTurn = terminalId !== undefined && this.dependencies.isAgentTurnActive(terminalId);
     const pending = this.pendingTrashes.get(workspace.id) ?? new Set<string>();
     if (!pending.has(terminalId ?? '')) {
@@ -1837,6 +1838,21 @@ export class KomlaOperationService {
       }
     }
     return { trash: { workspaceId: workspace.id, afterTurn } };
+  }
+
+  /** A caller limited to some projects, or to SSH workspaces, can't name one outside them. */
+  private requireInScope(context: KomlaOperationContext, workspace: KomlaOperationWorkspace): void {
+    const outOfScope =
+      (context.allowedProjectIds &&
+        !(workspace.projectId && context.allowedProjectIds.includes(workspace.projectId))) ||
+      (context.sshOnly && workspace.backend?.kind !== 'ssh');
+    if (outOfScope) {
+      throw new KomlaOperationError(
+        'WORKSPACE_NOT_FOUND',
+        `No workspace has the id ${workspace.id}; \`komla workspace list --json\` lists them.`,
+        404
+      );
+    }
   }
 
   /**
@@ -1854,17 +1870,7 @@ export class KomlaOperationService {
       );
     }
     const workspace = this.requireWorkspace(context);
-    const outOfScope =
-      (context.allowedProjectIds &&
-        !(workspace.projectId && context.allowedProjectIds.includes(workspace.projectId))) ||
-      (context.sshOnly && workspace.backend?.kind !== 'ssh');
-    if (outOfScope) {
-      throw new KomlaOperationError(
-        'WORKSPACE_NOT_FOUND',
-        `No workspace has the id ${workspace.id}; \`komla workspace list --json\` lists them.`,
-        404
-      );
-    }
+    this.requireInScope(context, workspace);
     if (workspace.status !== 'trashed') {
       throw new KomlaOperationError(
         'WORKSPACE_NOT_TRASHED',

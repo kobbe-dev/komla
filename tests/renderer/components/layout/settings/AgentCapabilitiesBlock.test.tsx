@@ -34,7 +34,12 @@ describe('AgentCapabilitiesBlock', () => {
 
   it('shows one switch per group, on unless every action in it is off', () => {
     renderBlock({
-      agentDisabledCapabilities: ['workspace.trash', 'workspace.move', 'workspace.link'],
+      agentDisabledCapabilities: [
+        'workspace.trash',
+        'workspace.delete',
+        'workspace.move',
+        'workspace.link',
+      ],
     } as Partial<AppConfig>);
 
     expect(
@@ -44,23 +49,10 @@ describe('AgentCapabilitiesBlock', () => {
         .map((toggle) => toggle.getAttribute('aria-label'))
     ).toEqual(AGENT_CAPABILITY_GROUPS.map(({ label }) => label));
     expect(
-      screen.getByRole('switch', { name: 'Trash, move and link workspaces' })
+      screen.getByRole('switch', { name: 'Trash, delete, move and link workspaces' })
     ).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Ask you for secrets' })).toBeChecked();
     expect(screen.queryByRole('switch', { name: 'komla launch' })).not.toBeInTheDocument();
-  });
-
-  it('shows permanent delete off until it is turned on, and turns it on alone', async () => {
-    const user = userEvent.setup();
-    const onToggle = renderBlock();
-    const deleteSwitch = screen.getByRole('switch', {
-      name: 'Permanently delete workspaces in the Trash',
-    });
-    expect(deleteSwitch).not.toBeChecked();
-    expect(screen.getByRole('switch', { name: 'Trash, move and link workspaces' })).toBeChecked();
-
-    await user.click(deleteSwitch);
-    expect(onToggle).toHaveBeenLastCalledWith(['workspace.delete'], true);
   });
 
   it('turns all the actions of a group off and on together', async () => {

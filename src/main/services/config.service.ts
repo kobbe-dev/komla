@@ -36,11 +36,26 @@ import type { WorkspaceGrouping } from '../../shared/lib/workspace-grouping';
 import type { WorkspaceTagDefinition } from '../../shared/lib/workspace-tags';
 import type { GitDefaults, UtilityProviderId } from '../../shared/types';
 
-const CONFIG_VERSION = 1;
+const CONFIG_VERSION = 2;
 const CONFIG_MIGRATIONS: Record<
   number,
   (data: Record<string, unknown>) => Record<string, unknown>
-> = {};
+> = {
+  // Permanent delete used to start off and now starts on, in the Trash group's switch. A user who
+  // had turned that switch off, and never turned delete on, keeps delete off too.
+  2: (data) => {
+    const disabled = stringList(data.agentDisabledCapabilities) ?? [];
+    const enabled = stringList(data.agentEnabledCapabilities) ?? [];
+    if (
+      !disabled.includes('workspace.trash') ||
+      disabled.includes('workspace.delete') ||
+      enabled.includes('workspace.delete')
+    ) {
+      return data;
+    }
+    return { ...data, agentDisabledCapabilities: [...disabled, 'workspace.delete'] };
+  },
+};
 
 /** A stored workspace environment, dropping one of a kind Komla doesn't have. */
 function workspaceEnvironment(value: unknown): DesiredWorkspaceEnvironment | undefined {

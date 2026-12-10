@@ -1353,15 +1353,12 @@ fn run_command_with_hook_input(
         if target.is_empty() {
             usage!("--workspace needs a workspace id, as `komla workspace list --json` shows it");
         }
-        // Only `trash --permanently` takes another workspace: it deletes one already in the Trash.
-        let permanently = args.iter().any(|arg| arg == "--permanently");
         if matches!(
             args.first().map(String::as_str),
             Some("settings" | "skill" | "mcp" | "tags" | "projects")
-        ) || (args.first().map(String::as_str) == Some("trash") && !permanently)
-            || args.get(..2).is_some_and(|words| {
-                (words == ["workspace", "trash"] && !permanently) || words == ["workspace", "move"]
-            })
+        ) || args
+            .get(..2)
+            .is_some_and(|words| words == ["workspace", "move"])
         {
             usage!("--workspace works with workspace, status, notify, agent and context commands");
         }
@@ -1927,7 +1924,7 @@ without their tags or links."
             let json_output = take_flag(&mut options, "--json")?;
             let permanently = take_flag(&mut options, "--permanently")?;
             if !options.is_empty() {
-                usage!("usage: komla trash [--json], or komla trash --permanently --workspace <id> [--json]");
+                usage!("usage: komla trash [--workspace <id>] [--json], or komla trash --permanently --workspace <id> [--json]");
             }
             if permanently {
                 // Deleting for good never queues: it can't be undone, so it happens now or not at all.
@@ -1942,7 +1939,9 @@ named with --workspace <id>; `komla workspace list --all --json` shows the ids"
                 return write_operation_result(&result, json_output, output);
             }
             if environment.target_workspace_id.is_some() {
-                usage!("komla trash moves only the current workspace, so it takes no --workspace without --permanently");
+                let result =
+                    execute_operation(api, environment, json!({"type": "workspace.trash"}))?;
+                return write_operation_result(&result, json_output, output);
             }
             execute_or_queue(
                 api,
@@ -7357,8 +7356,6 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     #[test]
     fn workspace_option_is_refused_where_it_cannot_apply() {
         for args in [
-            vec!["trash", "--workspace", "workspace-2"],
-            vec!["workspace", "trash", "--workspace", "workspace-2"],
             vec!["settings", "get", "hooks", "--workspace", "workspace-2"],
             vec!["workspace", "list", "--workspace", "workspace-2"],
             vec!["tag", "Blocked", "--workspace", " "],
@@ -7482,6 +7479,20 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     }
 
     #[test]
+    fn trash_moves_the_workspace_it_names_without_queuing() {
+        for args in [
+            vec!["trash", "--workspace", "workspace-2"],
+            vec!["--workspace", "workspace-2", "workspace", "trash", "--json"],
+        ] {
+            let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));
+            run_with(&mut api, &args, "").unwrap_or_else(|error| panic!("{args:?}: {error}"));
+            let body: Value = serde_json::from_slice(&api.requests[0].body).unwrap();
+            assert_eq!(body, json!({"type": "workspace.trash"}), "{args:?}");
+            assert_eq!(api.target.as_deref(), Some("workspace-2"), "{args:?}");
+        }
+    }
+
+    #[test]
     fn trash_permanently_deletes_the_workspace_it_names() {
         for args in [
             vec!["trash", "--permanently", "--workspace", "workspace-2"],
@@ -7502,7 +7513,6 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
         }
         for args in [
             vec!["trash", "--permanently"],
-            vec!["trash", "--workspace", "workspace-2"],
             vec!["workspace", "delete", "--workspace", "workspace-2"],
         ] {
             let mut api = FakeApi::responding(json!({"ok": true, "result": {}}));

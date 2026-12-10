@@ -52,14 +52,8 @@ export const AGENT_CAPABILITY_GROUPS: ReadonlyArray<{
     ids: ['terminal.read', 'terminal.send'],
   },
   {
-    label: 'Trash, move and link workspaces',
-    ids: ['workspace.trash', 'workspace.move', 'workspace.link'],
-  },
-  // Off until the user turns it on (OPT_IN_AGENT_CAPABILITIES), so no other switch turns it on.
-  {
-    label: 'Permanently delete workspaces in the Trash',
-    note: 'Can’t be undone',
-    ids: ['workspace.delete'],
+    label: 'Trash, delete, move and link workspaces',
+    ids: ['workspace.trash', 'workspace.delete', 'workspace.move', 'workspace.link'],
   },
   { label: 'Ask you for secrets', ids: ['secret.ask'] },
 ];
