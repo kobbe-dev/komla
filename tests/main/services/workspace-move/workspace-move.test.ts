@@ -1,12 +1,22 @@
 import { execFileSync } from 'child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { claudeProjectFolderName } from '../../../../src/main/services/workspace-move/agent-sessions';
-import { sshMachine } from '../../../../src/main/services/workspace-move/machines';
+import { localMachine, sshMachine } from '../../../../src/main/services/workspace-move/machines';
 import {
   continuePrompt,
   moveBlocker,
@@ -450,5 +460,176 @@ describe('WorkspaceMove', () => {
       /branch of a Git project/
     );
     expect(moveBlocker({ ...source, status: 'trashed' })).toBe('It is in the Trash.');
+  });
+});
+
+describe('WorkspaceMove of a scratch workspace', () => {
+  let folder: string;
+
+  beforeEach(() => {
+    // A scratch folder: no repository, project or branch, and a conversation of its own.
+    folder = join(laptopHome, 'scratch', 'swift-fox');
+    mkdirSync(join(folder, 'src', 'node_modules', 'left'), { recursive: true });
+    mkdirSync(join(folder, 'node_modules', 'left'), { recursive: true });
+    mkdirSync(join(folder, '.venv'), { recursive: true });
+    writeFileSync(join(folder, 'notes.md'), 'draft\n');
+    writeFileSync(join(folder, 'src', 'index.js'), 'console.log(1)\n');
+    writeFileSync(join(folder, 'src', 'node_modules', 'left', 'index.js'), '');
+    writeFileSync(join(folder, 'node_modules', 'left', 'index.js'), '');
+    writeFileSync(join(folder, '.venv', 'pyvenv.cfg'), '');
+    writeFileSync(join(folder, 'run.sh'), '#!/bin/sh\necho hi\n');
+    chmodSync(join(folder, 'run.sh'), 0o755);
+    const claudeFolder = join(laptopHome, '.claude/projects', claudeProjectFolderName(folder));
+    mkdirSync(claudeFolder, { recursive: true });
+    writeFileSync(join(claudeFolder, `${SESSION}.jsonl`), `${JSON.stringify({ cwd: folder })}\n`);
+    source = {
+      id: 'ws-1',
+      name: 'Swift Fox',
+      workingDirectory: folder,
+      isWorktree: false,
+      projectId: null,
+      scratch: true,
+      presetId: 'claude',
+      launchModeId: null,
+      status: 'active',
+      terminals: [{ id: 'term-1' }],
+    } as unknown as Workspace;
+  });
+
+  function scratchSetup(overrides: Partial<WorkspaceMoveDependencies> = {}) {
+    const earlierCopies = vi.fn(() => [source]);
+    const result = setup({
+      earlierCopies,
+      create: async (params) => {
+        result.calls.push('create');
+        result.created.params = params;
+        // Komla makes a new, empty scratch folder there.
+        const to = join(serverHome, 'scratch', 'calm-owl');
+        mkdirSync(to, { recursive: true });
+        const workspace = { ...source, id: 'ws-2', workingDirectory: to } as Workspace;
+        result.created.command = await params.beforeTerminalsStart?.(workspace);
+        result.created.workspace = workspace;
+        return workspace;
+      },
+      ...overrides,
+    });
+    return { ...result, earlierCopies };
+  }
+
+  it('copies its files to a new scratch folder there, leaving installed folders behind', async () => {
+    const { move, calls, created, earlierCopies } = scratchSetup();
+
+    const moved = await move.move(source.id, { kind: 'ssh', hostId: 'build-box' });
+
+    expect(calls).toEqual(['stop', 'create', 'mark ws-1 → ws-2']);
+    const to = moved.workingDirectory;
+    expect(readFileSync(join(to, 'notes.md'), 'utf8')).toBe('draft\n');
+    expect(readFileSync(join(to, 'src', 'index.js'), 'utf8')).toBe('console.log(1)\n');
+    expect(statSync(join(to, 'run.sh')).mode & 0o100).toBe(0o100);
+    expect(existsSync(join(to, 'node_modules'))).toBe(false);
+    expect(existsSync(join(to, 'src', 'node_modules'))).toBe(false);
+    expect(existsSync(join(to, '.venv'))).toBe(false);
+    expect(created.params).toMatchObject({
+      mode: 'directory',
+      scratch: true,
+      name: 'Swift Fox',
+      environment: { kind: 'ssh', hostId: 'build-box' },
+      presetId: 'claude',
+    });
+    expect(created.params).not.toHaveProperty('projectId');
+    expect(created.params).not.toHaveProperty('branchName');
+    // A new scratch folder is no copy's, so none is deleted for it.
+    expect(earlierCopies).not.toHaveBeenCalled();
+    expect(created.command).toBe(`claude --resume ${SESSION}`);
+    expect(
+      readFileSync(
+        join(serverHome, '.claude/projects', claudeProjectFolderName(to), `${SESSION}.jsonl`),
+        'utf8'
+      )
+    ).toBe(`${JSON.stringify({ cwd: to })}\n`);
+  });
+
+  it('tells an agent cut short which folders stayed behind', async () => {
+    const { move, created } = scratchSetup({ isAgentTurnActive: () => true });
+
+    const moved = await move.move(source.id, { kind: 'ssh', hostId: 'build-box' });
+
+    const prompt = continuePrompt('laptop', 'build-box', moved.workingDirectory, true);
+    expect(prompt).toContain('node_modules');
+    expect(created.command).toBe(
+      `claude --resume ${SESSION} -- '${prompt.replace(/'/g, `'"'"'`)}'`
+    );
+  });
+
+  it('starts it again where it was when its folder is gone', async () => {
+    rmSync(folder, { recursive: true, force: true });
+    const { move, calls } = scratchSetup();
+
+    await expect(move.move(source.id, { kind: 'ssh', hostId: 'build-box' })).rejects.toThrow(
+      'Its folder is no longer on laptop.'
+    );
+    expect(calls).toEqual(['stop', 'restart']);
+  });
+
+  it('can move, as a workspace with no branch otherwise can not', () => {
+    expect(moveBlocker(source, { kind: 'ssh', hostId: 'build-box' })).toBeUndefined();
+    expect(moveBlocker(source, { kind: 'local' })).toBe('It is already there.');
+  });
+});
+
+describe('localMachine exportFiles', () => {
+  it('leaves behind what is named in exclude, at any depth, and links', async () => {
+    const from = join(root, 'from');
+    mkdirSync(join(from, 'a', 'node_modules'), { recursive: true });
+    writeFileSync(join(from, 'a', 'kept.txt'), 'kept');
+    writeFileSync(join(from, 'a', 'node_modules', 'gone.txt'), '');
+    const to = join(root, 'to');
+
+    expect(await localMachine().exportFiles(from, ['.'], to, ['node_modules'])).toBe(true);
+
+    expect(readFileSync(join(to, 'a', 'kept.txt'), 'utf8')).toBe('kept');
+    expect(existsSync(join(to, 'a', 'node_modules'))).toBe(false);
+    expect(await localMachine().exportFiles(join(root, 'missing'), ['.'], to)).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('skips pipes and sockets, which cp refuses', async () => {
+    const from = join(root, 'from');
+    mkdirSync(from, { recursive: true });
+    writeFileSync(join(from, 'kept.txt'), 'kept');
+    execFileSync('mkfifo', [join(from, 'pipe')]);
+    const to = join(root, 'to');
+
+    expect(await localMachine().exportFiles(from, ['.'], to)).toBe(true);
+
+    expect(readFileSync(join(to, 'kept.txt'), 'utf8')).toBe('kept');
+    expect(existsSync(join(to, 'pipe'))).toBe(false);
+  });
+});
+
+describe('sshMachine exportFiles', () => {
+  it('copies each hard link of a file, as tar sends the later ones as links', async () => {
+    const from = join(root, 'from');
+    mkdirSync(join(from, 'a'), { recursive: true });
+    mkdirSync(join(from, 'b'), { recursive: true });
+    writeFileSync(join(from, 'a', 'object'), 'blob');
+    linkSync(join(from, 'a', 'object'), join(from, 'b', 'object'));
+    const to = join(root, 'to');
+
+    expect(await machine('host', serverHome).exportFiles(from, ['.'], to)).toBe(true);
+
+    expect(readFileSync(join(to, 'a', 'object'), 'utf8')).toBe('blob');
+    expect(readFileSync(join(to, 'b', 'object'), 'utf8')).toBe('blob');
+  });
+
+  it('refuses an archive whose hard links would unpack past the limit', async () => {
+    const from = join(root, 'from');
+    mkdirSync(from, { recursive: true });
+    // Compresses to almost nothing, and 200 links make 2 GB of copies.
+    writeFileSync(join(from, 'big'), Buffer.alloc(10 * 1024 * 1024));
+    for (let i = 0; i < 200; i++) linkSync(join(from, 'big'), join(from, `link-${i}`));
+
+    await expect(
+      machine('host', serverHome).exportFiles(from, ['.'], join(root, 'to'))
+    ).rejects.toThrow('more than 256 MB');
   });
 });

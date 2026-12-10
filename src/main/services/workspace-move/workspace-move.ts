@@ -3,6 +3,9 @@
  * or between two hosts, with its branch, its uncommitted changes and its agent's conversation, and
  * starts the agent there resuming that conversation. The old workspace goes to the Trash.
  *
+ * A Scratch workspace, which has no repository, moves to a new scratch folder there instead, with
+ * its files copied but for the folders `SCRATCH_LEFT_BEHIND` names, which installing makes again.
+ *
  * The workspace stops first, so nothing changes its files or conversation while they're copied.
  * The new one is created as any other, its Setup steps included, and its folder is filled before
  * any of its terminals start, so the agent opens on the files it left.
@@ -47,6 +50,23 @@ import type { MoveMachine } from './machines';
 import type { DesiredWorkspaceEnvironment } from '../../../shared/lib/agent-environment';
 import type { AgentChatAgentId } from '../../../shared/types/agent-chat';
 import type { AgentPreset } from '../../../shared/types/agent-preset';
+
+/**
+ * Folders a scratch folder leaves behind when it moves, at any depth: big, made by installing or
+ * building, and often tied to the machine they were made on.
+ */
+export const SCRATCH_LEFT_BEHIND = [
+  'node_modules',
+  '.venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.next',
+  '.turbo',
+  '.parcel-cache',
+  '.gradle',
+] as const;
 
 /** Long enough for a stopped agent to exit and write the last of its conversation. */
 const AGENT_EXIT_GRACE_MS = 1500;
@@ -132,10 +152,12 @@ export function moveBlocker(workspace: Workspace, target?: MoveTarget): string |
   if (workspace.status !== undefined && workspace.status !== 'active') {
     return 'It is in the Trash.';
   }
-  if (!workspace.isWorktree || !workspace.projectId || !workspace.branchName) {
-    return 'Only a workspace on a branch of a Git project can move to another machine.';
+  if (
+    !workspace.scratch &&
+    (!workspace.isWorktree || !workspace.projectId || !workspace.branchName)
+  ) {
+    return 'Only a scratch workspace or one on a branch of a Git project can move to another machine.';
   }
-  if (workspace.scratch) return 'A scratch workspace stays where it started.';
   if (isProvisioning(workspace)) return 'It is still being created.';
   if (target && sameMachine(workspace, target)) return 'It is already there.';
   return undefined;
@@ -150,8 +172,73 @@ function singleLine(text: string): string {
 }
 
 /** The words the resumed agent starts its next turn with, after a move cut its turn short. */
-export function continuePrompt(from: string, to: string, folder: string): string {
-  return `This workspace moved from ${singleLine(from)} to ${singleLine(to)}, in ${singleLine(folder)}. Its branch, uncommitted changes and this conversation came along. Carry on where you left off.`;
+export function continuePrompt(from: string, to: string, folder: string, scratch = false): string {
+  const carried = scratch
+    ? `Its files and this conversation came along, but not ${SCRATCH_LEFT_BEHIND.join(', ')} folders: install or build again what needs them.`
+    : 'Its branch, uncommitted changes and this conversation came along.';
+  return `This workspace moved from ${singleLine(from)} to ${singleLine(to)}, in ${singleLine(folder)}. ${carried} Carry on where you left off.`;
+}
+
+/** How a move carries a stopped workspace's files from its folder to the new one's. */
+interface FilesCarrier {
+  /** Puts them in the new workspace's folder, `to`. */
+  place(to: string): Promise<void>;
+  /** Removes what carrying them left in the source. */
+  drop(): Promise<void>;
+}
+
+/** A worktree's branch and uncommitted changes, as a Git bundle. */
+async function gitCarrier(
+  sourceMachine: MoveMachine,
+  targetMachine: MoveMachine,
+  from: string,
+  local: string
+): Promise<FilesCarrier> {
+  const moveId = randomUUID();
+  let snapshot: GitSnapshot | undefined = await createGitSnapshot(sourceMachine, from, moveId);
+  const bundle = join(local, 'snapshot.bundle');
+  try {
+    await sourceMachine.download(snapshot.bundlePath, bundle);
+  } catch (error) {
+    await dropGitSnapshot(sourceMachine, from, snapshot);
+    throw error;
+  }
+  return {
+    async place(to) {
+      const targetBundle = await bundlePathIn(targetMachine, to);
+      await targetMachine.upload(bundle, targetBundle);
+      if (!(await canApplyBundle(targetMachine, to, targetBundle))) {
+        // The target lacks commits the bundle builds on, as origin's, so it takes them all.
+        await dropGitSnapshot(sourceMachine, from, snapshot!);
+        // Undefined until the new one is made, so a failure here doesn't drop it twice.
+        snapshot = undefined;
+        snapshot = await createGitSnapshot(sourceMachine, from, moveId, true);
+        await sourceMachine.download(snapshot.bundlePath, bundle);
+        await targetMachine.upload(bundle, targetBundle);
+      }
+      await applyGitSnapshot(targetMachine, to, targetBundle, snapshot!);
+    },
+    async drop() {
+      if (snapshot) await dropGitSnapshot(sourceMachine, from, snapshot);
+    },
+  };
+}
+
+/** A scratch folder's files, copied through this computer. */
+async function folderCarrier(
+  sourceMachine: MoveMachine,
+  targetMachine: MoveMachine,
+  from: string,
+  local: string
+): Promise<FilesCarrier> {
+  const files = join(local, 'files');
+  if (!(await sourceMachine.exportFiles(from, ['.'], files, SCRATCH_LEFT_BEHIND))) {
+    throw new Error(`Its folder is no longer on ${sourceMachine.name}.`);
+  }
+  return {
+    place: (to) => targetMachine.importFolder(files, to),
+    drop: async () => {},
+  };
 }
 
 function promptWord(prompt: string, posix: boolean): string {
@@ -263,7 +350,9 @@ export class WorkspaceMove {
     await targetMachine.agentHomes();
     // The folder on each machine: an SSH workspace's working directory is an ssh:// address.
     const from = getWorkspaceCwdIdentity(source);
-    const blocker = await snapshotBlocker(sourceMachine, from, source.branchName!);
+    const blocker = source.scratch
+      ? undefined
+      : await snapshotBlocker(sourceMachine, from, source.branchName!);
     if (blocker) throw new WorkspaceMoveError('WORKSPACE_NOT_MOVABLE', blocker);
     await this.deps.stop(source.id);
     // Its chats stop too, so their agents leave the worktree and the sessions as they are.
@@ -302,14 +391,16 @@ export class WorkspaceMove {
   ): Promise<{ workspace: Workspace; conversationNote?: string }> {
     await (this.deps.sleep ?? delay)(AGENT_EXIT_GRACE_MS);
 
-    const moveId = randomUUID();
     const local = await (this.deps.makeTempFolder ?? makeTempFolder)();
-    let snapshot: GitSnapshot | undefined;
+    let files: FilesCarrier | undefined;
     let created: Workspace | undefined;
     try {
-      snapshot = await createGitSnapshot(sourceMachine, from, moveId);
-      const bundle = join(local, 'snapshot.bundle');
-      await sourceMachine.download(snapshot.bundlePath, bundle);
+      files = await (source.scratch ? folderCarrier : gitCarrier)(
+        sourceMachine,
+        targetMachine,
+        from,
+        local
+      );
       const unreachable =
         sourceMachine.conversationsUnreachable ?? targetMachine.conversationsUnreachable;
       const sessions = unreachable
@@ -330,16 +421,7 @@ export class WorkspaceMove {
       const fill = async (workspace: Workspace): Promise<string | undefined> => {
         created = workspace;
         const to = getWorkspaceCwdIdentity(workspace);
-        const targetBundle = await bundlePathIn(targetMachine, to);
-        await targetMachine.upload(bundle, targetBundle);
-        if (!(await canApplyBundle(targetMachine, to, targetBundle))) {
-          // The target lacks commits the bundle builds on, as origin's, so it takes them all.
-          await dropGitSnapshot(sourceMachine, from, snapshot!);
-          snapshot = await createGitSnapshot(sourceMachine, from, moveId, true);
-          await sourceMachine.download(snapshot.bundlePath, bundle);
-          await targetMachine.upload(bundle, targetBundle);
-        }
-        await applyGitSnapshot(targetMachine, to, targetBundle, snapshot!);
+        await files!.place(to);
         await rewriteSessionPaths(sessions, from, to);
         await placeAgentSessions(targetMachine, sessions, to);
         // A chat resumes the conversation itself, beside a shell.
@@ -350,7 +432,9 @@ export class WorkspaceMove {
               workspace,
               agent,
               sessionId,
-              cutShort ? continuePrompt(sourceMachine.name, targetMachine.name, to) : undefined,
+              cutShort
+                ? continuePrompt(sourceMachine.name, targetMachine.name, to, source.scratch)
+                : undefined,
               targetMachine.posix
             );
         if (!resume && preset && !chatSession?.sessionId) {
@@ -365,7 +449,8 @@ export class WorkspaceMove {
 
       // A copy the Trash keeps from an earlier move away holds the branch and the folder there.
       // It goes for good, so the workspace comes back on its own branch, in its own folder.
-      const earlier = this.deps.earlierCopies(source, target);
+      // A scratch workspace gets a new folder, which no copy holds.
+      const earlier = source.scratch ? [] : this.deps.earlierCopies(source, target);
       for (const copy of earlier) await this.deps.removeEarlierCopy(copy);
       const workspace = await this.deps.create(
         this.createParams(source, target, fill, earlier, chatSession)
@@ -378,7 +463,7 @@ export class WorkspaceMove {
       }
       throw error;
     } finally {
-      if (snapshot) await dropGitSnapshot(sourceMachine, from, snapshot);
+      await files?.drop();
       await rm(local, { recursive: true, force: true }).catch(() => {});
     }
   }
@@ -408,12 +493,24 @@ export class WorkspaceMove {
     earlier: readonly Workspace[],
     chatSession: CreateWorkspaceParams['chatSession']
   ): CreateWorkspaceParams {
+    const placement: Pick<CreateWorkspaceParams, 'mode'> & Partial<CreateWorkspaceParams> =
+      source.scratch
+        ? // A new scratch folder there, under the name the workspace had.
+          { mode: 'directory', scratch: true, name: source.name }
+        : {
+            mode: 'worktree',
+            projectId: source.projectId!,
+            branchName: source.branchName!,
+            useExactBranchName: true,
+            autoResolveBranchConflicts: true,
+            sharesBranchWith: [source.id, ...earlier.map((copy) => copy.id)],
+            // An SSH host starts a new branch unless told to check out the one it has.
+            ...(target.kind === 'ssh' && earlier.length > 0
+              ? { checkoutExistingBranch: true }
+              : {}),
+          };
     return {
-      mode: 'worktree',
-      projectId: source.projectId!,
-      branchName: source.branchName!,
-      useExactBranchName: true,
-      autoResolveBranchConflicts: true,
+      ...placement,
       environment: target,
       ...(source.customName ? { customName: source.customName } : {}),
       ...(source.customDescription ? { customDescription: source.customDescription } : {}),
@@ -425,9 +522,6 @@ export class WorkspaceMove {
       ...(source.categoryId ? { categoryId: source.categoryId } : {}),
       ...(source.windowId ? { windowId: source.windowId } : {}),
       skipRecordUsage: true,
-      sharesBranchWith: [source.id, ...earlier.map((copy) => copy.id)],
-      // An SSH host starts a new branch unless told to check out the one it has.
-      ...(target.kind === 'ssh' && earlier.length > 0 ? { checkoutExistingBranch: true } : {}),
       beforeTerminalsStart: fill,
       ...(chatSession ? { chatSession } : {}),
     };

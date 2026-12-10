@@ -137,14 +137,17 @@ staged; ignored files stay behind. Claude Code's folder for the workspace (its c
 memory) and the Codex sessions that name the folder go to the same places on the new machine, with
 the old folder's path in them made the new one's, and the agent resumes its latest session by id
 (`claude --resume <id>`, `codex resume <id>`), told to carry on if the request came mid-turn.
-Other agents start a new session. The old workspace goes to the Trash, with no Undo, and can't be
+Other agents start a new session. A scratch workspace moves to a new scratch folder there, under
+its name, with its files copied but for `node_modules`, `.venv`, `__pycache__`, `.pytest_cache`,
+`.mypy_cache`, `.ruff_cache`, `.next`, `.turbo`, `.parcel-cache` and `.gradle` folders and links;
+from an SSH host, up to 256 MB of them. The old workspace goes to the Trash, with no Undo, and can't be
 restarted while it moves; the window that shows it says when it moved, or why it couldn't. A host
 away, or a worktree with unresolved merge conflicts or off its branch (as mid-rebase), fails the
 move before anything stops; one that fails later starts the workspace again where it was. A turn
 that is interrupted or runs past 30 minutes keeps the workspace where it is. The result is `{"move": {workspaceId,
 host, afterTurn}}`, where `host` is the SSH host's name or `local`. It refuses `--workspace`
-(`WORKSPACE_TARGET_NOT_ALLOWED`), a workspace that isn't a branch of a Git project, a scratch one,
-one already there, or one whose window has unsaved files (`WORKSPACE_NOT_MOVABLE`), a second move
+(`WORKSPACE_TARGET_NOT_ALLOWED`), a workspace that is neither a branch of a Git project nor a scratch
+one, one already there, or one whose window has unsaved files (`WORKSPACE_NOT_MOVABLE`), a second move
 while one waits or runs (`WORKSPACE_MOVE_IN_PROGRESS`), another tab still working
 (`WORKSPACE_BUSY`), and, from an SSH host, asks the user before moving to any other machine unless
 the host is already allowed to start or move workspaces on that machine (`HOST_MOVE_DECLINED` /

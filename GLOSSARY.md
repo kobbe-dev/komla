@@ -28,7 +28,8 @@ _Avoid_: New on Branch, New from Branch, which read alike
 
 **Continue on Another Machine**:
 Moving a workspace between this computer and an SSH host, or between hosts, with its branch, its
-uncommitted changes and its agent's conversation, which the agent resumes there. A new workspace is
+uncommitted changes (a scratch workspace's files) and its agent's conversation, which the agent
+resumes there. A new workspace is
 created on that machine and the old one goes to the Trash. `komla workspace move` is the same for
 an agent.
 _Avoid_: Handoff, transfer, migrate

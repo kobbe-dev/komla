@@ -6,6 +6,7 @@
 import { execFile } from 'child_process';
 import { createWriteStream } from 'fs';
 import {
+  copyFile,
   cp,
   lstat,
   mkdir,
@@ -32,8 +33,9 @@ const TRANSFER_TIMEOUT_MS = 10 * 60_000;
 const GIT_TIMEOUT_MS = 5 * 60_000;
 // Codex starts each session file with its metadata, cwd included, on the first line.
 const FIRST_LINE_BYTES = 256 * 1024;
-// Caps uncompressed session archives so a malformed or hostile gzip stream cannot exhaust memory.
-const MAX_SESSION_ARCHIVE_BYTES = 256 * 1024 * 1024;
+// Caps what an archive from a host unpacks to, so a malformed or hostile gzip stream can't
+// exhaust memory. It is also as big as a scratch folder moving from a host can be.
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 
 export interface AgentHomes {
   /** Claude Code's folder: `$CLAUDE_CONFIG_DIR`, or `~/.claude`. */
@@ -66,9 +68,15 @@ export interface MoveMachine {
   remove(path: string): Promise<void>;
   /**
    * Copies `paths`, relative to `folder` there, into `localFolder` with the same relative paths.
-   * `['.']` copies the whole folder. Returns false when `folder` isn't there.
+   * `['.']` copies the whole folder. Anything named one of `exclude`, at any depth, stays behind.
+   * Returns false when `folder` isn't there.
    */
-  exportFiles(folder: string, paths: readonly string[], localFolder: string): Promise<boolean>;
+  exportFiles(
+    folder: string,
+    paths: readonly string[],
+    localFolder: string,
+    exclude?: readonly string[]
+  ): Promise<boolean>;
   /** Copies the contents of `localFolder` into `folder` there, making it as needed. */
   importFolder(localFolder: string, folder: string): Promise<void>;
   agentHomes(): Promise<AgentHomes>;
@@ -105,7 +113,10 @@ async function firstLine(path: string): Promise<string> {
 }
 
 async function walkFiles(folder: string): Promise<string[]> {
-  const entries = await readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []);
+  const entries = await readdir(folder, {
+    withFileTypes: true,
+    recursive: true,
+  }).catch(() => []);
   return entries
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
@@ -117,6 +128,19 @@ async function walkFiles(folder: string): Promise<string[]> {
  */
 const isNotSymlink = async (source: string): Promise<boolean> =>
   !(await lstat(source)).isSymbolicLink();
+
+/**
+ * Copies only files and folders: no links, sockets or pipes, which `cp` would refuse, and nothing
+ * named one of `exclude`.
+ */
+function copyFilter(exclude: readonly string[] = []): (source: string) => Promise<boolean> {
+  const names = new Set(exclude);
+  return async (source) => {
+    if (names.has(basename(source))) return false;
+    const stats = await lstat(source);
+    return stats.isFile() || stats.isDirectory();
+  };
+}
 
 /** Whether `path` is a safe relative POSIX path to a Codex session file. */
 function isSafeCodexSessionPath(path: string): boolean {
@@ -146,7 +170,9 @@ function readTarNumber(header: Buffer, start: number, end: number): number {
   return text ? parseInt(text, 8) : 0;
 }
 
-function parsePaxPath(payload: Buffer): string | undefined {
+/** The `path` and `linkpath` records of a pax extended header. */
+function parsePax(payload: Buffer): { path?: string; linkpath?: string } {
+  const found: { path?: string; linkpath?: string } = {};
   let offset = 0;
   while (offset < payload.length) {
     const space = payload.indexOf(0x20, offset);
@@ -159,45 +185,84 @@ function parsePaxPath(payload: Buffer): string | undefined {
       .subarray(space + 1, recordEnd)
       .toString('utf8')
       .replace(/\n$/, '');
-    if (record.startsWith('path=')) return record.slice('path='.length);
+    if (record.startsWith('path=')) found.path = record.slice('path='.length);
+    if (record.startsWith('linkpath=')) found.linkpath = record.slice('linkpath='.length);
     offset = recordEnd;
   }
-  return undefined;
+  return found;
+}
+
+const tooBig = (): Error =>
+  new Error(`It holds more than ${MAX_ARCHIVE_BYTES / 1024 / 1024} MB of files to copy.`);
+
+/** Where a hard link's target is inside `root`, or undefined when it is anywhere else. */
+function safeLinkTarget(root: string, rawLink: string): string | undefined {
+  try {
+    return safeTarDest(root, rawLink);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `rawPath` from an archive as a path inside `root`, or undefined for the root itself. */
+function safeTarDest(root: string, rawPath: string): string | undefined {
+  if (rawPath.startsWith('/') || /[\0\\]/.test(rawPath)) {
+    throw new Error('Refused an unsafe path while unpacking files.');
+  }
+  const trimmed = rawPath.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+  if (!trimmed || trimmed === '.') return undefined;
+  const segments = trimmed.split('/');
+  if (segments.some((segment) => !segment || segment === '..')) {
+    throw new Error('Refused an unsafe path while unpacking files.');
+  }
+  const dest = resolve(root, ...segments);
+  if (dest !== root && !dest.startsWith(`${root}${sep}`)) {
+    throw new Error('Refused an unsafe path while unpacking files.');
+  }
+  return dest;
 }
 
 /**
  * Unpacks a gzipped tar archive into `localFolder`, accepting only regular files and directories
- * inside `localFolder` (rejecting path traversal and skipping symlinks, hardlinks and device
- * nodes). Files are written user-only with their archived mtime preserved.
+ * inside `localFolder` (rejecting path traversal and skipping symlinks and device nodes). A hard
+ * link becomes a copy of the file it links to. Files are written user-only, executable when they were, with their archived mtime.
  */
 async function unpackSafeTarGz(archive: string, localFolder: string): Promise<void> {
   const root = resolve(localFolder);
   await mkdir(root, { recursive: true, mode: 0o700 });
   const tar = await gunzipAsync(await readFile(archive), {
-    maxOutputLength: MAX_SESSION_ARCHIVE_BYTES,
+    maxOutputLength: MAX_ARCHIVE_BYTES,
+  }).catch((error: unknown) => {
+    if (error instanceof RangeError) throw tooBig();
+    throw error;
   });
   let offset = 0;
-  let paxPath: string | undefined;
+  let pax: { path?: string; linkpath?: string } = {};
   let gnuLongPath: string | undefined;
+  let gnuLongLink: string | undefined;
+  /** The size of each file written, by where it was written. */
+  const written = new Map<string, number>();
+  let copied = tar.length;
 
   while (offset + 512 <= tar.length) {
     const header = tar.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) break;
     const name = readTarString(header, 0, 100);
     const prefix = readTarString(header, 345, 500);
+    const mode = readTarNumber(header, 100, 108);
     const size = readTarNumber(header, 124, 136);
     const mtime = readTarNumber(header, 136, 148);
     const typeflag = String.fromCharCode(header[156]);
     const dataStart = offset + 512;
     const dataEnd = dataStart + size;
     if (!Number.isFinite(size) || size < 0 || dataEnd > tar.length) {
-      throw new Error('The session archive was truncated.');
+      throw new Error('The archive was truncated.');
     }
     const payload = tar.subarray(dataStart, dataEnd);
     offset = dataStart + Math.ceil(size / 512) * 512;
 
     if (typeflag === 'x') {
-      paxPath = parsePaxPath(payload);
+      pax = parsePax(payload);
       continue;
     }
     if (typeflag === 'g') continue;
@@ -205,34 +270,44 @@ async function unpackSafeTarGz(archive: string, localFolder: string): Promise<vo
       gnuLongPath = payload.toString('utf8').replace(/\0+$/, '');
       continue;
     }
+    if (typeflag === 'K') {
+      gnuLongLink = payload.toString('utf8').replace(/\0+$/, '');
+      continue;
+    }
 
-    const rawPath = paxPath ?? gnuLongPath ?? (prefix ? `${prefix}/${name}` : name);
-    paxPath = undefined;
+    const rawPath = pax.path ?? gnuLongPath ?? (prefix ? `${prefix}/${name}` : name);
+    const rawLink = pax.linkpath ?? gnuLongLink ?? readTarString(header, 157, 257);
+    pax = {};
     gnuLongPath = undefined;
+    gnuLongLink = undefined;
 
-    if (rawPath.startsWith('/') || /[\0\\]/.test(rawPath)) {
-      throw new Error('Refused an unsafe path while unpacking agent sessions.');
-    }
-    const trimmed = rawPath.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
-    if (!trimmed || trimmed === '.') continue;
-    const segments = trimmed.split('/');
-    if (segments.some((segment) => !segment || segment === '..')) {
-      throw new Error('Refused an unsafe path while unpacking agent sessions.');
-    }
-    const dest = resolve(root, ...segments);
-    if (dest !== root && !dest.startsWith(`${root}${sep}`)) {
-      throw new Error('Refused an unsafe path while unpacking agent sessions.');
-    }
+    const dest = safeTarDest(root, rawPath);
+    if (!dest) continue;
 
     if (typeflag === '5') {
       await mkdir(dest, { recursive: true, mode: 0o700 });
     } else if (typeflag === '0' || typeflag === '\0') {
       await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
-      await writeFile(dest, payload, { mode: 0o600 });
+      // User-only, keeping whether it runs, as a script in a scratch folder does.
+      await writeFile(dest, payload, {
+        mode: 0o600 | (mode > 0 ? mode & 0o100 : 0),
+      });
       if (Number.isFinite(mtime) && mtime > 0) {
         const when = new Date(mtime * 1000);
         if (Number.isFinite(when.getTime())) await utimes(dest, when, when);
       }
+      written.set(dest, payload.length);
+    } else if (typeflag === '1') {
+      // tar archives a file's second and later hard links as links to the first. Each copy counts
+      // toward the limit, so a small archive of many links can't fill the disk.
+      const target = safeLinkTarget(root, rawLink);
+      const targetSize = target === undefined ? undefined : written.get(target);
+      if (target === undefined || targetSize === undefined) continue;
+      copied += targetSize;
+      if (copied > MAX_ARCHIVE_BYTES) throw tooBig();
+      await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
+      await copyFile(target, dest);
+      written.set(dest, targetSize);
     }
   }
 }
@@ -267,13 +342,13 @@ export function localMachine(
     async remove(path) {
       await rm(path, { force: true });
     },
-    async exportFiles(folder, paths, localFolder) {
+    async exportFiles(folder, paths, localFolder, exclude) {
       if (!(await stat(folder).catch(() => null))?.isDirectory()) return false;
       for (const path of paths) {
         await cp(join(folder, path), join(localFolder, path), {
           recursive: true,
           preserveTimestamps: true,
-          filter: isNotSymlink,
+          filter: copyFilter(exclude),
         });
       }
       return true;
@@ -319,16 +394,25 @@ export function codexSessionsScript(sessionsFolder: string, needle: string): str
   ].join('\n');
 }
 
-/** Writes a gzipped tar of `paths` in `folder` to stdout as base64, or `-` when it isn't there. */
-export function exportFilesScript(folder: string, paths: readonly string[]): string {
+/**
+ * Writes a gzipped tar of `paths` in `folder` to stdout as base64, or `-` when it isn't there,
+ * leaving out anything named one of `exclude`, at any depth.
+ */
+export function exportFilesScript(
+  folder: string,
+  paths: readonly string[],
+  exclude: readonly string[] = []
+): string {
   const tarPaths = paths.map((path) =>
     path === '.' || path.startsWith('./') ? path : `./${path}`
   );
+  // GNU tar and bsdtar both match a pattern without a slash against each part of a path.
+  const excludes = exclude.map((name) => `--exclude=${shellQuotePosix(name)} `).join('');
   return [
     `cd -- ${shellQuotePosix(folder)} 2>/dev/null || { printf -- -; exit 0; }`,
     'tmp=$(umask 077 && mktemp) || exit 1',
     `trap 'rm -f "$tmp"' EXIT`,
-    `COPYFILE_DISABLE=1 tar -czf "$tmp" ${tarPaths.map(shellQuotePosix).join(' ')} || exit 1`,
+    `COPYFILE_DISABLE=1 tar -czf "$tmp" ${excludes}${tarPaths.map(shellQuotePosix).join(' ')} || exit 1`,
     'base64 < "$tmp"',
   ].join('\n');
 }
@@ -386,12 +470,12 @@ export function sshMachine(name: string, transport: SshMoveTransport): MoveMachi
     async remove(path) {
       await transport.run(`rm -f ${shellQuotePosix(path)}`, GIT_TIMEOUT_MS);
     },
-    async exportFiles(folder, paths, localFolder) {
+    async exportFiles(folder, paths, localFolder, exclude) {
       if (paths.length === 0) return true;
       const archive = `${localFolder}.tgz`;
       await mkdir(dirname(archive), { recursive: true });
       const file = base64File(archive);
-      const code = await streamFor(exportFilesScript(folder, paths), file).catch(
+      const code = await streamFor(exportFilesScript(folder, paths, exclude), file).catch(
         async (error: unknown) => {
           await file.discard();
           throw error;

@@ -15,21 +15,20 @@ import { isProvisioning } from '../../../shared/lib/workspace-provision-state';
 
 import type { Workspace } from '@/types';
 
-/** Whether the workspace is one a move can carry: a branch of a Git project, not a scratch one. */
+/** Whether the workspace is one a move can carry: a branch of a Git project, or a scratch one. */
 export function canContinueElsewhere(workspace: Workspace): boolean {
   return (
     workspace.status === 'active' &&
-    workspace.isWorktree &&
-    !!workspace.branchName &&
-    !!workspace.projectId &&
-    !workspace.scratch &&
+    (!!workspace.scratch ||
+      (workspace.isWorktree && !!workspace.branchName && !!workspace.projectId)) &&
     !isProvisioning(workspace)
   );
 }
 
 /**
  * Continue on another machine: this computer and each SSH host but the one the workspace is on.
- * The workspace moves there with its branch, uncommitted changes and agent's conversation.
+ * The workspace moves there with its branch and uncommitted changes, or a scratch one with its
+ * files, and its agent's conversation.
  */
 export function ContinueOnMachineSubmenu({ workspace }: { workspace: Workspace }) {
   const hosts = useSshHostsStore((state) => state.hosts);
