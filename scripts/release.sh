@@ -878,6 +878,11 @@ if (['patch', 'minor', 'major'].includes(bump)) {
     console.log(nextBase + '-staging.1');
   }
 } else if (semver.valid(bump)) {
+  // A staging build without a staging prerelease is named like production, so electron-builder
+  // writes latest*.yml, not the staging*.yml the upload sends.
+  if (semver.prerelease(bump)?.[0] !== 'staging') {
+    fail('a staging version must be X.Y.Z-staging.N, or patch, minor or major: ' + bump);
+  }
   console.log(bump);
 } else {
   fail('invalid staging version argument: ' + bump);
@@ -1433,6 +1438,11 @@ phase_upload_manifests() {
     local file="$1" key="$2" min_system_version="${3:-}"
     local src="$DIST_DIR/$file"
     [[ -f "$src" ]] || { echo "  warning: $src not found, skipping"; return 0; }
+    # dist/ keeps an earlier build's manifests, which would point updaters at its files.
+    local manifest_version
+    manifest_version=$(sed -n 's/^version: *//p' "$src" | head -1)
+    [[ "$manifest_version" == "$VERSION" ]] \
+      || die "$src is for ${manifest_version:-no version}, not ${VERSION}: rebuild with --force"
 
     echo "  patching + uploading $key"
     local tmp
