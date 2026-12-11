@@ -2140,6 +2140,14 @@ case "$SUBCOMMAND" in
     # Stop colima if we started it
     colima_stop_if_started
 
+    # A staging version commit is never pushed: drop it, keeping its tag, so a prod release
+    # can follow from the commit CI ran on.
+    if [[ "$STAGING" == "true" ]] && git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null \
+      && [[ "$(git rev-parse HEAD)" == "$(git rev-parse "v${VERSION}^{commit}")" ]]; then
+      git reset -q --hard HEAD^
+      info "Dropped the local staging version commit (tag v${VERSION} kept)"
+    fi
+
     # Clean up old versions from R2 (non-fatal)
     if [[ "${NO_CLEANUP}" != "true" ]] && [[ "$STAGING" != "true" ]]; then
       phase_cleanup || warn "Artifact cleanup failed (non-fatal)"
