@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { randomUUID } from 'crypto';
 import { Readable, Writable } from 'stream';
 
 import * as acp from '@agentclientprotocol/sdk';
@@ -20,6 +21,7 @@ import type {
   AgentChatAgentId,
   AgentChatEvent,
   AgentChatPermissionOption,
+  AgentChatQueuedMessage,
   AgentChatStartRequest,
   AgentChatState,
 } from '../../../shared/types/agent-chat';
@@ -30,6 +32,25 @@ const logger = createLogger('AgentChat');
 const FLUSH_INTERVAL_MS = 50;
 /** How much of an agent's stderr a chat keeps, to say why it stopped. */
 const STDERR_TAIL_LENGTH = 4000;
+
+/**
+ * What a chat tells its workspace, which shows it as it does a terminal agent's hooks: working
+ * while a turn runs, then done, a question or an error, with the notifications and `agent.*`
+ * hooks those bring. The agent's own hooks can't: it runs through an SDK, whose hooks Komla's
+ * notify script leaves out.
+ */
+export interface AgentChatStatusReporter {
+  turnStarted(prompt: string): void;
+  turnEnded(): void;
+  attention(kind: 'turn-complete' | 'input-required' | 'error', message?: string): void;
+}
+
+/** The agents' names as their hooks give them, which a chat's status reports too. */
+const ATTENTION_SOURCES: Record<AgentChatAgentId, string> = {
+  claude: 'claude-code',
+  codex: 'codex',
+  antigravity: 'antigravity',
+};
 
 interface PendingPermission {
   entry: Extract<AgentChatState['entries'][number], { type: 'permission' }>;
@@ -51,13 +72,20 @@ class AgentChat {
    * of a chat that never got ready asks it.
    */
   private initialPrompt: string | undefined;
+  /** Whether a prompt is with the agent, from sending it until its turn ends. */
+  private turnRunning = false;
+  /** Send now stopped the turn: the queue goes on however the turn ended. */
+  private sendingNow = false;
 
   constructor(
     request: AgentChatStartRequest,
     private readonly cwd: string,
     private readonly emit: (event: AgentChatEvent) => void,
+    private readonly status: AgentChatStatusReporter,
     /** Set for an SSH workspace, whose agent runs on its host, in `cwd` there. */
-    private readonly remote?: { hostId: string; remoteDirectory: string }
+    private readonly remote?: { hostId: string; remoteDirectory: string },
+    /** Messages a chat that restarts had waiting. */
+    queued: AgentChatQueuedMessage[] = []
   ) {
     this.transcript = new AgentChatTranscript(cwd);
     this.initialPrompt = request.initialPrompt;
@@ -70,6 +98,7 @@ class AgentChat {
       entries: this.transcript.entries,
       configOptions: [],
       commands: [],
+      queued,
     };
   }
 
@@ -91,14 +120,14 @@ class AgentChat {
       child.stderr.on('data', (chunk: string) => {
         this.stderrTail = (this.stderrTail + chunk).slice(-STDERR_TAIL_LENGTH);
       });
-      child.on('error', (error) => this.stop(`Couldn't start the agent: ${error.message}`));
+      child.on('error', (error) => this.fail(`Couldn't start the agent: ${error.message}`));
       // A write to an agent that just exited fails with EPIPE, which unheard would crash main;
       // its exit says what happened.
       child.stdin.on('error', () => undefined);
       child.on('exit', (code, signal) => {
         if (this.closed) return;
         const why = signal ? `was stopped (${signal})` : `exited with code ${code}`;
-        this.stop(`The agent ${why}.${this.stderrSummary()}`);
+        this.fail(`The agent ${why}.${this.stderrSummary()}`);
       });
 
       const stream = acp.ndJsonStream(
@@ -151,9 +180,10 @@ class AgentChat {
       this.setState({ status: 'ready', statusDetail: undefined });
       const initialPrompt = this.initialPrompt;
       this.initialPrompt = undefined;
-      if (initialPrompt?.trim()) void this.prompt(initialPrompt);
+      if (initialPrompt?.trim()) void this.runTurn(initialPrompt);
+      else this.sendNextQueued();
     } catch (error) {
-      this.stop(`${errorMessage(error)}${this.stderrSummary()}`);
+      this.fail(`${errorMessage(error)}${this.stderrSummary()}`);
     }
   }
 
@@ -161,9 +191,9 @@ class AgentChat {
   private async spawnAgent(): Promise<ChildProcessWithoutNullStreams> {
     const agentEnv = {
       KOMLA_WORKSPACE_ID: this.state.workspaceId,
-      // The pane shows the chat's status, so the agent's Komla hooks, which would mark the
-      // workspace working with no Stop of a terminal to clear it, stay out: they leave without
-      // a valid port.
+      // The chat reports its status itself (AgentChatStatusReporter), so the agent's Komla hooks,
+      // which would mark the workspace working with no Stop of a terminal to clear it, stay out:
+      // they leave without a valid port.
       KOMLA_NOTIFY_PORT: '0',
     };
     const onProgress = (detail: string) => this.setState({ statusDetail: detail });
@@ -199,39 +229,121 @@ class AgentChat {
     });
   }
 
-  async prompt(text: string): Promise<void> {
+  /**
+   * Sends the user's message, or queues it while the agent works or starts: each turn that ends
+   * sends the next one.
+   */
+  prompt(text: string): void {
+    if (this.isStopped() || this.closed) return;
+    if (this.turnRunning || this.state.status !== 'ready') {
+      this.setState({ queued: [...this.state.queued, { id: randomUUID(), text }] });
+      return;
+    }
+    void this.runTurn(text);
+  }
+
+  private async runTurn(text: string): Promise<void> {
     const agent = this.connection?.agent;
     const sessionId = this.state.sessionId;
-    if (!agent || !sessionId || this.state.status !== 'ready') return;
+    if (!agent || !sessionId) return;
+    this.turnRunning = true;
     this.transcript.addUserMessage(text);
     this.flush();
     this.setState({ status: 'working' });
+    this.status.turnStarted(text);
+    let ending: { kind: 'turn-complete' | 'error'; message?: string } | null = null;
     try {
       const result = await agent.request(acp.methods.agent.session.prompt, {
         sessionId,
         prompt: [{ type: 'text', text }],
       });
-      if (result.stopReason === 'refusal') this.transcript.addNotice('The agent refused.', 'error');
-      if (result.stopReason === 'max_tokens' || result.stopReason === 'max_turn_requests') {
+      if (result.stopReason === 'refusal') {
+        this.transcript.addNotice('The agent refused.', 'error');
+        ending = { kind: 'error', message: 'The agent refused.' };
+      } else if (result.stopReason === 'max_tokens' || result.stopReason === 'max_turn_requests') {
         this.transcript.addNotice('The agent stopped: it reached its limit for one turn.');
+        ending = { kind: 'turn-complete', message: this.lastReply() };
+      } else if (result.stopReason !== 'cancelled') {
+        ending = { kind: 'turn-complete', message: this.lastReply() };
       }
     } catch (error) {
       if (!this.closed) this.transcript.addNotice(errorMessage(error), 'error');
+      ending = { kind: 'error', message: errorMessage(error) };
     }
-    // The agent may have stopped while it worked.
+    this.turnRunning = false;
+    const sentNow = this.sendingNow;
+    this.sendingNow = false;
+    // The agent may have stopped while it worked, which ended the turn.
     if (this.closed || this.isStopped()) return;
     this.flush();
+    // A failed turn keeps the queue for the user, rather than sending it into the same failure.
+    // What the user sends next, often the fix, goes ahead of it; the queue follows that turn.
+    if ((ending?.kind !== 'error' || sentNow) && this.sendNextQueued()) return;
     this.setState({ status: 'ready' });
+    this.status.turnEnded();
+    if (ending) this.status.attention(ending.kind, ending.message);
   }
 
-  cancel(): void {
+  /** Sends the first queued message, if any. */
+  private sendNextQueued(): boolean {
+    const [next, ...rest] = this.state.queued;
+    if (!next) return false;
+    this.setState({ queued: rest });
+    void this.runTurn(next.text);
+    return true;
+  }
+
+  /** What the agent last said in this turn, which its done shows. */
+  private lastReply(): string | undefined {
+    const entries = this.transcript.entries;
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const entry = entries[index];
+      if (entry.type === 'user') return undefined;
+      if (entry.type === 'agent' && entry.text.trim()) return entry.text;
+    }
+    return undefined;
+  }
+
+  /**
+   * Stops the agent's turn. The messages queued behind it are taken back, for the user to send
+   * again, and returned.
+   */
+  cancel(): string[] {
+    const taken = this.state.queued.map(({ text }) => text);
+    if (taken.length > 0) this.setState({ queued: [] });
+    this.cancelTurn();
+    return taken;
+  }
+
+  private cancelTurn(): void {
     const sessionId = this.state.sessionId;
-    if (!this.connection || !sessionId) return;
+    if (!this.connection || !sessionId || !this.turnRunning) return;
     for (const pending of this.pendingPermissions.values())
       pending.resolve({ outcome: 'cancelled' });
     void this.connection.agent
       .notify(acp.methods.agent.session.cancel, { sessionId })
       .catch(() => undefined);
+  }
+
+  /** Stops the agent's turn to send a queued message next, ahead of the others. */
+  sendQueuedNow(messageId: string): void {
+    const message = this.state.queued.find(({ id }) => id === messageId);
+    if (!message) return;
+    this.setState({
+      queued: [message, ...this.state.queued.filter(({ id }) => id !== messageId)],
+    });
+    if (this.turnRunning) {
+      this.sendingNow = true;
+      this.cancelTurn();
+    } else if (this.state.status === 'ready') this.sendNextQueued();
+  }
+
+  /** Takes a queued message back before the agent gets it. Returns its text. */
+  unqueue(messageId: string): string | undefined {
+    const message = this.state.queued.find(({ id }) => id === messageId);
+    if (!message) return undefined;
+    this.setState({ queued: this.state.queued.filter(({ id }) => id !== messageId) });
+    return message.text;
   }
 
   respondToPermission(entryId: string, optionId: string): void {
@@ -260,8 +372,22 @@ class AgentChat {
   }
 
   /** Stops the agent; `error` says why when it wasn't asked to. */
+  /**
+   * Stops it because the agent failed. Failing while it starts or works shows as an error, as a
+   * terminal agent's would; a turn that already ended in the failure has shown it, and an idle
+   * chat whose SSH connection dropped has nothing the user was waiting on.
+   */
+  private fail(error: string): void {
+    if (this.isStopped() || this.closed) return;
+    const interrupted = this.turnRunning || this.state.status === 'starting';
+    this.stop(error);
+    if (interrupted) this.status.attention('error', error);
+  }
+
   stop(error?: string): void {
     if (this.state.status === 'stopped') return;
+    if (this.turnRunning || this.state.status === 'working') this.status.turnEnded();
+    this.turnRunning = false;
     for (const pending of this.pendingPermissions.values())
       pending.resolve({ outcome: 'cancelled' });
     this.connection?.close();
@@ -292,6 +418,7 @@ class AgentChat {
       options
     );
     this.flush();
+    this.status.attention('input-required', entry.title);
     return new Promise((resolve) => {
       this.pendingPermissions.set(entry.id, {
         entry,
@@ -354,6 +481,33 @@ class AgentChat {
   }
 }
 
+/** Reports a chat's status to its workspace's attention, as its agent's hooks would. */
+function chatStatusReporter(
+  { chatId, workspaceId, agent }: AgentChatStartRequest,
+  cwd: string
+): AgentChatStatusReporter {
+  const source = ATTENTION_SOURCES[agent];
+  return {
+    turnStarted: (prompt) =>
+      workspaceService.attention.chatTurnStarted(workspaceId, chatId, source, prompt),
+    turnEnded: () => workspaceService.attention.chatTurnEnded(workspaceId, chatId),
+    attention: (kind, message) => {
+      const shown = workspaceService.attention.chatAttention(workspaceId, {
+        kind,
+        source,
+        cwd,
+        ...(message && { message }),
+      });
+      // An SSH workspace's attention is saved on its host, for its other devices.
+      if (shown) {
+        void workspaceService
+          .persistSshAttention(workspaceId)
+          .catch((error) => logger.warn('Could not save chat attention', { error: String(error) }));
+      }
+    },
+  };
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (error && typeof error === 'object' && 'message' in error) return String(error.message);
@@ -378,7 +532,11 @@ class AgentChatService {
    * Starts a chat, or returns the one with its id when it's started already, as when its pane
    * remounts or its workspace moves to `owner` from another window.
    */
-  start(request: AgentChatStartRequest, owner?: WebContents): AgentChatState {
+  start(
+    request: AgentChatStartRequest,
+    owner?: WebContents,
+    queued?: AgentChatQueuedMessage[]
+  ): AgentChatState {
     if (owner) this.setOwner(request.chatId, owner);
     const existing = this.chats.get(request.chatId);
     if (existing) return { ...existing.state, entries: [...existing.state.entries] };
@@ -387,12 +545,17 @@ class AgentChatService {
     const backend = workspace.backend?.kind === 'ssh' ? workspace.backend : undefined;
     const emit = (event: AgentChatEvent) =>
       windowService.broadcastToAll(IPC.AGENT_CHAT_EVENT, event);
+    const status = chatStatusReporter(request, workspace.workingDirectory);
     const chat = backend
-      ? new AgentChat(request, backend.remoteDirectory, emit, {
-          hostId: backend.hostId,
-          remoteDirectory: backend.remoteDirectory,
-        })
-      : new AgentChat(request, workspace.workingDirectory, emit);
+      ? new AgentChat(
+          request,
+          backend.remoteDirectory,
+          emit,
+          status,
+          { hostId: backend.hostId, remoteDirectory: backend.remoteDirectory },
+          queued
+        )
+      : new AgentChat(request, workspace.workingDirectory, emit, status, undefined, queued);
     this.chats.set(request.chatId, chat);
     void chat.start();
     return { ...chat.state, entries: [...chat.state.entries] };
@@ -404,8 +567,9 @@ class AgentChatService {
     if (!chat) return null;
     const { workspaceId, agent, sessionId } = chat.state;
     const initialPrompt = chat.unsentPrompt;
+    const queued = chat.state.queued;
     this.close(chatId);
-    return this.start({ chatId, workspaceId, agent, sessionId, initialPrompt }, owner);
+    return this.start({ chatId, workspaceId, agent, sessionId, initialPrompt }, owner, queued);
   }
 
   private setOwner(chatId: string, owner: WebContents): void {
@@ -427,11 +591,19 @@ class AgentChatService {
   }
 
   prompt(chatId: string, text: string): void {
-    void this.chats.get(chatId)?.prompt(text);
+    this.chats.get(chatId)?.prompt(text);
   }
 
-  cancel(chatId: string): void {
-    this.chats.get(chatId)?.cancel();
+  cancel(chatId: string): string[] {
+    return this.chats.get(chatId)?.cancel() ?? [];
+  }
+
+  sendQueuedNow(chatId: string, messageId: string): void {
+    this.chats.get(chatId)?.sendQueuedNow(messageId);
+  }
+
+  unqueue(chatId: string, messageId: string): string | null {
+    return this.chats.get(chatId)?.unqueue(messageId) ?? null;
   }
 
   respondToPermission(chatId: string, entryId: string, optionId: string): void {

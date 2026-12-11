@@ -1390,8 +1390,12 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_CHAT_RESTART, chatId),
   promptAgentChat: (chatId: string, text: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_PROMPT, chatId, text),
-  cancelAgentChat: (chatId: string): Promise<void> =>
+  cancelAgentChat: (chatId: string): Promise<string[]> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_CANCEL, chatId),
+  sendQueuedAgentChatMessageNow: (chatId: string, messageId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_SEND_QUEUED_NOW, chatId, messageId),
+  unqueueAgentChatMessage: (chatId: string, messageId: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_UNQUEUE, chatId, messageId),
   respondToAgentChatPermission: (
     chatId: string,
     entryId: string,

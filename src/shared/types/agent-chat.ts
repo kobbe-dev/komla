@@ -112,6 +112,13 @@ export interface AgentChatState {
   commands: { name: string; description: string }[];
   /** Tokens of its context window used, and its size. */
   usage?: { used: number; size: number };
+  /** Messages the user sent while the agent worked, which it gets in turn as each turn ends. */
+  queued: AgentChatQueuedMessage[];
+}
+
+export interface AgentChatQueuedMessage {
+  id: string;
+  text: string;
 }
 
 /** A change to a chat, sent from main to the windows. */

@@ -629,6 +629,8 @@ export const IPC = {
   AGENT_CHAT_RESTART: 'agent-chat:restart',
   AGENT_CHAT_PROMPT: 'agent-chat:prompt',
   AGENT_CHAT_CANCEL: 'agent-chat:cancel',
+  AGENT_CHAT_SEND_QUEUED_NOW: 'agent-chat:send-queued-now',
+  AGENT_CHAT_UNQUEUE: 'agent-chat:unqueue',
   AGENT_CHAT_RESPOND_PERMISSION: 'agent-chat:respond-permission',
   AGENT_CHAT_SET_CONFIG_OPTION: 'agent-chat:set-config-option',
   AGENT_CHAT_CLOSE: 'agent-chat:close',

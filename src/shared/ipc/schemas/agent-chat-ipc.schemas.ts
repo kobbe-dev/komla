@@ -27,5 +27,6 @@ export const agentChatPromptArgsSchema = z.tuple([
     message: 'prompt must be non-empty and under 1 MB',
   }),
 ]);
+export const agentChatQueuedMessageArgsSchema = z.tuple([chatIdSchema, idSchema]);
 export const agentChatRespondPermissionArgsSchema = z.tuple([chatIdSchema, idSchema, idSchema]);
 export const agentChatSetConfigOptionArgsSchema = z.tuple([chatIdSchema, idSchema, idSchema]);

@@ -98,6 +98,7 @@ import {
 import { useWorkspacesExceptTitles } from '@/lib/workspace-except-titles';
 import { getWorkspaceHostId } from '@/lib/workspace-host';
 import { isWorkspaceLayoutPlaceholder } from '@/lib/workspace-layout-hydration';
+import { useAgentChatStore } from '@/stores/agent-chat.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useFileListStore } from '@/stores/file-list.store';
@@ -1536,6 +1537,21 @@ export const TerminalTabs = memo(function TerminalTabs({
     )
   );
   const closingTerminalIds = useTerminalCloseStore((s) => s.closingTerminalIds);
+  // The chat panes whose agent works, which spin their tab as a working terminal does.
+  const workingChatIds = useAgentChatStore(
+    useShallow((s) =>
+      Object.values(s.chats)
+        .filter((chat) => chat.status === 'working')
+        .map((chat) => chat.chatId)
+    )
+  );
+  const workingChatSurfaceIds = usePaneSurfacesStore(
+    useShallow((s) =>
+      Object.entries(s.surfaces).flatMap(([id, surface]) =>
+        surface.kind === 'chat' && workingChatIds.includes(surface.chatId) ? [id] : []
+      )
+    )
+  );
 
   const getTerminalIdsForTab = useCallback(
     (tabId: string): string[] => {
@@ -2256,7 +2272,7 @@ export const TerminalTabs = memo(function TerminalTabs({
                       tabSurfaceKinds.has(kind)
                     );
                     const {
-                      showSpinner: showTerminalSpinner,
+                      showSpinner: showTerminalAgentSpinner,
                       commandsOnly: terminalCommandsOnly,
                       attention: terminalAttention,
                     } = getTabAttentionDisplay(
@@ -2264,6 +2280,10 @@ export const TerminalTabs = memo(function TerminalTabs({
                       terminalContentVisible,
                       isActive ? activeFocusedTerminalId : null
                     );
+                    const showTerminalSpinner =
+                      showTerminalAgentSpinner ||
+                      (!terminalContentVisible &&
+                        tabPaneIds.some((id) => workingChatSurfaceIds.includes(id)));
                     const isTabClosing = tabTerminals.some((terminal) =>
                       closingTerminalIds.has(terminal.id)
                     );

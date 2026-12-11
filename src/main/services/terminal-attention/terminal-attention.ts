@@ -256,6 +256,8 @@ export interface HookTarget {
   terminalId?: string;
   /** The hook named a Terminal that no longer exists: it must not stop any current spinner. */
   hasInvalidTerminalId: boolean;
+  /** An Agent Chat's news: it has no Terminal and says nothing about the workspace's Terminals. */
+  fromChat?: boolean;
 }
 
 /**
@@ -342,6 +344,11 @@ interface WaitingSecret {
 
 function toAttentionSource(value: string | undefined): WorkspaceAttentionSource {
   return value ?? 'generic';
+}
+
+/** The spinner scope of an Agent Chat, beside its workspace's Terminals'. */
+function chatScope(chatId: string): string {
+  return `chat:${chatId}`;
 }
 
 /**
@@ -1116,6 +1123,57 @@ export class TerminalAttention {
     return !this.journalsRead.has(terminalId);
   }
 
+  // ── Agent Chats ──────────────────────────────────────────────────────────
+
+  /**
+   * An Agent Chat started a turn on the user's prompt. The chat has no Terminal and no hooks, so
+   * it keeps its workspace working in a scope of its own, like a Terminal's, until its turn ends.
+   * The prompt names the workspace and runs `agent.prompt` hooks, as a terminal agent's does.
+   */
+  chatTurnStarted(workspaceId: string, chatId: string, source: string, prompt: string): void {
+    const workspace = this.deps.store.get(workspaceId);
+    if (!workspace) return;
+    // Sending a prompt is the user being there.
+    this.workspaceSeen(workspaceId);
+    this.scopeSources(workspaceId, chatScope(chatId)).set(source, 1);
+    this.broadcastIfAgentActiveChanged(workspace);
+    this.deps.turnActivity(workspaceId);
+    this.deps.promptSubmitted(workspaceId, prompt);
+  }
+
+  /** An Agent Chat's turn ended, or the chat stopped: it no longer keeps its workspace working. */
+  chatTurnEnded(workspaceId: string, chatId: string): void {
+    const workspace = this.deps.store.get(workspaceId);
+    const scopes = this.activeAgentSources.get(workspaceId);
+    if (!workspace || !scopes?.delete(chatScope(chatId))) return;
+    if (scopes.size === 0) this.activeAgentSources.delete(workspaceId);
+    this.broadcastIfAgentActiveChanged(workspace);
+  }
+
+  /**
+   * What an Agent Chat reports for its workspace to show, as a terminal agent's hook would: a done,
+   * a question waiting on the user or an error. It reaches notifications and `agent.*` hooks. It
+   * skips what hooks go through to find their Terminal and settle, since a chat says exactly when
+   * its turn ends, and never touches the spinner, which its turn keeps.
+   */
+  chatAttention(
+    workspaceId: string,
+    hook: AgentHook & { kind: 'turn-complete' | 'input-required' | 'error' }
+  ): boolean {
+    const workspace = this.deps.store.get(workspaceId);
+    if (!workspace) return false;
+    // Claude's question turns on the spinner of the workspace's scope, whose done would stop it;
+    // the chat's own turn keeps it on instead.
+    const source = toAttentionSource(hook.source);
+    const hadSource = this.hasActiveAgentSource(workspaceId, source);
+    this.handleHook(hook, { workspace, hasInvalidTerminalId: false, fromChat: true });
+    if (!hadSource) {
+      this.dropWorkspaceScopeSource(workspaceId, source);
+      this.broadcastIfAgentActiveChanged(workspace);
+    }
+    return true;
+  }
+
   // ── The user ─────────────────────────────────────────────────────────────
 
   /**
@@ -1530,7 +1588,7 @@ export class TerminalAttention {
     const hasInvalidTerminalId = target.hasInvalidTerminalId;
     // A command's news for the whole workspace, as a background Quick Command's, is no Terminal's:
     // it leaves their OSC alerts be.
-    const speaksForTerminals = !!terminalId || !fromCommand;
+    const speaksForTerminals = !!terminalId || (!fromCommand && !target.fromChat);
     if (
       terminalId &&
       !inferredTitle &&

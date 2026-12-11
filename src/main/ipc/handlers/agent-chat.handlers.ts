@@ -12,6 +12,12 @@ export function registerAgentChatHandlers(): void {
   );
   handleIpc(IPC.AGENT_CHAT_PROMPT, (_, [chatId, text]) => agentChatService.prompt(chatId, text));
   handleIpc(IPC.AGENT_CHAT_CANCEL, (_, [chatId]) => agentChatService.cancel(chatId));
+  handleIpc(IPC.AGENT_CHAT_SEND_QUEUED_NOW, (_, [chatId, messageId]) =>
+    agentChatService.sendQueuedNow(chatId, messageId)
+  );
+  handleIpc(IPC.AGENT_CHAT_UNQUEUE, (_, [chatId, messageId]) =>
+    agentChatService.unqueue(chatId, messageId)
+  );
   handleIpc(IPC.AGENT_CHAT_RESPOND_PERMISSION, (_, [chatId, entryId, optionId]) =>
     agentChatService.respondToPermission(chatId, entryId, optionId)
   );

@@ -13,7 +13,9 @@ Pick the agent, launch mode, and effort right in the new workspace dialog.
 
 Run Claude Code, Codex or Antigravity in a chat pane instead of a terminal: New tab or Split → Agent Chat.
 Messages render as Markdown. Tool calls show as one line each, a run of them folds into a summary such as "Edited 2 files, ran 3 commands" once the agent moves on, and edits open as diffs. Permission requests are buttons.
-Model, effort and permission mode are pickers under the prompt box.
+Model, effort and permission mode are pickers under the prompt box. Typing / lists the agent's commands and skills.
+A message sent while the agent works waits in a queue above the prompt box and goes once its turn ends; Send now stops the turn to send it at once, and Stop gives the queued messages back to the box.
+A chat shows in the sidebar like a terminal agent: working while it works, then done, needing input for a permission request, or an error, with the notifications and `agent.*` hooks those bring.
 It uses the CLI you already have, with your login and settings, through the Agent Client Protocol; Komla installs the adapter Claude Code and Codex need on first use.
 In an SSH workspace the agent runs on the host, over the workspace's SSH connection; Claude Code and Codex need Node.js 22 or later there.
 Chats resume their session when the workspace starts again.

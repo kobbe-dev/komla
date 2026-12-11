@@ -1,4 +1,11 @@
-import { ArrowClockwise, ArrowUp, ChatCircleDots, Stop } from '@phosphor-icons/react';
+import {
+  ArrowClockwise,
+  ArrowUp,
+  ChatCircleDots,
+  PencilSimple,
+  Stop,
+  X,
+} from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -36,6 +43,7 @@ function stoppedChat(request: AgentChatStartRequest, error: unknown): AgentChatS
     entries: [],
     configOptions: [],
     commands: [],
+    queued: [],
   };
 }
 
@@ -216,6 +224,23 @@ function WorkingIndicator() {
   );
 }
 
+/** The slash commands that match what's typed, while the box holds only a command's name. */
+function matchingCommands(
+  text: string,
+  commands: AgentChatState['commands']
+): AgentChatState['commands'] {
+  const match = /^\/(\S*)$/.exec(text);
+  if (!match) return [];
+  const query = match[1].toLowerCase();
+  const starts = commands.filter(({ name }) => name.toLowerCase().startsWith(query));
+  const contains = commands.filter(
+    ({ name, description }) =>
+      !name.toLowerCase().startsWith(query) &&
+      (name.toLowerCase().includes(query) || description.toLowerCase().includes(query))
+  );
+  return [...starts, ...contains];
+}
+
 function Composer({
   chatId,
   chat,
@@ -228,9 +253,18 @@ function Composer({
   focusOnShow: boolean;
 }) {
   const [text, setText] = useState('');
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [commandMenuClosedFor, setCommandMenuClosedFor] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const status = chat?.status;
-  const canSend = status === 'ready' && text.trim().length > 0;
+  // While the agent works or starts, a message waits in the queue for its turn.
+  const canSend = !!chat && status !== 'stopped' && text.trim().length > 0;
+  const queued = chat?.queued ?? [];
+  const commands = useMemo(
+    () => (commandMenuClosedFor === text ? [] : matchingCommands(text, chat?.commands ?? [])),
+    [text, chat?.commands, commandMenuClosedFor]
+  );
+  const activeCommand = commands[Math.min(commandIndex, commands.length - 1)];
 
   useEffect(() => {
     if (focusOnShow && status === 'ready') textareaRef.current?.focus();
@@ -244,46 +278,175 @@ function Composer({
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, [text]);
 
+  const changeText = (value: string) => {
+    setText(value);
+    setCommandIndex(0);
+  };
+
+  /** Puts messages back in the box, after what's there, for the user to send again. */
+  const takeBack = (texts: string[]) => {
+    if (texts.length === 0) return;
+    setText((current) => [current, ...texts].filter((part) => part.trim()).join('\n\n'));
+    textareaRef.current?.focus();
+  };
+
   const send = () => {
     if (!canSend) return;
     void window.api.promptAgentChat(chatId, text);
     setText('');
   };
 
+  const pickCommand = (name: string) => {
+    setText(`/${name} `);
+    textareaRef.current?.focus();
+  };
+
   return (
     <div className="border-t border-border px-3 pt-2 pb-2">
       <div className="mx-auto flex max-w-3xl flex-col gap-1.5">
-        <div className="flex items-end gap-2 rounded-lg border border-input bg-card px-2.5 py-1.5 focus-within:border-ring/70">
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={text}
-            aria-label={`Message ${agentName}`}
-            placeholder={status === 'stopped' ? `${agentName} stopped` : `Message ${agentName}`}
-            disabled={status === 'stopped'}
-            className="max-h-[33vh] min-h-6 flex-1 resize-none bg-transparent py-0.5 text-sm outline-hidden placeholder:text-muted-foreground"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                send();
-              }
-            }}
-          />
-          {status === 'working' ? (
-            <IconButton
-              label="Stop"
-              size="xs"
-              variant="secondary"
-              onClick={() => void window.api.cancelAgentChat(chatId)}
+        {queued.length > 0 && (
+          <ul className="flex flex-col gap-1" aria-label="Queued messages">
+            {queued.map((message) => (
+              <li
+                key={message.id}
+                data-queued-message
+                className="group/queued flex items-center gap-2 rounded-md border border-dashed border-border px-2.5 py-1 text-xs"
+              >
+                <span className="shrink-0 text-muted-foreground">Queued</span>
+                <span className="min-w-0 flex-1 truncate" title={message.text}>
+                  {message.text}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs"
+                  title={
+                    status === 'working'
+                      ? `Stop ${agentName}'s turn and send this now`
+                      : 'Send this next'
+                  }
+                  onClick={() => void window.api.sendQueuedAgentChatMessageNow(chatId, message.id)}
+                >
+                  Send now
+                </Button>
+                <IconButton
+                  label="Edit"
+                  size="xs"
+                  onClick={() =>
+                    void window.api
+                      .unqueueAgentChatMessage(chatId, message.id)
+                      .then((back) => back !== null && takeBack([back]))
+                  }
+                >
+                  <PencilSimple />
+                </IconButton>
+                <IconButton
+                  label="Remove"
+                  size="xs"
+                  onClick={() => void window.api.unqueueAgentChatMessage(chatId, message.id)}
+                >
+                  <X />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="relative">
+          {commands.length > 0 && (
+            <div
+              role="listbox"
+              aria-label="Commands"
+              className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
             >
-              <Stop weight="fill" />
-            </IconButton>
-          ) : (
-            <IconButton label="Send" size="xs" variant="default" disabled={!canSend} onClick={send}>
-              <ArrowUp weight="bold" />
-            </IconButton>
+              {commands.map((command) => (
+                <div
+                  key={command.name}
+                  role="option"
+                  aria-selected={command === activeCommand}
+                  className={cn(
+                    'flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-xs',
+                    command === activeCommand && 'bg-accent text-accent-foreground'
+                  )}
+                  ref={(element) => {
+                    if (command === activeCommand) element?.scrollIntoView({ block: 'nearest' });
+                  }}
+                  // Keeps the focus in the box.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickCommand(command.name)}
+                >
+                  <span className="shrink-0 font-mono">/{command.name}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">
+                    {command.description}
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
+          <div className="flex items-end gap-2 rounded-lg border border-input bg-card px-2.5 py-1.5 focus-within:border-ring/70">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={text}
+              aria-label={`Message ${agentName}`}
+              placeholder={
+                status === 'stopped'
+                  ? `${agentName} stopped`
+                  : status === 'working'
+                    ? `Queue a message for ${agentName}`
+                    : `Message ${agentName}${chat?.commands.length ? ' — / for commands' : ''}`
+              }
+              disabled={status === 'stopped'}
+              className="max-h-[33vh] min-h-6 flex-1 resize-none bg-transparent py-0.5 text-sm outline-hidden placeholder:text-muted-foreground"
+              onChange={(event) => changeText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (activeCommand) {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const step = event.key === 'ArrowDown' ? 1 : -1;
+                    const index = commands.indexOf(activeCommand);
+                    setCommandIndex((index + step + commands.length) % commands.length);
+                    return;
+                  }
+                  if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+                    event.preventDefault();
+                    pickCommand(activeCommand.name);
+                    return;
+                  }
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setCommandMenuClosedFor(text);
+                    return;
+                  }
+                }
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  send();
+                }
+              }}
+            />
+            {status === 'working' && (
+              <IconButton
+                label={queued.length > 0 ? 'Stop, and take back the queued messages' : 'Stop'}
+                size="xs"
+                variant="secondary"
+                onClick={() => void window.api.cancelAgentChat(chatId).then(takeBack)}
+              >
+                <Stop weight="fill" />
+              </IconButton>
+            )}
+            {(status !== 'working' || text.trim().length > 0) && (
+              <IconButton
+                label={status === 'ready' ? 'Send' : 'Queue'}
+                size="xs"
+                variant="default"
+                disabled={!canSend}
+                onClick={send}
+              >
+                <ArrowUp weight="bold" />
+              </IconButton>
+            )}
+          </div>
         </div>
         {chat && chat.configOptions.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
