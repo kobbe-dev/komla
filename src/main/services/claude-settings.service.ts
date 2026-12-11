@@ -16,6 +16,7 @@ import {
   getKomlaCliPath,
   getNotifyHelper,
   isKomlaCliBlocked,
+  unlessMissing,
 } from '../lib/komla-cli';
 import { readUserJsonObjectFile, writeUserConfigFile } from '../lib/user-config-file';
 import { isWslMode } from '../lib/wsl';
@@ -80,8 +81,10 @@ class ClaudeSettingsService {
       const { nodeCommand, script } = getNotifyHelper();
       return `${JSON.stringify(nodeCommand.replace(/\\/g, '/'))} ${JSON.stringify(script.replace(/\\/g, '/'))} --source claude-code --event ${eventName} # ${this.hookMarker}`;
     }
-    const cli = getKomlaCliPath().replace(/\\/g, '/');
-    return `${JSON.stringify(cli)} notify --source claude-code --event ${eventName} # ${this.hookMarker}`;
+    const cli = JSON.stringify(getKomlaCliPath().replace(/\\/g, '/'));
+    const run = `${cli} notify --source claude-code --event ${eventName}`;
+    // Windows may run hooks in cmd, which has no `[`.
+    return `${process.platform === 'win32' ? run : unlessMissing(cli, run)} # ${this.hookMarker}`;
   }
 
   /**

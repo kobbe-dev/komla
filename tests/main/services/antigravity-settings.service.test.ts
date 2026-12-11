@@ -96,8 +96,9 @@ describe('AntigravitySettingsService', () => {
         hooks: [{ type: 'command', command: expect.stringContaining('--event PostToolUse') }],
       },
     ]);
+    // Answers Stop itself once the CLI is gone, as Antigravity needs every hook to answer.
     expect(komla.Stop[0].command).toMatch(
-      /\/bin\/komla" notify --source antigravity --event Stop$/
+      /\/bin\/komla" notify --source antigravity --event Stop; else echo '\{"decision":"stop"\}'; fi$/
     );
     expect(JSON.parse(service.getNotificationConfigJson())).toEqual({ komla });
     expect(service.isNotificationHookEnabled()).toBe(true);

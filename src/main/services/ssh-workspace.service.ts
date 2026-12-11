@@ -29,6 +29,7 @@ import {
   ANTIGRAVITY_MCP_FILE,
   ANTIGRAVITY_SETTINGS_DIR,
   ANTIGRAVITY_SETTINGS_FILE,
+  antigravityHookReply,
   antigravityUpdateFiles,
   areAntigravityAlertsOn,
   buildAntigravityHookSet,
@@ -48,6 +49,7 @@ import {
 import { CODEX_NOTIFICATION_HOOK_EVENTS } from '../lib/codex-hook-events';
 import { setCodexMcpServer } from '../lib/codex-mcp-config';
 import { hostToolEnv } from '../lib/host-tool-env';
+import { unlessMissing } from '../lib/komla-cli';
 import { readKomlaSkill } from '../lib/komla-skill-file';
 import { createLogger } from '../lib/logger';
 import { remoteHookUpdate, remotePluginUpdate } from '../lib/remote-notification-update';
@@ -1925,9 +1927,12 @@ class SshWorkspaceService {
   private notificationCommand(agent: SshAgent, basePath: string, event: string): string {
     const cliPath = joinRemote(basePath, 'helpers', 'komla');
     const source = agent === 'claude' ? 'claude-code' : agent;
-    return `${shellQuotePosix(cliPath)} notify --source ${shellQuotePosix(
-      source
-    )} --event ${shellQuotePosix(event)}${agent === 'codex' ? ' >/dev/null' : ''} # ${SSH_HOOK_MARKER}`;
+    const cli = shellQuotePosix(cliPath);
+    const run = `${cli} notify --source ${shellQuotePosix(source)} --event ${shellQuotePosix(
+      event
+    )}${agent === 'codex' ? ' >/dev/null' : ''}`;
+    const reply = agent === 'antigravity' ? antigravityHookReply(event) : undefined;
+    return `${unlessMissing(cli, run, reply)} # ${SSH_HOOK_MARKER}`;
   }
 
   private notificationHookPath(home: string, agent: SshHookAgent): string {

@@ -9,6 +9,7 @@ import {
   ANTIGRAVITY_MCP_FILE,
   ANTIGRAVITY_SETTINGS_DIR,
   ANTIGRAVITY_SETTINGS_FILE,
+  antigravityHookReply,
   antigravityUpdateFiles,
   areAntigravityAlertsOn,
   buildAntigravityHookSet,
@@ -21,6 +22,7 @@ import {
   getKomlaCliPath,
   getNotifyHelper,
   isKomlaCliBlocked,
+  unlessMissing,
 } from '../lib/komla-cli';
 import { powerShellSingleQuote } from '../lib/powershell-native-arguments';
 import { readUserJsonObjectFile, writeUserConfigFile } from '../lib/user-config-file';
@@ -86,7 +88,12 @@ class AntigravitySettingsService {
       const encoded = Buffer.from(script, 'utf16le').toString('base64');
       return `powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
     }
-    return `${JSON.stringify(cli)} notify --source antigravity --event ${event}`;
+    const quoted = JSON.stringify(cli);
+    return unlessMissing(
+      quoted,
+      `${quoted} notify --source antigravity --event ${event}`,
+      antigravityHookReply(event)
+    );
   }
 
   private buildHookSet(): Record<AntigravityHookEvent, unknown[]> {

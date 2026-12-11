@@ -328,6 +328,39 @@ describe('ClaudeSettingsService', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'skips a hook whose Komla CLI is gone, and offers that to a hook written without it',
+    async () => {
+      const { claudeSettingsService } =
+        await import('../../../src/main/services/claude-settings.service');
+
+      expect(claudeSettingsService.getHookCommand()).toBe(
+        '[ ! -x "/mock/home/.komla/bin/komla" ] || "/mock/home/.komla/bin/komla" notify --source claude-code --event Notification # komla-notification-hook'
+      );
+
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          hooks: {
+            Notification: [
+              {
+                matcher: '',
+                hooks: [
+                  {
+                    type: 'command',
+                    command:
+                      '"/mock/home/.komla/bin/komla" notify --source claude-code --event Notification # komla-notification-hook',
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      );
+      expect(claudeSettingsService.getNotificationUpdate()).toBeDefined();
+    }
+  );
+
   it('enables notification hook and creates settings directory when missing', async () => {
     const { claudeSettingsService } =
       await import('../../../src/main/services/claude-settings.service');

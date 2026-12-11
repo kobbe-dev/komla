@@ -9287,7 +9287,7 @@ describe('sshWorkspaceService', () => {
   const antigravityHooksPath = '/home/devuser/.gemini/config/hooks.json';
   const antigravitySettingsPath = '/home/devuser/.gemini/antigravity-cli/settings.json';
   const antigravityCommand = (event: string) =>
-    `'/home/devuser/.komla/helpers/komla' notify --source 'antigravity' --event '${event}' # komla-managed`;
+    `if [ -x '/home/devuser/.komla/helpers/komla' ]; then '/home/devuser/.komla/helpers/komla' notify --source 'antigravity' --event '${event}'; else echo '${event === 'Stop' ? '{"decision":"stop"}' : '{}'}'; fi # komla-managed`;
   const antigravityHookSet = {
     PreInvocation: [{ type: 'command', command: antigravityCommand('PreInvocation') }],
     PostToolUse: [

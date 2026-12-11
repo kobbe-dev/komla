@@ -8,6 +8,7 @@ import {
   getKomlaCliPath,
   getNotifyHelper,
   isKomlaCliBlocked,
+  unlessMissing,
 } from '../lib/komla-cli';
 import { createLogger } from '../lib/logger';
 import { powerShellSingleQuote } from '../lib/powershell-native-arguments';
@@ -121,8 +122,10 @@ class CodexSettingsService {
       const { nodeCommand, script } = getNotifyHelper();
       return `${JSON.stringify(nodeCommand.replace(/\\/g, '/'))} ${JSON.stringify(script.replace(/\\/g, '/'))} --source codex --event ${eventName} # ${this.hookMarker}`;
     }
-    const cli = getKomlaCliPath().replace(/\\/g, '/');
-    return `${JSON.stringify(cli)} notify --source codex --event ${eventName} # ${this.hookMarker}`;
+    const cli = JSON.stringify(getKomlaCliPath().replace(/\\/g, '/'));
+    const run = `${cli} notify --source codex --event ${eventName}`;
+    // Windows runs commandWindows; this one only where a POSIX shell runs it.
+    return `${process.platform === 'win32' ? run : unlessMissing(cli, run)} # ${this.hookMarker}`;
   }
 
   private buildWindowsHookCommand(eventName: string): string {

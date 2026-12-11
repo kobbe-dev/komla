@@ -196,6 +196,18 @@ export function isKomlaCliBlocked(): boolean {
   return cliBlocked;
 }
 
+/**
+ * A POSIX shell hook command that runs `invocation` only while `quotedProgram` exists. A hook left
+ * behind after Komla is uninstalled, or its folder deleted, then does nothing, rather than failing
+ * every agent session with exit 127. A failure of the program itself still shows. `reply`, for an
+ * agent that needs every hook to answer, is printed in place of the program's answer; it must
+ * hold no single quote.
+ */
+export function unlessMissing(quotedProgram: string, invocation: string, reply?: string): string {
+  if (reply === undefined) return `[ ! -x ${quotedProgram} ] || ${invocation}`;
+  return `if [ -x ${quotedProgram} ]; then ${invocation}; else echo '${reply}'; fi`;
+}
+
 /** How a notification update says what its hooks run, ending its sentence. */
 export function describeNotifyRunner(): string {
   return cliBlocked

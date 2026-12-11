@@ -25,6 +25,14 @@ export const ANTIGRAVITY_HOOK_SET = 'komla';
 export const ANTIGRAVITY_HOOK_EVENTS = ['PreInvocation', 'PostToolUse', 'Stop'] as const;
 export type AntigravityHookEvent = (typeof ANTIGRAVITY_HOOK_EVENTS)[number];
 
+/**
+ * What an Antigravity hook must print, which `komla notify` prints for it (see `hook_reply` in
+ * native/src/cli.rs), so a hook whose CLI is gone can still answer.
+ */
+export function antigravityHookReply(event: string): string {
+  return event === 'Stop' ? '{"decision":"stop"}' : '{}';
+}
+
 /** Komla's hook set, running `command(event)` for each event. */
 export function buildAntigravityHookSet(
   command: (event: AntigravityHookEvent) => string
