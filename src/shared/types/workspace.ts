@@ -819,6 +819,12 @@ export function pickWorkspaceAttention(
 export const COMMAND_ATTENTION_SOURCE = 'command';
 
 /**
+ * The source of the prompt an agent waiting on `komla secret ask` shows. It lasts only as long as
+ * the request, which a restart ends, so it is never restored.
+ */
+export const SECRET_REQUEST_ATTENTION_SOURCE = 'secret-request';
+
+/**
  * Error prefix used to classify an expected workspace creation error.
  * Keep in sync: it is matched by the IPC handler to return the error as a value.
  */

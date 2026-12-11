@@ -17,6 +17,8 @@ export interface SecretAsk {
   file: string;
   reason?: string;
   asker?: string;
+  /** The Terminal of the agent that asks, which needs input until the request ends. */
+  terminalId?: string;
 }
 
 /** How a Secret request ended, as the agent hears it. */
@@ -31,6 +33,10 @@ export type SecretAskOutcome =
 export interface SecretRequestDependencies {
   /** Shows the waiting requests in every window. */
   publish(requests: SecretRequest[]): void;
+  /** The request waits for the user, so the agent asking from `terminalId` needs input. */
+  waiting(request: SecretRequest, terminalId: string | undefined): void;
+  /** The request no longer waits: answered, dismissed, or the agent stopped waiting. */
+  ended(request: SecretRequest): void;
   /** The SSH host's name when the workspace's files are on one. */
   hostName(workspaceId: string): string | undefined;
   /** Whether the workspace belongs to a project, which can keep the value. */
@@ -137,6 +143,7 @@ export class SecretRequestService {
         },
       });
       this.published();
+      this.dependencies.waiting(request, ask.terminalId);
     });
   }
 
@@ -215,6 +222,7 @@ export class SecretRequestService {
     const entry = this.pending.get(id);
     if (!entry) return;
     this.pending.delete(id);
+    this.dependencies.ended(entry.request);
     // However it ends, a value in the file was written, and the agent hears so.
     entry.settle(
       entry.written && outcome.outcome !== 'saved' ? { outcome: 'saved', kept: false } : outcome

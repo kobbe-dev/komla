@@ -14,6 +14,8 @@ function setup(overrides: Partial<SecretRequestDependencies> = {}) {
   const shown: SecretRequest[][] = [];
   const dependencies: SecretRequestDependencies = {
     publish: (requests) => shown.push(requests),
+    waiting: vi.fn(),
+    ended: vi.fn(),
     hostName: () => undefined,
     hasProject: () => true,
     gitIgnores: vi.fn(async () => true),
@@ -36,6 +38,30 @@ function setup(overrides: Partial<SecretRequestDependencies> = {}) {
 }
 
 describe('SecretRequestService', () => {
+  it('has the asking agent need input while the request waits, and not once it ends', async () => {
+    const { service, dependencies, shownRequest } = setup();
+    const asked = service.ask({ workspaceId: 'ws', file: '.env', terminalId: 't1' });
+    const request = await shownRequest();
+    expect(dependencies.waiting).toHaveBeenCalledExactlyOnceWith(request, 't1');
+    expect(dependencies.ended).not.toHaveBeenCalled();
+
+    await service.answer(request.id, { kind: 'dismiss' });
+    await asked;
+    expect(dependencies.ended).toHaveBeenCalledExactlyOnceWith(request);
+  });
+
+  it('ends the need for input when the agent stops waiting', async () => {
+    const { service, dependencies, shownRequest } = setup();
+    const stop = new AbortController();
+    const asked = service.ask({ workspaceId: 'ws', file: '.env' }, stop.signal);
+    const request = await shownRequest();
+    expect(dependencies.waiting).toHaveBeenCalledWith(request, undefined);
+
+    stop.abort();
+    await expect(asked).resolves.toEqual({ outcome: 'ended' });
+    expect(dependencies.ended).toHaveBeenCalledExactlyOnceWith(request);
+  });
+
   it('shows the request, then sets the name in the dotenv file the user saved it to', async () => {
     const { service, files, kept, shown, shownRequest } = setup();
     files.set('.env', 'NODE_ENV=development\nAPI_KEY=old\n');

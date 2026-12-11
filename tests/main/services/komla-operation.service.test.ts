@@ -6711,6 +6711,7 @@ describe('asking the user for a value', () => {
         file: '.env',
         reason: 'Run the webhook tests',
         asker: 'Claude',
+        terminalId: 'lead',
       },
       expect.any(AbortSignal)
     );

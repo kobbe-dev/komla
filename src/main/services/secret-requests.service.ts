@@ -85,6 +85,14 @@ export const secretRequestService = new SecretRequestService({
       }
     }
   },
+  waiting: (request, terminalId) =>
+    workspaceService.attention.secretAsked(
+      request.id,
+      request.workspaceId,
+      terminalId,
+      `${request.asker ?? 'An agent'} needs ${request.name ?? request.file}`
+    ),
+  ended: (request) => workspaceService.attention.secretSettled(request.id),
   hostName: (workspaceId) => {
     const workspace = workspaceService.get(workspaceId);
     if (!workspace || !isSshWorkspace(workspace)) return undefined;

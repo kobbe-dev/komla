@@ -4268,6 +4268,7 @@ export class KomlaOperationService {
           ...(operation.name !== undefined ? { name: operation.name } : {}),
           ...(operation.reason !== undefined ? { reason: operation.reason } : {}),
           ...(asker ? { asker } : {}),
+          ...(callerId ? { terminalId: callerId } : {}),
         },
         ask.signal
       );

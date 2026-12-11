@@ -22,6 +22,7 @@ import { STATUS_ITEM_ID_PATTERN } from '../../../shared/types/status-items';
 import { isLocalTerminalExecutionLocation } from '../../../shared/types/terminal';
 import {
   isSshWorkspace,
+  SECRET_REQUEST_ATTENTION_SOURCE,
   type WorkspaceBackend,
   type WorkspaceCustomNameSource,
   type WorkspaceGitStatusSnapshot,
@@ -154,7 +155,9 @@ function normalizePersistedAttention(value: unknown): WorkspaceAttention | undef
     ) ||
     typeof attention.source !== 'string' ||
     typeof attention.updatedAt !== 'number' ||
-    !Number.isFinite(attention.updatedAt)
+    !Number.isFinite(attention.updatedAt) ||
+    // The Secret request it showed ended with the Komla that saved it.
+    attention.source === SECRET_REQUEST_ATTENTION_SOURCE
   ) {
     return undefined;
   }

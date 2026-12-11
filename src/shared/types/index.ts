@@ -57,6 +57,7 @@ export type {
 } from './workspace';
 export {
   COMMAND_ATTENTION_SOURCE,
+  SECRET_REQUEST_ATTENTION_SOURCE,
   DUPLICATE_WORKSPACE_ERROR_PREFIX,
   attentionOutranks,
   attentionWakesSnooze,

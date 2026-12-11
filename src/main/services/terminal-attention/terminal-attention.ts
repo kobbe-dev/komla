@@ -6,6 +6,7 @@ import {
   isWorkspaceSnoozed,
   needsAttention,
   pickWorkspaceAttention,
+  SECRET_REQUEST_ATTENTION_SOURCE,
 } from '../../../shared/types';
 import { isWorkingTitle } from '../../lib/escape-interrupt';
 import { createLogger } from '../../lib/logger';
@@ -328,6 +329,17 @@ export interface TerminalAttentionDependencies {
 /** The pill a folder trust prompt shows, in place of "Needs input". */
 export const FOLDER_TRUST_BADGE = 'Trust project';
 
+/** The pill an agent waiting on `komla secret ask` shows, in place of "Needs input". */
+export const SECRET_REQUEST_BADGE = 'Secret';
+
+/** A Secret request still waiting for the user, and where it shows. */
+interface WaitingSecret {
+  workspaceId: string;
+  /** The Terminal of the agent that asked, or none when it asked from outside Komla's tabs. */
+  terminalId?: string;
+  attention: WorkspaceAttention;
+}
+
 function toAttentionSource(value: string | undefined): WorkspaceAttentionSource {
   return value ?? 'generic';
 }
@@ -389,6 +401,13 @@ export class TerminalAttention {
   private readonly codexSessions = new Map<string, string>();
   /** The prompts a Terminal's Claude showed through its PermissionRequest hook, until answered. */
   private readonly claudePermissions = new Map<string, ClaudePermission[]>();
+  /** The Secret requests waiting for the user, by request id, in the order they were asked. */
+  private readonly waitingSecrets = new Map<string, WaitingSecret>();
+  /**
+   * What each Terminal with a waiting Secret request would show without it: what it showed when
+   * asked, or a done or notice that came meanwhile. It shows again once the requests end.
+   */
+  private readonly behindSecrets = new Map<string, WorkspaceAttention | undefined>();
 
   constructor(private readonly deps: TerminalAttentionDependencies) {
     this.codexTitleStatus = new CodexTitleStatus((terminalId, kind) =>
@@ -779,6 +798,88 @@ export class TerminalAttention {
   }
 
   /**
+   * An agent waits on `komla secret ask` for a value only the user can give, so it needs input,
+   * whatever else it runs meanwhile, until the request ends; see secretSettled. A done or notice
+   * that comes meanwhile waits behind it.
+   */
+  secretAsked(
+    requestId: string,
+    workspaceId: string,
+    terminalId: string | undefined,
+    message: string
+  ): void {
+    const workspace = this.deps.store.get(workspaceId);
+    if (!workspace) return;
+    const terminal = terminalId ? workspace.terminals.find((t) => t.id === terminalId) : undefined;
+    const attention: WorkspaceAttention = {
+      kind: 'input-required',
+      source: SECRET_REQUEST_ATTENTION_SOURCE,
+      updatedAt: Date.now(),
+      badge: SECRET_REQUEST_BADGE,
+      message,
+      ...(terminal ? { terminalId: terminal.id } : {}),
+    };
+    const shown = terminal?.attention;
+    // It comes back after the request, unless it's a prompt answered meanwhile; see clearInputRequest.
+    if (terminal && !this.behindSecrets.has(terminal.id)) {
+      this.behindSecrets.set(terminal.id, shown);
+    }
+    this.waitingSecrets.set(requestId, {
+      workspaceId,
+      ...(terminal ? { terminalId: terminal.id } : {}),
+      attention,
+    });
+    this.showAttention(workspaceId, attention, terminal?.id);
+    this.deps.store.broadcast(workspace);
+    this.deps.windows.attentionRaised({ workspaceId, attention, workspaceAttention: attention });
+    this.updateAttentionIndicator();
+  }
+
+  /**
+   * The Secret request ended: answered, dismissed, or the agent stopped waiting. Its Terminal shows
+   * its next waiting request, else what the requests held back, unless a prompt took their place.
+   */
+  secretSettled(requestId: string): void {
+    const waiting = this.waitingSecrets.get(requestId);
+    if (!waiting) return;
+    this.waitingSecrets.delete(requestId);
+    const workspace = this.deps.store.get(waiting.workspaceId);
+    if (!workspace) return;
+    const { terminalId } = waiting;
+    const terminal = terminalId ? workspace.terminals.find((t) => t.id === terminalId) : undefined;
+    const next = terminalId ? this.waitingSecretOn(terminalId) : undefined;
+    const shownOnTerminal = terminal?.attention?.source === SECRET_REQUEST_ATTENTION_SOURCE;
+    if (terminal && shownOnTerminal) {
+      terminal.attention = next ? next.attention : this.behindSecrets.get(terminal.id);
+    }
+    if (terminalId && !next) this.behindSecrets.delete(terminalId);
+    // What the workspace shows from elsewhere, such as a command's error, stays.
+    const workspaceShown =
+      workspace.attention?.source === SECRET_REQUEST_ATTENTION_SOURCE ||
+      (terminalId !== undefined && workspace.attention?.terminalId === terminalId);
+    if (!shownOnTerminal && !workspaceShown) return;
+    if (workspaceShown) this.showTerminalsAttention(workspace);
+    this.deps.store.broadcast(workspace);
+    if (isSshWorkspace(workspace)) this.deps.store.save();
+  }
+
+  /** The Secret requests waiting in the workspace that no Terminal of it shows. */
+  private terminallessSecrets(workspaceId: string): WorkspaceAttention[] {
+    return [...this.waitingSecrets.values()]
+      .filter((waiting) => waiting.workspaceId === workspaceId && !waiting.terminalId)
+      .map((waiting) => waiting.attention);
+  }
+
+  /** The latest Secret request still waiting on the Terminal. */
+  private waitingSecretOn(terminalId: string): WaitingSecret | undefined {
+    let latest: WaitingSecret | undefined;
+    for (const waiting of this.waitingSecrets.values()) {
+      if (waiting.terminalId === terminalId) latest = waiting;
+    }
+    return latest;
+  }
+
+  /**
    * The Terminal's attachment ended: its settling and held hooks close. A turn its program
    * reported at work goes to the hooks, as its done went nowhere, the SSH connection having ended
    * first, and its host repeats only a working or blocked once Komla attaches again. A Stop or idle
@@ -941,6 +1042,13 @@ export class TerminalAttention {
     this.journalSources.delete(terminalId);
     this.dropCopiedAgentActivity(terminalId);
     this.claudePermissions.delete(terminalId);
+    // A Secret request asked there still waits in the workspace's callout, but not on the Terminal.
+    for (const waiting of this.waitingSecrets.values()) {
+      if (waiting.terminalId !== terminalId) continue;
+      delete waiting.terminalId;
+      waiting.attention = { ...waiting.attention, terminalId: undefined };
+    }
+    this.behindSecrets.delete(terminalId);
     clearTimeout(this.launchTimers.get(terminalId));
     this.launchTimers.delete(terminalId);
     this.clearTerminalSources(workspaceId, terminalId);
@@ -2299,6 +2407,15 @@ export class TerminalAttention {
     const workspace = this.deps.store.get(workspaceId);
     if (!workspace) return;
     const terminal = terminalId ? workspace.terminals.find((t) => t.id === terminalId) : undefined;
+    // A done or notice waits behind a Secret request still waiting on the Terminal.
+    if (
+      terminal &&
+      this.waitingSecretOn(terminal.id) &&
+      !isWorkspaceAttentionActionable(attention)
+    ) {
+      this.behindSecrets.set(terminal.id, attention);
+      return;
+    }
     if (terminal) terminal.attention = attention;
     // One the user saw shows only on its pane.
     if (terminal && attention.seen) {
@@ -2323,6 +2440,11 @@ export class TerminalAttention {
   }
 
   private clearInputRequest(terminalId: string, source: string): void {
+    // A prompt answered under a Secret request doesn't come back after it.
+    const behind = this.behindSecrets.get(terminalId);
+    if (behind?.kind === 'input-required' && behind.source === source) {
+      this.behindSecrets.set(terminalId, undefined);
+    }
     const attention = this.getTerminal(terminalId)?.attention;
     if (attention?.kind === 'input-required' && attention.source === source) {
       this.clearTerminalAttention(terminalId);
@@ -2334,15 +2456,27 @@ export class TerminalAttention {
     if (!workspace) return;
     const terminal = workspace.terminals.find((t) => t.id === terminalId);
     if (!terminal?.attention) return;
-    terminal.attention = undefined;
-    if (workspace.attention?.terminalId === terminalId) this.showTerminalsAttention(workspace);
+    // A Secret request still waiting goes only when it ends, and what it held back is old news.
+    const secret = this.waitingSecretOn(terminalId);
+    if (secret) this.behindSecrets.set(terminalId, undefined);
+    if (secret && terminal.attention.source === SECRET_REQUEST_ATTENTION_SOURCE) return;
+    terminal.attention = secret?.attention;
+    if (secret || workspace.attention?.terminalId === terminalId) {
+      this.showTerminalsAttention(workspace);
+    }
     this.deps.store.broadcast(workspace);
     if (isSshWorkspace(workspace)) this.deps.store.save();
   }
 
-  /** The workspace shows the most urgent attention its Terminals have that the user hasn't seen. */
+  /**
+   * The workspace shows the most urgent attention its Terminals have that the user hasn't seen, or
+   * a Secret request asked from none of them.
+   */
   private showTerminalsAttention(workspace: Workspace): void {
-    const nextAttention = pickWorkspaceAttention(workspace.terminals.map((t) => t.attention));
+    const nextAttention = pickWorkspaceAttention([
+      ...workspace.terminals.map((t) => t.attention),
+      ...this.terminallessSecrets(workspace.id),
+    ]);
     workspace.attention = nextAttention;
     workspace.needsAttention = needsAttention(nextAttention);
     this.updateAttentionIndicator();
