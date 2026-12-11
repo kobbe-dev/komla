@@ -45,6 +45,7 @@ export default defineConfig({
             'src/main/workers/voice-transcription.worker.ts'
           ),
           'workers/plugin-host.worker': resolve('src/main/workers/plugin-host.worker.ts'),
+          'workers/disk-reader.worker': resolve('src/main/workers/disk-reader.worker.ts'),
         },
         output: {
           // MAIN_BUNDLE_DIR (lib/module-path.ts) comes from import.meta.url, and

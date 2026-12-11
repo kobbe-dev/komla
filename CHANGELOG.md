@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- Free-space checks now run separately so a slow disk or unreachable network share leaves worker threads available for terminal input.
+
 ## [1.7.0]
 
 ### New

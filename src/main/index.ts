@@ -92,6 +92,7 @@ import { remoteMayOpenAttention } from './services/remote-control-local-access';
 import { remoteControlPushService } from './services/remote-control-push.service';
 import { configureRemoteObservationKomlaPort } from './services/remote-workspace-observation.service';
 import { diskSpaceService } from './services/resource-usage/disk-space.service';
+import { localDiskReader } from './services/resource-usage/local-disks';
 import { forgetRemovedSecretFiles } from './services/secret-files.service';
 import { settingsHistoryService } from './services/settings-history.service';
 import { shortcutsService } from './services/shortcuts.service';
@@ -976,6 +977,7 @@ const QUIT_PHASES: readonly QuitPhase[] = [
       automations: () => automationService.stop(),
       diagnostics: () => diagnosticsService.stop(),
       'disk space': () => diskSpaceService.stop(),
+      'disk reader': () => localDiskReader.stop(),
       'usage metrics': () => metricsCollectorService.stop(),
       'remote control keep-awake': () => remoteControlKeepAwakeService.stop(),
       'keep-awake': () => keepAwakeService.stop(),

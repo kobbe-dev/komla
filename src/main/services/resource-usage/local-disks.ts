@@ -1,132 +1,368 @@
-import { promises as fs } from 'fs';
-import path from 'path';
+import { join } from 'path';
 
-import { diskName, MACOS_DATA_VOLUME } from './process-snapshot';
+import { utilityProcess } from 'electron';
 
+import { createLogger, type Logger } from '../../lib/logger';
+import { MAIN_BUNDLE_DIR } from '../../lib/module-path';
+
+import type { FolderDisk } from './folder-disk';
 import type { DiskSpace } from '../../../shared/types/resource-usage';
 
-// statfs types of RAM disks, such as the tmpfs /tmp many Linux systems have. Their size is a
-// share of memory, which resource usage shows already, so a small one isn't a nearly full disk.
-const RAM_DISK_TYPES = new Set([0x01021994 /* tmpfs */, 0x858458f6 /* ramfs */]);
-// A folder on a network mount whose server is gone can take this long, or forever, to read.
-const FOLDER_TIMEOUT_MS = 2_000;
+export type DiskReaderRequest = { type: 'read'; id: number; folder: string } | { type: 'exit' };
+export type DiskReaderResponse = { type: 'ready' } | { id: number; disk: FolderDisk | null };
 
-interface FolderDisk extends DiskSpace {
-  device: number;
+/** The disk reader's utility process, as the main process talks to it. */
+export interface DiskReaderProcess {
+  post(request: DiskReaderRequest): void;
+  onMessage(listener: (response: DiskReaderResponse) => void): void;
+  /** Calls back once the process has exited, as it may not for a while after it's told to. */
+  onExit(listener: () => void): void;
+  kill(): void;
 }
 
-// Each read that hasn't returned, as of a folder on a network mount whose server is gone, holds
-// one of the few threads Node reads files with. So a folder isn't read again until its read
-// returns, and past this many, none is: each serves its last reading instead.
+export interface LocalDiskReaderOptions {
+  /** How long a new process may take to start before it's given up on. */
+  startTimeoutMs?: number;
+  /** How long a folder may take to read. A folder on a network mount can take forever. */
+  folderTimeoutMs?: number;
+  /** How long a process whose read took too long may still answer before it's told to exit. */
+  lateAnswerMs?: number;
+  /** How long a process told to exit has before it's killed. */
+  exitGraceMs?: number;
+  /** How long the process stays up after a read, for the next. */
+  idleMs?: number;
+  /** How long after the process failed to start, or crashed, another is started. */
+  retryStartMs?: number;
+  /** How long after a folder's read took too long it's read again. */
+  slowRetryMs?: number;
+  now?: () => number;
+  logger?: Pick<Logger, 'warn'>;
+}
+
+// Each process with a read that hasn't returned holds a few threads of its own, and the OS may
+// not end it until the read returns. Past this many, none is started: each folder serves its last
+// reading instead.
 const MAX_UNANSWERED = 2;
-const unanswered = new Set<string>();
-// Folders whose last read took too long, read after the rest so they hold up no other.
-const slow = new Set<string>();
-// Folders whose last read returned in time. While a read hasn't returned, only these are read,
-// as any other could be on the same mount.
-const answered = new Set<string>();
-const lastReadings = new Map<string, FolderDisk | null>();
 
-/** The folder a path's disk is mounted at: the highest one up from it still on that disk. */
-async function mountPointOf(folder: string, device: number): Promise<string> {
-  let mountPoint = folder;
-  for (;;) {
-    const parent = path.dirname(mountPoint);
-    if (parent === mountPoint) return mountPoint;
+/** A pass that can't read now, as the process hasn't started: the rest serve their last reading. */
+const NOT_STARTED = Symbol('not started');
+
+interface Reader {
+  process: DiskReaderProcess;
+  ready: Promise<boolean>;
+  pending: Map<number, (disk: FolderDisk | null | undefined) => void>;
+  /** Told to exit, or given up on as a read hangs in it: its exit isn't a crash. */
+  retired: boolean;
+  givenUp: boolean;
+  startTimer: ReturnType<typeof setTimeout> | undefined;
+  exited: boolean;
+}
+
+/**
+ * Reads the disks of folders on this computer in a utility process, never in the main process.
+ * Node reads files on a small pool of worker threads, and node-pty writes every keystroke to a
+ * terminal on the main process's pool (see lib/worker-pool-size.ts): a read of a folder on a
+ * network share whose server is gone, a sleeping disk or a file an antivirus holds can hold a
+ * thread for minutes or forever, and enough of them would freeze typing in every terminal.
+ *
+ * A folder that doesn't answer in time serves its last reading, and the rest are read in a new
+ * process. The one it hangs in may still answer for a while, then is told to exit and killed.
+ */
+export class LocalDiskReader {
+  private readonly startTimeoutMs: number;
+  private readonly folderTimeoutMs: number;
+  private readonly lateAnswerMs: number;
+  private readonly exitGraceMs: number;
+  private readonly idleMs: number;
+  private readonly retryStartMs: number;
+  private readonly slowRetryMs: number;
+  private readonly now: () => number;
+  private readonly logger: Pick<Logger, 'warn'> | undefined;
+
+  private reader: Reader | null = null;
+  private readonly live = new Set<Reader>();
+  private nextId = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private reading: Promise<unknown> = Promise.resolve();
+  private startFailedAt: number | undefined;
+  private stopped = false;
+  // Folders whose read hasn't returned, until it does or the process it hangs in has exited.
+  private readonly unanswered = new Set<string>();
+  // Folders whose last read took too long, by when: read again only after a while, as each such
+  // read holds up a pass and a process, and after the rest so they hold up no other.
+  private readonly slow = new Map<string, number>();
+  // Folders whose last read returned in time. While a read hasn't returned, only these are read,
+  // as any other could be on the same mount.
+  private readonly answered = new Set<string>();
+  private readonly lastReadings = new Map<string, FolderDisk | null>();
+
+  constructor(
+    private readonly spawn: () => DiskReaderProcess,
+    options: LocalDiskReaderOptions = {}
+  ) {
+    this.startTimeoutMs = options.startTimeoutMs ?? 10_000;
+    this.folderTimeoutMs = options.folderTimeoutMs ?? 2_000;
+    this.lateAnswerMs = options.lateAnswerMs ?? 60_000;
+    this.exitGraceMs = options.exitGraceMs ?? 5_000;
+    this.idleMs = options.idleMs ?? 15_000;
+    this.retryStartMs = options.retryStartMs ?? 60_000;
+    this.slowRetryMs = options.slowRetryMs ?? 60_000;
+    this.now = options.now ?? Date.now;
+    this.logger = options.logger;
+  }
+
+  /**
+   * The space on each disk that holds one of these folders, once per disk. A folder that's gone,
+   * can't be read or is on a RAM disk is left out, and one that doesn't answer in time gives its
+   * last reading.
+   */
+  read(folders: readonly string[]): Promise<DiskSpace[]> {
+    // One pass at a time, so two can't each start a read that never returns.
+    const read = this.reading.then(() => this.readDisks(folders));
+    this.reading = read.catch(() => undefined);
+    return read;
+  }
+
+  /** Stops every process for good, as when Komla quits; reads then serve last readings. */
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.idleTimer);
+    for (const reader of this.live) this.retire(reader);
+  }
+
+  private async readDisks(folders: readonly string[]): Promise<DiskSpace[]> {
+    clearTimeout(this.idleTimer);
+    const disks = new Map<string, DiskSpace>();
+    const devices = new Set<number>();
+    const ordered = [...new Set(folders)].sort(
+      (a, b) => Number(this.slow.has(a)) - Number(this.slow.has(b))
+    );
+    const freshDevices = new Set<number>();
+    const freshMounts = new Set<string>();
+    const cached = new Set<string>();
+    let started = true;
     try {
-      if ((await fs.stat(parent)).dev !== device) return mountPoint;
-    } catch {
-      return mountPoint;
+      // One folder at a time, so a mount that stops answering holds up one folder on it.
+      for (const folder of ordered) {
+        const answer =
+          started && this.mayRead(folder) ? await this.readFolderInTime(folder) : undefined;
+        if (answer === NOT_STARTED) started = false;
+        if (answer === undefined || answer === NOT_STARTED) cached.add(folder);
+        else if (answer) {
+          freshDevices.add(answer.device);
+          freshMounts.add(answer.mountPoint);
+        }
+      }
+      // Keep the folder order, but a timed-out folder must never mask a fresh
+      // warning from another folder on the same disk.
+      for (const folder of ordered) {
+        const disk = this.lastReadings.get(folder);
+        if (!disk || devices.has(disk.device) || disks.has(disk.mountPoint)) continue;
+        if (
+          cached.has(folder) &&
+          (freshDevices.has(disk.device) || freshMounts.has(disk.mountPoint))
+        )
+          continue;
+        devices.add(disk.device);
+        const { device: _device, ...space } = disk;
+        disks.set(disk.mountPoint, space);
+      }
+    } finally {
+      const reader = this.reader;
+      if (reader && !this.stopped) {
+        this.idleTimer = setTimeout(
+          () => this.reader === reader && this.retire(reader),
+          this.idleMs
+        );
+        this.idleTimer.unref?.();
+      }
     }
-    mountPoint = parent;
+    return [...disks.values()];
   }
-}
 
-/**
- * macOS's data volume. /Users and /private/var are linked into it from the sealed root, so
- * walking up from them stops at /Users rather than at its mount point.
- */
-async function macosDataDevice(): Promise<number | null> {
-  if (process.platform !== 'darwin') return null;
-  try {
-    return (await fs.stat(MACOS_DATA_VOLUME)).dev;
-  } catch {
-    return null;
+  private mayRead(folder: string): boolean {
+    if (this.unanswered.has(folder) || this.unanswered.size >= MAX_UNANSWERED) return false;
+    const slowSince = this.slow.get(folder);
+    if (slowSince !== undefined && this.now() - slowSince < this.slowRetryMs) return false;
+    return this.unanswered.size === 0 || this.answered.has(folder);
   }
-}
 
-async function readFolder(folder: string, dataDevice: number | null): Promise<FolderDisk | null> {
-  const real = await fs.realpath(folder);
-  const { dev } = await fs.stat(real);
-  const { type, blocks, bavail, bsize } = await fs.statfs(real);
-  const totalBytes = blocks * bsize;
-  if (totalBytes <= 0) return null;
-  if (process.platform === 'linux' && RAM_DISK_TYPES.has(type)) return null;
-  const mountPoint = dev === dataDevice ? '/' : diskName(await mountPointOf(real, dev));
-  return { device: dev, mountPoint, totalBytes, freeBytes: bavail * bsize };
-}
+  /** A folder's disk, or null when it's gone or can't be read; undefined if it didn't answer. */
+  private async readFolderInTime(
+    folder: string
+  ): Promise<FolderDisk | null | undefined | typeof NOT_STARTED> {
+    const reader = this.reader ?? this.start();
+    // A process that's slow to start holds up a pass no longer than a folder may, unless no
+    // folder has a reading yet, as on launch.
+    const startWait = this.lastReadings.size === 0 ? this.startTimeoutMs : this.folderTimeoutMs;
+    if (!reader || !(await this.inTime(reader.ready, false, startWait))) return NOT_STARTED;
+    const id = ++this.nextId;
+    const answer = await this.inTime(
+      new Promise<FolderDisk | null | undefined>((resolve) => {
+        reader.pending.set(id, resolve);
+        try {
+          reader.process.post({ type: 'read', id, folder });
+        } catch {
+          // It's gone, though it hasn't said so yet.
+          reader.pending.delete(id);
+          this.failStart('it could not be reached');
+          this.retire(reader);
+          resolve(undefined);
+        }
+      }),
+      'timeout' as const
+    );
+    if (answer === 'timeout') {
+      this.unanswered.add(folder);
+      this.slow.set(folder, this.now());
+      this.answered.delete(folder);
+      // The rest are read in a new process, while this one may still answer for a while.
+      reader.givenUp = true;
+      if (this.reader === reader) this.reader = null;
+      const giveUp = setTimeout(() => this.retire(reader), this.lateAnswerMs);
+      giveUp.unref?.();
+      reader.pending.set(id, (late) => {
+        clearTimeout(giveUp);
+        this.retire(reader);
+        // The first of a reply or exit settles this read. An old process exiting
+        // after a late reply must not clear a newer read of the same folder.
+        this.unanswered.delete(folder);
+        if (late === undefined) return;
+        // A late answer is still the folder's latest reading.
+        this.lastReadings.set(folder, late);
+      });
+      // Its read is over once the process it hangs in is gone.
+      if (reader.exited) this.unanswered.delete(folder);
 
-/** A folder's disk, or null when it's gone or can't be read; undefined if it didn't answer. */
-async function readFolderInTime(
-  folder: string,
-  dataDevice: number | null
-): Promise<FolderDisk | null | undefined> {
-  const read = readFolder(folder, dataDevice).catch(() => null);
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), FOLDER_TIMEOUT_MS);
-    timer.unref?.();
-  });
-  const disk = await Promise.race([read, timeout]).finally(() => clearTimeout(timer));
-  if (disk === undefined) {
-    unanswered.add(folder);
-    slow.add(folder);
-    answered.delete(folder);
-    // A late answer is still the folder's latest reading.
-    void read.then((late) => {
-      lastReadings.set(folder, late);
-      unanswered.delete(folder);
+      return undefined;
+    }
+    if (answer !== undefined) {
+      this.slow.delete(folder);
+      this.answered.add(folder);
+      this.lastReadings.set(folder, answer);
+    }
+    return answer;
+  }
+
+  /** What a promise gives if it settles in time, a folder's by default, or `late`. */
+  private async inTime<T, L>(
+    promise: Promise<T>,
+    late: L,
+    ms = this.folderTimeoutMs
+  ): Promise<T | L> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<L>((resolve) => {
+      timer = setTimeout(() => resolve(late), ms);
+      timer.unref?.();
     });
-  } else {
-    slow.delete(folder);
-    answered.add(folder);
-    lastReadings.set(folder, disk);
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
   }
-  return disk;
+
+  private start(): Reader | null {
+    if (this.stopped) return null;
+    // A process that didn't start, or crashed, isn't started again for a while.
+    if (this.startFailedAt !== undefined && this.now() - this.startFailedAt < this.retryStartMs) {
+      return null;
+    }
+    let child: DiskReaderProcess;
+    try {
+      child = this.spawn();
+    } catch (error) {
+      this.failStart(error instanceof Error ? error.message : String(error));
+      return null;
+    }
+    let resolveReady: (ready: boolean) => void = () => undefined;
+    const reader: Reader = {
+      process: child,
+      ready: new Promise<boolean>((resolve) => (resolveReady = resolve)),
+      pending: new Map(),
+      retired: false,
+      givenUp: false,
+      exited: false,
+      startTimer: undefined,
+    };
+    const startTimer = setTimeout(() => {
+      resolveReady(false);
+      this.failStart('it did not start in time');
+      this.retire(reader);
+    }, this.startTimeoutMs);
+    startTimer.unref?.();
+    reader.startTimer = startTimer;
+    child.onMessage((response) => {
+      if (!('id' in response)) {
+        if (reader.retired || reader.exited) return;
+        clearTimeout(startTimer);
+        this.startFailedAt = undefined;
+        resolveReady(true);
+        return;
+      }
+      const resolve = reader.pending.get(response.id);
+      reader.pending.delete(response.id);
+      resolve?.(response.disk);
+    });
+    child.onExit(() => {
+      reader.exited = true;
+      clearTimeout(startTimer);
+      resolveReady(false);
+      this.live.delete(reader);
+      if (this.reader === reader) this.reader = null;
+      if (!reader.retired && !reader.givenUp) this.failStart('it exited');
+      for (const resolve of reader.pending.values()) resolve(undefined);
+      reader.pending.clear();
+    });
+    this.live.add(reader);
+    this.reader = reader;
+    return reader;
+  }
+
+  private failStart(reason: string): void {
+    this.startFailedAt = this.now();
+    this.logger?.warn('Disk reader failed; local disks show their last readings', { reason });
+  }
+
+  /** Tells a process to exit, and kills it if it hasn't in time. */
+  private retire(reader: Reader): void {
+    if (this.reader === reader) this.reader = null;
+    if (reader.retired || reader.exited) return;
+    reader.retired = true;
+    clearTimeout(reader.startTimer);
+    try {
+      reader.process.post({ type: 'exit' });
+    } catch {
+      // It's gone already.
+    }
+    const killTimer = setTimeout(() => {
+      if (!reader.exited) reader.process.kill();
+    }, this.exitGraceMs);
+    killTimer.unref?.();
+  }
 }
 
-function mayRead(folder: string): boolean {
-  if (unanswered.has(folder) || unanswered.size >= MAX_UNANSWERED) return false;
-  return unanswered.size === 0 || answered.has(folder);
+function forkDiskReader(): DiskReaderProcess {
+  const child = utilityProcess.fork(join(MAIN_BUNDLE_DIR, './workers/disk-reader.worker.js'), [], {
+    serviceName: 'Komla Disk Reader',
+  });
+  // Electron emits this on a fatal V8 error, before 'exit'. Without a listener the EventEmitter
+  // would throw it in the main process.
+  child.on('error', () => undefined);
+  return {
+    post: (request) => child.postMessage(request),
+    onMessage: (listener) => child.on('message', listener),
+    onExit: (listener) => child.once('exit', () => listener()),
+    kill: () => {
+      child.kill();
+    },
+  };
 }
 
-/**
- * The space on each disk that holds one of these folders, once per disk. A folder that's gone,
- * can't be read or is on a RAM disk is left out. statfs makes no process, so this is cheap to
- * read often.
- */
+let logger: Logger | undefined;
+
+export const localDiskReader = new LocalDiskReader(forkDiskReader, {
+  // Made when first needed, as a logger reads Electron's app, which tests of its users lack.
+  logger: { warn: (message, data) => (logger ??= createLogger('LocalDisks')).warn(message, data) },
+});
+
+/** The space on each disk that holds one of these folders, once per disk. */
 export function readLocalDisks(folders: readonly string[]): Promise<DiskSpace[]> {
-  // One read at a time, so two can't each start a read that never returns.
-  const read = reading.then(() => readDisks(folders));
-  reading = read.catch(() => undefined);
-  return read;
-}
-
-let reading: Promise<unknown> = Promise.resolve();
-
-async function readDisks(folders: readonly string[]): Promise<DiskSpace[]> {
-  const dataDevice = await macosDataDevice();
-  const disks = new Map<string, DiskSpace>();
-  const devices = new Set<number>();
-  const ordered = [...new Set(folders)].sort((a, b) => Number(slow.has(a)) - Number(slow.has(b)));
-  // One folder at a time, so a mount that stops answering holds a thread for one folder on it.
-  for (const folder of ordered) {
-    const read = mayRead(folder) ? await readFolderInTime(folder, dataDevice) : undefined;
-    const disk = read === undefined ? lastReadings.get(folder) : read;
-    if (!disk || devices.has(disk.device) || disks.has(disk.mountPoint)) continue;
-    devices.add(disk.device);
-    const { device: _device, ...space } = disk;
-    disks.set(disk.mountPoint, space);
-  }
-  return [...disks.values()];
+  return localDiskReader.read(folders);
 }
