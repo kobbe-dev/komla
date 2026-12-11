@@ -2660,14 +2660,11 @@ async function startCompanionObservedWorkspace(
       timeout: 180_000,
       maxBuffer: 1024 * 1024,
     });
-    await waitForContainerCondition([
-      'tmux',
-      '-L',
-      'komla-v1',
-      'has-session',
-      '-t',
-      `=komla-${terminalId}`,
-    ]);
+    // The terminal connects over SSH first, which a machine busy building a release can make slow.
+    await waitForContainerCondition(
+      ['tmux', '-L', 'komla-v1', 'has-session', '-t', `=komla-${terminalId}`],
+      30_000
+    );
     const runtime = await remoteCompanionService.ensureRunning(target.host, {
       remoteBasePath: target.resolvedBasePath,
       endpoint: `http://127.0.0.1:${remoteKomlaDataPort(target.host.id)}/api/v1/ssh-workspace-status`,
