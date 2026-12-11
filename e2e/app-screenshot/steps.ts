@@ -33,5 +33,9 @@ export interface StepContext {
  * Wait for what a click opens with `expect` before a shot: the tool waits only until the page has
  * stopped changing for half a second. The final state is always captured after it returns. Find controls by role and name
  * (`getByRole('treeitem', { name: 'README.md' })`): text can be split across elements or hidden.
+ *
+ * The app runs with a home folder of its own. To run a logged-in agent there, copy its login files
+ * in rather than symlinking a folder such as `~/.claude`: the app writes its hooks into that
+ * folder, and through a symlink they'd land in the real one, pointing at a sandbox about to go.
  */
 export type Steps = (context: StepContext) => Promise<void>;

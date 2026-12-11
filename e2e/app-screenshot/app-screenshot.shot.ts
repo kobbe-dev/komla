@@ -14,6 +14,7 @@ import {
   launchElectronApp,
   seedDefaultProject,
 } from '../electron-app';
+import { restoreHookFiles, snapshotHookFiles } from './sandbox-hooks';
 import type { Steps } from './steps';
 
 interface Options {
@@ -161,6 +162,10 @@ test('app screenshot', async () => {
   // A sandbox and Electron profile of each run's own, so runs at once, and the e2e suite, never
   // share state.
   const sandbox = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'komla-app-screenshot-'));
+  // The app installs agent hooks that call into the sandbox. A steps file can let them reach the
+  // real home, as by symlinking ~/.claude in for a logged-in agent, where they'd replace the real
+  // Komla's hooks and fail every agent session once the sandbox goes; put those files back after.
+  const hookFiles = snapshotHookFiles(os.homedir());
   const taken: string[] = [];
   let app: ElectronApplication | undefined;
   let page: Page | undefined;
@@ -271,14 +276,20 @@ test('app screenshot', async () => {
     }
     throw error;
   } finally {
-    fs.writeFileSync(resultFile, JSON.stringify(taken));
-    await app?.close();
-    // Windows can hold the profile's or worktree's files a moment after the app exits; a sandbox
-    // left behind in the temp folder isn't worth failing a run that took its shots.
     try {
-      fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    } catch (error) {
-      console.warn(`app:screenshot: couldn't remove ${sandbox}: ${String(error)}`);
+      fs.writeFileSync(resultFile, JSON.stringify(taken));
+      await app?.close();
+    } finally {
+      for (const file of restoreHookFiles(hookFiles, sandbox)) {
+        console.warn(`app:screenshot: put back ${file}, which this run's hooks reached`);
+      }
+      // Windows can hold the profile's or worktree's files a moment after the app exits; a
+      // sandbox left behind in the temp folder isn't worth failing a run that took its shots.
+      try {
+        fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (error) {
+        console.warn(`app:screenshot: couldn't remove ${sandbox}: ${String(error)}`);
+      }
     }
   }
 });
