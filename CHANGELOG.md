@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.0]
+
+### New
+
+- **Move scratch workspaces.** Continue on Another Machine now works for scratch workspaces too.
+
+### Improvements
+
+- Agent Chat lists only the agents installed where its chats run.
+- Agents can trash other workspaces, and delete from the Trash by default.
+
+### Fixes
+
+- Stuck background jobs no longer freeze typing in every terminal.
+- Leftover agent hooks no longer fail every agent prompt after Komla's CLI is removed.
+
 ## [1.6.0]
 
 ### New
