@@ -24,6 +24,9 @@ export function registerAgentChatHandlers(): void {
   handleIpc(IPC.AGENT_CHAT_SET_CONFIG_OPTION, (_, [chatId, configId, value]) =>
     agentChatService.setConfigOption(chatId, configId, value)
   );
+  handleIpc(IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL, (_, [chatId]) =>
+    agentChatService.handOffToTerminal(chatId)
+  );
   handleIpc(IPC.AGENT_CHAT_CLOSE, (_, [chatId]) => agentChatService.close(chatId));
   handleIpc(IPC.AGENT_CHAT_LAUNCH_OPENED, (_, [workspaceId, chatId]) =>
     agentChatService.launchOpened(workspaceId, chatId)

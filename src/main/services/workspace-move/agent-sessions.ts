@@ -11,6 +11,8 @@
 import { readdir, readFile, stat, utimes, writeFile } from 'fs/promises';
 import { join } from 'path';
 
+import { isAgentSessionId } from '../../../shared/lib/agent-session-id';
+
 import type { MoveMachine } from './machines';
 
 export type CarriedAgent = 'claude' | 'codex';
@@ -45,7 +47,6 @@ function jsonText(path: string): string {
 // Both agents name sessions by UUID. The names come from the machine the workspace leaves, which
 // may be an SSH host, and the id goes on the agent's command line here, so anything else, such as a
 // name starting with `-` that the agent would read as an option, is never resumed.
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODEX_SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 
 export interface CollectedSessions {
@@ -132,7 +133,7 @@ export async function latestSessionId(
             .pop()!
             .replace(/\.jsonl$/, '')
         : CODEX_SESSION_ID.exec(file)?.[1];
-    if (!id || !SESSION_ID.test(id)) continue;
+    if (!id || !isAgentSessionId(id)) continue;
     const { mtimeMs, size } = await stat(file);
     if (size === 0) continue;
     if (!latest || mtimeMs > latest.mtime) latest = { id, mtime: mtimeMs };
@@ -172,7 +173,7 @@ export function resumeSessionCommand(
   agent: CarriedAgent,
   sessionId: string
 ): string | undefined {
-  if (!SESSION_ID.test(sessionId)) return undefined;
+  if (!isAgentSessionId(sessionId)) return undefined;
   const word = agent === 'claude' ? '--resume' : 'resume';
   const pattern = new RegExp(`(^|\\s)${word.replace(/-/g, '\\-')}(?=\\s|$)`);
   if (!pattern.test(continueCommand)) return undefined;

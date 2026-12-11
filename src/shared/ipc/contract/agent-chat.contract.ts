@@ -25,6 +25,8 @@ export const agentChatContract = {
   [IPC.AGENT_CHAT_UNQUEUE]: invoke(agentChatQueuedMessageArgsSchema).returns<string | null>(),
   [IPC.AGENT_CHAT_RESPOND_PERMISSION]: invoke(agentChatRespondPermissionArgsSchema).returns<void>(),
   [IPC.AGENT_CHAT_SET_CONFIG_OPTION]: invoke(agentChatSetConfigOptionArgsSchema).returns<void>(),
+  /** Returns the messages that were queued, which the user gets back. */
+  [IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL]: invoke(agentChatArgsSchema).returns<string[]>(),
   [IPC.AGENT_CHAT_CLOSE]: invoke(agentChatArgsSchema).returns<void>(),
   [IPC.AGENT_CHAT_LAUNCH_OPENED]: invoke(agentChatLaunchOpenedArgsSchema).returns<void>(),
   [IPC.AGENT_CHAT_AVAILABILITY]: invoke(

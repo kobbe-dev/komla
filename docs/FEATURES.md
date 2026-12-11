@@ -19,6 +19,7 @@ A chat shows in the sidebar like a terminal agent: working while it works, then 
 It uses the CLI you already have, with your login and settings, through the Agent Client Protocol; Komla installs the adapter Claude Code and Codex need on first use.
 In an SSH workspace the agent runs on the host, over the workspace's SSH connection; Claude Code and Codex need Node.js 22 or later there.
 Chats resume their session when the workspace starts again.
+A Claude Code or Codex chat's terminal button continues its session in a terminal tab (`claude --resume <id>`, `codex resume <id>`) and stops the chat; Restart loads the session back into it.
 Settings → Agents → an agent → Open in Agent Chat starts that agent's new workspaces and tabs in a chat, with the workspace's prompt as its first message.
 It's in beta, so it says so where it shows.
 

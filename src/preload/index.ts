@@ -1404,6 +1404,8 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_CHAT_RESPOND_PERMISSION, chatId, entryId, optionId),
   setAgentChatConfigOption: (chatId: string, configId: string, value: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_SET_CONFIG_OPTION, chatId, configId, value),
+  handOffAgentChatToTerminal: (chatId: string): Promise<string[]> =>
+    ipcRenderer.invoke(IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL, chatId),
   closeAgentChat: (chatId: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_CLOSE, chatId),
   agentChatLaunchOpened: (workspaceId: string, chatId: string): Promise<void> =>

@@ -4,6 +4,7 @@ import {
   ChatCircleDots,
   PencilSimple,
   Stop,
+  TerminalWindow,
   X,
 } from '@phosphor-icons/react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,10 +15,16 @@ import { Spinner } from '@/components/ui/spinner';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { cn } from '@/lib/utils';
 import { listenForAgentChatEvents, useAgentChatStore } from '@/stores/agent-chat.store';
+import { useLayoutStore } from '@/stores/layout.store';
 import { usePaneSurfacesStore } from '@/stores/pane-surfaces.store';
+import { useToastStore } from '@/stores/toast.store';
+import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import { formatTokens } from '../../../../shared/lib/format-tokens';
-import { AGENT_CHAT_AGENT_NAMES } from '../../../../shared/types/agent-chat';
+import {
+  AGENT_CHAT_AGENT_NAMES,
+  agentChatResumeCommand,
+} from '../../../../shared/types/agent-chat';
 
 import { AgentChatBetaBadge } from './agent-chat/AgentChatBetaBadge';
 import { AgentChatRowView } from './agent-chat/AgentChatEntries';
@@ -65,6 +72,49 @@ function restartChat(chat: AgentChatState): void {
   );
 }
 
+/**
+ * Stops the chat, then opens a terminal tab that continues its session in the agent's own CLI, so
+ * the two never have the session open at once. The queued messages go back to the prompt box,
+ * and the chat's Restart loads the session back here.
+ */
+/** How many hand-offs each chat has had, so a toast from an older one can't act on a later one. */
+const handOffs = new Map<string, number>();
+
+async function continueInTerminal(
+  chat: AgentChatState,
+  command: string,
+  takeBack: (texts: string[]) => void
+): Promise<void> {
+  const handOff = (handOffs.get(chat.chatId) ?? 0) + 1;
+  handOffs.set(chat.chatId, handOff);
+  takeBack(await window.api.handOffAgentChatToTerminal(chat.chatId));
+  const name = chat.title || AGENT_CHAT_AGENT_NAMES[chat.agent];
+  try {
+    const terminal = await useWorkspacesStore
+      .getState()
+      .addTerminal(chat.workspaceId, name, command, 'tab', 'agent');
+    const layout = useLayoutStore.getState();
+    layout.addTab(chat.workspaceId, terminal.id);
+    layout.showTabInFullPane(terminal.id);
+  } catch (error) {
+    useToastStore
+      .getState()
+      .addToast(`Couldn't open a terminal for this chat: ${ipcErrorMessage(error)}`, 'error', {
+        action: {
+          label: 'Restart the chat',
+          onClick: () => {
+            // Only the chat still stopped from this hand-off: not one restarted or handed off
+            // since, or closed.
+            const current = useAgentChatStore.getState().chats[chat.chatId];
+            if (current?.status === 'stopped' && handOffs.get(chat.chatId) === handOff) {
+              restartChat(current);
+            }
+          },
+        },
+      });
+  }
+}
+
 const NO_ENTRIES: AgentChatState['entries'] = [];
 
 /** How close to the bottom the transcript counts as following new messages. */
@@ -95,6 +145,14 @@ export function AgentChatSurface({
   const started = !!chat;
   const chatSessionId = chat?.sessionId;
   const title = chat?.title;
+  const resumeCommand = agentChatResumeCommand(agent, chatSessionId);
+  // Only between turns, and once the session holds a conversation the CLI can resume.
+  const canContinueInTerminal =
+    !!resumeCommand &&
+    chat?.status === 'ready' &&
+    chat.entries.some((entry) => entry.type === 'user');
+  const [handingOff, setHandingOff] = useState(false);
+  const takeBackRef = useRef<(texts: string[]) => void>(() => undefined);
   useEffect(() => {
     if (!started) return;
     usePaneSurfacesStore.getState().setChatSession(surfaceId, { sessionId: chatSessionId, title });
@@ -110,17 +168,42 @@ export function AgentChatSurface({
         {
           icon: <ChatCircleDots />,
           titleTooltip: `${agentName} chat`,
-          actions:
-            chat?.status === 'stopped' ? (
-              <IconButton label="Restart" size="xs" onClick={() => restartChat(chat)}>
-                <ArrowClockwise />
-              </IconButton>
-            ) : undefined,
+          actions: (
+            <>
+              {canContinueInTerminal && resumeCommand && (
+                <IconButton
+                  label="Continue in terminal"
+                  size="xs"
+                  disabled={handingOff}
+                  onClick={() => {
+                    if (handingOff) return;
+                    setHandingOff(true);
+                    void continueInTerminal(chat, resumeCommand, takeBackRef.current).finally(() =>
+                      setHandingOff(false)
+                    );
+                  }}
+                >
+                  <TerminalWindow />
+                </IconButton>
+              )}
+              {chat?.status === 'stopped' && (
+                <IconButton label="Restart" size="xs" onClick={() => restartChat(chat)}>
+                  <ArrowClockwise />
+                </IconButton>
+              )}
+            </>
+          ),
         }
       )}
       <div className="flex min-h-0 flex-1 flex-col" data-agent-chat={agent}>
         <Transcript chatId={chatId} chat={chat} agentName={agentName} />
-        <Composer chatId={chatId} chat={chat} agentName={agentName} focusOnShow={isTabActive} />
+        <Composer
+          chatId={chatId}
+          chat={chat}
+          agentName={agentName}
+          focusOnShow={isTabActive}
+          takeBackRef={takeBackRef}
+        />
       </div>
     </>
   );
@@ -246,11 +329,14 @@ function Composer({
   chat,
   agentName,
   focusOnShow,
+  takeBackRef,
 }: {
   chatId: string;
   chat: AgentChatState | undefined;
   agentName: string;
   focusOnShow: boolean;
+  /** Set to this box's takeBack, for the header's Continue in terminal. */
+  takeBackRef: React.MutableRefObject<(texts: string[]) => void>;
 }) {
   const [text, setText] = useState('');
   const [commandIndex, setCommandIndex] = useState(0);
@@ -289,6 +375,7 @@ function Composer({
     setText((current) => [current, ...texts].filter((part) => part.trim()).join('\n\n'));
     textareaRef.current?.focus();
   };
+  takeBackRef.current = takeBack;
 
   const send = () => {
     if (!canSend) return;

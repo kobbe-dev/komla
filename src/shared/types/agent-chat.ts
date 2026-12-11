@@ -1,3 +1,5 @@
+import { isAgentSessionId } from '../lib/agent-session-id';
+
 /**
  * An agent chat: an agent run through the Agent Client Protocol (ACP) instead of its terminal UI,
  * whose messages, tool calls and permission requests a chat pane shows.
@@ -20,6 +22,25 @@ export const AGENT_CHAT_CLIS: Record<AgentChatAgentId, string> = {
   codex: 'codex',
   antigravity: 'agy',
 };
+
+/**
+ * The terminal command that continues a chat's session in the agent's own CLI, or null when the
+ * agent has none Komla knows works with a chat's session id, or the id isn't a UUID.
+ */
+export function agentChatResumeCommand(
+  agent: AgentChatAgentId,
+  sessionId: string | undefined
+): string | null {
+  if (!sessionId || !isAgentSessionId(sessionId)) return null;
+  switch (agent) {
+    case 'claude':
+      return `${AGENT_CHAT_CLIS.claude} --resume ${sessionId}`;
+    case 'codex':
+      return `${AGENT_CHAT_CLIS.codex} resume ${sessionId}`;
+    default:
+      return null;
+  }
+}
 
 /** Which agents a workspace's chats can run, as found where they run: here or on its SSH host. */
 export interface AgentChatAvailability {

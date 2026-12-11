@@ -398,6 +398,21 @@ class AgentChat {
     this.setState({ status: 'stopped', statusDetail: undefined, error });
   }
 
+  /**
+   * Stops it for its session to go on in a terminal tab, leaving it to start again here. Returns
+   * the queued messages, which the user gets back, so a later Restart doesn't send them unasked.
+   */
+  handOffToTerminal(): string[] {
+    if (this.isStopped()) return [];
+    const taken = this.state.queued.map(({ text }) => text);
+    if (taken.length > 0) this.setState({ queued: [] });
+    this.transcript.addNotice(
+      'This conversation continues in a terminal tab. Restart to pick it up here again.'
+    );
+    this.stop();
+    return taken;
+  }
+
   close(): void {
     this.stop();
     this.closed = true;
@@ -592,6 +607,10 @@ class AgentChatService {
 
   prompt(chatId: string, text: string): void {
     this.chats.get(chatId)?.prompt(text);
+  }
+
+  handOffToTerminal(chatId: string): string[] {
+    return this.chats.get(chatId)?.handOffToTerminal() ?? [];
   }
 
   cancel(chatId: string): string[] {
