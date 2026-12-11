@@ -291,8 +291,9 @@ export function openPresetChat(
 }
 
 /**
- * Opens the chat a new workspace's first agent started in, as the tab it shows, after the tab of
- * its first terminal, whose layout must be set up already.
+ * Opens the chat a new workspace's first agent started in, as the tab it shows, before the tab of
+ * the shell beside it, whose layout must be set up already: the agent comes first, as it does in
+ * a workspace whose agent runs in a terminal.
  */
 export function openLaunchedChat(workspace: Workspace): void {
   const launch = workspace.chatLaunch;
@@ -305,6 +306,8 @@ export function openLaunchedChat(workspace: Workspace): void {
   });
   const layout = useLayoutStore.getState();
   layout.addTab(workspace.id, id);
+  const tabs = useLayoutStore.getState().tabsByWorkspace[workspace.id] ?? [];
+  layout.reorderTabs(workspace.id, tabs.indexOf(id), 0);
   useLayoutStore.setState((state) => ({
     activeTabByWorkspace: { ...state.activeTabByWorkspace, [workspace.id]: id },
   }));

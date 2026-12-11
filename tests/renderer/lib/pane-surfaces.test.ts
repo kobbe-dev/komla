@@ -27,6 +27,7 @@ import {
   openBrowserPane,
   openFilePane,
   openInBrowserPane,
+  openLaunchedChat,
   openPaneSurface,
   registerPaneCloseConfirm,
   replacePaneSurface,
@@ -437,6 +438,33 @@ describe('openInBrowserPane', () => {
     // Selecting the workspace keeps the browser.
     layout.setCurrentWorkspace('ws-2', 'term-9');
     expect(useLayoutStore.getState().tabsByWorkspace['ws-2']).toEqual(['term-9', id]);
+  });
+});
+
+describe('openLaunchedChat', () => {
+  it("opens a new workspace's chat as its first tab, before the shell beside it, and shows it", () => {
+    const agentChatLaunchOpened = vi.fn();
+    Object.assign(window, { api: { closeDevPreview, agentChatLaunchOpened } });
+    useWorkspacesStore.setState({
+      workspaces: [createWorkspace({ id: WS, terminals: [createTerminal({ id: 'term-1' })] })],
+    });
+
+    // A tab Setup opened as the workspace was created stays after the shell.
+    useLayoutStore.getState().addTab(WS, 'term-2');
+
+    openLaunchedChat(
+      createWorkspace({ id: WS, chatLaunch: { chatId: 'chat-1', agent: 'claude' } })
+    );
+
+    const layout = useLayoutStore.getState();
+    const chatTab = layout.tabsByWorkspace[WS][0];
+    expect(layout.tabsByWorkspace[WS]).toEqual([chatTab, 'term-1', 'term-2']);
+    expect(usePaneSurfacesStore.getState().surfaces[chatTab]).toMatchObject({
+      kind: 'chat',
+      chatId: 'chat-1',
+    });
+    expect(layout.getActiveTabId()).toBe(chatTab);
+    expect(agentChatLaunchOpened).toHaveBeenCalledWith(WS, 'chat-1');
   });
 });
 
