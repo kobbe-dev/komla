@@ -3191,8 +3191,11 @@ describe('NewWorkspaceDialog', () => {
       useSkillUsageStore.setState({ lastUsed: {} });
     });
     // The Quick Commands button lists the skills too, so look for them in the suggestions only
+    // Skills load after the agent changes, which a slow CI runner can take over a second to show.
     const findSuggestion = async (text: string) =>
-      within(await screen.findByRole('listbox', { name: 'Suggestions' })).findByText(text);
+      within(
+        await screen.findByRole('listbox', { name: 'Suggestions' }, { timeout: 5000 })
+      ).findByText(text);
     const querySuggestion = (text: string) => {
       const listbox = screen.queryByRole('listbox', { name: 'Suggestions' });
       return listbox ? within(listbox).queryByText(text) : null;

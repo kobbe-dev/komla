@@ -525,7 +525,8 @@ describe('WorkspaceMove of a scratch workspace', () => {
     const to = moved.workingDirectory;
     expect(readFileSync(join(to, 'notes.md'), 'utf8')).toBe('draft\n');
     expect(readFileSync(join(to, 'src', 'index.js'), 'utf8')).toBe('console.log(1)\n');
-    expect(statSync(join(to, 'run.sh')).mode & 0o100).toBe(0o100);
+    // Windows keeps no execute bit.
+    if (process.platform !== 'win32') expect(statSync(join(to, 'run.sh')).mode & 0o100).toBe(0o100);
     expect(existsSync(join(to, 'node_modules'))).toBe(false);
     expect(existsSync(join(to, 'src', 'node_modules'))).toBe(false);
     expect(existsSync(join(to, '.venv'))).toBe(false);
