@@ -2,6 +2,10 @@
 // the rest of the main process (index.ts, built to out/main/app.js), so later launches reuse
 // V8's compiled code for its few megabytes of JavaScript instead of compiling them again, which
 // takes about 70ms. The cache checks each file's contents, so an update recompiles what changed.
+//
+// The worker pool's size is set first, before loading anything can use the pool.
+import './lib/worker-pool-size';
+
 import { enableCompileCache, flushCompileCache } from 'module';
 import { join } from 'path';
 

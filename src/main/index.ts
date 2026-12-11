@@ -37,6 +37,7 @@ import { createLogger } from './lib/logger';
 import { MAIN_BUNDLE_DIR } from './lib/module-path';
 import { reportChildProcessGone } from './lib/process-gone-reporter';
 import { createQuitSequence, type QuitPhase } from './lib/quit-sequence';
+import { watchWorkerPool } from './lib/worker-pool-watch';
 import { actionService, registerActionUsageTracker } from './services/action.service';
 import { agentChatService } from './services/agent-chat/agent-chat.service';
 import { agentPresetService } from './services/agent-preset.service';
@@ -904,6 +905,9 @@ void app.whenReady().then(async () => {
 
   // Periodic performance snapshots to diagnose long-running sluggishness.
   diagnosticsService.start();
+
+  // Logs when the worker pool that carries keystrokes to terminals is stuck, and what holds it.
+  watchWorkerPool(createLogger('WorkerPool'));
 
   // Watches for disks running out of space, here and on SSH hosts with workspaces.
   diskSpaceService.start();
