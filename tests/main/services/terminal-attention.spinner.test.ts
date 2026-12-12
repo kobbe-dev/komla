@@ -738,6 +738,30 @@ describe('Terminal Attention State: spinner and attention', () => {
       expect(!!workspace('ws-42').agentActive).toBe(false);
     });
 
+    it.each(['idle', 'done'])('clears restored Codex activity on reattach to %s', (state) => {
+      const { attention, workspace, terminal, windows } = createAttentionHarness([sshWorkspace()]);
+      attention.restored(workspace('ws-42'), new Map([['t1', new Map([['codex', 1]])]]));
+      expect(workspace('ws-42').agentActive).toBe(true);
+
+      terminal('t1').status = 'running';
+      attention.programStatusChanged('t1', { app: 'codex', state });
+
+      expect(terminal('t1').agentActive).toBe(false);
+      expect(workspace('ws-42').agentActive).toBe(false);
+      expect(windows.attentionRaised).not.toHaveBeenCalled();
+    });
+
+    it('keeps newer Codex activity until the next quiet host report', async () => {
+      const { attention, workspace, toTerminal } = createAttentionHarness([sshWorkspace()]);
+      await attention.hook(toTerminal('t1'), working('codex', { copy: true }));
+      const idle = { state: 'idle', app: 'codex' };
+
+      attention.sessionStatusRead('t1', idle, { hookSince: true });
+      expect(workspace('ws-42').agentActive).toBe(true);
+      attention.sessionStatusRead('t1', idle);
+      expect(workspace('ws-42').agentActive).toBe(false);
+    });
+
     it.each(['idle', 'done', 'error'])(
       'clears a stale Antigravity spinner when the host reports %s, even if the previous check saw it too',
       async (state) => {
@@ -1013,6 +1037,33 @@ describe('Terminal Attention State: spinner and attention', () => {
     const backgroundTests = {
       background_tasks: [{ type: 'shell', status: 'running', command: 'npm test' }],
     };
+
+    it.each(['idle', 'done', 'error'])(
+      'stops Codex activity when its journal lacks Stop and the host reports %s',
+      async (state) => {
+        const { attention, workspace, terminal, windows } = createAttentionHarness([
+          sshWorkspace(),
+        ]);
+        // The shared Codex process can write Stop to another terminal's journal.
+        const prompt = journaled(
+          {
+            source: 'codex',
+            kind: 'prompt-submit',
+            deliveryId: 'd1',
+            hookInput: { hook_event_name: 'UserPromptSubmit', session_id: 's1' },
+          },
+          16 * 60_000
+        );
+        await read(attention, [prompt]);
+        expect(workspace('ws-42').agentActive).toBe(true);
+
+        attention.sessionStatusRead('t1', { app: 'codex', state });
+
+        expect(terminal('t1').agentActive).toBe(false);
+        expect(workspace('ws-42').agentActive).toBe(false);
+        expect(windows.attentionRaised).not.toHaveBeenCalled();
+      }
+    );
 
     it('turns the spinner on for a turn at work, without announcing anything', async () => {
       const { attention, windows, store, promptSubmitted, workspace, terminal } =

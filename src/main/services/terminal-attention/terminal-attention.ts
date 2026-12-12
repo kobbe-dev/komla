@@ -1405,12 +1405,12 @@ export class TerminalAttention {
    * sessions it isn't attached to: a program at work turns the spinner on as a copy would, until
    * a hook or the copies' timeout stops it.
    *
-   * Only a report that changed since the last check counts, or the first one read after the host
+   * Only a changed working report starts a spinner, or the first one read after the host
    * reconnects or the computer wakes, as copied spinners stop then. Codex reports working on
    * while a server it started runs, after its Stop ended the turn here, so the same report read
-   * again says nothing new. A report says less than hooks about how a turn ends, so any other
-   * leaves the spinner to them: Claude reports done while background work its Stop named still
-   * holds the turn. Nothing is announced: what the program raised meanwhile was for the
+   * again says nothing new. Codex and Antigravity can end stale activity with a quiet report.
+   * Claude can report done while background work still holds its turn, so its hooks decide
+   * when to stop. Nothing is announced: what the program raised meanwhile was for the
    * installations there. A hook that arrived while the host was read is newer than the report,
    * which is then only noted.
    */
@@ -1428,12 +1428,12 @@ export class TerminalAttention {
     const changed = this.sessionReports.get(terminalId) !== report;
     this.sessionReports.set(terminalId, report);
     if (!hookSince) this.detachedTurnRead(terminalId, status);
-    // Antigravity keeps OSC 7501 working until all non-daemon background work finishes, and has
-    // no Interrupt or StopFailure hook, so an idle, done or error report on the host is
-    // authoritative even if the previous check saw the same state before a cancelled turn.
+    // Codex can send Stop to a different pane's journal. Antigravity has no Interrupt or
+    // StopFailure hook. A quiet host report ends either spinner, even if the previous check
+    // saw the same state before a cancelled turn.
     if (
       !hookSince &&
-      status?.app === 'antigravity' &&
+      (status?.app === 'antigravity' || status?.app === 'codex') &&
       status.id === undefined &&
       ['done', 'idle', 'error'].includes(status.state)
     ) {
@@ -2055,10 +2055,12 @@ export class TerminalAttention {
         this.recordSummary(workspace, terminalId, current, status.msg);
         this.fillDoneMessage(workspace, terminalId, current.source, status.msg);
       }
-      // Antigravity only reports idle or done once all non-daemon work has ended, so a report
-      // arriving without a tracked turn (e.g. replayed on attach) clears any stale spinner left
-      // by hooks or restored state without disturbing a pending launch spinner.
-      if (current.source === 'antigravity') {
+      // A quiet report replayed on attach can end a spinner restored without a tracked
+      // turn. Leave pending launches and other programs alone.
+      if (
+        current.source === 'antigravity' ||
+        (current.source === 'codex' && isSshWorkspace(workspace))
+      ) {
         this.clearTerminalSource(workspace.id, terminalId, current.source);
       }
       return;
