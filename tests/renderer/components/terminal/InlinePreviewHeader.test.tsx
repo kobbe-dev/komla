@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { InlinePreviewHeader } from '../../../../src/renderer/components/terminal/TerminalTabs';
 import { TooltipProvider } from '../../../../src/renderer/components/ui/tooltip';
+import { setHtmlViewMode } from '../../../../src/renderer/components/workspaces/file-viewer/html-view-mode';
 
 vi.mock('../../../../src/renderer/components/dashboard', () => ({
   DashboardView: () => null,
@@ -23,7 +24,8 @@ function renderHeader(
   previewFilePath: string | null = '.github/workflows/ci.yml',
   setInlineFilePreviewLayout = vi.fn(),
   previewNoteTitle: string | null = null,
-  fullscreen = true
+  fullscreen = true,
+  { close = vi.fn(), dirty = false, diff = false, ssh = true } = {}
 ) {
   return render(
     <TooltipProvider>
@@ -36,8 +38,10 @@ function renderHeader(
         previewFilePath={previewFilePath}
         previewNoteTitle={previewNoteTitle}
         previewFileStats={null}
-        previewIsDirty={false}
-        previewMode="browse"
+        previewIsDirty={dirty}
+        previewWorkingDirectory="/repo"
+        onSshHost={ssh}
+        previewMode={diff ? 'diff' : 'browse'}
         previewHideUnchanged={false}
         setDiffHideUnchangedRegions={vi.fn()}
         previewTotalChanges={0}
@@ -46,7 +50,7 @@ function renderHeader(
         selectedWorkspaceId="ws-1"
         setInlineFilePreviewLayout={setInlineFilePreviewLayout}
         handleOpenPreviewFullscreen={vi.fn()}
-        previewCloseRef={{ current: null }}
+        previewCloseRef={{ current: close }}
       />
     </TooltipProvider>
   );
@@ -95,7 +99,77 @@ describe('InlinePreviewHeader', () => {
     expect(screen.getByText('Untitled note')).toBeInTheDocument();
     expect(screen.queryByText(/2026-10-15/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open full screen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pop out' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close preview' })).toBeInTheDocument();
+  });
+
+  it.each(['browser', 'source'] as const)(
+    'pops out HTML in the selected %s view without a terminal',
+    (mode) => {
+      setHtmlViewMode('/repo', mode);
+      const popOutQuickLook = vi.fn();
+      const close = vi.fn();
+      vi.stubGlobal('api', { ...window.api, popOutQuickLook });
+      try {
+        renderHeader('site/index.html', undefined, null, false, { close });
+        fireEvent.click(screen.getByRole('button', { name: 'Pop out' }));
+        expect(popOutQuickLook).toHaveBeenCalledWith({
+          workspaceId: 'ws-1',
+          item: {
+            path: 'site/index.html',
+            terminalId: null,
+            source: { kind: 'workspace', filePath: 'site/index.html' },
+          },
+          onSshHost: true,
+          viewMode: mode === 'browser' ? 'preview' : 'source',
+          theme: expect.any(Object),
+        });
+        expect(close).toHaveBeenCalledOnce();
+      } finally {
+        setHtmlViewMode('/repo', 'browser');
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it('keeps large local files inline and provides the full path for supported files', async () => {
+    const popOutQuickLook = vi.fn();
+    const close = vi.fn();
+    const getFileMetadata = vi
+      .fn()
+      .mockResolvedValueOnce({ size: 6 * 1024 * 1024 })
+      .mockResolvedValue({ size: 42 });
+    vi.stubGlobal('api', { ...window.api, popOutQuickLook, getFileMetadata });
+    try {
+      renderHeader('docs/file.txt', undefined, null, true, { close, ssh: false });
+      const button = screen.getByRole('button', { name: 'Pop out' });
+      fireEvent.click(button);
+      await Promise.resolve();
+      expect(popOutQuickLook).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      await Promise.resolve();
+      expect(popOutQuickLook).toHaveBeenCalledWith(
+        expect.objectContaining({
+          item: expect.objectContaining({ hostPath: '/repo/docs/file.txt' }),
+        })
+      );
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not pop out unsaved edits or diffs as saved files', () => {
+    const { unmount } = renderHeader(undefined, undefined, null, true, {
+      dirty: true,
+    });
+    const button = screen.getByRole('button', { name: 'Save changes to pop out' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    unmount();
+    renderHeader(undefined, undefined, null, true, { diff: true });
+    expect(screen.queryByRole('button', { name: 'Pop out' })).toBeNull();
   });
 
   it('keeps the close-preview button muted at rest and destructive only on hover', () => {

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-import type { ViewerFileSource, ViewerFolderFile } from '../../shared/types/viewer-file';
+import type { QuickLookWindowItem } from '../../shared/types/quick-look-window';
+import type { ViewerFolderFile } from '../../shared/types/viewer-file';
 
 const SIDEBAR_HIDDEN_STORAGE_KEY = 'komla.quickLookSidebarHidden';
 
@@ -21,20 +22,9 @@ function storeSidebarOpen(open: boolean): void {
   }
 }
 
-export interface QuickLookItem {
-  /** The path as the terminal printed it, ending in a separator for a folder. */
-  path: string;
-  /** The terminal that printed it, whose environment the file is read in. */
-  terminalId: string;
-  source: ViewerFileSource;
-  /** The file's path on this computer, when it is on this computer. */
-  hostPath?: string;
+export interface QuickLookItem extends QuickLookWindowItem {
   /** When the file was last modified, for a file from a folder listing. */
   modifiedMs?: number;
-  /** The line the link pointed to, which the viewer shows. */
-  lineNumber?: number;
-  /** The path the link printed, when it isn't there and this is the file it surely meant. */
-  correctedFrom?: string;
 }
 
 /** Where in the sidebar a file is: in Recent, or in the folder's section. */

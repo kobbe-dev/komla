@@ -3,10 +3,10 @@ import type { ViewerFileSource } from './viewer-file';
 
 /** A file shown in a popped-out Quick Look window. */
 export interface QuickLookWindowItem {
-  /** The path as the terminal printed it. */
+  /** The displayed path, ending in a separator for a folder. */
   path: string;
-  /** The terminal that printed it, whose environment the file is read in. */
-  terminalId: string;
+  /** The originating terminal, or null for a file opened from the workspace tree. */
+  terminalId: string | null;
   source: ViewerFileSource;
   /** The file's path on this computer, when it is on this computer. */
   hostPath?: string;

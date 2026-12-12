@@ -29,7 +29,7 @@ import {
   isLocalTerminalExecutionLocation,
   type TerminalExecutionLocation,
 } from '../../shared/types/terminal';
-import { VIEWER_PATH_IS_FOLDER_ERROR } from '../../shared/types/viewer-file';
+import { VIEWER_PATH_IS_FOLDER_ERROR, VIEWER_TEXT_BYTE_CAP } from '../../shared/types/viewer-file';
 import { isSshWorkspace } from '../../shared/types/workspace';
 import { assertSafeRelativePath } from '../ipc/validation/path-safety';
 import { createLogger } from '../lib/logger';
@@ -69,7 +69,6 @@ import type {
 } from '../../shared/types/viewer-file';
 
 const logger = createLogger('WorkspaceFileService');
-const REMOTE_TEXT_BYTE_CAP = 5 * 1024 * 1024;
 const REMOTE_IMAGE_BYTE_CAP = 7 * 1024 * 1024;
 const LOCAL_IMAGE_BYTE_CAP = 10 * 1024 * 1024;
 const LOCAL_MEDIA_BYTE_CAP = 50 * 1024 * 1024;
@@ -115,7 +114,7 @@ function viewerByteCap(filePath: string, remote: boolean): number {
     case 'video':
       return remote ? REMOTE_IMAGE_BYTE_CAP : LOCAL_MEDIA_BYTE_CAP;
     default:
-      return REMOTE_TEXT_BYTE_CAP;
+      return VIEWER_TEXT_BYTE_CAP;
   }
 }
 
@@ -563,7 +562,7 @@ class WorkspaceFileService {
       return gitService.readFileContent(workspace.workingDirectory, filePath);
     }
 
-    const data = await this.readRemoteFile(workspace, filePath, REMOTE_TEXT_BYTE_CAP);
+    const data = await this.readRemoteFile(workspace, filePath, VIEWER_TEXT_BYTE_CAP);
     return Buffer.from(data, 'base64').toString('utf8');
   }
 

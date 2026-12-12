@@ -179,7 +179,7 @@ type Loaded<T> = Pending | { status: 'loaded'; value: T };
 
 type ViewerRequest<T> = (
   workspaceId: string,
-  terminalId: string,
+  terminalId: string | null,
   source: ViewerFileSource
 ) => Promise<T>;
 

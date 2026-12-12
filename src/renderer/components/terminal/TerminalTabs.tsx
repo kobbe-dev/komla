@@ -7,6 +7,7 @@ import {
   ArrowsOutLineVertical,
   ArrowSquareIn,
   ArrowSquareOut,
+  CornersOut,
   CaretUp,
   CaretDown,
   Desktop,
@@ -87,6 +88,7 @@ import {
   getPaneSurfaceTitle,
   openLaunchedChat,
 } from '@/lib/pane-surfaces';
+import { readRootTheme } from '@/lib/root-theme';
 import { useSidebarCollapsed } from '@/lib/sidebar-collapsed';
 import { addTerminalForSplit } from '@/lib/split-terminal';
 import { cn } from '@/lib/utils';
@@ -115,15 +117,19 @@ import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isRunningHere, isWorkspaceAttentionActionable } from '@/types';
 
+import { getViewableFileKind } from '../../../shared/image-utils';
 import {
   getPaneSurfaceKind,
   isPaneSurfaceId,
   type PaneSurfaceKind,
 } from '../../../shared/lib/pane-surface-id';
 import { workspaceProvisionState } from '../../../shared/lib/workspace-provision-state';
+import { VIEWER_TEXT_BYTE_CAP } from '../../../shared/types/viewer-file';
 import { DashboardView } from '../dashboard';
 import { DiffStatsPills } from '../workspaces/file-viewer/DiffStatsPills';
 import { FileTypeIcon } from '../workspaces/file-viewer/file-icon-utils';
+import { getHtmlViewMode } from '../workspaces/file-viewer/html-view-mode';
+import { getMarkdownViewMode } from '../workspaces/file-viewer/markdown/markdown-view-mode';
 import {
   SetupActivityNotificationCenter,
   WorkspaceSetupActivity,
@@ -723,6 +729,8 @@ function renderInlinePreviewHeader(params: {
   previewNoteTitle?: string | null;
   previewFileStats: { additions: number; deletions: number } | null;
   previewIsDirty: boolean;
+  previewWorkingDirectory: string | null;
+  onSshHost: boolean;
   previewMode: 'diff' | 'browse';
   previewHideUnchanged: boolean;
   setDiffHideUnchangedRegions: (value: boolean) => void;
@@ -752,6 +760,8 @@ export function InlinePreviewHeader({
   previewNoteTitle = null,
   previewFileStats,
   previewIsDirty,
+  previewWorkingDirectory,
+  onSshHost,
   previewMode,
   previewHideUnchanged,
   setDiffHideUnchangedRegions,
@@ -776,6 +786,8 @@ export function InlinePreviewHeader({
   previewNoteTitle?: string | null;
   previewFileStats: { additions: number; deletions: number } | null;
   previewIsDirty: boolean;
+  previewWorkingDirectory: string | null;
+  onSshHost: boolean;
   previewMode: 'diff' | 'browse';
   previewHideUnchanged: boolean;
   setDiffHideUnchangedRegions: (value: boolean) => void;
@@ -798,6 +810,58 @@ export function InlinePreviewHeader({
   const statsMeasureRef = useRef<HTMLSpanElement>(null);
   const [hideIconForFit, setHideIconForFit] = useState(false);
   const [hideStatsForFit, setHideStatsForFit] = useState(false);
+
+  async function popOutPreview() {
+    if (!selectedWorkspaceId || !previewFilePath || previewIsDirty) return;
+    const kind = getViewableFileKind(previewFilePath);
+    const showSource =
+      (kind === 'html' &&
+        previewWorkingDirectory &&
+        getHtmlViewMode(previewWorkingDirectory) === 'source') ||
+      (kind === 'markdown' && getMarkdownViewMode() === 'source');
+    const hostPath =
+      !onSshHost && previewWorkingDirectory
+        ? `${previewWorkingDirectory.replace(/[\\/]$/, '')}/${previewFilePath}`
+        : undefined;
+    // Local editors can open more text than Quick Look. Keep the editor open in that case.
+    const readsText =
+      !kind || kind === 'text' || kind === 'markdown' || kind === 'svg' || showSource;
+    const close = previewCloseRef.current;
+    if (!onSshHost && previewWorkingDirectory && readsText) {
+      const currentPreview = () =>
+        useFileViewerStore.getState().inlineFilePreviewByWorkspace[selectedWorkspaceId];
+      const preview = currentPreview();
+      try {
+        const { size } = await window.api.getFileMetadata(previewWorkingDirectory, previewFilePath);
+        if (close !== previewCloseRef.current || preview !== currentPreview()) return;
+        if (size > VIEWER_TEXT_BYTE_CAP) {
+          useToastStore
+            .getState()
+            .addToast('This file is too large to pop out in Quick Look', 'error');
+          return;
+        }
+      } catch (error) {
+        useToastStore
+          .getState()
+          .addToast(`Could not pop out file: ${ipcErrorMessage(error)}`, 'error');
+        return;
+      }
+    }
+    window.api.popOutQuickLook({
+      workspaceId: selectedWorkspaceId,
+      item: {
+        path: previewFilePath,
+        terminalId: null,
+        source: { kind: 'workspace', filePath: previewFilePath },
+        // A valid relative path can exceed the IPC path limit once the root is added.
+        ...(hostPath && hostPath.length <= 4096 && { hostPath }),
+      },
+      onSshHost,
+      viewMode: showSource ? 'source' : 'preview',
+      theme: readRootTheme(),
+    });
+    close?.();
+  }
 
   // Let the filename truncate naturally before hiding lower-priority metadata.
   // When the tree is closed the header also reserves space for the floating
@@ -1018,9 +1082,23 @@ export function InlinePreviewHeader({
               className="rounded-md"
               onClick={handleOpenPreviewFullscreen}
             >
-              <ArrowSquareOut className="size-3.5" />
+              <CornersOut className="size-3.5" />
             </IconButton>
           )}
+          {previewNoteTitle === null &&
+            previewMode === 'browse' &&
+            selectedWorkspaceId &&
+            previewFilePath && (
+              <IconButton
+                label={previewIsDirty ? 'Save changes to pop out' : 'Pop out'}
+                size="xs"
+                className="rounded-md aria-disabled:opacity-50"
+                aria-disabled={previewIsDirty}
+                onClick={popOutPreview}
+              >
+                <ArrowSquareOut className="size-3.5" />
+              </IconButton>
+            )}
           <IconButton
             label="Close preview"
             size="xs"
@@ -2535,6 +2613,8 @@ export const TerminalTabs = memo(function TerminalTabs({
                   }
                 : null,
               previewIsDirty,
+              previewWorkingDirectory,
+              onSshHost: selectedWorkspace?.backend?.kind === 'ssh',
               previewMode,
               previewHideUnchanged,
               setDiffHideUnchangedRegions,

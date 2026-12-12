@@ -11,7 +11,7 @@ import type { ViewerFileSource } from '../../shared/types/viewer-file';
  */
 export function isOnSshHost(
   workspace: Workspace | undefined,
-  terminalId: string,
+  terminalId: string | null,
   source: ViewerFileSource
 ): boolean {
   if (!workspace || !isSshWorkspace(workspace)) return false;

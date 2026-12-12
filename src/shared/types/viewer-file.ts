@@ -1,3 +1,6 @@
+/** Text read by Quick Look and by the SSH file editor. */
+export const VIEWER_TEXT_BYTE_CAP = 5 * 1024 * 1024;
+
 /** Where the file viewer reads a file from: the workspace, or wherever the terminal that printed it runs. */
 export type ViewerFileSource =
   | { kind: 'workspace'; filePath: string }

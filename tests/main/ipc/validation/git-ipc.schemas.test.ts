@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getFileMetadataArgsSchema,
   workspaceCommitDiffArgsSchema,
   workspaceCommitFileDiffArgsSchema,
   workspaceCommitGraphArgsSchema,
 } from '../../../../src/shared/ipc/schemas/git-ipc.schemas';
+
+it('checks metadata for the exact workspace path, including surrounding spaces', () => {
+  const paths = ['/repo ', ' report.txt '];
+  expect(getFileMetadataArgsSchema.parse(paths)).toEqual(paths);
+});
 
 const HASH = 'a'.repeat(40);
 

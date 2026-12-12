@@ -211,7 +211,10 @@ export const deleteBranchArgsSchema = z.tuple([
 ]);
 
 export const fileExistsArgsSchema = z.tuple([safePathSchema, safePathSchema]);
-export const getFileMetadataArgsSchema = z.tuple([safePathSchema, safePathSchema]);
+export const getFileMetadataArgsSchema = z.tuple([
+  untrimmedSafePathSchema,
+  untrimmedSafePathSchema,
+]);
 export const copyFileArgsSchema = z.tuple([safePathSchema, safePathSchema, safePathSchema]);
 export const copyDirectoryArgsSchema = z.tuple([safePathSchema, safePathSchema, safePathSchema]);
 export const importExternalFileArgsSchema = z.tuple([
