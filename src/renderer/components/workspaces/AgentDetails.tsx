@@ -1,6 +1,6 @@
 import { Timer } from '@phosphor-icons/react';
 
-import { useNow } from '@/hooks/useNow';
+import { useClockLabel } from '@/hooks/useClockLabel';
 import { formatElapsed, formatRelativeTime } from '@/lib/format-time';
 import { cn } from '@/lib/utils';
 import { getWorkspaceAttentionAppearance } from '@/lib/workspace-attention';
@@ -14,7 +14,7 @@ import { getWorkspaceDisplayTitle, stripAgentTitleGlyphs } from './WorkspaceInfo
 export function agentWhen(agent: Agent, now: number): string | undefined {
   const since = agentSince(agent);
   if (since === undefined) return undefined;
-  return agent.state === 'working' ? formatElapsed(now - since) : formatRelativeTime(since);
+  return agent.state === 'working' ? formatElapsed(now - since) : formatRelativeTime(since, now);
 }
 
 /** Marks a time as how long an agent has worked, not how long ago something happened. */
@@ -24,7 +24,7 @@ export function WorkingStopwatch() {
 
 /** The row's time, where a stopwatch tells how long it has worked from how long ago it got there. */
 export function AgentTime({ agent, className }: { agent: Agent; className?: string }) {
-  const when = agentWhen(agent, useNow());
+  const when = useClockLabel((now) => agentWhen(agent, now));
   if (!when) return null;
   return (
     <span
@@ -99,7 +99,7 @@ export function AgentDetails({
 }) {
   const { title, className: stateClassName } = AGENT_STATES[agent.state];
   const name = !showName ? undefined : agent.terminal ? agentName(agent) : unnamed;
-  const when = agentWhen(agent, useNow());
+  const when = useClockLabel((now) => agentWhen(agent, now));
   const appearance =
     agent.state === 'working' ? undefined : getWorkspaceAttentionAppearance(agentAttention(agent));
   // Without blank lines between its paragraphs, which would each take one of its four lines.

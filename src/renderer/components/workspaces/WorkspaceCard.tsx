@@ -57,8 +57,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useClockLabel } from '@/hooks/useClockLabel';
 import { getDiffComparison } from '@/hooks/useDiffComparison';
-import { useNow } from '@/hooks/useNow';
 import { formatElapsed, formatRelativeTime } from '@/lib/format-time';
 import { openWorkspace, openWorkspaceFromCard } from '@/lib/open-workspace';
 import { keepScratchFolder } from '@/lib/scratch-workspace';
@@ -164,8 +164,6 @@ interface WorkspaceCardProps {
   isDragging?: boolean;
   dropPosition?: 'before' | 'after' | null;
   orderedWorkspaceIds?: string[];
-  /** Monotonic counter that increments every 60s to refresh relative timestamps */
-  tick?: number;
   dndEnabled?: boolean;
   onDragStart?: (workspaceId: string) => void;
   onDragEnd?: () => void;
@@ -750,9 +748,6 @@ function workspaceCardPropsAreEqual(prev: WorkspaceCardProps, next: WorkspaceCar
     prev.isDragging === next.isDragging &&
     prev.dropPosition === next.dropPosition &&
     prev.dndEnabled === next.dndEnabled &&
-    // tick is intentionally unused in the component body — it exists only to
-    // invalidate memo every 60s so relative timestamps ("5 min ago") refresh.
-    prev.tick === next.tick &&
     prev.orderedWorkspaceIds === next.orderedWorkspaceIds &&
     prev.projectInfo?.name === next.projectInfo?.name &&
     prev.projectInfo?.color === next.projectInfo?.color &&
@@ -1128,7 +1123,7 @@ function NoticeLine({
             </span>
           )}
           <span className="ml-auto shrink-0 pl-1 text-2xs text-muted-foreground tabular-nums">
-            {formatRelativeTime(notice.updatedAt)}
+            <RelativeTime timestamp={notice.updatedAt} />
           </span>
         </div>
       </TooltipTrigger>
@@ -1423,7 +1418,7 @@ function BranchLine({ workspace }: { workspace: Workspace }) {
  * time since the last activity, which takes the same place.
  */
 function WorkingClock({ since }: { since: number }) {
-  const elapsed = formatElapsed(useNow() - since);
+  const elapsed = useClockLabel((now) => formatElapsed(now - since));
   return (
     <span
       title={`Working for ${elapsed}`}
@@ -1435,16 +1430,21 @@ function WorkingClock({ since }: { since: number }) {
   );
 }
 
+function RelativeTime({ timestamp }: { timestamp: number }) {
+  return useClockLabel((now) => formatRelativeTime(timestamp, now));
+}
+
 /** How long a workspace has left in the Trash, as in "6d left" or "5h left". */
 function TrashTimeLeft({ trashedAt }: { trashedAt: number }) {
-  // Rounded down, so it never promises more time than there is.
-  const hoursLeft = Math.max(0, (trashedAt + TRASH_RETENTION_MS - useNow()) / 3_600_000);
-  const left =
-    hoursLeft >= 24
+  const left = useClockLabel((now) => {
+    // Rounded down, so it never promises more time than there is.
+    const hoursLeft = Math.max(0, (trashedAt + TRASH_RETENTION_MS - now) / 3_600_000);
+    return hoursLeft >= 24
       ? `${Math.floor(hoursLeft / 24)}d`
       : hoursLeft >= 1
         ? `${Math.floor(hoursLeft)}h`
         : '<1h';
+  });
   return (
     <span
       title="Deleted for good when its time in the Trash is up"
@@ -1475,7 +1475,7 @@ function ActivityTime({
   // A step above the faintest grey, so the age still reads on a stopped card in dark themes.
   return (
     <span className="ml-auto text-ui whitespace-nowrap text-muted-foreground-70">
-      {formatRelativeTime(workspace.lastActivityAt)}
+      <RelativeTime timestamp={workspace.lastActivityAt} />
     </span>
   );
 }

@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useClockLabel } from '@/hooks/useClockLabel';
 import {
   formatSnoozeRemaining,
   formatSnoozeTime,
@@ -176,8 +177,7 @@ function CustomSnoozeForm({
 }
 
 /**
- * How long a snoozed workspace has left, on its card, with a bell for one snoozed until notified;
- * the card's minute tick refreshes it.
+ * How long a snoozed workspace has left, with a bell for one snoozed until notified.
  */
 export function SnoozeCountdown({
   until,
@@ -186,9 +186,11 @@ export function SnoozeCountdown({
   until: number | undefined;
   untilNotified?: boolean;
 }) {
-  const now = Date.now();
   const deadline = until !== undefined;
-  const untilText = deadline ? formatSnoozeTime(until, new Date(now)) : '';
+  const remaining = useClockLabel((now) =>
+    deadline ? formatSnoozeRemaining(until, now) : undefined
+  );
+  const untilText = deadline ? formatSnoozeTime(until, new Date()) : '';
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -198,7 +200,7 @@ export function SnoozeCountdown({
           ) : (
             <Alarm aria-hidden="true" weight="bold" className="size-3" />
           )}
-          {deadline && formatSnoozeRemaining(until, now)}
+          {remaining}
           <span className="sr-only">{deadline ? 'left snoozed' : 'snoozed until notified'}</span>
         </span>
       </TooltipTrigger>

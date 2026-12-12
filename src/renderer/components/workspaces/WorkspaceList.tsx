@@ -940,14 +940,6 @@ export function WorkspaceList({
     position: 'before' | 'after';
   } | null>(null);
 
-  // Tick to force re-renders so relative timestamps stay fresh.
-  // Passed to WorkspaceCard so memo doesn't block timestamp updates.
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const interval = setInterval(() => setTick((t) => t + 1), 60_000);
-    return () => clearInterval(interval);
-  }, []);
-
   useEffect(() => {
     if (!selectionMode) return;
 
@@ -1576,7 +1568,6 @@ export function WorkspaceList({
       projectInfo={projectInfo}
       hideDirectoryPath={hideDirectoryPath}
       orderedWorkspaceIds={allOrderedIds}
-      tick={tick}
       isDragging={dndEnabled ? draggedId === workspace.id : false}
       dropPosition={
         dndEnabled && dropTarget?.workspaceId === workspace.id ? dropTarget.position : null

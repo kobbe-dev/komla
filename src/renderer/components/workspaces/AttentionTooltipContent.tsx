@@ -11,6 +11,7 @@ import {
 
 import { CheckedIcon } from '@/components/ui/checked-icon';
 import { TooltipContent } from '@/components/ui/tooltip';
+import { useClockLabel } from '@/hooks/useClockLabel';
 import { formatRelativeTime } from '@/lib/format-time';
 import { cn } from '@/lib/utils';
 import { SNOOZE_ATTENTION_SOURCE } from '@/lib/workspace-attention';
@@ -86,7 +87,7 @@ export function AttentionCard({ attention, appearance, sender }: AttentionCardPr
           </span>
         )}
         <span className="ml-auto shrink-0 pl-3 text-2xs text-muted-foreground tabular-nums">
-          {formatRelativeTime(attention.updatedAt)}
+          {useClockLabel((now) => formatRelativeTime(attention.updatedAt, now))}
         </span>
       </div>
       {appearance.detail && (

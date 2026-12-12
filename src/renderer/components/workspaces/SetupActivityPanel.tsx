@@ -15,7 +15,7 @@ import { IconButton, ignoreFocusAfterPointer } from '@/components/ui/icon-button
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useNow } from '@/hooks/useNow';
+import { useClockLabel } from '@/hooks/useClockLabel';
 import { formatRunDuration } from '@/lib/format-time';
 import { readableRunOutput } from '@/lib/setup-activity-output';
 import { cn } from '@/lib/utils';
@@ -337,7 +337,7 @@ const hasProblem = (run: SetupActivityRun) => run.state === 'failed' || run.stat
 
 /** A running run's time so far, ticking each second. */
 function RunningTime({ since }: { since: number }) {
-  return <>{formatRunDuration(useNow() - since)}</>;
+  return <>{useClockLabel((now) => formatRunDuration(now - since))}</>;
 }
 
 function RunStateIcon({ run }: { run: SetupActivityRun }) {

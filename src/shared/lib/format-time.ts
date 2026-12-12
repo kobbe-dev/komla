@@ -1,7 +1,6 @@
-export function formatRelativeTime(timestamp: number | null): string {
+export function formatRelativeTime(timestamp: number | null, now = Date.now()): string {
   if (!timestamp) return 'never';
 
-  const now = Date.now();
   const diff = now - timestamp;
   const seconds = Math.floor(diff / 1000);
   const minutes = Math.floor(seconds / 60);

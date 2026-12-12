@@ -1577,6 +1577,21 @@ describe('WorkspaceCard', () => {
     expect(screen.getByRole('img', { name: 'Pinned' })).toBeInTheDocument();
   });
 
+  it('refreshes the snooze countdown without a parent render', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const workspace = createWorktreeWorkspace({ snoozedUntil: Date.now() + 3 * 60_000 });
+      render(<WorkspaceCard workspace={workspace} />);
+      expect(screen.getByText('3m')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText('2m')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('unpins and wakes a pinned, snoozed workspace from the context menu', () => {
     const workspace = createWorktreeWorkspace({
       pinned: true,
