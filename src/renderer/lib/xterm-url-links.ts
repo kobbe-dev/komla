@@ -11,6 +11,10 @@ const URL_CHAR = `[^\\s<>"'\`]`;
 const URL_REGEX = new RegExp(`(https?|HTTPS?):\\/\\/${URL_CHAR}+`, 'g');
 const URL_TOKEN_AT_END_REGEX = new RegExp(`https?:\\/\\/${URL_CHAR}+$`, 'i');
 const TRAILING_PUNCT_REGEX = /[.,;:!?)\]'"`]+$/;
+// Codex prints links as "label (sandbox:/path)" or Markdown. Keep the URI for the
+// terminal range and use the decoded path for opening and the workspace file list.
+const FILE_URI_REGEX =
+  /(^|[\s([{"'`])((?:sandbox:\/(?!\/)|file:\/(?:\/(?:localhost)?\/)?(?!\/))(?:[^\s<>"'`()[\]{}]|\([^\s()]*\))+)/gi;
 const FILE_PATH_REGEX =
   /(^|[\s([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/]|~[\\/])?(?:[A-Za-z0-9_@+.-]+[\\/])*[A-Za-z0-9_@+.-]+\.[A-Za-z0-9_+-]+)(?::([1-9]\d*)(?::([1-9]\d*))?)?/g;
 // A folder path ends in a separator, such as /tmp/shots/ or src/components/. A dot after it
@@ -271,7 +275,7 @@ export function computeWrappedUrlLinks(
 export interface TextFileLink {
   /** Where the path starts in the text. */
   index: number;
-  /** The path as printed, without its line and column. */
+  /** The filesystem path, decoded for URIs, without its line and column. */
   path: string;
   /** The path with its line and column, as the text shows it. */
   text: string;
@@ -286,7 +290,7 @@ export interface TextFileLink {
 }
 
 /**
- * The folder paths, then the file paths, then the unconfirmed paths that a line of text shows,
+ * File URIs, folder paths, file paths and finally unconfirmed paths on a line,
  * as the terminal links them. A path that runs into the end of the text is left to
  * `endsTruncated`, which says whether the text may go on past it.
  */
@@ -295,6 +299,25 @@ export function findFileLinksInText(
   { startsTruncated = false, endsTruncated = false } = {}
 ): TextFileLink[] {
   const links: TextFileLink[] = [];
+  for (const match of text.matchAll(FILE_URI_REGEX)) {
+    const index = match.index + match[1].length;
+    if (startsTruncated && index === 0) continue;
+    if (endsTruncated && index + match[2].length === text.length) continue;
+    if (isInsideUrl(text, index)) continue;
+    const uri = match[2].replace(/[.,;:!?]+$/, '');
+    // Node stack frames append :line:column. Split before decoding so %3A stays literal.
+    const location = /:([1-9]\d*)(?::([1-9]\d*))?$/.exec(uri);
+    const target = terminalHyperlinkTarget(location ? uri.slice(0, location.index) : uri);
+    if (target?.type !== 'file') continue;
+    links.push({
+      index,
+      path: target.filePath,
+      text: uri,
+      lineNumber: location ? Number(location[1]) : undefined,
+      columnNumber: location?.[2] ? Number(location[2]) : undefined,
+    });
+  }
+
   const folderSpans: Array<[number, number]> = [];
   FOLDER_PATH_REGEX.lastIndex = 0;
 
@@ -452,7 +475,9 @@ export function terminalHyperlinkTarget(uri: string): TerminalDetectedLink | nul
     return null;
   }
   if (url.protocol === 'http:' || url.protocol === 'https:') return { type: 'url', url: uri };
-  if (url.protocol !== 'file:') return null;
+  if (url.protocol === 'sandbox:') {
+    if (!/^sandbox:\/(?!\/)/i.test(uri)) return null;
+  } else if (url.protocol !== 'file:') return null;
 
   // The path belongs to the terminal's own environment, so any host name is ignored.
   let filePath: string;
@@ -462,7 +487,7 @@ export function terminalHyperlinkTarget(uri: string): TerminalDetectedLink | nul
     return null;
   }
   if (/^\/[A-Za-z]:\//.test(filePath)) filePath = filePath.slice(1);
-  if (filePath === '/' || filePath.includes('\0')) return null;
+  if (!filePath || filePath === '/' || filePath.includes('\0')) return null;
   return { type: 'file', filePath };
 }
 
@@ -664,7 +689,11 @@ function continuesUrlScheme(token: string, head: string): boolean {
 
 function continuesFilePath(chain: HardWrapChain, head: string): boolean {
   const { token } = chain;
-  if (!FILE_PATH_TOKEN_REGEX.test(token) || FILE_PATH_START_REGEX.test(head)) return false;
+  // Check a printed URI's path with the same wrap heuristics as a bare path.
+  const pathToken = token.replace(/^(?:.*\()?(?:sandbox:|file:(?:\/\/(?:localhost)?)?)(?=\/)/i, '');
+  // The row may end in the middle of a percent escape. Decode only after joining.
+  const path = pathToken === token ? token : pathToken.replace(/[%()]/g, '_');
+  if (!FILE_PATH_TOKEN_REGEX.test(path) || FILE_PATH_START_REGEX.test(head)) return false;
   if (/[\\/]$/.test(token) && /^[\\/]/.test(head)) return false;
   if (/:\d*$/.test(token)) return /^:?\d/.test(head);
 

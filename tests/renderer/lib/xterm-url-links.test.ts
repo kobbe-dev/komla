@@ -423,6 +423,73 @@ describe('xterm URL links', () => {
 });
 
 describe('xterm file links', () => {
+  it('links the full Codex URI across rows and opens its filesystem path', () => {
+    const first = 'Desktop comparison (sandbox:/tmp/before-after/stout-quartz/';
+    const second = 'script-export-1280x800.png) — Script button';
+    const { terminal } = terminalFromLines(
+      [new MockLine(first), new MockLine(second)],
+      first.length
+    );
+    const activate = vi.fn();
+    const [link] = computeWrappedFileLinks(terminal, 1, activate);
+    const path = '/tmp/before-after/stout-quartz/script-export-1280x800.png';
+    expect(link.text).toBe('sandbox:' + path);
+    expect(link.range).toEqual({
+      start: { x: first.indexOf('sandbox:') + 1, y: 1 },
+      end: { x: second.indexOf(')'), y: 2 },
+    });
+    const event = {} as MouseEvent;
+    link.activate(event, link.text);
+    expect(activate).toHaveBeenCalledWith(event, path, undefined, undefined);
+  });
+
+  it('scans Markdown and plain file URIs with their original text and decoded paths', () => {
+    const text = '[Phone comparison](sandbox:/tmp/a%20b.png) file:///C:/My%20Shots/.';
+    expect(findFileLinksInText(text)).toEqual([
+      { index: text.indexOf('sandbox:'), path: '/tmp/a b.png', text: 'sandbox:/tmp/a%20b.png' },
+      { index: text.indexOf('file:'), path: 'C:/My Shots/', text: 'file:///C:/My%20Shots/' },
+    ]);
+  });
+
+  it('separates stack frame positions from literal encoded colons', () => {
+    const uri = 'file:///home/me/app%3A2.js:12:5';
+    expect(findFileLinksInText('at run (' + uri + ')')).toEqual([
+      { index: 8, path: '/home/me/app:2.js', text: uri, lineNumber: 12, columnNumber: 5 },
+    ]);
+  });
+
+  it('keeps parentheses in the filename while excluding Markdown delimiters', () => {
+    expect(findFileLinksInText('[Screenshot](sandbox:/tmp/result(1).png)')).toEqual([
+      { index: 13, path: '/tmp/result(1).png', text: 'sandbox:/tmp/result(1).png' },
+    ]);
+  });
+
+  it.each(['My%20Shots/', 'My%2'])('joins encoded paths split after %s', (part) => {
+    const first = 'Desktop comparison (sandbox:/tmp/' + part;
+    const second = 'My%20Shots/comparison.png)'.slice(part.length);
+    const { terminal } = terminalFromLines(
+      [new MockLine(first), new MockLine(second)],
+      first.length
+    );
+    const activate = vi.fn();
+    const [link] = computeWrappedFileLinks(terminal, 1, activate);
+    const event = {} as MouseEvent;
+    link.activate(event, link.text);
+    expect(activate).toHaveBeenCalledWith(
+      event,
+      '/tmp/My Shots/comparison.png',
+      undefined,
+      undefined
+    );
+  });
+
+  it('skips malformed, embedded and incomplete file URIs', () => {
+    expect(
+      findFileLinksInText('sandbox://host/a.png sandbox:/tmp/%GG.png xsandbox:/tmp/a.png')
+    ).toEqual([]);
+    expect(findFileLinksInText('sandbox:/tmp/a.png', { endsTruncated: true })).toEqual([]);
+  });
+
   it('detects workspace-relative file references without a line number', () => {
     const { terminal } = terminalFromLines([
       new MockLine(
@@ -1001,6 +1068,7 @@ describe('terminalHyperlinkTarget', () => {
   });
 
   it.each([
+    ['sandbox:/tmp/My%20Shots/a.png', '/tmp/My Shots/a.png'],
     ['file:///Users/me/My%20Shots/a%23b.png', '/Users/me/My Shots/a#b.png'],
     ['file://my-laptop/home/me/a.png', '/home/me/a.png'],
     ['file://localhost/home/me/a.png', '/home/me/a.png'],
@@ -1022,6 +1090,9 @@ describe('terminalHyperlinkTarget', () => {
   });
 
   it.each([
+    'sandbox:relative.png',
+    'sandbox://host/tmp/a.png',
+    'sandbox:/tmp/a%00.png',
     'javascript:alert(1)',
     'vscode://file/home/me/a.ts',
     'ssh://host/home/me',
