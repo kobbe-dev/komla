@@ -386,6 +386,13 @@ const WorkspaceLayer = memo(function WorkspaceLayer({
     (s) => s.inlineFilePreviewWidthByWorkspace[wsId] ?? INLINE_PREVIEW_DEFAULT_WIDTH_RATIO
   );
   const wsFileTreeOpen = useFileViewerStore((s) => isInlineFileTreeOpen(s, wsId));
+  // Most shells never use the tree. Keep its local selection and scroll state
+  // once opened. A preview also needs the tree's file navigation effects.
+  const needsTree = wsFileTreeOpen || wsPreviewOpen;
+  const [treeMounted, setTreeMounted] = useState(needsTree);
+  useEffect(() => {
+    if (needsTree) setTreeMounted(true);
+  }, [needsTree]);
   // A sidebar panel shows in place of the tree, which stays loaded beneath it.
   const { current: wsSidebarPanel, shown: wsSidebarPanelShown } = useSidebarPanelChoice(wsId);
   const wsTreeWidthRatio = useFileViewerStore(
@@ -564,7 +571,7 @@ const WorkspaceLayer = memo(function WorkspaceLayer({
               className="file-tree-header relative flex h-8 shrink-0 items-stretch border-b px-1.5"
             >
               {/* Only the workspace that shows measures its tabs, for the panel's width. */}
-              {isCurrentWorkspace && contentWidth > 0 && (
+              {isCurrentWorkspace && wsFileTreeOpen && contentWidth > 0 && (
                 <SidebarTabsMenu workspaceId={wsId} isGitWorkspace={isWorktree}>
                   <div className="flex min-w-0 items-stretch">
                     <FileTreeModeTabs
@@ -585,16 +592,21 @@ const WorkspaceLayer = memo(function WorkspaceLayer({
                 wsSidebarPanelShown && 'invisible'
               )}
             >
-              <ErrorBoundary>
-                <InlineFileTreePanel
-                  workspaceId={wsId}
-                  workingDirectory={workingDirectory}
-                  isGitWorkspace={isWorktree}
-                  isActive={
-                    isCurrentWorkspace && wsFileTreeOpen && contentWidth > 0 && !wsSidebarPanelShown
-                  }
-                />
-              </ErrorBoundary>
+              {(needsTree || treeMounted) && (
+                <ErrorBoundary>
+                  <InlineFileTreePanel
+                    workspaceId={wsId}
+                    workingDirectory={workingDirectory}
+                    isGitWorkspace={isWorktree}
+                    isActive={
+                      isCurrentWorkspace &&
+                      wsFileTreeOpen &&
+                      contentWidth > 0 &&
+                      !wsSidebarPanelShown
+                    }
+                  />
+                </ErrorBoundary>
+              )}
             </div>
             {/* Mounted only while it can be seen, so its command runs only then. */}
             {wsSidebarPanelShown &&

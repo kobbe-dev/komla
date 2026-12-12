@@ -51,7 +51,7 @@ vi.mock('../../../../src/renderer/components/terminal/InlineDevServerPreviewPane
   InlineDevServerPreviewPanel: () => null,
 }));
 vi.mock('../../../../src/renderer/components/terminal/InlineFileTreePanel', () => ({
-  InlineFileTreePanel: () => null,
+  InlineFileTreePanel: () => <div data-testid="mounted-file-tree" />,
 }));
 vi.mock('../../../../src/renderer/components/terminal/ActionTabButton', () => ({
   ActionTabButton: () => <button type="button">More quick commands</button>,
@@ -1174,6 +1174,16 @@ describe('TerminalTabs', () => {
       expect(
         screen.queryByRole('separator', { name: 'Resize file tree panel' })
       ).not.toBeInTheDocument();
+    });
+
+    it('mounts the file tree on first use and preserves it when closed', () => {
+      setUpWorkspace(['t1']);
+      render(<TerminalTabs />);
+      expect(screen.queryByTestId('mounted-file-tree')).toBeNull();
+      act(() => useFileViewerStore.getState().setInlineFileTreeOpen(WORKSPACE_ID, true));
+      const tree = screen.getByTestId('mounted-file-tree');
+      act(() => useFileViewerStore.getState().setInlineFileTreeOpen(WORKSPACE_ID, false));
+      expect(screen.getByTestId('mounted-file-tree')).toBe(tree);
     });
 
     it('shows the sidebar panel a workspace was saved showing', () => {
