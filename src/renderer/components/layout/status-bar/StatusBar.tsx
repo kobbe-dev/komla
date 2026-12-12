@@ -168,7 +168,9 @@ function StatusBarItems({
     customItems,
     tipsActions,
   });
-  return <StatusBarSides left={left} right={right} />;
+  const menu = new Set(config?.statusBarMoreItems);
+  if (diskRunningOut) menu.delete('system-metrics');
+  return <StatusBarSides left={left} right={right} menu={menu} />;
 }
 
 /**

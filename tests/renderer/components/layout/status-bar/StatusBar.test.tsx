@@ -4576,6 +4576,23 @@ describe('StatusBar', () => {
       ]);
     });
 
+    it('keeps customization off the bar and lets the context menu place items in More', async () => {
+      const user = userEvent.setup();
+      mockState.config = { statusBarMoreItems: ['prompt-draft'] };
+      renderStatusBar();
+      expect(
+        screen.queryByRole('button', { name: 'Customize status bar' })
+      ).not.toBeInTheDocument();
+      const panel = await openCustomizePanel(user);
+      expect(
+        within(panel).queryByRole('button', { name: 'Add custom item' })
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Keep in More · Notification sounds' }));
+      expect(mockState.updateConfig).toHaveBeenCalledWith({
+        statusBarMoreItems: ['prompt-draft', 'notification-sounds'],
+      });
+    });
+
     it('lists the items on each side of the bar in the order it shows them', async () => {
       const user = userEvent.setup();
       mockState.config = { statusBarRightItems: ['tips', 'commit-graph'] };

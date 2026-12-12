@@ -244,6 +244,8 @@ export interface AppConfig {
   agentsDoneClearedAt?: number; // When the agents overview last cleared its finished agents; those that finish later show again
   statusBarHiddenItems?: string[]; // Status bar items the user hid; unlisted items show, so new ones appear by default
   statusBarShownItems?: string[]; // Status bar items that start hidden and the user turned on
+  projectPinnedPanels?: Record<string, string[]>; // Panel ids pinned ahead of other tabs per project
+  statusBarMoreItems?: string[]; // Items kept in More even when space allows
   statusBarLeftItems?: string[]; // Status bar items the user placed at the left, in order; unplaced items keep their default spot
   statusBarRightItems?: string[]; // Status bar items the user placed at the right, in order
   projectHiddenItems?: Record<string, string[]>; // By project id, the status bar items and sidebar panels (`panel:<id>`) the user hid in that project

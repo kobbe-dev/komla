@@ -145,6 +145,7 @@ describe('ConfigService', () => {
         dashboardHiddenWorkspaceTags: [],
         statusBarSize: 'medium',
         statusBarPosition: 'bottom',
+        statusBarMoreItems: ['open-in-editor', 'notification-sounds', 'automations', 'ssh-hosts'],
         workspaceNamingPrompt: '',
         commitMessagePrompt: '',
         workspaceTags: [

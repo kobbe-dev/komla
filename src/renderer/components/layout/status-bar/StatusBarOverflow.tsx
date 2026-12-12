@@ -41,12 +41,17 @@ function placeInOrder(parent: Element, nodes: Element[]): void {
  */
 function naturalWidths(boxes: HTMLElement[]): number[] {
   const styles = boxes.map(({ style }) => ({ width: style.width, flexShrink: style.flexShrink }));
-  for (const { style } of boxes) {
+  for (const box of boxes) {
+    box.dataset.measuring = '';
+    const { style } = box;
     style.width = 'max-content';
     style.flexShrink = '0';
   }
   const measured = boxes.map((box) => box.getBoundingClientRect().width);
-  boxes.forEach(({ style }, index) => Object.assign(style, styles[index]));
+  boxes.forEach((box, index) => {
+    delete box.dataset.measuring;
+    Object.assign(box.style, styles[index]);
+  });
   return measured;
 }
 
@@ -84,21 +89,28 @@ const ALL_FIT: Layout = {
 
 /**
  * Both halves of the bar, showing each side's entries in order as far as they fit from the bar's
- * edge, and the rest behind one button between the halves, at the start of the right side. Its
+ * edge, and the rest behind one button at the right edge. Its
  * menu holds the left side's items, then the right's. Each entry renders once, into a box of its
  * own that moves between the bar, its side's part of the menu, and a hidden spot it waits in while
  * the menu is closed: it keeps its state, stays measurable, and the bar sees as soon as it changes
  * width.
  */
 export function StatusBarSides({
-  left,
-  right,
+  left: allLeft,
+  right: allRight,
+  menu = new Set<string>(),
 }: {
+  menu?: ReadonlySet<string>;
   left: StatusBarEntry[];
   right: StatusBarEntry[];
 }) {
   const popoverSide = useStatusBarPopoverSide();
-  const entries = { left, right };
+  const menuOnly = (entry: StatusBarEntry) => menu.has(entry.key);
+  const left = allLeft.filter((entry) => !menuOnly(entry));
+  const right = allRight.filter((entry) => !menuOnly(entry));
+  const leftMenu = allLeft.filter(menuOnly);
+  const rightMenu = allRight.filter(menuOnly);
+  const entries = { left: [...left, ...leftMenu], right: [...rightMenu, ...right] };
   const [layout, setLayout] = useState<Layout>(ALL_FIT);
   const [open, setOpen] = useState(false);
   const [menus, setMenus] = useState<Record<Side, HTMLElement | null>>({
@@ -188,7 +200,7 @@ export function StatusBarSides({
       const box = hosts.current.get(key)?.firstElementChild;
       return box instanceof HTMLElement && !showsNothing(box) ? box : null;
     };
-    const stale = [...left, ...right].flatMap(({ key }) => {
+    const stale = [...allLeft, ...allRight].flatMap(({ key }) => {
       const box = boxOf(key);
       if (!box) return [];
       const inMenu = box.closest(`[${OVERFLOW_MENU_ATTRIBUTE}]`);
@@ -207,7 +219,13 @@ export function StatusBarSides({
       left: widthsOf('left'),
       right: widthsOf('right'),
     };
-    const fit = fitStatusBar(room);
+    const forced = [...leftMenu, ...rightMenu].some(({ key }) => boxOf(key));
+    const fit = fitStatusBar({
+      ...room,
+      left: room.left.slice(0, left.length),
+      right: room.right.slice(rightMenu.length),
+      moreRequired: forced,
+    });
     const next: Layout = {
       ...fit,
       leftMore: splitAt('left', room.left, fit.left).overflow.filter((width) => width > 0).length,
@@ -227,7 +245,7 @@ export function StatusBarSides({
   // Puts each entry where it shows, then checks it all still fits. Each render can change an
   // entry's width or add one, so this runs after every render; it moves only what's out of place.
   useLayoutEffect(() => {
-    const keys = new Set([...left, ...right].map((entry) => entry.key));
+    const keys = new Set([...allLeft, ...allRight].map((entry) => entry.key));
     for (const [key, host] of hosts.current) {
       if (keys.has(key)) continue;
       host.remove();
@@ -299,7 +317,7 @@ export function StatusBarSides({
 
   return (
     <>
-      {[...left, ...right].map(({ key, node }) =>
+      {[...allLeft, ...allRight].map(({ key, node }) =>
         createPortal(
           // Hidden while it shows nothing, such as an item with nothing to show, so it takes no gap.
           <span
@@ -332,6 +350,7 @@ export function StatusBarSides({
           }
           style={side === 'left' ? { width: `${LEFT_SIDE_SHARE * 100}%` } : undefined}
         >
+          <span ref={rowRefs[side]} className="contents" />
           {side === 'right' && (
             <Popover open={open} onOpenChange={setOpen}>
               <PopoverTrigger asChild>
@@ -346,12 +365,12 @@ export function StatusBarSides({
               </PopoverTrigger>
               <PopoverContent
                 side={popoverSide}
-                align="center"
+                align="end"
                 sideOffset={6}
                 collisionPadding={8}
                 aria-label="More status bar items"
                 {...{ [OVERFLOW_MENU_ATTRIBUTE]: '' }}
-                className="w-auto max-w-[min(36rem,calc(100vw-1rem))] p-1 text-ui"
+                className="max-h-(--radix-popper-available-height) w-auto max-w-[min(36rem,calc(100vw-1rem))] overflow-auto p-1 text-ui"
                 // Focus on the menu, not its first item, whose tooltip would open with it. Tab
                 // still goes to the items.
                 onOpenAutoFocus={(event) => {
@@ -370,14 +389,13 @@ export function StatusBarSides({
                       ref={menuRefs[menuSide]}
                       // Hidden while none of its items shows anything, by CSS so one that starts
                       // to shows up at once, and is measured there.
-                      className="flex flex-wrap items-center gap-1 [&:not(:has(>*>*>:not(:empty)))]:hidden"
+                      className="flex min-w-44 flex-col items-start gap-1 [&:not(:has(>*>*>:not(:empty)))]:hidden"
                     />
                   </Fragment>
                 ))}
               </PopoverContent>
             </Popover>
           )}
-          <span ref={rowRefs[side]} className="contents" />
           {/* Where the menu's items from this side wait while it's closed, inside the bar so they
               lay out as they would in it. */}
           <span

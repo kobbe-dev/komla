@@ -13,6 +13,7 @@ import {
   normalizeRemotePasskeyWindow,
 } from '../../shared/lib/remote-passkey-window';
 import {
+  DEFAULT_MORE_ITEMS,
   DEFAULT_STATUS_BAR_POSITION,
   DEFAULT_STATUS_BAR_SIZE,
   STATUS_BAR_POSITIONS,
@@ -304,6 +305,8 @@ export interface AppConfig {
   agentsDoneClearedAt?: number; // When the agents overview last cleared its finished agents; those that finish later show again
   statusBarHiddenItems?: string[]; // Status bar items the user hid; unlisted items show, so new ones appear by default
   statusBarShownItems?: string[]; // Status bar items that start hidden and the user turned on
+  projectPinnedPanels?: Record<string, string[]>; // Panel ids pinned ahead of other tabs per project
+  statusBarMoreItems?: string[]; // Items kept in More even when space allows
   statusBarLeftItems?: string[]; // Status bar items the user placed at the left, in order; unplaced items keep their default spot
   statusBarRightItems?: string[]; // Status bar items the user placed at the right, in order
   projectHiddenItems?: Record<string, string[]>; // By project id, the status bar items and sidebar panels (`panel:<id>`) the user hid in that project
@@ -577,6 +580,16 @@ function normalizeConfig(rawConfig: Record<string, unknown>): NormalizedConfig {
     restoreRunningWorkspaces: normalizeRestoreRunningWorkspaces(rawConfig.restoreRunningWorkspaces),
     statusBarHiddenItems: stringList(rawConfig.statusBarHiddenItems),
     statusBarShownItems: stringList(rawConfig.statusBarShownItems),
+    projectPinnedPanels: stringListsByKey(rawConfig.projectPinnedPanels),
+    statusBarMoreItems:
+      stringList(rawConfig.statusBarMoreItems) ??
+      // Keep the full bar for existing users who already chose a layout.
+      (rawConfig.statusBarLeftItems ||
+      rawConfig.statusBarRightItems ||
+      rawConfig.statusBarShownItems ||
+      rawConfig.statusBarHiddenItems
+        ? []
+        : [...DEFAULT_MORE_ITEMS]),
     statusBarLeftItems: stringList(rawConfig.statusBarLeftItems),
     statusBarRightItems: stringList(rawConfig.statusBarRightItems),
     projectHiddenItems: stringListsByKey(rawConfig.projectHiddenItems),

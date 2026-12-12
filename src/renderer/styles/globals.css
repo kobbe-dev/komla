@@ -1437,3 +1437,25 @@ html[data-status-bar-row='large'] [data-status-bar] {
 :root[data-reduce-effects] .toast-surface-error {
   background-color: color-mix(in oklch, oklch(var(--destructive)) 10%, oklch(var(--popover)));
 }
+
+/* Labels belong to the menu only. The overflow calculation needs the icon's bar width. */
+[data-status-bar-overflow] [data-status-bar-entry]:not([data-measuring]) {
+  &[data-status-bar-entry='open-in-editor'],
+  &[data-status-bar-entry='prompt-draft'],
+  &[data-status-bar-entry='notification-sounds'],
+  &[data-status-bar-entry='file-search'],
+  &[data-status-bar-entry='file-viewer'],
+  &[data-status-bar-entry='diff-viewer'],
+  &[data-status-bar-entry='commit-graph'],
+  &[data-status-bar-entry='keep-awake'],
+  &[data-status-bar-entry='tips'] {
+    width: 100%;
+    & button[aria-label]:first-child {
+      flex: 1;
+      gap: 0.5rem;
+    }
+    & button[aria-label]:first-child::after {
+      content: attr(aria-label);
+    }
+  }
+}

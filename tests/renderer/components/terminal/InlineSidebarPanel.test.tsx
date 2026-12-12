@@ -226,6 +226,17 @@ describe('SidebarTabs', () => {
     });
   });
 
+  it('filters panels and pins one for the open project', async () => {
+    const user = userEvent.setup();
+    mockApi({ list: { panels: [ci, usage] } });
+    renderTabs();
+    await user.click(screen.getByRole('button', MENU));
+    await user.type(screen.getByRole('textbox', { name: 'Find a sidebar tab' }), 'ci');
+    expect(screen.queryByRole('menuitem', { name: 'Usage' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pin CI in this project' }));
+    expect(updateConfig).toHaveBeenCalledWith({ projectPinnedPanels: { 'p-1': ['ci'] } });
+  });
+
   it('shows two tabs unmeasured, and every view in the menu with where the row ends', async () => {
     const user = userEvent.setup();
     mockApi({ list: { panels: [ci, usage] } });
@@ -292,6 +303,10 @@ describe('SidebarTabs', () => {
     expect(tabNames()).toEqual(['Files', 'CI']);
     expect(menuLines()).toEqual(['Files', 'CI', "Doesn't fit", 'Diff', 'Usage', ...MENU_END]);
     expect(screen.getByRole('menuitem', { name: 'CI' })).toHaveFocus();
+    const search = screen.getByRole('textbox', { name: 'Find a sidebar tab' });
+    await user.type(search, 'ci');
+    expect(search).toHaveValue('ci');
+    expect(search).toHaveFocus();
   });
 
   it('moves a view dragged in the menu', async () => {

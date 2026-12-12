@@ -22,12 +22,18 @@ export function viewPanelId(view: SidebarView): string | undefined {
  */
 export function sidebarTabOrder(
   views: readonly SidebarView[],
-  kept: readonly string[] | undefined
+  kept: readonly string[] | undefined,
+  pins: readonly string[] = []
 ): SidebarView[] {
   const placed = (kept ?? []).filter((view): view is SidebarView =>
     views.includes(view as SidebarView)
   );
-  return [...new Set(placed), ...views.filter((view) => !placed.includes(view))];
+  const order = [...new Set(placed), ...views.filter((view) => !placed.includes(view))];
+  const pinned = new Set(pins.map(panelView));
+  return [
+    ...order.filter((view) => pinned.has(view)),
+    ...order.filter((view) => !pinned.has(view)),
+  ];
 }
 
 /**

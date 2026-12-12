@@ -46,17 +46,19 @@ const counter = (name: string): StatusBarEntry => ({ key: name, node: <Counter n
 
 function Bar({
   width,
+  menu,
   left = [],
   right = [],
 }: {
   width: number;
+  menu?: ReadonlySet<string>;
   left?: StatusBarEntry[];
   right?: StatusBarEntry[];
 }) {
   return (
     <TooltipProvider>
       <footer data-testid="bar" data-width={width} style={{ columnGap: '8px' }}>
-        <StatusBarSides left={left} right={right} />
+        <StatusBarSides menu={menu} left={left} right={right} />
       </footer>
     </TooltipProvider>
   );
@@ -74,17 +76,31 @@ describe('StatusBarSides', () => {
     expect(screen.queryByRole('button', { name: /more item/ })).not.toBeInTheDocument();
   });
 
-  it('puts the items that do not fit behind a button nearest the middle', async () => {
+  it('keeps chosen items in More even when changing sides or widening the window', async () => {
+    const user = userEvent.setup();
+    const menu = new Set(['two']);
+    const { rerender } = render(<Bar width={500} left={items} menu={menu} />);
+    await user.click(screen.getByRole('button', { name: '1 more item' }));
+    await user.click(screen.getByRole('button', { name: 'two 0' }));
+    rerender(<Bar width={900} right={items} menu={menu} />);
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'two 1' })
+    ).toBeInTheDocument();
+    rerender(<Bar width={900} right={items} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'two 1' })).toBeInTheDocument();
+  });
+  it('puts the items that do not fit behind a button on the right', async () => {
     const user = userEvent.setup();
     render(<Bar width={300} right={items} />);
 
-    // The right side keeps the items at the bar's edge, with its button before them.
+    // The right side keeps the items at the bar's edge, with its button after them.
     const [, right] = screen.getByTestId('bar').children;
     expect(
       within(right as HTMLElement)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label') ?? button.textContent)
-    ).toEqual(['2 more items', 'three 0', 'four 0']);
+    ).toEqual(['three 0', 'four 0', '2 more items']);
     expect(screen.queryByRole('button', { name: 'one 0' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '2 more items' }));
@@ -201,7 +217,7 @@ describe('StatusBarSides', () => {
     expect(watched).toContain(screen.getByTestId('bar'));
   });
 
-  it("puts both sides' items in one menu, behind one button between them", async () => {
+  it("puts both sides' items in one menu, behind one button at the right edge", async () => {
     const user = userEvent.setup();
     // The left may keep 40% of 500: two items, in jsdom, which lays out no gaps and gives the
     // button no width. The right keeps two of its own.
@@ -211,7 +227,11 @@ describe('StatusBarSides', () => {
     const [, rightSide] = screen.getByTestId('bar').children;
     const more = screen.getByRole('button', { name: /more item/ });
     expect(more).toHaveAccessibleName('3 more items');
-    expect(rightSide.firstElementChild).toBe(more);
+    expect(
+      within(rightSide as HTMLElement)
+        .getAllByRole('button')
+        .at(-1)
+    ).toBe(more);
 
     await user.click(more);
     const menu = await screen.findByRole('dialog', { name: 'More status bar items' });

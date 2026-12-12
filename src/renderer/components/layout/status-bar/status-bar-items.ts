@@ -1,5 +1,7 @@
 import { hiddenInProjectUpdate, isHiddenInProject } from '@/lib/project-hidden-items';
 
+import { DEFAULT_MORE_ITEMS } from '../../../../shared/lib/status-bar-size';
+
 import type { AppConfig } from '@/types';
 
 /** Status bar items the user can show or hide from the bar's right-click menu. */
@@ -71,6 +73,7 @@ const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set<StatusBarItemId>([
 
 type StatusBarItemConfig = Pick<
   AppConfig,
+  | 'statusBarMoreItems'
   | 'statusBarHiddenItems'
   | 'statusBarShownItems'
   | 'projectHiddenItems'
@@ -137,6 +140,7 @@ export function statusBarItemsReset(config: StatusBarItemConfig | null): Partial
     if (panels.length) projectHiddenItems[projectId] = panels;
   }
   return {
+    ...(config?.statusBarMoreItems && { statusBarMoreItems: [...DEFAULT_MORE_ITEMS] }),
     statusBarHiddenItems: [],
     statusBarShownItems: [],
     statusBarLeftItems: [],
@@ -165,6 +169,8 @@ export function statusBarItemsAreDefault(
   ];
   const known = new Set<string>(customKeys);
   return (
+    (!config?.statusBarMoreItems ||
+      config.statusBarMoreItems.slice().sort().join() === [...DEFAULT_MORE_ITEMS].sort().join()) &&
     STATUS_BAR_ITEMS.every(
       (item) => isStatusBarItemShown(config, item.id) === isStatusBarItemShown(null, item.id)
     ) &&
@@ -299,4 +305,14 @@ export function tipsInStatusBar(
   config: (StatusBarItemConfig & Pick<AppConfig, 'showStatusBar'>) | null
 ): boolean {
   return config?.showStatusBar !== false && isStatusBarItemShown(config, 'tips');
+}
+
+/** Keep its side and relative order while an item lives in More. */
+export function moreItemsUpdate(
+  config: StatusBarItemConfig | null,
+  id: StatusBarPlacedId,
+  more: boolean
+) {
+  const others = (config?.statusBarMoreItems ?? []).filter((key) => key !== id);
+  return { statusBarMoreItems: more ? [...others, id] : others };
 }

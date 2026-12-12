@@ -381,6 +381,7 @@ export type CustomStatusItemEntry = {
   key: CustomStatusItemKey;
   label: string;
   kind: 'command' | 'agent';
+  plugin?: string;
 };
 
 /** The open workspace's custom items, shown or hidden: status-items.json's, then its agents'. */
@@ -393,6 +394,7 @@ export function customStatusItemEntries(
       key: `command:${command.id}` as const,
       label: command.label ?? command.id,
       kind: 'command' as const,
+      plugin: command.plugin,
     })),
     ...agentItems.map((item) => ({
       key: `agent:${item.id}` as const,

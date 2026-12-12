@@ -12,3 +12,11 @@ export const STATUS_BAR_POSITIONS = ['bottom', 'top'] as const;
 export type StatusBarPosition = (typeof STATUS_BAR_POSITIONS)[number];
 
 export const DEFAULT_STATUS_BAR_POSITION: StatusBarPosition = 'bottom';
+
+/** Secondary tools remain available without taking up space on the bar. */
+export const DEFAULT_MORE_ITEMS = [
+  'open-in-editor',
+  'notification-sounds',
+  'automations',
+  'ssh-hosts',
+] as const;

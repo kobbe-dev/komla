@@ -232,6 +232,11 @@ const appConfigUpdateSchema = z
     statusBarHiddenItems: z.array(z.string().max(64)).max(128).optional(),
     statusBarShownItems: z.array(z.string().max(64)).max(32).optional(),
     // Komla's own items and custom items by id, in order.
+    projectPinnedPanels: z
+      .record(z.string().max(128), z.array(z.string().max(40)).max(128))
+      .refine((pins) => Object.keys(pins).length <= 256)
+      .optional(),
+    statusBarMoreItems: z.array(z.string().max(64)).max(128).optional(),
     statusBarLeftItems: z.array(z.string().max(64)).max(128).optional(),
     statusBarRightItems: z.array(z.string().max(64)).max(128).optional(),
     // By project id, status bar items and sidebar panels (`panel:<id>`) hidden in that project.

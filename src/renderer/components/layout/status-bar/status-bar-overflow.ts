@@ -6,7 +6,9 @@ export interface StatusBarRoom {
   sideGap: number;
   /** The space between two items. */
   itemGap: number;
-  /** The width of the button that opens the items that didn't fit, at the start of the right side. */
+  /** The user keeps items in More, even on a wide bar. */
+  moreRequired?: boolean;
+  /** Width of the More button. */
   moreWidth: number;
   /** Each item's width on the left, in order. An item that shows nothing is 0 wide. */
   left: readonly number[];
@@ -65,14 +67,18 @@ function fitSide(
  * Which items fit the bar, as its two halves share the room: the right takes all the room the
  * left doesn't need, and when both need more than there is, the left keeps up to
  * `LEFT_SIDE_SHARE` of the bar. Each side keeps the items at the bar's edge and drops the ones
- * nearest the middle first. Both sides' dropped items go behind one more button, at the start of
- * the right side.
+ * nearest the middle first. Both sides' dropped items go behind one more button, at the right edge.
  */
 export function fitStatusBar(room: StatusBarRoom): StatusBarFit {
   const { width, sideGap, itemGap, moreWidth } = room;
   const available = Math.max(0, width - sideGap);
   const leftNeed = widthOf(room.left, room.left.length, itemGap, null);
-  const rightNeed = widthOf(room.right, room.right.length, itemGap, null);
+  const rightNeed = widthOf(
+    room.right,
+    room.right.length,
+    itemGap,
+    room.moreRequired ? moreWidth : null
+  );
   const leftFor = (rightWidth: number) => {
     const budget = Math.min(leftNeed, Math.max(width * LEFT_SIDE_SHARE, available - rightWidth));
     const fit = fitSide(room.left, budget, itemGap, null);
@@ -82,7 +88,7 @@ export function fitStatusBar(room: StatusBarRoom): StatusBarFit {
   let left = leftFor(rightNeed);
   // Dropping any item brings in the more button, on the right. The right drops its own items to
   // make room for it, and when even its first item and the button don't fit, the left gives way.
-  if (left.dropsAny) {
+  if (left.dropsAny || room.moreRequired) {
     const rightLeast = widthOf(
       rightFromEdge,
       rightFromEdge.findIndex((itemWidth) => itemWidth > 0) + 1,
@@ -91,6 +97,12 @@ export function fitStatusBar(room: StatusBarRoom): StatusBarFit {
     );
     if (rightLeast > available - left.used + SLACK) left = leftFor(rightLeast);
   }
-  const right = fitSide(rightFromEdge, available - left.used, itemGap, moreWidth, left.dropsAny);
+  const right = fitSide(
+    rightFromEdge,
+    available - left.used,
+    itemGap,
+    moreWidth,
+    left.dropsAny || room.moreRequired
+  );
   return { left: left.count, right: right.count };
 }

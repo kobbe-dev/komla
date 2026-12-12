@@ -10,6 +10,7 @@ import {
   commandSource,
   useCommandPage,
 } from '@/components/command-page/command-page';
+import { PanelPin } from '@/components/layout/PanelPin';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -21,6 +22,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { IconButton } from '@/components/ui/icon-button';
+import { Input } from '@/components/ui/input';
 import {
   menuContentClass,
   menuItemClass,
@@ -118,7 +120,10 @@ function useSidebarViews(workspaceId: string, isGitWorkspace: boolean) {
     : saving?.projectId === projectId
       ? saving.order
       : projectTabs?.[projectId];
-  const order = sidebarTabOrder(views, kept);
+  const pins = useConfigStore((s) =>
+    projectId ? s.config?.projectPinnedPanels?.[projectId] : undefined
+  );
+  const order = sidebarTabOrder(views, kept, pins);
 
   const show = (view: SidebarView) => {
     const panelId = viewPanelId(view);
@@ -139,6 +144,7 @@ function useSidebarViews(workspaceId: string, isGitWorkspace: boolean) {
   };
   return {
     list,
+    projectId,
     views,
     order,
     showing,
@@ -282,7 +288,11 @@ function SidebarViewsMenu({
   labelOf,
   onShow,
   onReorder,
+  projectId,
+  panelOf,
 }: {
+  projectId: string | null;
+  panelOf: (view: SidebarView) => SidebarPanel | undefined;
   order: readonly SidebarView[];
   /** How many views at the start of the order the row has room for. */
   fits: number;
@@ -293,6 +303,8 @@ function SidebarViewsMenu({
   onReorder: (next: SidebarView[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const filter = query.trim().toLowerCase();
   const [list, setList] = useState<HTMLElement | null>(null);
   const [dragged, setDragged] = useState<SidebarView | null>(null);
   const [dropTarget, setDropTarget] = useState<{ index: number; after: boolean } | null>(null);
@@ -339,6 +351,7 @@ function SidebarViewsMenu({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
+        setQuery('');
         setMoved(null);
       }}
     >
@@ -355,92 +368,129 @@ function SidebarViewsMenu({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className={cn(menuContentClass, 'w-auto max-w-72 min-w-48')}
+        className={cn(menuContentClass, 'w-72 max-w-[calc(100vw-16px)]')}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           list?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
         }}
       >
+        <Input
+          aria-label="Find a sidebar tab"
+          onFocus={() => setMoved(null)}
+          placeholder="Find a tab…"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="mb-1 h-8 border-none bg-muted/50 text-xs"
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'Enter') {
+              event.preventDefault();
+              const first = list?.querySelector<HTMLElement>('[data-sidebar-view]');
+              if (event.key === 'Enter') first?.click();
+              else first?.focus();
+            }
+          }}
+        />
         <div ref={setList} role="menu" aria-label="Sidebar tabs">
-          {order.map((view, index) => (
-            <div key={view}>
-              {index === fits && (
-                <div role="separator" className={cn(menuLabelClass, 'flex items-center gap-2')}>
-                  <span className="h-px flex-1 bg-foreground/10" />
-                  Doesn't fit
-                  <span className="h-px flex-1 bg-foreground/10" />
-                </div>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                data-sidebar-view={view}
-                aria-current={view === showing ? 'true' : undefined}
-                aria-keyshortcuts={canKeep ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
-                draggable={canKeep && order.length > 1}
-                onClick={() => choose(() => onShow(view))}
-                onKeyDown={(event) => {
-                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-                  event.preventDefault();
-                  const step = event.key === 'ArrowDown' ? 1 : -1;
-                  if (!event.altKey) {
-                    focusBy(event.currentTarget, step);
-                    return;
-                  }
-                  const to = index + step;
-                  if (!canKeep || to < 0 || to >= order.length) return;
-                  setMoved(view);
-                  onReorder(moveSidebarTab(order, index, step > 0 ? to + 1 : to));
-                }}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData(SIDEBAR_VIEW_DRAG_MIME, view);
-                  setDragged(view);
-                }}
-                onDragEnd={endDrag}
-                onDragOver={(event) => {
-                  if (!dragged || !event.dataTransfer.types.includes(SIDEBAR_VIEW_DRAG_MIME))
-                    return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const after = event.clientY > rect.top + rect.height / 2;
-                  if (dropTarget?.index !== index || dropTarget.after !== after) {
-                    setDropTarget({ index, after });
-                  }
-                }}
-                onDragLeave={() => setDropTarget(null)}
-                onDrop={(event) => {
-                  if (!dragged) return;
-                  event.preventDefault();
-                  const from = order.indexOf(dragged);
-                  const to = dropTarget?.after ? index + 1 : index;
-                  endDrag();
-                  if (from !== -1 && to !== from && to !== from + 1) {
-                    onReorder(moveSidebarTab(order, from, to));
-                  }
-                }}
-                className={cn(
-                  menuItemClass,
-                  'group w-full pr-2 pl-1 text-left',
-                  dragged === view && 'opacity-50',
-                  dropTarget?.index === index &&
-                    (dropTarget.after ? 'drop-indicator-after' : 'drop-indicator-before')
+          {filter && !order.some((view) => labelOf(view).toLowerCase().includes(filter)) && (
+            <p className={menuLabelClass}>No matching tabs</p>
+          )}
+          {order.map((view, index) => {
+            const panel = panelOf(view);
+            if (!labelOf(view).toLowerCase().includes(filter)) return null;
+            return (
+              <div key={view}>
+                {!filter && index === fits && (
+                  <div role="separator" className={cn(menuLabelClass, 'flex items-center gap-2')}>
+                    <span className="h-px flex-1 bg-foreground/10" />
+                    Doesn't fit
+                    <span className="h-px flex-1 bg-foreground/10" />
+                  </div>
                 )}
-              >
-                <DotsSixVertical
-                  aria-hidden
-                  className={cn(
-                    'size-3.5 text-muted-foreground',
-                    canKeep ? 'cursor-grab opacity-60 group-hover:opacity-100' : 'invisible'
+                <div className="flex items-center rounded-md hover:bg-foreground/5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    data-sidebar-view={view}
+                    aria-label={labelOf(view)}
+                    aria-current={view === showing ? 'true' : undefined}
+                    aria-keyshortcuts={canKeep ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+                    draggable={canKeep && order.length > 1}
+                    onClick={() => choose(() => onShow(view))}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                      event.preventDefault();
+                      const step = event.key === 'ArrowDown' ? 1 : -1;
+                      if (!event.altKey) {
+                        focusBy(event.currentTarget, step);
+                        return;
+                      }
+                      const to = index + step;
+                      if (!canKeep || to < 0 || to >= order.length) return;
+                      setMoved(view);
+                      onReorder(moveSidebarTab(order, index, step > 0 ? to + 1 : to));
+                    }}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData(SIDEBAR_VIEW_DRAG_MIME, view);
+                      setDragged(view);
+                    }}
+                    onDragEnd={endDrag}
+                    onDragOver={(event) => {
+                      if (!dragged || !event.dataTransfer.types.includes(SIDEBAR_VIEW_DRAG_MIME))
+                        return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      const after = event.clientY > rect.top + rect.height / 2;
+                      if (dropTarget?.index !== index || dropTarget.after !== after) {
+                        setDropTarget({ index, after });
+                      }
+                    }}
+                    onDragLeave={() => setDropTarget(null)}
+                    onDrop={(event) => {
+                      if (!dragged) return;
+                      event.preventDefault();
+                      const from = order.indexOf(dragged);
+                      const to = dropTarget?.after ? index + 1 : index;
+                      endDrag();
+                      if (from !== -1 && to !== from && to !== from + 1) {
+                        onReorder(moveSidebarTab(order, from, to));
+                      }
+                    }}
+                    className={cn(
+                      menuItemClass,
+                      'group min-w-0 flex-1 pr-2 pl-1 text-left',
+                      dragged === view && 'opacity-50',
+                      dropTarget?.index === index &&
+                        (dropTarget.after ? 'drop-indicator-after' : 'drop-indicator-before')
+                    )}
+                  >
+                    <DotsSixVertical
+                      aria-hidden
+                      className={cn(
+                        'size-3.5 text-muted-foreground',
+                        canKeep ? 'cursor-grab opacity-60 group-hover:opacity-100' : 'invisible'
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{labelOf(view)}</span>
+                    {view === showing && <Check aria-hidden className="size-3.5" />}
+                  </button>
+                  {panel && (
+                    <span
+                      className="max-w-24 truncate px-1 text-[11px] text-muted-foreground"
+                      title={panel.plugin ?? 'Custom panel'}
+                    >
+                      {panel.plugin ?? 'Custom'}
+                    </span>
                   )}
-                />
-                <span className="min-w-0 flex-1 truncate">{labelOf(view)}</span>
-                {view === showing && <Check aria-hidden className="size-3.5" />}
-              </button>
-            </div>
-          ))}
+                  {panel && projectId && (
+                    <PanelPin projectId={projectId} id={panel.id} title={panel.title} />
+                  )}
+                </div>
+              </div>
+            );
+          })}
           <div role="separator" className={menuSeparatorClass} />
           {item(ADD_PANEL, addPanelWithAgent)}
           {item(MANAGE_PLUGINS, openPluginsSettings)}
@@ -542,10 +592,8 @@ export function SidebarTabs({
   /** Called with the row's width with only two tabs, for the sidebar's narrowest. */
   onNarrowestWidthChange?: (widthPx: number) => void;
 }) {
-  const { list, order, showing, panelOf, labelOf, show, reorder, move, canKeep } = useSidebarViews(
-    workspaceId,
-    isGitWorkspace
-  );
+  const { list, order, showing, panelOf, labelOf, show, reorder, move, canKeep, projectId } =
+    useSidebarViews(workspaceId, isGitWorkspace);
   const { setMeasureRow, widths } = useSidebarTabWidths(
     order.map((view) => `${view}=${panelOf(view)?.title ?? ''}`).join('\n')
   );
@@ -633,6 +681,8 @@ export function SidebarTabs({
     <>
       {row.map((view, index) => renderTab(view, index, row))}
       <SidebarViewsMenu
+        projectId={projectId}
+        panelOf={panelOf}
         order={order}
         fits={fits}
         showing={showing}

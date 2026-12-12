@@ -15,6 +15,16 @@ import {
 const git: SidebarView[] = ['diff', 'files', 'panel:ci', 'panel:usage'];
 
 describe('sidebarTabOrder', () => {
+  it('puts available pins first and restores the saved order on unpin', () => {
+    const saved = ['files', 'panel:ci', 'diff'];
+    expect(sidebarTabOrder(git, saved, ['usage', 'absent'])).toEqual([
+      'panel:usage',
+      'files',
+      'panel:ci',
+      'diff',
+    ]);
+    expect(sidebarTabOrder(git, saved, [])).toEqual([...saved, 'panel:usage']);
+  });
   it("puts the views the user placed first, then the rest in the workspace's order", () => {
     expect(sidebarTabOrder(git, undefined)).toEqual(git);
     expect(sidebarTabOrder(git, ['panel:ci', 'diff'])).toEqual([

@@ -24,8 +24,19 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Switch } from '@/components/ui/switch';
+import { useOpenProject } from '@/hooks/useProject';
 import { cn } from '@/lib/utils';
+import { useConfigStore } from '@/stores/config.store';
 import { useToastStore } from '@/stores/toast.store';
+
+import { PanelPin } from '../PanelPin';
+import {
+  isStatusBarItemShown,
+  moreItemsUpdate,
+  statusBarPlacement,
+  statusBarItemMoveUpdate,
+  statusBarItemVisibilityUpdate,
+} from '../status-bar/status-bar-items';
 
 import { pluginCardId } from './plugin-card';
 import { PluginSettingsForm } from './PluginSettingsForm';
@@ -119,7 +130,7 @@ export function PluginsCard() {
     // The Plugins page is titled already.
     <SettingsCard
       id={settingsCardId('Plugins')}
-      description="Status items, panels and hooks you turn on as one"
+      description="Review commands before enabling a plugin. Arrange its items here."
       action={
         // The empty state offers it itself.
         plugins?.length === 0 ? undefined : (
@@ -215,9 +226,12 @@ function PluginRow({
     <div
       id={cardId}
       data-plugin={plugin.id}
-      className="scroll-mt-6 space-y-3 rounded-lg transition-shadow duration-300 data-[search-target]:ring-2 data-[search-target]:ring-primary/40"
+      className="scroll-mt-6 space-y-3 rounded-xl border border-border/70 bg-card/40 p-4 transition-shadow duration-300 data-[search-target]:ring-2 data-[search-target]:ring-primary/40"
     >
       <div className="flex items-start gap-3">
+        <span className="rounded-lg bg-primary/10 p-2 text-primary">
+          <PuzzlePiece className="size-5" weight="duotone" />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-1.5 text-sm font-medium">
             <span className="truncate">{plugin.name}</span>
@@ -234,6 +248,9 @@ function PluginRow({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <span className={cn('text-xs', on ? 'text-success' : 'text-muted-foreground')}>
+            {on ? 'Enabled' : plugin.state === 'off' ? 'Disabled' : 'Needs review'}
+          </span>
           <IconButton
             label={`Delete ${plugin.name}`}
             size="xs"
@@ -273,7 +290,11 @@ function PluginRow({
           <ul className="divide-y divide-border/40">
             {plugin.main && <CodeLine plugin={plugin} />}
             {plugin.contributions.map((contribution) => (
-              <ContributionLine key={contribution.id} contribution={contribution} />
+              <ContributionLine
+                enabled={on}
+                key={contribution.kind + contribution.id}
+                contribution={contribution}
+              />
             ))}
           </ul>
           {commands.length > 0 && (
@@ -404,7 +425,7 @@ function CommandsDisclosure({
             <li key={command} className="min-w-0">
               <p className="text-[11px] text-muted-foreground">{label}</p>
               <code
-                className="mt-0.5 block truncate rounded bg-background/60 px-2 py-1 font-mono text-[11px] text-foreground/80"
+                className="mt-0.5 block max-h-36 overflow-auto rounded bg-background/60 px-2 py-1 font-mono text-[11px] break-all whitespace-pre-wrap text-foreground/80"
                 title={command}
               >
                 {command}
@@ -500,10 +521,60 @@ function CodeLine({ plugin }: { plugin: PluginInfo }) {
   );
 }
 
-function ContributionLine({ contribution }: { contribution: PluginContributionInfo }) {
+function ContributionPlacement({ item }: { item: PluginContributionInfo }) {
+  const project = useOpenProject();
+  const config = useConfigStore((s) => s.config);
+  const update = useConfigStore((s) => s.updateConfig);
+  if (!config || item.kind === 'hook') return null;
+  if (item.kind === 'sidebar-panel')
+    return project ? (
+      <PanelPin projectId={project.id} id={item.id} title={item.title} />
+    ) : (
+      <span title="Open a project to pin this panel">Per project</span>
+    );
+  const key = `command:${item.id}` as const;
+  const shown = isStatusBarItemShown(config, key, project?.id);
+  const placed = statusBarPlacement(config, [key]);
+  const side = placed.left.includes(key) ? 'left' : 'right';
+  const value = !shown ? 'hidden' : config.statusBarMoreItems?.includes(key) ? 'more' : side;
+  return (
+    <select
+      aria-label={`Placement of ${item.title}`}
+      value={value}
+      className="rounded-md border bg-card px-2 py-1 text-xs"
+      onChange={(event) => {
+        const next = event.target.value;
+        void update({
+          ...statusBarItemVisibilityUpdate(config, key, next !== 'hidden', project?.id),
+          ...(next !== 'hidden' && moreItemsUpdate(config, key, next === 'more')),
+          ...((next === 'left' || next === 'right') &&
+            next !== side &&
+            statusBarItemMoveUpdate(config, [key], key, next, placed[next].length)),
+        });
+      }}
+    >
+      <option value="left">Left</option>
+      <option value="right">Right</option>
+      <option value="more">More</option>
+      <option value="hidden">Hidden</option>
+    </select>
+  );
+}
+function ContributionLine({
+  contribution,
+  enabled,
+}: {
+  contribution: PluginContributionInfo;
+  enabled: boolean;
+}) {
   const kind = KINDS[contribution.kind];
   return (
-    <Line icon={kind.icon} label={kind.label} title={contribution.title}>
+    <Line
+      icon={kind.icon}
+      label={kind.label}
+      title={contribution.title}
+      aside={enabled && <ContributionPlacement item={contribution} />}
+    >
       <p className="mt-0.5 text-[11px] text-muted-foreground">
         {contribution.when}
         {contribution.runOn === 'local' && ', on this computer'}

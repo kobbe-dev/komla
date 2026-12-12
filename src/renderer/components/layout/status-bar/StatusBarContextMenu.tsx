@@ -88,7 +88,7 @@ export function StatusBarCustomizePopover() {
         sideOffset={6}
         collisionPadding={8}
         aria-label="Customize status bar"
-        className="w-[440px] p-0"
+        className="max-h-(--radix-popper-available-height) w-[min(580px,calc(100vw-16px))] overflow-auto p-0"
       >
         <StatusBarCustomizePanel onClose={close} />
       </PopoverContent>

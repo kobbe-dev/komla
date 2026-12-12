@@ -16,6 +16,8 @@ import {
   Lightbulb,
   MagnifyingGlass,
   Plus,
+  DotsThree,
+  PuzzlePiece,
   Robot,
   SpeakerHigh,
   Terminal,
@@ -31,6 +33,7 @@ import { addStatusItemWithAgent } from '@/lib/customize-agent';
 import { isHiddenInProject } from '@/lib/project-hidden-items';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
+import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import {
@@ -41,6 +44,7 @@ import {
 } from './CustomStatusItemsSegment';
 import {
   STATUS_BAR_ITEMS,
+  moreItemsUpdate,
   isStatusBarItemShown,
   statusBarItemMoveUpdate,
   statusBarItemVisibilityUpdate,
@@ -95,12 +99,17 @@ function useCustomItemEntries(): CustomStatusItemEntry[] {
   return customStatusItemEntries(commands, agentItems);
 }
 
-type ItemInfo = { label: string; icon: Icon };
+type ItemInfo = { label: string; icon: Icon; plugin?: string };
 
 /** An item's name and icon: Komla's from its list, a custom item's by where it comes from. */
 function itemInfo(id: StatusBarPlacedId, customEntries: CustomStatusItemEntry[]): ItemInfo {
   const custom = customEntries.find((entry) => entry.key === id);
-  if (custom) return { label: custom.label, icon: custom.kind === 'agent' ? Robot : Terminal };
+  if (custom)
+    return {
+      label: custom.label,
+      plugin: custom.plugin,
+      icon: custom.kind === 'agent' ? Robot : Terminal,
+    };
   const item = STATUS_BAR_ITEMS.find((entry) => entry.id === id);
   return { label: item?.label ?? id, icon: ITEM_ICONS[id as StatusBarItemId] ?? Terminal };
 }
@@ -122,15 +131,35 @@ function ItemToggle({
   const project = useOpenProject();
   const hiddenHere = isHiddenInProject(config, project?.id, id);
   const ItemIcon = info.icon;
+  const more = config?.statusBarMoreItems?.includes(id) ?? false;
+  const action = more ? 'Show on bar' : 'Keep in More';
+  const shown = isStatusBarItemShown(config, id, project?.id);
   return (
-    <label className="flex min-w-0 flex-1 cursor-default items-center gap-2">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
       <ItemIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
         {info.label}
+        {info.plugin && (
+          <span className="block truncate text-[10px] text-muted-foreground">{info.plugin}</span>
+        )}
         {hiddenHere && project && (
           <span className="text-muted-foreground"> · Hidden in {project.name}</span>
         )}
       </span>
+      <button
+        type="button"
+        aria-label={`${action} · ${info.label}`}
+        title={action}
+        aria-pressed={more}
+        disabled={!shown}
+        onClick={() => void updateConfig(moreItemsUpdate(config, id, !more))}
+        className={cn(
+          'rounded px-1 text-[11px] text-muted-foreground hover:bg-accent disabled:invisible',
+          more && 'bg-primary/10 text-primary'
+        )}
+      >
+        {more ? 'More' : <DotsThree weight="bold" className="size-4" />}
+      </button>
       <Switch
         aria-label={info.label}
         checked={isStatusBarItemShown(config, id, project?.id)}
@@ -139,7 +168,7 @@ function ItemToggle({
         }
         className={switchClass}
       />
-    </label>
+    </div>
   );
 }
 
@@ -278,7 +307,7 @@ function PlacementSections({ customEntries }: { customEntries: CustomStatusItemE
               }}
               className={cn(
                 rowClass,
-                'gap-1 pl-0.5',
+                'min-h-8 h-auto gap-1 py-1 pl-0.5',
                 dragged === id && 'opacity-50',
                 dropBefore && 'shadow-[inset_0_2px_0_0_var(--color-primary)]',
                 dropAfter && 'shadow-[inset_0_-2px_0_0_var(--color-primary)]'
@@ -303,7 +332,10 @@ function PlacementSections({ customEntries }: { customEntries: CustomStatusItemE
   };
 
   return (
-    <div ref={containerRef} className="grid grid-cols-2 gap-x-2 border-t border-foreground/10 p-1">
+    <div
+      ref={containerRef}
+      className="grid grid-cols-1 divide-border/60 border-t border-foreground/10 min-[550px]:grid-cols-2 min-[550px]:divide-x [&_section]:p-1"
+    >
       {sideSection('left')}
       {sideSection('right')}
     </div>
@@ -338,6 +370,9 @@ export function StatusBarCustomizePanel({ onClose }: { onClose: () => void }) {
           Reset
         </Button>
       </div>
+      <p className="px-3 pb-2 text-muted-foreground">
+        Drag to reorder. Use ••• to keep an item in More or switch it off to hide it.
+      </p>
       <PlacementSections customEntries={customEntries} />
       <div className="flex items-center justify-between border-t border-foreground/10 py-1.5 pr-1.5 pl-3">
         <span className="font-[450]">Size</span>
@@ -347,10 +382,22 @@ export function StatusBarCustomizePanel({ onClose }: { onClose: () => void }) {
         <span className="font-[450]">Position</span>
         <StatusBarPositionControl size="xs" />
       </div>
-      <div className="border-t border-foreground/10 p-1">
+      <div className="flex flex-wrap items-center justify-between gap-y-1 border-t border-foreground/10 p-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="gap-1 text-xs"
+          onClick={() => {
+            onClose();
+            useSettingsDialogStore.getState().openSettings({ tab: 'plugins', card: 'Plugins' });
+          }}
+        >
+          <PuzzlePiece />
+          Manage plugins
+        </Button>
         <button
           type="button"
-          className={cn(rowClass, 'w-full text-left text-muted-foreground hover:text-foreground')}
+          className={cn(rowClass, 'text-left text-muted-foreground hover:text-foreground')}
           onClick={() => {
             onClose();
             addStatusItemWithAgent();
