@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,12 +166,16 @@ function renderPage(pageProject: Project = project) {
 }
 
 /** What the page saved once it saves itself, all its saves taken together. */
-async function savedUpdates(): Promise<Record<string, unknown>> {
-  await waitFor(() => expect(mocks.updateProject).toHaveBeenCalled());
-  return Object.assign(
-    {},
-    ...mocks.updateProject.mock.calls.map(([, updates]) => updates as Record<string, unknown>)
-  );
+async function savedUpdates(expected?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return waitFor(() => {
+    expect(mocks.updateProject).toHaveBeenCalled();
+    const saved = Object.assign(
+      {},
+      ...mocks.updateProject.mock.calls.map(([, updates]) => updates as Record<string, unknown>)
+    );
+    if (expected) expect(saved).toMatchObject(expected);
+    return saved;
+  });
 }
 
 /** Leaves the field being typed in, as clicking elsewhere does. */
@@ -602,9 +606,7 @@ describe('ProjectSettingsPage', () => {
         screen.getByRole('combobox', { name: 'Commits ahead (↑N), other branches' }),
         other
       );
-      await savedUpdates();
-
-      expect(mocks.updateProject.mock.calls[0][1]).toMatchObject(expected);
+      await savedUpdates(expected);
     }
   );
 
@@ -704,12 +706,11 @@ describe('ProjectSettingsPage', () => {
       screen.getByRole('combobox', { name: 'Commits behind (↓N)' }),
       'default'
     );
-    await savedUpdates();
-
-    const updates = mocks.updateProject.mock.calls[0][1];
-    for (const key of ['aheadTargetAction', 'autoPushAfterMerge', 'behindTargetAction']) {
-      expect(updates).toHaveProperty(key, undefined);
-    }
+    await savedUpdates({
+      aheadTargetAction: undefined,
+      autoPushAfterMerge: undefined,
+      behindTargetAction: undefined,
+    });
   });
 
   it('saves one per-branch choice and leaves the other to the app-wide setting', async () => {
@@ -932,16 +933,21 @@ describe('ProjectSettingsPage', () => {
       const user = userEvent.setup();
       mocks.iconColors = { [favicon.dataUrl]: ['#61dafb'] };
       vi.mocked(window.api.findProjectIcons).mockResolvedValue([favicon]);
-      renderPage();
+      const { showProject } = renderPage();
+      // Keep the icon selected if it autosaves before the color click.
+      mocks.updateProject.mockImplementation(async (_id, updates) => {
+        showProject({ ...project, ...(updates as Partial<Project>) });
+      });
 
       await user.click(await screen.findByRole('button', { name: favicon.path }));
       const suggested = await screen.findByRole('button', { name: 'Icon color #61dafb' });
       expect(suggested).toHaveAttribute('aria-pressed', 'false');
       await user.click(suggested);
-      await savedUpdates();
-      expect(mocks.updateProject).toHaveBeenCalledWith(
-        project.id,
-        expect.objectContaining({ icon: favicon.dataUrl, color: '#61dafb' })
+      await waitFor(() =>
+        expect(mocks.updateProject).toHaveBeenCalledWith(
+          project.id,
+          expect.objectContaining({ icon: favicon.dataUrl, color: '#61dafb' })
+        )
       );
     });
 
@@ -965,21 +971,32 @@ describe('ProjectSettingsPage', () => {
       );
     });
 
-    it('drops a color picked from an icon once another icon is picked', async () => {
-      const user = userEvent.setup();
+    it('drops an unsaved icon color when another icon is picked before autosave', async () => {
       const logo = { path: 'logo.svg', dataUrl: 'data:image/svg+xml;base64,PGcvPg==' };
       mocks.iconColors = { [favicon.dataUrl]: ['#61dafb'] };
       vi.mocked(window.api.findProjectIcons).mockResolvedValue([favicon, logo]);
       renderPage({ ...project, color: PROJECT_COLORS[2] });
 
-      await user.click(await screen.findByRole('button', { name: favicon.path }));
-      await user.click(await screen.findByRole('button', { name: 'Icon color #61dafb' }));
-      await user.click(screen.getByRole('button', { name: logo.path }));
-      await savedUpdates();
-      expect(mocks.updateProject.mock.calls[0][1]).toMatchObject({
-        icon: logo.dataUrl,
-        color: PROJECT_COLORS[2],
-      });
+      const firstIcon = await screen.findByRole('button', { name: favicon.path });
+      // Keep all three choices inside one autosave interval, even on a busy runner.
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          fireEvent.click(firstIcon);
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Icon color #61dafb' }));
+        fireEvent.click(screen.getByRole('button', { name: logo.path }));
+        expect(mocks.updateProject).not.toHaveBeenCalled();
+        await act(async () => {
+          await vi.runOnlyPendingTimersAsync();
+        });
+        expect(mocks.updateProject).toHaveBeenCalledExactlyOnceWith(
+          project.id,
+          expect.objectContaining({ icon: logo.dataUrl, color: PROJECT_COLORS[2] })
+        );
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('saves an uploaded icon when the files have none', async () => {
