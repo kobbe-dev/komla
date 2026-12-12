@@ -461,7 +461,8 @@ describe('HttpServerService', () => {
 
   afterEach(async () => {
     // Also cancels the MCP preload a test's start() schedules.
-    httpServerService.stop();
+    httpServerService?.stop();
+    vi.useRealTimers();
     // Vitest drops a vi.doMock() made while an import is still resolving mocks,
     // so let no import a test started run on into the next test's setup.
     await vi.dynamicImportSettled();
@@ -1357,11 +1358,6 @@ describe('HttpServerService', () => {
       settingsApprovalService.resolve(prompt.id, 'cancel', window.webContents.id);
       await vi.waitFor(() => expect(subsequent.res.end).toHaveBeenCalled());
     });
-  });
-
-  afterEach(() => {
-    httpServerService.stop();
-    vi.useRealTimers();
   });
 
   // --------------------------------------------------------------------------
