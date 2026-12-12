@@ -98,6 +98,7 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss(), thirdPartyLicenses()],
     build: {
+      minify: true,
       rolldownOptions: {
         input: {
           index: resolve('src/renderer/index.html'),

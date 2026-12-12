@@ -99,7 +99,7 @@ function checkoutDir(name) {
 
 const SANDBOX_DIR = checkoutDir('komla-startup');
 const PROFILE_DIR = checkoutDir('komla-startup-profile');
-const SEEDED_MARKER = path.join(SANDBOX_DIR, '.seeded');
+const SEEDED_MARKER = path.join(SANDBOX_DIR, '.seeded-visible-cards');
 const NOTIFICATION_PORT =
   40_000 + (Number.parseInt(createHash('sha256').update(ROOT).digest('hex').slice(0, 4), 16) % 10_000);
 
@@ -354,6 +354,8 @@ async function seed(workspaceCount) {
       agentSetupComplete: true,
       usageTelemetryConsentAnswered: true,
       aiHelpersOffDismissed: true,
+      // The benchmark waits for cards, and all seeded workspaces are stopped on relaunch.
+      hideStoppedWorkspaces: false,
       // Not Komla's default, which the Komla this runs in may hold.
       notificationPort: NOTIFICATION_PORT,
     })
