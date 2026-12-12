@@ -14,6 +14,7 @@ const mockPtyService = {
 };
 
 const mockWindowService = {
+  inputWatch: vi.fn(),
   setTerminalFocus: vi.fn(),
 };
 
@@ -97,7 +98,7 @@ describe('terminal IPC validation', () => {
       .mock.calls.find(([channel]) => channel === 'pty:input')?.[1];
     expect(inputHandler).toBeDefined();
 
-    inputHandler?.({}, 'terminal-1', 'echo hi');
+    inputHandler?.({ sender: { id: 1 } }, 'terminal-1', 'echo hi');
     expect(mockPtyService.write).toHaveBeenCalledWith('terminal-1', 'echo hi');
     expect(mockPtyService.write).toHaveBeenCalledTimes(1);
   });

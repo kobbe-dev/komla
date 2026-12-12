@@ -1079,7 +1079,7 @@ describe('TerminalView resize repair', () => {
       vi.runOnlyPendingTimers();
     });
 
-    expect(sendInput).toHaveBeenCalledWith('term-hidden-query', '\x1b[1;1R');
+    expect(sendInput).toHaveBeenCalledWith('term-hidden-query', '\x1b[1;1R', true);
   });
 
   it('reports xterm focus and blur to the main process', () => {

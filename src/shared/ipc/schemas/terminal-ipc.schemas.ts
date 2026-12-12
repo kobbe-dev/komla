@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 import { idSchema, safeStringSchema } from './primitives';
 
+export const terminalInputReportSchema = z.strictObject({
+  terminalTarget: z.boolean(),
+  rendererKey: z.boolean(),
+  xtermData: z.boolean(),
+  inputSent: z.boolean(),
+});
+export const terminalInputReportArgsSchema = z.tuple([z.number().int(), terminalInputReportSchema]);
 export const ptyInputArgsSchema = z.tuple([idSchema, safeStringSchema]);
 export const terminalSetFocusArgsSchema = z.tuple([idSchema, z.boolean()]);
 export const terminalClaimSizeArgsSchema = z.tuple([idSchema]);

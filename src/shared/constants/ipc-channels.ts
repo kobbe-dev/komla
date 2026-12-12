@@ -75,6 +75,8 @@ export const IPC = {
   WORKSPACE_LOCAL_COPY_SYNC_STATUS: 'workspace:local-copy-sync-status',
 
   // PTY
+  TERMINAL_INPUT_PROBE: 'terminal:input-probe',
+  TERMINAL_INPUT_REPORT: 'terminal:input-report',
   PTY_INPUT: 'pty:input',
   PTY_RESIZE: 'pty:resize',
   PTY_GET_BUFFER: 'pty:get-buffer',

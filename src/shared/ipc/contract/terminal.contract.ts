@@ -1,5 +1,6 @@
 import { IPC } from '../../constants/ipc-channels';
 import {
+  terminalInputReportArgsSchema,
   ptyInputArgsSchema,
   ptyResizeArgsSchema,
   terminalClaimSizeArgsSchema,
@@ -13,6 +14,7 @@ import { invoke, send } from './define';
 import type { TerminalHostInfo } from '../../types/terminal';
 
 export const terminalContract = {
+  [IPC.TERMINAL_INPUT_REPORT]: send(terminalInputReportArgsSchema),
   [IPC.PTY_INPUT]: send(ptyInputArgsSchema),
   [IPC.PTY_RESIZE]: send(ptyResizeArgsSchema),
   [IPC.TERMINAL_CLAIM_SIZE]: send(terminalClaimSizeArgsSchema),

@@ -199,6 +199,42 @@ declare const __KOMLA_HAS_UTILITY_TOKEN__: boolean | undefined;
 // The same object, retyped: every call below is checked against the contract, at no runtime cost.
 const ipcRenderer: TypedIpcRenderer = electronIpcRenderer;
 
+// Only keep the last stage timestamps. A probe asks for booleans after suspected trouble,
+// never for keys, text, counts or timestamps. No extra IPC on the normal typing path.
+let lastRendererKey = 0;
+let lastTerminalTarget = 0;
+let lastXtermData = 0;
+let lastInputSent = 0;
+let inputTerminal: string | undefined;
+let clickedTerminal = false;
+window.addEventListener(
+  'pointerdown',
+  (event) => {
+    clickedTerminal = event.target instanceof Element && !!event.target.closest('.xterm');
+  },
+  true
+);
+window.addEventListener(
+  'keydown',
+  (event) => {
+    lastRendererKey = Date.now();
+    if (
+      event.target instanceof Element &&
+      (event.target.closest('.xterm') || (clickedTerminal && event.target === document.body))
+    )
+      lastTerminalTarget = lastRendererKey;
+  },
+  true
+);
+ipcRenderer.on(IPC.TERMINAL_INPUT_PROBE, (_, started: number, id?: string) => {
+  ipcRenderer.send(IPC.TERMINAL_INPUT_REPORT, started, {
+    terminalTarget: lastTerminalTarget >= started,
+    rendererKey: lastRendererKey >= started,
+    xtermData: inputTerminal === id && lastXtermData >= started,
+    inputSent: inputTerminal === id && lastInputSent >= started,
+  });
+});
+
 const api = {
   platform: process.platform,
   // On Windows, major.minor.build. Terminals use the build to work with ConPTY.
@@ -431,8 +467,15 @@ const api = {
     ipcRenderer.invoke(IPC.WORKSPACE_TERMINAL_ATTENTION_SEEN, terminalId),
 
   // PTY operations (work for all terminals via terminalId)
-  sendInput: (terminalId: string, data: string): void =>
-    ipcRenderer.send(IPC.PTY_INPUT, terminalId, data),
+  sendInput: (terminalId: string, data: string, fromXterm = false): void => {
+    if (terminalId !== inputTerminal) {
+      inputTerminal = terminalId;
+      lastXtermData = lastInputSent = 0;
+    }
+    if (fromXterm) lastXtermData = Date.now();
+    ipcRenderer.send(IPC.PTY_INPUT, terminalId, data);
+    lastInputSent = Date.now();
+  },
 
   setTerminalFocus: (terminalId: string, focused: boolean): void =>
     ipcRenderer.send(IPC.TERMINAL_SET_FOCUS, terminalId, focused),

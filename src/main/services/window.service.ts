@@ -7,9 +7,11 @@ import { app, BrowserWindow, dialog, nativeTheme, screen, shell } from 'electron
 import { IPC } from '../../shared/constants/ipc-channels';
 import { describeUnsavedFiles } from '../../shared/lib/unsaved-files';
 import { attachEditContextMenu } from '../lib/edit-context-menu';
+import { createLogger } from '../lib/logger';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 import { interceptPaneCloseShortcut } from '../lib/pane-close-shortcut';
 import { markStartup } from '../lib/startup-timing';
+import { TerminalInputWatch } from '../lib/terminal-input-watch';
 
 import { configService } from './config.service';
 import { errorReportingService } from './error-reporting.service';
@@ -90,6 +92,12 @@ class WindowService {
   private readyWindows: Set<string> = new Set();
   private pendingMessages: Map<string, Array<{ channel: string; args: unknown[] }>> = new Map();
   private messagesForNextWindow: Array<{ channel: string; args: unknown[] }> = [];
+  private readonly inputWatches = new Map<number, TerminalInputWatch>();
+
+  inputWatch(webContentsId: number): TerminalInputWatch | undefined {
+    return this.inputWatches.get(webContentsId);
+  }
+
   private focusedTerminals: Map<number, string> = new Map();
   // The files each window has unsaved edits to, as its renderer last reported.
   private unsavedFiles: Map<string, string[]> = new Map();
@@ -185,12 +193,20 @@ class WindowService {
 
     attachEditContextMenu(window);
 
+    const inputWatch = new TerminalInputWatch(
+      (id) => ptyService.inputSnapshot(id),
+      (started, id) => window.webContents.send(IPC.TERMINAL_INPUT_PROBE, started, id),
+      createLogger('TerminalInput')
+    );
+    this.inputWatches.set(window.webContents.id, inputWatch);
+
     // Handle shortcuts Electron consumes before they can reach the renderer.
     window.webContents.on('before-input-event', (event, input) => {
       const paneCloseShortcut = shortcutsService.getShortcut('pane.close');
       if (interceptPaneCloseShortcut(event, input, paneCloseShortcut, window.webContents)) return;
 
       const focusedTerminalId = this.focusedTerminals.get(window.webContents.id);
+      inputWatch.key(focusedTerminalId, input);
       if (
         process.platform === 'darwin' &&
         focusedTerminalId &&
@@ -221,6 +237,7 @@ class WindowService {
     window.webContents.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return;
       this.readyWindows.delete(windowId);
+      inputWatch.reset();
       this.unsavedFiles.delete(windowId);
       this.shownWorkspaces.delete(windowId);
       this.focusedTerminals.delete(window.webContents.id);
@@ -228,6 +245,7 @@ class WindowService {
     window.webContents.on('render-process-gone', (_event, details) => {
       this.readyWindows.delete(windowId);
       this.focusedTerminals.delete(window.webContents.id);
+      inputWatch.reset();
       if (details.reason === 'clean-exit') return;
       const error = new Error(
         `Renderer process gone: ${details.reason} (exitCode ${details.exitCode})`
@@ -267,6 +285,8 @@ class WindowService {
       this.displayNumbers.delete(windowId);
       this.readyWindows.delete(windowId);
       this.pendingMessages.delete(windowId);
+      inputWatch.reset();
+      this.inputWatches.delete(webContentsId);
       this.focusedTerminals.delete(webContentsId);
       // Reassign orphaned workspaces so they become visible in remaining windows
       this.onWindowClosed?.(windowId);

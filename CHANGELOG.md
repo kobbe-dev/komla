@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improvements
+
+- Komla now logs where terminal input may be getting stuck, without recording keystrokes or terminal contents.
+
 ### Fixes
 
 - Free-space checks now run separately so a slow disk or unreachable network share leaves worker threads available for terminal input.

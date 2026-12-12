@@ -961,7 +961,7 @@ export class TerminalRendererRuntime {
     terminal.onData((data) => {
       const input =
         Date.now() < entry.suppressFocusReportsUntil ? stripTerminalFocusReports(data) : data;
-      if (input) window.api.sendInput(request.terminalId, input);
+      if (input) window.api.sendInput(request.terminalId, input, true);
     });
     terminal.onResize(() => this.schedulePtyResize(entry));
     terminal.onTitleChange((title) => entry.callbacks.onTitleChange?.(title));

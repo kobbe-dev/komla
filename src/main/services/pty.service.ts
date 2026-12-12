@@ -46,6 +46,7 @@ import {
   extractRemoteReadyOsc,
   extractSshTerminalPoolAssignmentOsc,
 } from '../lib/terminal-control';
+import { writeQueue } from '../lib/terminal-input-watch';
 import {
   emitTerminalOscNotification,
   emitTerminalProgramStatus,
@@ -1198,17 +1199,23 @@ class PtyService {
     }
   }
 
-  write(terminalId: string, data: string): void {
+  inputSnapshot(terminalId: string) {
+    const proc = this.processes.get(terminalId);
+    if (!proc) return undefined;
+    return { seq: proc.seq, queue: writeQueue(proc.pty), paused: !!proc.flowStallTimer };
+  }
+
+  write(terminalId: string, data: string): boolean {
     const proc = this.processes.get(terminalId);
     if (!proc) {
       logger.debug('Ignoring write to non-existent terminal', { terminalId });
-      return;
+      return false;
     }
 
     const suppressFocusReportsUntil = this.terminalFocusReportSuppressUntil.get(terminalId) ?? 0;
     if (Date.now() < suppressFocusReportsUntil) {
       data = stripTerminalFocusReports(data);
-      if (!data) return;
+      if (!data) return false;
     } else if (suppressFocusReportsUntil > 0) {
       this.terminalFocusReportSuppressUntil.delete(terminalId);
     }
@@ -1240,7 +1247,7 @@ class PtyService {
       for (const listener of this.answerKeyListeners) listener(terminalId);
     }
 
-    this.writeToPty(proc, data);
+    return this.writeToPty(proc, data);
   }
 
   /**

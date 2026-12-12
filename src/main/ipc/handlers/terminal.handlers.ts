@@ -4,8 +4,13 @@ import { windowService } from '../../services/window.service';
 import { handleIpc, onIpc } from '../validation/ipc-validators';
 
 export function registerTerminalHandlers(): void {
-  onIpc(IPC.PTY_INPUT, (_, [terminalId, data]): void => {
-    ptyService.write(terminalId, data);
+  onIpc(IPC.TERMINAL_INPUT_REPORT, (event, [started, report]): void => {
+    windowService.inputWatch(event.sender.id)?.report(started, report);
+  });
+
+  onIpc(IPC.PTY_INPUT, (event, [terminalId, data]): void => {
+    const accepted = ptyService.write(terminalId, data);
+    windowService.inputWatch(event.sender.id)?.input(terminalId, accepted);
   });
 
   onIpc(IPC.PTY_RESIZE, (_, [terminalId, cols, rows]): void => {
