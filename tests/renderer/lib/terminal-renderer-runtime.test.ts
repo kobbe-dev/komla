@@ -1662,12 +1662,43 @@ describe('TerminalRendererRuntime', () => {
     expect(runtime.diagnostics().activeWebglContexts).toBe(14);
     runtime.setVisible(terminalIds[0], false);
     attach(runtime, 'term-budget-new', makeHost());
+    expect(hiddenWebgl.dispose).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(500);
 
     expect(hiddenWebgl.dispose).toHaveBeenCalledOnce();
     expect(runtime.diagnostics().activeWebglContexts).toBe(14);
 
     runtime.disposeAll([...terminalIds, 'term-budget-new']);
     expect(runtime.diagnostics().activeWebglContexts).toBe(0);
+  });
+
+  it('waits to allocate even a free context when oversubscribed, then refits the pane', () => {
+    const runtime = new TerminalRendererRuntime();
+    runtime.setWebglContextLimit(1);
+    attach(runtime, 'a', makeHost(), false);
+    attach(runtime, 'b', makeHost(), false);
+    runtime.setVisible('b', true);
+    expect(xtermState.webglInstances).toHaveLength(0);
+    xtermState.fit.mockClear();
+    vi.advanceTimersByTime(500);
+    expect(xtermState.webglInstances).toHaveLength(1);
+    expect(xtermState.fit).toHaveBeenCalled();
+  });
+
+  it('keeps the warm renderer through brief visits without restarting either shell', () => {
+    const runtime = new TerminalRendererRuntime();
+    runtime.setWebglContextLimit(1);
+    attach(runtime, 'warm', makeHost());
+    runtime.setVisible('warm', false);
+    attach(runtime, 'other', makeHost(), false);
+    runtime.setVisible('other', true);
+    vi.advanceTimersByTime(150);
+    runtime.setVisible('other', false);
+    runtime.setVisible('warm', true);
+    vi.advanceTimersByTime(500);
+    expect(xtermState.webglInstances).toHaveLength(1);
+    expect(xtermState.webglInstances[0].dispose).not.toHaveBeenCalled();
+    expect(xtermState.terminals).toHaveLength(2);
   });
 
   it('gives back the context of a WebGL renderer it gives up, after disposing it', () => {
@@ -1831,6 +1862,7 @@ describe('TerminalRendererRuntime', () => {
     expect(runtime.diagnostics().activeWebglContexts).toBe(3);
 
     attach(runtime, 'term-limit-new', makeHost());
+    vi.advanceTimersByTime(500);
     expect(xtermState.webglInstances[3].dispose).toHaveBeenCalledOnce();
     expect(runtime.diagnostics().activeWebglContexts).toBe(3);
   });

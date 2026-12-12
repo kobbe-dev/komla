@@ -377,6 +377,7 @@ describe('TerminalView resize repair', () => {
     // The runtime is shared, so a failed test mustn't leave these behind for the next one.
     disposeTerminalRenderer('workspace-new');
     disposeTerminalRenderer('term-parked');
+    for (let index = 0; index < 15; index++) disposeTerminalRenderer(`term-webgl-budget-${index}`);
   });
 
   it('forces one immediate PTY size sync when the terminal becomes visible', async () => {
@@ -566,12 +567,12 @@ describe('TerminalView resize repair', () => {
       </>
     );
     const view = render(renderTerminals(0));
-    act(() => vi.advanceTimersByTime(250));
+    act(() => vi.advanceTimersByTime(500));
 
-    // Rapid switches hit the context limit before hidden terminals expire from inactivity.
+    // Stay long enough for promotion, but switch before hidden contexts expire.
     for (let index = 1; index < 15; index++) {
       view.rerender(renderTerminals(index));
-      act(() => vi.advanceTimersByTime(250));
+      act(() => vi.advanceTimersByTime(500));
     }
 
     expect(createWebglAddon).toHaveBeenCalledTimes(15);

@@ -61,6 +61,7 @@ import type { IDisposable, IMarker, ITheme } from '@xterm/xterm';
 const MAX_WEBGL_CONTEXTS = 14;
 // Keep quick switches warm, but give back GPU resources when a pane stays out of sight.
 const HIDDEN_WEBGL_RETENTION_MS = 120_000;
+const WEBGL_PROMOTION_DELAY_MS = 350;
 const VISIBLE_REPAIR_DELAY_MS = 100;
 // Each PTY resize sends SIGWINCH and full-screen agent UIs redraw everything, so coalesce
 // resizes during split-drag/window-resize while still fitting xterm locally every frame.
@@ -481,17 +482,18 @@ export class TerminalRendererRuntime {
     const shown = !entry.visible && !entry.movingWhileShown;
     entry.visible = true;
     entry.webglLastUsed = ++this.webglUseSequence;
-    // Before drawing resumes: a terminal that lost its context while hidden has xterm's DOM
-    // renderer, which resumed first drew the whole screen, measuring each glyph with a layout,
-    // only to be replaced.
-    if (!entry.webglAddon) this.initWebgl(entry);
+    // When cycling through more terminals than fit, evicting and recreating a context
+    // on every switch blocks focus. Let brief visits draw in the DOM. With room, load
+    // WebGL before resuming so xterm doesn't draw the whole screen twice.
+    const deferWebgl = !entry.webglAddon && this.entries.size > this.webglContextLimit;
+    if (!entry.webglAddon && !deferWebgl) this.initWebgl(entry);
     resumeTerminalRendering(entry.terminal);
     this.restoreVisibleScroll(entry);
     // Only a pane that was hidden sizes its PTY at once. One already shown, or one that only
     // moved, as in a split, is measured mid-layout and follows its pane like a resize: sizing its
     // PTY at once sent the shell a width the pane had already left, and zsh then left a copy of
     // its prompt above the redrawn one.
-    this.scheduleVisibleRepair(entry, shown);
+    this.scheduleVisibleRepair(entry, shown, deferWebgl);
   }
 
   /**
@@ -1263,7 +1265,11 @@ export class TerminalRendererRuntime {
     return { cols: dims.cols, rows: dims.rows };
   }
 
-  private scheduleVisibleRepair(entry: TerminalRendererEntry, forcePtyResize: boolean): void {
+  private scheduleVisibleRepair(
+    entry: TerminalRendererEntry,
+    forcePtyResize: boolean,
+    deferWebgl: boolean
+  ): void {
     entry.visibleRepairCleanup?.();
     this.repair(entry, forcePtyResize);
     let cancelled = false;
@@ -1278,7 +1284,14 @@ export class TerminalRendererRuntime {
     const timeout = setTimeout(() => {
       if (!cancelled) entry.terminal.refresh(0, entry.terminal.rows - 1);
     }, VISIBLE_REPAIR_DELAY_MS);
+    const promotion = deferWebgl
+      ? setTimeout(() => {
+          // The two renderers round cell dimensions differently.
+          if (!entry.webglAddon && this.initWebgl(entry)) this.repair(entry);
+        }, WEBGL_PROMOTION_DELAY_MS)
+      : undefined;
     entry.visibleRepairCleanup = () => {
+      clearTimeout(promotion);
       cancelled = true;
       cancelAnimationFrame(firstFrame);
       cancelAnimationFrame(secondFrame);
