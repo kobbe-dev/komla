@@ -22,16 +22,22 @@ function isGrantedForShownTool(entry: AgentChatEntry, shownTools: Set<string>): 
 
 /**
  * Gathers each run of tool calls and thinking into one row. A permission granted to a call that
- * shows goes, so the calls around it stay one run.
+ * shows goes, so the calls around it stay one run, as does the call a question card stands for.
  */
 export function groupChatRows(entries: AgentChatEntry[]): ChatRow[] {
   const shownTools = new Set(
     entries.flatMap((entry) => (entry.type === 'tool' ? [entry.toolCallId] : []))
   );
+  const askingTools = new Set(
+    entries.flatMap((entry) =>
+      entry.type === 'question' && entry.toolCallId ? [entry.toolCallId] : []
+    )
+  );
   const rows: ChatRow[] = [];
   for (const entry of entries) {
     const last = rows.at(-1);
     if (isGrantedForShownTool(entry, shownTools)) continue;
+    if (entry.type === 'tool' && askingTools.has(entry.toolCallId)) continue;
     if (!isWork(entry)) rows.push({ type: 'entry', entry });
     else if (last?.type === 'work') last.entries.push(entry);
     else rows.push({ type: 'work', id: entry.id, entries: [entry] });

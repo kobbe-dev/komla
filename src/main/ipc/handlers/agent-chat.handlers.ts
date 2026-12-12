@@ -21,6 +21,9 @@ export function registerAgentChatHandlers(): void {
   handleIpc(IPC.AGENT_CHAT_RESPOND_PERMISSION, (_, [chatId, entryId, optionId]) =>
     agentChatService.respondToPermission(chatId, entryId, optionId)
   );
+  handleIpc(IPC.AGENT_CHAT_ANSWER_QUESTION, (_, [chatId, entryId, answers]) =>
+    agentChatService.answerQuestion(chatId, entryId, answers)
+  );
   handleIpc(IPC.AGENT_CHAT_SET_CONFIG_OPTION, (_, [chatId, configId, value]) =>
     agentChatService.setConfigOption(chatId, configId, value)
   );

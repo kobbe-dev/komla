@@ -117,6 +117,7 @@ import type {
 import type {
   AgentChatAvailability,
   AgentChatEvent,
+  AgentChatQuestionAnswers,
   AgentChatStartRequest,
   AgentChatState,
 } from '../shared/types/agent-chat';
@@ -1445,6 +1446,11 @@ const api = {
     optionId: string
   ): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_RESPOND_PERMISSION, chatId, entryId, optionId),
+  answerAgentChatQuestion: (
+    chatId: string,
+    entryId: string,
+    answers: AgentChatQuestionAnswers | null
+  ): Promise<void> => ipcRenderer.invoke(IPC.AGENT_CHAT_ANSWER_QUESTION, chatId, entryId, answers),
   setAgentChatConfigOption: (chatId: string, configId: string, value: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_SET_CONFIG_OPTION, chatId, configId, value),
   handOffAgentChatToTerminal: (chatId: string): Promise<string[]> =>

@@ -34,6 +34,8 @@ export type PaneSurface =
       sessionId?: string;
       /** The session's title, which names the tab. */
       title?: string;
+      /** The terminal that continued its session, after Continue in terminal, until a restart. */
+      terminalId?: string;
     };
 
 interface PaneSurfacesState {
@@ -51,6 +53,8 @@ interface PaneSurfacesState {
   setFilePath: (id: string, path: string) => void;
   /** Keeps a chat's session and title, which its tab and the saved layout read. */
   setChatSession: (id: string, session: { sessionId?: string; title?: string }) => void;
+  /** Says which terminal continued a chat's session, or that none does now. */
+  setChatTerminal: (chatId: string, terminalId: string | undefined) => void;
   removeSurface: (id: string) => void;
 }
 
@@ -100,6 +104,21 @@ export const usePaneSurfacesStore = create<PaneSurfacesState>((set) => ({
       if (surface?.kind !== 'chat') return state;
       if (surface.sessionId === sessionId && surface.title === title) return state;
       return { surfaces: { ...state.surfaces, [id]: { ...surface, sessionId, title } } };
+    });
+  },
+
+  setChatTerminal: (chatId, terminalId) => {
+    set((state) => {
+      const entry = Object.entries(state.surfaces).find(
+        ([, surface]) => surface.kind === 'chat' && surface.chatId === chatId
+      );
+      if (!entry) return state;
+      const [id, surface] = entry;
+      if (surface.kind !== 'chat' || surface.terminalId === terminalId) return state;
+      const { terminalId: _, ...rest } = surface;
+      return {
+        surfaces: { ...state.surfaces, [id]: terminalId ? { ...rest, terminalId } : rest },
+      };
     });
   },
 

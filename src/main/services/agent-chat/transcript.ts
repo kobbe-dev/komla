@@ -4,6 +4,8 @@ import type {
   AgentChatConfigOption,
   AgentChatEntry,
   AgentChatPermissionOption,
+  AgentChatQuestionAnswers,
+  AgentChatQuestionField,
   AgentChatToolContent,
 } from '../../../shared/types/agent-chat';
 import type {
@@ -15,6 +17,7 @@ import type {
 
 type ToolEntry = Extract<AgentChatEntry, { type: 'tool' }>;
 type PermissionEntry = Extract<AgentChatEntry, { type: 'permission' }>;
+export type QuestionEntry = Extract<AgentChatEntry, { type: 'question' }>;
 
 /** What the rest of the chat learns from an update that isn't an entry of its transcript. */
 export interface TranscriptSideEffects {
@@ -72,6 +75,32 @@ export class AgentChatTranscript {
 
   resolvePermission(entry: PermissionEntry, outcome: string): void {
     entry.outcome = outcome;
+    this.changed.add(entry);
+  }
+
+  addQuestion(
+    message: string,
+    fields: AgentChatQuestionField[],
+    toolCallId?: string
+  ): QuestionEntry {
+    const entry: QuestionEntry = {
+      id: this.newId(),
+      type: 'question',
+      ...(toolCallId && { toolCallId }),
+      message,
+      fields,
+    };
+    this.add(entry);
+    return entry;
+  }
+
+  resolveQuestion(
+    entry: QuestionEntry,
+    outcome: NonNullable<QuestionEntry['outcome']>,
+    answers?: AgentChatQuestionAnswers
+  ): void {
+    entry.outcome = outcome;
+    if (answers) entry.answers = answers;
     this.changed.add(entry);
   }
 

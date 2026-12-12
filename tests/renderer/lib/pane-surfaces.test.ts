@@ -41,15 +41,17 @@ import {
   splitAgentBesidePane,
   takeFilePaneOpening,
 } from '../../../src/renderer/lib/pane-surfaces';
+import { recentAgentChats } from '../../../src/renderer/lib/recent-agent-chats';
+import { buildWorkspaceLayoutHydration } from '../../../src/renderer/lib/workspace-layout-hydration';
+import { useAgentChatStore } from '../../../src/renderer/stores/agent-chat.store';
 import { useAgentPresetsStore } from '../../../src/renderer/stores/agent-presets.store';
 import { useFileViewerStore } from '../../../src/renderer/stores/file-viewer.store';
 import { useLayoutStore } from '../../../src/renderer/stores/layout.store';
 import { useNotesStore } from '../../../src/renderer/stores/notes.store';
 import { usePaneSurfacesStore } from '../../../src/renderer/stores/pane-surfaces.store';
-import { useToastStore } from '../../../src/renderer/stores/toast.store';
 import { useTerminalCloseStore } from '../../../src/renderer/stores/terminal-close.store';
+import { useToastStore } from '../../../src/renderer/stores/toast.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
-import { buildWorkspaceLayoutHydration } from '../../../src/renderer/lib/workspace-layout-hydration';
 import { addBrowserTab } from '../../../src/shared/lib/browser-tabs';
 import { isPaneSurfaceId } from '../../../src/shared/lib/pane-surface-id';
 import { createTerminal, createWorkspace } from '../../factories';
@@ -62,6 +64,7 @@ import type {
   WorkspaceLayoutPane,
   WorkspaceSavedLayout,
 } from '../../../src/shared/types';
+import type { AgentChatState } from '../../../src/shared/types/agent-chat';
 
 const WS = 'ws-1';
 
@@ -510,6 +513,55 @@ describe('closePaneSurface', () => {
     expect(leafIds('term-1')).toEqual(['term-1']);
     expect(usePaneSurfacesStore.getState().surfaces[id]).toBeUndefined();
     expect(isPaneSurfaceClosed(id)).toBe(true);
+  });
+
+  it('offers a closed chat again unless it is known empty or a terminal holds its session', () => {
+    const closeAgentChat = vi.fn().mockResolvedValue(undefined);
+    Object.assign(window, { api: { closeDevPreview, closeAgentChat } });
+    localStorage.clear();
+    useWorkspacesStore.setState({
+      workspaces: [createWorkspace({ id: WS, terminals: [createTerminal({ id: 'term-1' })] })],
+    });
+    const open = (
+      chatId: string,
+      sessionId: string,
+      status: AgentChatState['status'],
+      messages: string[]
+    ) => {
+      useAgentChatStore.getState().setChat({
+        chatId,
+        workspaceId: WS,
+        agent: 'claude',
+        sessionId,
+        status,
+        entries: messages.map((text, index) => ({ id: `u${index}`, type: 'user', text })),
+      } as unknown as AgentChatState);
+      return openPaneSurface(
+        WS,
+        { kind: 'chat', workspaceId: WS, agent: 'claude', chatId, sessionId },
+        { kind: 'split', direction: 'vertical' }
+      );
+    };
+    const { setChatTerminal } = usePaneSurfacesStore.getState();
+
+    closePaneSurface(WS, open('chat-1', 'with-message', 'ready', ['Fix the login bug']));
+    closePaneSurface(WS, open('chat-2', 'empty', 'ready', []));
+    // It stopped before its conversation loaded, so it may well have one.
+    closePaneSurface(WS, open('chat-3', 'not-loaded', 'stopped', []));
+    const inTerminal = open('chat-4', 'in-terminal', 'stopped', ['Hi']);
+    setChatTerminal('chat-4', 'term-1');
+    closePaneSurface(WS, inTerminal);
+    // Its terminal closed since, so nothing holds the session.
+    const terminalGone = open('chat-5', 'terminal-gone', 'stopped', ['Hi']);
+    setChatTerminal('chat-5', 'term-gone');
+    closePaneSurface(WS, terminalGone);
+
+    expect(recentAgentChats(WS, new Set()).map((chat) => chat.sessionId)).toEqual([
+      'terminal-gone',
+      'not-loaded',
+      'with-message',
+    ]);
+    expect(closeAgentChat).toHaveBeenCalledTimes(5);
   });
 
   it('closes the tab a surface was alone in, and its page', async () => {

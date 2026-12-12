@@ -14,13 +14,15 @@ import { windowService } from '../window.service';
 import { workspaceService } from '../workspace.service';
 
 import { resolveAgentCommand } from './agent-launch';
+import { acceptedAnswers, toQuestionFields } from './question-form';
 import { startRemoteAgent } from './remote-agent-launch';
-import { AgentChatTranscript, toConfigOptions } from './transcript';
+import { AgentChatTranscript, toConfigOptions, type QuestionEntry } from './transcript';
 
 import type {
   AgentChatAgentId,
   AgentChatEvent,
   AgentChatPermissionOption,
+  AgentChatQuestionAnswers,
   AgentChatQueuedMessage,
   AgentChatStartRequest,
   AgentChatState,
@@ -52,6 +54,11 @@ const ATTENTION_SOURCES: Record<AgentChatAgentId, string> = {
   antigravity: 'antigravity',
 };
 
+interface PendingQuestion {
+  entry: QuestionEntry;
+  resolve: (response: acp.CreateElicitationResponse) => void;
+}
+
 interface PendingPermission {
   entry: Extract<AgentChatState['entries'][number], { type: 'permission' }>;
   resolve: (outcome: acp.RequestPermissionResponse['outcome']) => void;
@@ -64,6 +71,7 @@ class AgentChat {
   private child: ChildProcessWithoutNullStreams | null = null;
   private connection: acp.ClientConnection | null = null;
   private readonly pendingPermissions = new Map<string, PendingPermission>();
+  private readonly pendingQuestions = new Map<string, PendingQuestion>();
   private flushTimer: NodeJS.Timeout | null = null;
   private stderrTail = '';
   private closed = false;
@@ -137,8 +145,11 @@ class AgentChat {
       );
       this.connection = acp
         .client({ name: 'Komla' })
-        .onRequest(acp.methods.client.session.requestPermission, ({ params }) =>
-          this.requestPermission(params)
+        .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) =>
+          this.requestPermission(params, signal)
+        )
+        .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) =>
+          this.askQuestion(params, signal)
         )
         .onNotification(acp.methods.client.session.update, ({ params }) =>
           this.applyUpdate(params.update)
@@ -148,12 +159,18 @@ class AgentChat {
 
       const init = await agent.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: {
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+          // Questions, as Claude Code's AskUserQuestion, come as forms the chat shows as cards.
+          elicitation: { form: {} },
+        },
         clientInfo: { name: 'Komla', version: app.getVersion() },
       });
 
+      this.state.canLoadSession = !!init.agentCapabilities?.loadSession;
       const resumeId = this.state.sessionId;
-      if (resumeId && init.agentCapabilities?.loadSession) {
+      if (resumeId && this.state.canLoadSession) {
         this.setState({ statusDetail: 'Loading the conversation…' });
         try {
           const loaded = await agent.request(acp.methods.agent.session.load, {
@@ -318,8 +335,7 @@ class AgentChat {
   private cancelTurn(): void {
     const sessionId = this.state.sessionId;
     if (!this.connection || !sessionId || !this.turnRunning) return;
-    for (const pending of this.pendingPermissions.values())
-      pending.resolve({ outcome: 'cancelled' });
+    this.cancelPendingInput();
     void this.connection.agent
       .notify(acp.methods.agent.session.cancel, { sessionId })
       .catch(() => undefined);
@@ -350,6 +366,24 @@ class AgentChat {
     this.pendingPermissions.get(entryId)?.resolve({ outcome: 'selected', optionId });
   }
 
+  /** Answers a question the agent asked, or skips it when `answers` is null. */
+  answerQuestion(entryId: string, answers: AgentChatQuestionAnswers | null): void {
+    const pending = this.pendingQuestions.get(entryId);
+    if (!pending) return;
+    pending.resolve(
+      answers
+        ? { action: 'accept', content: acceptedAnswers(pending.entry.fields, answers) }
+        : { action: 'decline' }
+    );
+  }
+
+  /** Ends what the agent waits on the user for, as a turn that stops does. */
+  private cancelPendingInput(): void {
+    for (const pending of this.pendingPermissions.values())
+      pending.resolve({ outcome: 'cancelled' });
+    for (const pending of this.pendingQuestions.values()) pending.resolve({ action: 'cancel' });
+  }
+
   async setConfigOption(configId: string, value: string): Promise<void> {
     const agent = this.connection?.agent;
     const sessionId = this.state.sessionId;
@@ -371,7 +405,6 @@ class AgentChat {
     return this.state.status === 'stopped';
   }
 
-  /** Stops the agent; `error` says why when it wasn't asked to. */
   /**
    * Stops it because the agent failed. Failing while it starts or works shows as an error, as a
    * terminal agent's would; a turn that already ended in the failure has shown it, and an idle
@@ -384,12 +417,12 @@ class AgentChat {
     if (interrupted) this.status.attention('error', error);
   }
 
+  /** Stops the agent; `error` says why when it wasn't asked to. */
   stop(error?: string): void {
     if (this.state.status === 'stopped') return;
     if (this.turnRunning || this.state.status === 'working') this.status.turnEnded();
     this.turnRunning = false;
-    for (const pending of this.pendingPermissions.values())
-      pending.resolve({ outcome: 'cancelled' });
+    this.cancelPendingInput();
     this.connection?.close();
     this.connection = null;
     if (this.child && this.child.exitCode === null) this.child.kill();
@@ -420,7 +453,8 @@ class AgentChat {
   }
 
   private requestPermission(
-    params: acp.RequestPermissionRequest
+    params: acp.RequestPermissionRequest,
+    signal: AbortSignal
   ): Promise<acp.RequestPermissionResponse> {
     const options: AgentChatPermissionOption[] = params.options.map((option) => ({
       optionId: option.optionId,
@@ -435,9 +469,10 @@ class AgentChat {
     this.flush();
     this.status.attention('input-required', entry.title);
     return new Promise((resolve) => {
-      this.pendingPermissions.set(entry.id, {
+      const pending: PendingPermission = {
         entry,
         resolve: (outcome) => {
+          if (this.pendingPermissions.get(entry.id) !== pending) return;
           this.pendingPermissions.delete(entry.id);
           this.transcript.resolvePermission(
             entry,
@@ -446,6 +481,62 @@ class AgentChat {
           this.scheduleFlush();
           resolve({ outcome });
         },
+      };
+      this.pendingPermissions.set(entry.id, pending);
+      // The agent withdrew it, as when its tool call was cancelled.
+      signal.addEventListener('abort', () => pending.resolve({ outcome: 'cancelled' }), {
+        once: true,
+      });
+    });
+  }
+
+  /**
+   * A form the agent asks the user to fill in, as Claude Code's AskUserQuestion: it shows as a
+   * question card, which raises "needs input" as a permission request does.
+   */
+  private askQuestion(
+    params: acp.CreateElicitationRequest,
+    signal: AbortSignal
+  ): Promise<acp.CreateElicitationResponse> {
+    // Only forms were offered; a URL to open or a mode yet to come is turned down.
+    const form = params as {
+      mode: string;
+      requestedSchema?: acp.ElicitationSchema;
+      toolCallId?: string | null;
+    };
+    if (form.mode !== 'form' || !form.requestedSchema)
+      return Promise.resolve({ action: 'decline' });
+    const entry = this.transcript.addQuestion(
+      params.message,
+      toQuestionFields(form.requestedSchema),
+      form.toolCallId ?? undefined
+    );
+    this.flush();
+    this.status.attention('input-required', params.message);
+    return new Promise((resolve) => {
+      const pending: PendingQuestion = {
+        entry,
+        resolve: (response) => {
+          if (this.pendingQuestions.get(entry.id) !== pending) return;
+          this.pendingQuestions.delete(entry.id);
+          const outcome =
+            response.action === 'accept'
+              ? 'answered'
+              : response.action === 'decline'
+                ? 'skipped'
+                : 'cancelled';
+          const answers =
+            response.action === 'accept'
+              ? ((response as { content?: AgentChatQuestionAnswers | null }).content ?? {})
+              : undefined;
+          this.transcript.resolveQuestion(entry, outcome, answers);
+          this.scheduleFlush();
+          resolve(response);
+        },
+      };
+      this.pendingQuestions.set(entry.id, pending);
+      signal.addEventListener('abort', () => pending.resolve({ action: 'cancel' }), {
+        once: true,
       });
     });
   }
@@ -627,6 +718,10 @@ class AgentChatService {
 
   respondToPermission(chatId: string, entryId: string, optionId: string): void {
     this.chats.get(chatId)?.respondToPermission(entryId, optionId);
+  }
+
+  answerQuestion(chatId: string, entryId: string, answers: AgentChatQuestionAnswers | null): void {
+    this.chats.get(chatId)?.answerQuestion(entryId, answers);
   }
 
   setConfigOption(chatId: string, configId: string, value: string): Promise<void> {

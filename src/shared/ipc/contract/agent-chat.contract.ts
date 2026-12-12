@@ -1,5 +1,6 @@
 import { IPC } from '../../constants/ipc-channels';
 import {
+  agentChatAnswerQuestionArgsSchema,
   agentChatArgsSchema,
   agentChatAvailabilityArgsSchema,
   agentChatLaunchOpenedArgsSchema,
@@ -24,6 +25,7 @@ export const agentChatContract = {
   /** Returns the message's text, or null when it was sent meanwhile. */
   [IPC.AGENT_CHAT_UNQUEUE]: invoke(agentChatQueuedMessageArgsSchema).returns<string | null>(),
   [IPC.AGENT_CHAT_RESPOND_PERMISSION]: invoke(agentChatRespondPermissionArgsSchema).returns<void>(),
+  [IPC.AGENT_CHAT_ANSWER_QUESTION]: invoke(agentChatAnswerQuestionArgsSchema).returns<void>(),
   [IPC.AGENT_CHAT_SET_CONFIG_OPTION]: invoke(agentChatSetConfigOptionArgsSchema).returns<void>(),
   /** Returns the messages that were queued, which the user gets back. */
   [IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL]: invoke(agentChatArgsSchema).returns<string[]>(),

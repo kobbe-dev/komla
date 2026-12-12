@@ -12,7 +12,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Spinner } from '@/components/ui/spinner';
+import { loadChatDraft, saveChatDraft } from '@/lib/agent-chat-drafts';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
+import { chatSessionKey } from '@/lib/recent-agent-chats';
 import { cn } from '@/lib/utils';
 import { listenForAgentChatEvents, useAgentChatStore } from '@/stores/agent-chat.store';
 import { useLayoutStore } from '@/stores/layout.store';
@@ -34,6 +36,7 @@ import type { SurfaceBodyProps } from './surface-props';
 import type {
   AgentChatAgentId,
   AgentChatConfigOption,
+  AgentChatQuestionAnswers,
   AgentChatStartRequest,
   AgentChatState,
 } from '../../../../shared/types/agent-chat';
@@ -65,6 +68,8 @@ function restartChat(chat: AgentChatState): void {
   const { chatId, workspaceId, agent, sessionId } = chat;
   const request = { chatId, workspaceId, agent, sessionId };
   const { setChat } = useAgentChatStore.getState();
+  // The chat holds its session again, not a terminal.
+  usePaneSurfacesStore.getState().setChatTerminal(chatId, undefined);
   // One that never started in main starts now.
   void window.api.restartAgentChat(chatId).then(
     (state) => (state ? setChat(state) : startChat(request)),
@@ -96,6 +101,7 @@ async function continueInTerminal(
     const layout = useLayoutStore.getState();
     layout.addTab(chat.workspaceId, terminal.id);
     layout.showTabInFullPane(terminal.id);
+    usePaneSurfacesStore.getState().setChatTerminal(chat.chatId, terminal.id);
   } catch (error) {
     useToastStore
       .getState()
@@ -229,6 +235,11 @@ function Transcript({
       void window.api.respondToAgentChatPermission(chatId, entryId, optionId),
     [chatId]
   );
+  const onAnswer = useCallback(
+    (entryId: string, answers: AgentChatQuestionAnswers | null) =>
+      void window.api.answerAgentChatQuestion(chatId, entryId, answers),
+    [chatId]
+  );
 
   // New messages scroll into view while the user follows along at the bottom.
   useLayoutEffect(() => {
@@ -265,6 +276,7 @@ function Transcript({
             row={row}
             live={working && index === rows.length - 1}
             onRespond={onRespond}
+            onAnswer={onAnswer}
           />
         ))}
         {working && <WorkingIndicator />}
@@ -341,8 +353,20 @@ function Composer({
   const [text, setText] = useState('');
   const [commandIndex, setCommandIndex] = useState(0);
   const [commandMenuClosedFor, setCommandMenuClosedFor] = useState<string | null>(null);
+  /** Which earlier message Up brought back, while the user goes through them. */
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const status = chat?.status;
+  const draftKey = chat?.sessionId && chatSessionKey(chat.workspaceId, chat.agent, chat.sessionId);
+  const entries = chat?.entries ?? NO_ENTRIES;
+  // The user's messages, oldest first, a message sent twice in a row once.
+  const history = useMemo(
+    () =>
+      entries
+        .flatMap((entry) => (entry.type === 'user' && entry.text.trim() ? [entry.text] : []))
+        .filter((message, index, messages) => message !== messages[index - 1]),
+    [entries]
+  );
   // While the agent works or starts, a message waits in the queue for its turn.
   const canSend = !!chat && status !== 'stopped' && text.trim().length > 0;
   const queued = chat?.queued ?? [];
@@ -356,6 +380,17 @@ function Composer({
     if (focusOnShow && status === 'ready') textareaRef.current?.focus();
   }, [focusOnShow, status]);
 
+  // What the user left unsent in the session comes back, unless they've started typing.
+  useEffect(() => {
+    if (!draftKey) return;
+    const draft = loadChatDraft(draftKey);
+    if (draft) setText((current) => current || draft);
+  }, [draftKey]);
+  // An earlier message brought back isn't a draft of its own.
+  useEffect(() => {
+    if (draftKey && historyIndex === null) saveChatDraft(draftKey, text);
+  }, [draftKey, text, historyIndex]);
+
   // The box grows with its text, up to a third of the pane.
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -367,20 +402,58 @@ function Composer({
   const changeText = (value: string) => {
     setText(value);
     setCommandIndex(0);
+    setHistoryIndex(null);
+  };
+
+  /** Puts the earlier message at `index` in the box, or empties it past the latest. */
+  const recall = (index: number | null) => {
+    // The history can get shorter while browsing, as when a restarted chat's session didn't load.
+    const recalled = index === null ? '' : (history[index] ?? '');
+    setHistoryIndex(index === null || index >= history.length ? null : index);
+    setText(recalled);
+    // Up and Down go on through the messages, not the commands a recalled one would list.
+    setCommandMenuClosedFor(recalled);
+    requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      textarea?.setSelectionRange(recalled.length, recalled.length);
+    });
   };
 
   /** Puts messages back in the box, after what's there, for the user to send again. */
   const takeBack = (texts: string[]) => {
     if (texts.length === 0) return;
+    // What's in the box is now the user's own text, not an earlier message brought back.
+    setHistoryIndex(null);
     setText((current) => [current, ...texts].filter((part) => part.trim()).join('\n\n'));
     textareaRef.current?.focus();
   };
   takeBackRef.current = takeBack;
 
+  /**
+   * Up in an empty box brings back the last message, and goes on to earlier ones; Down comes back,
+   * to an empty box past the latest. A draft is never replaced. Returns whether it took the key.
+   */
+  const browseHistory = (event: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
+    if (event.key === 'ArrowUp' && history.length > 0 && (historyIndex !== null || text === '')) {
+      event.preventDefault();
+      const from = Math.min(historyIndex ?? history.length, history.length);
+      recall(Math.max(0, from - 1));
+      return true;
+    }
+    if (event.key === 'ArrowDown' && historyIndex !== null) {
+      event.preventDefault();
+      recall(historyIndex >= history.length - 1 ? null : historyIndex + 1);
+      return true;
+    }
+    return false;
+  };
+
   const send = () => {
     if (!canSend) return;
     void window.api.promptAgentChat(chatId, text);
     setText('');
+    setHistoryIndex(null);
   };
 
   const pickCommand = (name: string) => {
@@ -506,6 +579,7 @@ function Composer({
                     return;
                   }
                 }
+                if (browseHistory(event)) return;
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault();
                   send();

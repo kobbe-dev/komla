@@ -1,3 +1,4 @@
+import { useAgentChatStore } from '@/stores/agent-chat.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useDevServerPreviewStore } from '@/stores/dev-server-preview.store';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
@@ -30,6 +31,7 @@ import { getBrowserTabLabel, updatePaneBrowserTabs } from './browser-tabs';
 import { pathAfterMove, type FileTreeMove } from './file-tree-moves';
 import { findPaneByTerminalId, getAllLeaves, showsPaneSurface } from './layout-utils';
 import { openNote, UNTITLED_NOTE } from './notes';
+import { chatSessionKey, recordClosedAgentChat, type RecentAgentChat } from './recent-agent-chats';
 import { restoreSavedLayout, toSavedLayout } from './saved-layout';
 import { addLocalCopyTerminal, addTerminalForSplit } from './split-terminal';
 import {
@@ -270,6 +272,36 @@ export function openAgentChatPane(
     workspaceId,
     { kind: 'chat', workspaceId, agent, chatId: crypto.randomUUID() },
     placement
+  );
+}
+
+/** Opens a chat that closed again, resuming its session, where `placement` says. */
+export function openRecentAgentChat(
+  chat: RecentAgentChat,
+  placement: PaneSurfacePlacement
+): string {
+  return openPaneSurface(
+    chat.workspaceId,
+    {
+      kind: 'chat',
+      workspaceId: chat.workspaceId,
+      agent: chat.agent,
+      chatId: crypto.randomUUID(),
+      sessionId: chat.sessionId,
+      ...(chat.title && { title: chat.title }),
+    },
+    placement
+  );
+}
+
+/** The sessions of the chats open in the workspace's panes, in this window. */
+export function openAgentChatSessions(workspaceId: string): Set<string> {
+  return new Set(
+    Object.values(usePaneSurfacesStore.getState().surfaces).flatMap((surface) =>
+      surface.kind === 'chat' && surface.workspaceId === workspaceId && surface.sessionId
+        ? [chatSessionKey(workspaceId, surface.agent, surface.sessionId)]
+        : []
+    )
   );
 }
 
@@ -698,6 +730,31 @@ async function openBesidePane(
   }
 }
 
+type ChatSurface = Extract<PaneSurface, { kind: 'chat' }>;
+
+/**
+ * Whether the chat is known to have no conversation, which can't be loaded again: its session
+ * started and holds no message. One still loading, or stopped before it loaded, may have one.
+ */
+function isEmptyChat(surface: ChatSurface): boolean {
+  const chat = useAgentChatStore.getState().chats[surface.chatId];
+  return (
+    !!chat &&
+    (chat.status === 'ready' || chat.status === 'working') &&
+    chat.sessionId === surface.sessionId &&
+    !chat.entries.some((entry) => entry.type === 'user' || entry.type === 'agent')
+  );
+}
+
+/** Whether a terminal tab that continued the chat's session is still there, holding it. */
+function isInTerminal(surface: ChatSurface): boolean {
+  if (!surface.terminalId) return false;
+  return !!useWorkspacesStore
+    .getState()
+    .workspaces.find((workspace) => workspace.id === surface.workspaceId)
+    ?.terminals.some((terminal) => terminal.id === surface.terminalId);
+}
+
 /**
  * Forgets a surface whose pane is gone. A browser's pages close with it,
  * through closePagesOfRemovedPaneBrowserTabs.
@@ -706,7 +763,23 @@ function forgetPaneSurface(surfaceId: string): void {
   const surface = usePaneSurfacesStore.getState().surfaces[surfaceId];
   // A chat that went to another window goes on there.
   if (surface?.kind === 'chat' && !handedOff.has(surfaceId)) {
+    const chat = useAgentChatStore.getState().chats[surface.chatId];
+    const reopenable =
+      chat?.canLoadSession !== false && !isEmptyChat(surface) && !isInTerminal(surface);
     void window.api.closeAgentChat(surface.chatId);
+    // The Agent Chat menu offers it again, as nothing else knows its session.
+    if (surface.sessionId) {
+      recordClosedAgentChat(
+        {
+          workspaceId: surface.workspaceId,
+          agent: surface.agent,
+          sessionId: surface.sessionId,
+          ...(surface.title && { title: surface.title }),
+          closedAt: Date.now(),
+        },
+        reopenable
+      );
+    }
   }
   fileDrafts.delete(surfaceId);
   openingFilePanes.delete(surfaceId);

@@ -40,6 +40,17 @@ describe('groupChatRows', () => {
     ).toEqual(['u', ['t', 'a', 'b'], 'm', ['c']]);
   });
 
+  it('leaves out the tool call a question card stands for', () => {
+    const rows = groupChatRows([
+      tool('read', 'read'),
+      tool('ask', 'other'),
+      { type: 'question', id: 'q', toolCallId: 'ask', message: 'Which auth?', fields: [] },
+    ]);
+    expect(
+      rows.map((row) => (row.type === 'work' ? row.entries.map((entry) => entry.id) : row.entry.id))
+    ).toEqual([['read'], 'q']);
+  });
+
   it('leaves out a permission granted to a call it shows, so the calls stay one run', () => {
     const permission = (id: string, toolCallId: string, outcome: string): AgentChatEntry => ({
       type: 'permission',

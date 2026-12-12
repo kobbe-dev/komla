@@ -96,7 +96,48 @@ export type AgentChatEntry =
       /** The option chosen, or 'cancelled'; unset while it waits. */
       outcome?: string;
     }
+  | {
+      id: string;
+      type: 'question';
+      /** The tool call that asks it, as Claude Code's AskUserQuestion, which the card stands for. */
+      toolCallId?: string;
+      /** What the agent asks, as a whole. */
+      message: string;
+      fields: AgentChatQuestionField[];
+      /** How it was answered; unset while it waits. */
+      outcome?: 'answered' | 'skipped' | 'cancelled';
+      /** The answers given, when it was answered. */
+      answers?: AgentChatQuestionAnswers;
+    }
   | { id: string; type: 'notice'; text: string; tone: 'info' | 'error' };
+
+/**
+ * One field of a question the agent asks the user, as an ACP form describes it: Claude Code's
+ * AskUserQuestion is one such form, whose questions are choices, each with an "Other" text field.
+ */
+export type AgentChatQuestionField =
+  | {
+      key: string;
+      kind: 'choice';
+      title?: string;
+      description?: string;
+      required: boolean;
+      /** Whether more than one option may be picked. */
+      multiple: boolean;
+      options: { value: string; label: string; description?: string }[];
+    }
+  | {
+      key: string;
+      kind: 'text' | 'number' | 'integer' | 'boolean';
+      minimum?: number;
+      maximum?: number;
+      title?: string;
+      description?: string;
+      required: boolean;
+    };
+
+/** A question's answers by field key, as ACP takes them. */
+export type AgentChatQuestionAnswers = Record<string, string | number | boolean | string[]>;
 
 /** A setting of the session, such as its model, reasoning effort or permission mode. */
 export interface AgentChatConfigOption {
@@ -127,6 +168,7 @@ export interface AgentChatState {
   /** The agent's id of its session, which a restart resumes. */
   sessionId?: string;
   title?: string;
+  canLoadSession?: boolean;
   entries: AgentChatEntry[];
   configOptions: AgentChatConfigOption[];
   /** Slash commands the agent offers. */

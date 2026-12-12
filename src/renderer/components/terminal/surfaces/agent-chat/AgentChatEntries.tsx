@@ -36,8 +36,13 @@ import {
   type DiffStats,
   type WorkEntry,
 } from './chat-rows';
+import { QuestionCard } from './QuestionCard';
 
-import type { AgentChatEntry, AgentChatToolContent } from '../../../../../shared/types/agent-chat';
+import type {
+  AgentChatEntry,
+  AgentChatQuestionAnswers,
+  AgentChatToolContent,
+} from '../../../../../shared/types/agent-chat';
 
 type EntryOf<T extends AgentChatEntry['type']> = Extract<AgentChatEntry, { type: T }>;
 
@@ -49,10 +54,12 @@ export const AgentChatRowView = memo(function AgentChatRowView({
   row,
   live,
   onRespond,
+  onAnswer,
 }: {
   row: ChatRow;
   live: boolean;
   onRespond: (entryId: string, optionId: string) => void;
+  onAnswer: (entryId: string, answers: AgentChatQuestionAnswers | null) => void;
 }) {
   if (row.type === 'work') return <WorkGroup entries={row.entries} live={live} />;
   const { entry } = row;
@@ -69,6 +76,8 @@ export const AgentChatRowView = memo(function AgentChatRowView({
       return <PlanView entry={entry} />;
     case 'permission':
       return <PermissionView entry={entry} onRespond={onRespond} />;
+    case 'question':
+      return <QuestionCard entry={entry} onAnswer={onAnswer} />;
     case 'notice':
       return (
         <div

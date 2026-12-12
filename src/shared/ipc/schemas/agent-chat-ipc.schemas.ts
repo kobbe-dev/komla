@@ -29,4 +29,24 @@ export const agentChatPromptArgsSchema = z.tuple([
 ]);
 export const agentChatQueuedMessageArgsSchema = z.tuple([chatIdSchema, idSchema]);
 export const agentChatRespondPermissionArgsSchema = z.tuple([chatIdSchema, idSchema, idSchema]);
+/** A question's answers by field key, or null to skip it. */
+const questionAnswersSchema = z
+  .record(
+    z.string().min(1).max(200),
+    z.union([
+      safeStringSchema.max(100_000),
+      z.number().finite(),
+      z.boolean(),
+      z.array(safeStringSchema.max(10_000)).max(200),
+    ])
+  )
+  .refine((answers) => Object.keys(answers).length <= 200, {
+    message: 'too many answers',
+  })
+  .nullable();
+export const agentChatAnswerQuestionArgsSchema = z.tuple([
+  chatIdSchema,
+  idSchema,
+  questionAnswersSchema,
+]);
 export const agentChatSetConfigOptionArgsSchema = z.tuple([chatIdSchema, idSchema, idSchema]);
