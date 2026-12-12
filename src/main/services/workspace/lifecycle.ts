@@ -1,6 +1,12 @@
 import { existsSync } from 'fs';
 import { dirname } from 'path';
 
+import {
+  classifyTerminalExecution,
+  isRunningHere,
+  showsRunning,
+  showsWorking,
+} from '../../../shared/lib/terminal-execution-state';
 import { isProvisioning } from '../../../shared/lib/workspace-provision-state';
 import {
   canDeleteWorkspaceBranch,
@@ -38,6 +44,7 @@ import {
   resolveContinueCommand,
   resolvePreset,
 } from './agent-launch';
+import { WorkspaceBusyError } from './deletion-error';
 import {
   isResumableProgram,
   planRestoredTerminals,
@@ -124,6 +131,77 @@ function presetAgentCommand(
 export class WorkspaceLifecycle {
   constructor(private readonly deps: WorkspaceLifecycleDeps) {}
 
+  // Keep the synchronous fast path for local launches. Only asynchronous operations
+  // leave a tail, and a failed operation must not prevent the next one from running.
+  private readonly tails = new Map<string, Promise<unknown>>();
+  private readonly stops = new Map<string, Promise<void>>();
+
+  private trace(id: string, operation: string, phase: string): void {
+    const workspace = workspaceStore.workspaces.get(id);
+    logger.debug('Workspace operation', {
+      id,
+      operation,
+      phase,
+      runningHere: isRunningHere(workspace),
+      shownRunning: showsRunning(workspace),
+      working: showsWorking(workspace),
+      attention: workspace?.attention?.kind,
+      terminals: workspace?.terminals.map((terminal) => ({
+        id: terminal.id,
+        execution: classifyTerminalExecution(workspace, terminal),
+      })),
+    });
+  }
+
+  private run<T>(id: string, operation: string, start: () => Promise<T>): Promise<T>;
+  private run<T>(id: string, operation: string, start: () => T | Promise<T>): T | Promise<T>;
+  private run<T>(id: string, operation: string, start: () => T | Promise<T>): T | Promise<T> {
+    const previous = this.tails.get(id);
+    const execute = () => {
+      this.trace(id, operation, 'started');
+      return start();
+    };
+    let result: T | Promise<T>;
+    try {
+      result = previous ? previous.then(execute, execute) : execute();
+    } catch (error) {
+      this.trace(id, operation, 'failed');
+      throw error;
+    }
+    if (!(result instanceof Promise)) {
+      this.trace(id, operation, 'completed');
+      return result;
+    }
+    const settle = (phase: string) => {
+      if (this.tails.get(id) === tail) this.tails.delete(id);
+      if (this.stops.get(id) === tail) this.stops.delete(id);
+      this.trace(id, operation, phase);
+    };
+    const tail = result.then(
+      (value) => {
+        settle('completed');
+        return value;
+      },
+      (error: unknown) => {
+        settle('failed');
+        throw error;
+      }
+    );
+    this.tails.set(id, tail);
+    return tail;
+  }
+
+  reconnect(terminalId: string, cols?: number, rows?: number): Terminal | Promise<Terminal> {
+    const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
+    if (!workspace) throw new Error(`SSH terminal ${terminalId} not found`);
+    // Never replay a reconnect against a session a stop just ended. The managed session
+    // lifecycle can cancel a pending attachment, so Stop must not wait behind its host probe.
+    if (this.tails.has(workspace.id)) {
+      throw new Error('The workspace is changing. Try reconnecting when it finishes.');
+    }
+    return this.deps.terminals.reconnectSshTerminal(terminalId, cols, rows);
+  }
+
   async cleanupStaleWorkspaces(ids: string[]): Promise<void> {
     let changed = false;
     for (const id of ids) {
@@ -192,7 +270,21 @@ export class WorkspaceLifecycle {
     }
   }
 
-  async stop(workspaceId: string): Promise<void> {
+  stop(workspaceId: string, assertAllowed?: () => void): Promise<void> {
+    const stopping = this.stops.get(workspaceId);
+    if (stopping && stopping === this.tails.get(workspaceId)) return stopping;
+    const stop: Promise<void> = this.run(workspaceId, 'stop', async () => {
+      assertAllowed?.();
+      await this.stopNow(workspaceId, () => {
+        if (this.stops.get(workspaceId) === stop) this.stops.delete(workspaceId);
+      });
+    });
+    // A queued phone request can lose access. A desktop stop must still run in that case.
+    if (!assertAllowed) this.stops.set(workspaceId, stop);
+    return stop;
+  }
+
+  private async stopNow(workspaceId: string, terminalsStopped: () => void): Promise<void> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) {
       throw new Error(`Workspace ${workspaceId} not found`);
@@ -218,9 +310,13 @@ export class WorkspaceLifecycle {
     for (const terminal of executionLocations.stopAttached(workspace)) {
       terminal.status = 'stopped';
     }
+    // New terminals may launch during watcher cleanup. A later stop must visit them.
+    terminalsStopped();
     workspaceSetupService.stopBackground(workspaceId);
     void remoteWorkspaceObservationService.reconcile();
     this.deps.attention.workspaceStopped(workspaceId);
+
+    workspaceStore.broadcastWorkspacesChanged();
 
     // Stop file watcher — the renderer retains cached git status
     await worktreeWatcherService.stopWatching(workspaceId);
@@ -231,7 +327,16 @@ export class WorkspaceLifecycle {
 
   // Restart a workspace by adding a new terminal with continue command
   // Re-applies project setup steps (background processes, terminal layout)
-  restart(workspaceId: string, remoteSetupStopped = false): Terminal | Promise<Terminal> {
+  restart(workspaceId: string): Terminal | Promise<Terminal> {
+    return this.run(workspaceId, 'restart', () => this.restartNow(workspaceId));
+  }
+
+  private restartNow(
+    workspaceId: string,
+    remoteSetupStopped = false,
+    assertAllowed?: () => void
+  ): Terminal | Promise<Terminal> {
+    assertAllowed?.();
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) {
       throw new Error(`Workspace ${workspaceId} not found`);
@@ -250,7 +355,7 @@ export class WorkspaceLifecycle {
     if (!remoteSetupStopped) {
       const setupCleanup = workspaceSetupService.cancel(workspaceId);
       if (setupCleanup) {
-        return setupCleanup.then(() => this.restart(workspaceId, true));
+        return setupCleanup.then(() => this.restartNow(workspaceId, true, assertAllowed));
       }
     }
 
@@ -318,6 +423,7 @@ export class WorkspaceLifecycle {
     const restored = planRestoredTerminals(workspace.savedLayout, resumes.others);
     const startOtherResumes = <T>(primary: T): T => {
       this.startRestoredTerminals(workspace, restored);
+      workspaceStore.broadcastWorkspacesChanged();
       return primary;
     };
     // Commands that never started stay for the next restart.
@@ -383,7 +489,17 @@ export class WorkspaceLifecycle {
     }
   }
 
-  async restartWithCleanup(workspaceId: string): Promise<Terminal> {
+  restartWithCleanup(workspaceId: string, assertAllowed?: () => void): Promise<Terminal> {
+    return this.run(workspaceId, 'restart', () =>
+      this.restartWithCleanupNow(workspaceId, assertAllowed)
+    );
+  }
+
+  private async restartWithCleanupNow(
+    workspaceId: string,
+    assertAllowed?: () => void
+  ): Promise<Terminal> {
+    assertAllowed?.();
     const workspace = workspaceStore.workspaces.get(workspaceId);
     if (!workspace) {
       throw new Error(`Workspace ${workspaceId} not found`);
@@ -399,7 +515,7 @@ export class WorkspaceLifecycle {
       );
     }
     await sshPortForwardService.stopPreviewForward(workspaceId);
-    return this.restart(workspaceId);
+    return this.restartNow(workspaceId, false, assertAllowed);
   }
 
   async delete(
@@ -415,9 +531,14 @@ export class WorkspaceLifecycle {
     if (workspaceStore.isDeleting(workspaceId)) {
       throw new Error(`Workspace ${workspaceId} is being deleted`);
     }
+    // Never queue a destructive action. A restart can restore a trashed workspace,
+    // and new terminals may have launched by the time a pending stop settles.
+    if (this.tails.has(workspaceId)) throw new WorkspaceBusyError(workspaceId);
     workspaceStore.deletingWorkspaceIds.add(workspaceId);
     try {
-      await this.deleteWorkspace(workspace, force, deleteBranch, options);
+      await this.run(workspaceId, 'delete', () =>
+        this.deleteWorkspace(workspace, force, deleteBranch, options)
+      );
     } finally {
       workspaceStore.deletingWorkspaceIds.delete(workspaceId);
     }

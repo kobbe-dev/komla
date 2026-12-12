@@ -366,9 +366,23 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
     // Main reports workspace changes in bursts, as agents start and stop their turns, and every
     // reload fetches all the workspaces over IPC: a burst shares one reload after the one under
     // way.
-    const reloadWorkspaces = coalesceRuns(() => loadWorkspaces());
+    let lastRead = Date.now();
+    const reloadWorkspaces = coalesceRuns(() => {
+      lastRead = Date.now();
+      return loadWorkspaces();
+    });
+
+    // Recover missed broadcasts, including after sleep. Only the focused window polls;
+    // a busy stream of updates already reconciles the PTY statuses through workspace:list.
+    const reconcile = () => {
+      if (Date.now() - lastRead >= 60_000 && document.hasFocus()) void reloadWorkspaces();
+    };
+    const timer = window.setInterval(reconcile, 60_000);
+    window.addEventListener('focus', reconcile);
 
     const cleanups = [
+      () => window.clearInterval(timer),
+      () => window.removeEventListener('focus', reconcile),
       retryPendingTerminalExitsOnChange(),
 
       window.api.onTerminalStatusChange((terminalId, status) => {

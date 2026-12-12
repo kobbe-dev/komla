@@ -3262,7 +3262,9 @@ describe('workspaces.store', () => {
       terminals: [createTerminal({ id: 'term-new', status: 'running' })],
       workingDirectory: '/tmp/ws-1',
     });
+    const assignment = createDeferred<void>();
     const api = createApiMock({
+      updateWorkspace: vi.fn().mockReturnValue(assignment.promise),
       restartWorkspace: vi
         .fn()
         .mockResolvedValue(createTerminal({ id: 'term-new', status: 'running' })),
@@ -3274,6 +3276,9 @@ describe('workspaces.store', () => {
     await useWorkspacesStore.getState().selectWorkspace('ws-1');
     await flushTimersAndMicrotasks(500);
 
+    await useWorkspacesStore.getState().loadWorkspaces();
+    assignment.resolve();
+    await flushMicrotasks();
     // Workspace should be reassigned to current window
     expect(useWorkspacesStore.getState().workspaces[0]?.windowId).toBe('window-1');
     expect(api.updateWorkspace).toHaveBeenCalledWith('ws-1', { windowId: 'window-1' });
@@ -3568,7 +3573,7 @@ describe('workspaces.store', () => {
     expect(api.updateWorkspace).toHaveBeenCalledWith(workspace.id, { status: 'trashed' });
   });
 
-  it('keeps a workspace shown stopped when a second stop of it fails first', async () => {
+  it('shares a stop already under way with a second caller', async () => {
     const workspace = createWorkspace({
       id: 'ws-1',
       terminals: [createTerminal({ status: 'running' })],
@@ -3585,12 +3590,14 @@ describe('workspaces.store', () => {
     useWorkspacesStore.setState({ workspaces: [workspace] });
 
     const stopping = useWorkspacesStore.getState().stopWorkspace(workspace.id);
-    await useWorkspacesStore.getState().stopWorkspace(workspace.id, { quiet: true });
+    const duplicate = useWorkspacesStore.getState().stopWorkspace(workspace.id, { quiet: true });
+    expect(api.stopWorkspace).toHaveBeenCalledOnce();
     expect(canStop(useWorkspacesStore.getState().workspaces[0])).toBe(false);
 
     api.getWorkspaces.mockResolvedValue([{ ...workspace, terminals: [] }]);
     firstStop.resolve();
     await stopping;
+    expect(await duplicate).toBeUndefined();
   });
 
   it('shows what main has when a stop fails, not the terminals from before it', async () => {
@@ -3694,6 +3701,108 @@ describe('workspaces.store', () => {
     expect(api.restartWorkspace).toHaveBeenCalledWith(workspace.id);
   });
 
+  it('ignores a running list that arrives after the stop and its refresh', async () => {
+    const workspace = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ status: 'running' })],
+    });
+    const old = createDeferred<(typeof workspace)[]>();
+    const api = createApiMock({
+      getWorkspaces: vi
+        .fn()
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValue([{ ...workspace, terminals: [] }]),
+    });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    const loading = useWorkspacesStore.getState().loadWorkspaces();
+    await useWorkspacesStore.getState().stopWorkspace(workspace.id);
+    old.resolve([workspace]);
+    await loading;
+    expect(canStop(useWorkspacesStore.getState().workspaces[0])).toBe(false);
+  });
+
+  it('shows a restart from another window that main reports after confirming a stop', async () => {
+    const before = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ id: 'old', status: 'running' })],
+    });
+    const after = { ...before, terminals: [createTerminal({ id: 'new', status: 'running' })] };
+    const api = createApiMock({ getWorkspaces: vi.fn().mockResolvedValue([after]) });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [before] });
+    await useWorkspacesStore.getState().stopWorkspace(before.id);
+    expect(useWorkspacesStore.getState().workspaces[0].terminals).toEqual(after.terminals);
+  });
+
+  it('uses the refreshed terminals when a selection waited on Stop', async () => {
+    const before = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ id: 'old', status: 'running' })],
+    });
+    const after = { ...before, terminals: [createTerminal({ id: 'new', status: 'running' })] };
+    const list = createDeferred<(typeof before)[]>();
+    const api = createApiMock({ getWorkspaces: vi.fn().mockReturnValueOnce(list.promise) });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [before] });
+    const stopping = useWorkspacesStore.getState().stopWorkspace(before.id);
+    const opening = useWorkspacesStore.getState().selectWorkspace(before.id);
+    await flushMicrotasks();
+    list.resolve([after]);
+    await Promise.all([stopping, opening]);
+    expect(api.restartWorkspace).not.toHaveBeenCalled();
+    expect(useWorkspacesStore.getState().selectedWorkspaceId).toBe(before.id);
+  });
+
+  it('stops a new launch while the previous stop is refreshing', async () => {
+    const before = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ id: 'old', status: 'running' })],
+    });
+    const after = { ...before, terminals: [createTerminal({ id: 'new', status: 'running' })] };
+    const list = createDeferred<(typeof before)[]>();
+    const api = createApiMock({
+      getWorkspaces: vi
+        .fn()
+        .mockReturnValueOnce(list.promise)
+        .mockResolvedValueOnce([after])
+        .mockResolvedValue([{ ...after, terminals: [] }]),
+    });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [before] });
+    const first = useWorkspacesStore.getState().stopWorkspace(before.id);
+    await flushMicrotasks();
+    await useWorkspacesStore.getState().loadWorkspaces();
+    expect(canStop(useWorkspacesStore.getState().workspaces[0])).toBe(true);
+    const second = useWorkspacesStore.getState().stopWorkspace(before.id);
+    list.resolve([after]);
+    await Promise.all([first, second]);
+    expect(api.stopWorkspace).toHaveBeenCalledTimes(2);
+    expect(canStop(useWorkspacesStore.getState().workspaces[0])).toBe(false);
+  });
+
+  it('keeps the selection made during the refresh after stopping', async () => {
+    const workspace = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ status: 'running' })],
+    });
+    const other = createWorkspace({
+      id: 'ws-2',
+      terminals: [createTerminal({ id: 'term-2', status: 'running' })],
+    });
+    const list = createDeferred<(typeof workspace)[]>();
+    const api = createApiMock({ getWorkspaces: vi.fn().mockReturnValueOnce(list.promise) });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [workspace, other] });
+    const stopping = useWorkspacesStore.getState().stopWorkspace(workspace.id);
+    await flushMicrotasks();
+    expect(api.getWorkspaces).toHaveBeenCalledOnce();
+    await useWorkspacesStore.getState().selectWorkspace(other.id);
+    list.resolve([{ ...workspace, terminals: [] }, other]);
+    await stopping;
+    expect(useWorkspacesStore.getState().selectedWorkspaceId).toBe(other.id);
+  });
+
   it('does not restore stopped terminals when refreshing workspaces fails', async () => {
     const terminal = createTerminal({ id: 'term-1', status: 'running' });
     const workspace = createWorkspace({ id: 'ws-1', terminals: [terminal] });
@@ -3705,7 +3814,7 @@ describe('workspaces.store', () => {
     useWorkspacesStore.setState({ workspaces: [workspace], selectedWorkspaceId: workspace.id });
     useLayoutStore.getState().setCurrentWorkspace(workspace.id, terminal.id);
 
-    await useWorkspacesStore.getState().stopWorkspace(workspace.id);
+    expect(await useWorkspacesStore.getState().stopWorkspace(workspace.id)).toBeUndefined();
 
     expect(disposeTerminalRenderersMock).toHaveBeenCalledWith([terminal.id]);
     expect(useWorkspacesStore.getState().selectedWorkspaceId).toBeNull();

@@ -163,8 +163,8 @@ interface WorkspaceServiceLike {
   list(): Workspace[];
   get(workspaceId: string): Workspace | undefined;
   create(params: CreateWorkspaceParams): Promise<Workspace>;
-  restartWithCleanup(workspaceId: string): Promise<Terminal>;
-  stop(workspaceId: string): Promise<void>;
+  restartWithCleanup(workspaceId: string, assertAllowed: () => void): Promise<Terminal>;
+  stop(workspaceId: string, assertAllowed: () => void): Promise<void>;
   regenerateWorkspaceName(workspaceId: string): Promise<Workspace>;
   attention: Pick<TerminalAttention, 'viewedRemotely'>;
   addTerminalWithPreparation(
@@ -613,10 +613,18 @@ class RemoteControlAppSession implements RemoteControlSession {
         return;
       }
       case 'app:workspace:start': {
-        if (!(await this.openableWorkspace(frame.workspaceId, frame.requestId))) return;
+        const workspace = await this.openableWorkspace(frame.workspaceId, frame.requestId);
+        if (!workspace) return;
         try {
-          await this.deps.workspaces.restartWithCleanup(frame.workspaceId);
+          await this.deps.workspaces.restartWithCleanup(frame.workspaceId, () =>
+            this.assertWorkspaceAccess(workspace)
+          );
         } catch (err) {
+          if (this.disposed) return;
+          if (!this.hasWorkspaceAccess(workspace)) {
+            await this.sendError(frame.requestId, 'not-found', 'workspace not found');
+            return;
+          }
           await this.sendError(
             frame.requestId,
             'start-failed',
@@ -624,25 +632,22 @@ class RemoteControlAppSession implements RemoteControlSession {
           );
           return;
         }
-        const workspace = this.deps.workspaces.get(frame.workspaceId);
-        if (!workspace) {
-          await this.sendError(frame.requestId, 'not-found', 'workspace not found after start');
-          return;
-        }
-        await this.peer.sendEncryptedJson({
-          type: 'app:workspace:started',
-          requestId: frame.requestId,
-          workspace: await this.summarizeWorkspace(workspace),
-        });
-        notifyDesktopWorkspacesChanged();
-        await this.sendWorkspaceList(frame.requestId);
+        await this.sendLifecycleResult(workspace, frame.requestId, 'app:workspace:started');
         return;
       }
       case 'app:workspace:stop': {
-        if (!(await this.openableWorkspace(frame.workspaceId, frame.requestId))) return;
+        const workspace = await this.openableWorkspace(frame.workspaceId, frame.requestId);
+        if (!workspace) return;
         try {
-          await this.deps.workspaces.stop(frame.workspaceId);
+          await this.deps.workspaces.stop(frame.workspaceId, () =>
+            this.assertWorkspaceAccess(workspace)
+          );
         } catch (err) {
+          if (this.disposed) return;
+          if (!this.hasWorkspaceAccess(workspace)) {
+            await this.sendError(frame.requestId, 'not-found', 'workspace not found');
+            return;
+          }
           await this.sendError(
             frame.requestId,
             'stop-failed',
@@ -658,18 +663,7 @@ class RemoteControlAppSession implements RemoteControlSession {
             this.sizeAuthorities.delete(terminalId);
           }
         }
-        const workspace = this.deps.workspaces.get(frame.workspaceId);
-        if (!workspace) {
-          await this.sendError(frame.requestId, 'not-found', 'workspace not found after stop');
-          return;
-        }
-        await this.peer.sendEncryptedJson({
-          type: 'app:workspace:stopped',
-          requestId: frame.requestId,
-          workspace: await this.summarizeWorkspace(workspace),
-        });
-        notifyDesktopWorkspacesChanged();
-        await this.sendWorkspaceList(frame.requestId);
+        await this.sendLifecycleResult(workspace, frame.requestId, 'app:workspace:stopped');
         return;
       }
       case 'app:workspace:title:regenerate': {
@@ -1351,6 +1345,37 @@ class RemoteControlAppSession implements RemoteControlSession {
     }
     this.deps.actions.recordUsage(action.id, userInput);
     return terminal;
+  }
+
+  /** Access can change while another client holds the workspace queue or Git is read. */
+  private hasWorkspaceAccess(workspace: Workspace): boolean {
+    return (
+      !this.disposed &&
+      this.deps.workspaces.get(workspace.id) === workspace &&
+      remoteMayOpenWorkspace(this.deps.config.get(), workspace)
+    );
+  }
+
+  private assertWorkspaceAccess(workspace: Workspace): void {
+    if (!this.hasWorkspaceAccess(workspace)) throw new Error('workspace not found');
+  }
+
+  private async sendLifecycleResult(
+    workspace: Workspace,
+    requestId: string,
+    type: 'app:workspace:started' | 'app:workspace:stopped'
+  ): Promise<void> {
+    const summary = this.hasWorkspaceAccess(workspace)
+      ? await this.summarizeWorkspace(workspace)
+      : undefined;
+    if (this.disposed) return;
+    if (!summary || !this.hasWorkspaceAccess(workspace)) {
+      await this.sendError(requestId, 'not-found', 'workspace not found');
+      return;
+    }
+    await this.peer.sendEncryptedJson({ type, requestId, workspace: summary });
+    notifyDesktopWorkspacesChanged();
+    await this.sendWorkspaceList(requestId);
   }
 
   /** The workspace if devices may open it; otherwise tells the phone it isn't there. */

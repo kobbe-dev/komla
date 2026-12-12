@@ -236,6 +236,9 @@ ipcRenderer.on(IPC.TERMINAL_INPUT_PROBE, (_, started: number, id?: string) => {
   });
 });
 
+// Every reply covers the full list, including removals and the empty list.
+let latestWorkspaceRevision = 0;
+
 const api = {
   platform: process.platform,
   // On Windows, major.minor.build. Terminals use the build to work with ConPTY.
@@ -383,7 +386,15 @@ const api = {
     void ipcRenderer.invoke(IPC.WORKSPACE_CANCEL_BRANCH_NAMING);
   },
 
-  getWorkspaces: (): Promise<Workspace[]> => ipcRenderer.invoke(IPC.WORKSPACE_LIST),
+  getWorkspaces: async (): Promise<Workspace[]> => {
+    // A caller whose reply was overtaken still needs a current list to finish its operation.
+    let snapshot = await ipcRenderer.invoke(IPC.WORKSPACE_LIST);
+    while (snapshot.revision < latestWorkspaceRevision) {
+      snapshot = await ipcRenderer.invoke(IPC.WORKSPACE_LIST);
+    }
+    latestWorkspaceRevision = snapshot.revision;
+    return snapshot.workspaces;
+  },
 
   getWorkspace: (workspaceId: string): Promise<Workspace | undefined> =>
     ipcRenderer.invoke(IPC.WORKSPACE_GET, workspaceId),

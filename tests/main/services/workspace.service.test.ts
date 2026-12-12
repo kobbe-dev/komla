@@ -19,6 +19,7 @@ import {
   createSplitStep,
   resetIdCounter,
 } from '../../factories';
+import { createDeferred } from '../../setup';
 import { pinPlatform } from '../../helpers/platform';
 import { resetModulesKeepingShared } from '../../helpers/reset-modules';
 import { mockElectron } from '../../mocks/electron';
@@ -6837,6 +6838,56 @@ describe('WorkspaceService', () => {
         await vi.waitFor(() => expect(mockRemoteCompanionService.ensureRunning).toHaveBeenCalled());
       });
 
+      it('stops without waiting for a pending SSH reconnect and discards its late result', async () => {
+        const workspace = {
+          id: 'ssh-ws-1',
+          name: 'Remote',
+          workingDirectory: 'ssh://ssh-dev/home/dev/worktree',
+          backend: {
+            kind: 'ssh',
+            hostId: 'ssh-dev',
+            remoteDirectory: '/home/dev/worktree',
+            remoteRepoPath: '/home/dev/repo.git',
+            remoteProjectRoot: '/home/dev',
+            gitUrl: 'git@example.com:repo.git',
+          },
+          isWorktree: true,
+          projectId: null,
+          windowId: null,
+          categoryId: null,
+          createdAt: 1000,
+          lastActivityAt: 1000,
+          order: 0,
+          terminals: [
+            { id: 'restored-terminal', name: 'Agent', createdAt: 1001, remoteSessionActive: true },
+          ],
+        };
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify([workspace]));
+        mockPtyService.getStatus.mockReturnValue(undefined);
+        const probe = createDeferred<boolean>();
+        mockSshWorkspaceService.supportsPersistentTerminalSessions.mockReturnValueOnce(
+          probe.promise
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const terminal = workspaceService.get(workspace.id)!.terminals[0]!;
+        terminal.remoteSessionResumable = undefined;
+        const reconnect = workspaceService.reconnectSshTerminal(terminal.id);
+        await vi.waitFor(() =>
+          expect(mockSshWorkspaceService.supportsPersistentTerminalSessions).toHaveBeenCalled()
+        );
+        const stop = workspaceService.stop(workspace.id);
+        try {
+          await vi.waitFor(() =>
+            expect(mockSshWorkspaceService.killTerminalSessions).toHaveBeenCalled()
+          );
+        } finally {
+          probe.resolve(true);
+          await Promise.all([stop, reconnect]);
+        }
+        expect(terminal.status).toBe('stopped');
+        expect(mockPtyService.restart).not.toHaveBeenCalled();
+      });
+
       it('preserves remote activity when unknown reconnect preparation fails', async () => {
         const backend = {
           kind: 'ssh' as const,
@@ -10266,6 +10317,110 @@ describe('WorkspaceService', () => {
   });
 
   describe('stop', () => {
+    it.each([true, false])(
+      'orders restarts behind a stop only in its workspace (success: %s)',
+      async (success) => {
+        const workspaces = ['one', 'two'].map((id, order) => ({
+          id,
+          name: id,
+          workingDirectory: '/' + id,
+          isWorktree: false,
+          projectId: null,
+          windowId: null,
+          categoryId: null,
+          createdAt: 1000,
+          lastActivityAt: 1000,
+          order,
+        }));
+        vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify(workspaces));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const cleanup = createDeferred<void>();
+        mockSshPortForwardService.stopPreviewForward.mockReturnValueOnce(cleanup.promise);
+        const stop = workspaceService.stop('one');
+        await vi.waitFor(() =>
+          expect(mockSshPortForwardService.stopPreviewForward).toHaveBeenCalledWith('one')
+        );
+        const restarting = workspaceService.restart('one');
+        await workspaceService.restart('two');
+        expect(workspaceService.get('two')?.terminals).toHaveLength(1);
+        expect(workspaceService.get('one')?.terminals).toHaveLength(0);
+        if (success) {
+          cleanup.resolve();
+          await stop;
+        } else {
+          cleanup.reject(new Error('cleanup failed'));
+          await expect(stop).rejects.toThrow('cleanup failed');
+        }
+        const terminal = await restarting;
+        expect(workspaceService.get('one')?.terminals).toEqual([terminal]);
+        await workspaceService.stop('one');
+        expect(workspaceService.get('one')?.lastStoppedAt).toBeDefined();
+      }
+    );
+
+    it('stops a terminal launched during a previous stop’s watcher cleanup', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'one',
+            name: 'one',
+            workingDirectory: '/one',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const cleanup = createDeferred<void>();
+      mockSshPortForwardService.stopPreviewForward.mockReturnValueOnce(cleanup.promise);
+      const first = workspaceService.stop('one');
+      await vi.waitFor(() =>
+        expect(mockSshPortForwardService.stopPreviewForward).toHaveBeenCalledWith('one')
+      );
+      await expect(workspaceService.delete('one', true)).rejects.toThrow('Deletion cancelled');
+      const terminal = workspaceService.addTerminal('one', 'New');
+      const second = workspaceService.stop('one');
+      cleanup.resolve();
+      await Promise.all([first, second]);
+      expect(mockPtyService.kill).toHaveBeenCalledWith(terminal.id);
+    });
+
+    it('checks access when a queued restart reaches the front', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'one',
+            name: 'one',
+            workingDirectory: '/one',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const stop = workspaceService.stop('one');
+      let allowed = true;
+      const restart = workspaceService.restartWithCleanup('one', () => {
+        if (!allowed) throw new Error('revoked');
+      });
+      allowed = false;
+      await stop;
+      await expect(restart).rejects.toThrow('revoked');
+      expect(workspaceService.get('one')?.terminals).toHaveLength(0);
+    });
+
     it('should stop all terminals in workspace', async () => {
       const existingWorkspaces = [
         {
@@ -10389,6 +10544,10 @@ describe('WorkspaceService', () => {
       );
 
       const stop = workspaceService.stop('ssh-ws-1');
+      expect(workspaceService.stop('ssh-ws-1')).toBe(stop);
+      expect(() => workspaceService.reconnectSshTerminal(existingTerminal.id)).toThrow(
+        'Try reconnecting when it finishes'
+      );
       await vi.waitFor(() => expect(finishRemoteStop).toBeTypeOf('function'));
 
       expect(() => workspaceService.addTerminal('ssh-ws-1', 'Another Agent')).toThrow(
@@ -13679,6 +13838,40 @@ describe('WorkspaceService', () => {
       expect(replacement.id).not.toBe('term-live');
     });
 
+    it('rejects a Trash deletion while a restart restores the workspace', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([
+          {
+            id: 'ws-1',
+            name: 'Workspace',
+            workingDirectory: '/ws1',
+            isWorktree: false,
+            projectId: null,
+            windowId: null,
+            categoryId: null,
+            createdAt: 1000,
+            lastActivityAt: 1000,
+            order: 0,
+            status: 'trashed',
+            trashedAt: 1001,
+          },
+        ])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const cleanup = createDeferred<void>();
+      mockSshPortForwardService.stopPreviewForward.mockReturnValueOnce(cleanup.promise);
+      const restarting = workspaceService.restartWithCleanup('ws-1');
+      await expect(workspaceService.delete('ws-1', true)).rejects.toThrow('Deletion cancelled');
+      cleanup.resolve();
+      const terminal = await restarting;
+      expect(workspaceService.get('ws-1')).toMatchObject({
+        status: 'active',
+        terminals: [terminal],
+      });
+      expect(workspaceService.isDeleting('ws-1')).toBe(false);
+    });
+
     it('should clear old terminals and create new one with continue command', async () => {
       const existingWorkspaces = [
         {
@@ -13701,8 +13894,12 @@ describe('WorkspaceService', () => {
       // Add and stop a terminal
       workspaceService.addTerminal('ws-1', 'Old Terminal');
 
-      // Restart
+      // A restart from another client must reach every open window.
+      const send = vi.fn();
+      const { BrowserWindow } = await import('electron');
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([rendererWindow(send)]);
       const newTerminal = workspaceService.restart('ws-1');
+      expect(send).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED);
 
       // Check old terminals are cleared
       const workspace = workspaceService.get('ws-1');

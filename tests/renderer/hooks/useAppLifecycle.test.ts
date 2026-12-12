@@ -149,6 +149,42 @@ describe('useAppLifecycle', () => {
       expect(reconnectAfterNetworkReturns).not.toHaveBeenCalled();
     });
   });
+  it('reconciles an idle focused window and stops polling after unmount', async () => {
+    vi.useFakeTimers();
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const load = vi.spyOn(useWorkspacesStore.getState(), 'loadWorkspaces').mockResolvedValue();
+    try {
+      const { unmount } = renderHook(() =>
+        useAppLifecycle({
+          sidebarElement: null,
+          mainElement: null,
+          setNewWorkspaceDialogOpen: () => {},
+          setFeedbackOpen: () => {},
+        })
+      );
+      load.mockClear();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(load).not.toHaveBeenCalled();
+      focused.mockReturnValue(true);
+      window.dispatchEvent(new Event('focus'));
+      expect(load).toHaveBeenCalledOnce();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(load).toHaveBeenCalledTimes(2);
+      unmount();
+      await vi.advanceTimersByTimeAsync(60_000);
+      window.dispatchEvent(new Event('focus'));
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      focused.mockRestore();
+      load.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   // Agents starting and stopping turns send these in bursts, and each reload fetches every
   // workspace over IPC.
   it('reloads the workspaces once more for a burst of changes, not once for each', async () => {

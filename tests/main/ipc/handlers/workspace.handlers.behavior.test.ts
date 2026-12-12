@@ -175,6 +175,15 @@ describe('workspace IPC behavior', () => {
     mockWorkspaceService.restartWithCleanup.mockResolvedValue(undefined);
   });
 
+  it('orders workspace snapshots even when the last workspace disappears', async () => {
+    const ipcMain = await setup();
+    mockWorkspaceService.list.mockReturnValueOnce([{ id: 'ws-1' }]).mockReturnValueOnce([]);
+    const first = await ipcMain._invoke('workspace:list');
+    const second = await ipcMain._invoke('workspace:list');
+    expect(first).toEqual({ revision: 1, workspaces: [{ id: 'ws-1' }] });
+    expect(second).toEqual({ revision: 2, workspaces: [] });
+  });
+
   // Channels whose handler only validates its arguments and hands them to one service method.
   it.each<{
     channel: string;
@@ -182,12 +191,6 @@ describe('workspace IPC behavior', () => {
     method: Mock;
     returns?: unknown;
   }>([
-    {
-      channel: 'workspace:list',
-      args: [],
-      method: mockWorkspaceService.list,
-      returns: [{ id: 'ws-1' }],
-    },
     {
       channel: 'workspace:delete',
       args: ['ws-1', false, false],

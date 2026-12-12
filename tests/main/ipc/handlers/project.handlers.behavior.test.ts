@@ -589,6 +589,17 @@ describe('project IPC behavior', () => {
       expect(result).toEqual({ deletedWorkspaceIds: ['ws-1', 'ws-2'] });
     });
 
+    it('keeps the project while a workspace is busy', async () => {
+      const ipcMain = await setup();
+      const { WorkspaceBusyError } =
+        await import('../../../../src/main/services/workspace/deletion-error');
+      mockWorkspaceService.getWorkspacesByProjectId.mockReturnValue([{ id: 'ws-1' }]);
+      mockWorkspaceService.delete.mockRejectedValueOnce(new WorkspaceBusyError('ws-1'));
+      await expect(ipcMain._invoke('project:delete', 'p1')).rejects.toThrow('Deletion cancelled');
+      expect(mockProjectService.delete).not.toHaveBeenCalled();
+      expect(mockClearProjectData).not.toHaveBeenCalled();
+    });
+
     it('continues deleting project even if workspace deletion fails', async () => {
       const ipcMain = await setup();
       mockWorkspaceService.getWorkspacesByProjectId.mockReturnValue([

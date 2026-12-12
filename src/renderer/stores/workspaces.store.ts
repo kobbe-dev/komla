@@ -100,8 +100,11 @@ interface PendingStop {
   stopped: Promise<boolean>;
   settle: (stopped: boolean) => void;
   claimed: boolean;
+  confirmed?: boolean;
+  failure?: string;
 }
 const pendingStops = new Map<string, PendingStop>();
+const pendingAssignments = new Map<string, { windowId: string }>();
 // Counts calls to selectWorkspace, so one waiting on a stop can tell the user opened another since.
 let selectRequests = 0;
 // SSH workspaces opened with their connection held off, until it runs or is dropped.
@@ -126,18 +129,31 @@ export function _resetPendingDeletions(): void {
   pendingTrashes.clear();
   for (const pending of pendingStops.values()) pending.settle(false);
   pendingStops.clear();
+  pendingAssignments.clear();
   trashCleanups = Promise.resolve();
   for (const timer of heldSshConnects.values()) clearTimeout(timer);
   heldSshConnects.clear();
 }
 
+// A read begun before an optimistic operation committed can still arrive after its overlay
+// was removed, even when the follow-up read failed and no newer snapshot reached this window.
+let mutationEpoch = 0;
+
 /** Main's workspaces as this window shows them while deletions and moves to the Trash finish. */
 async function fetchWorkspaces(): Promise<Workspace[]> {
-  const workspaces = await window.api.getWorkspaces();
+  let epoch: number;
+  let workspaces: Workspace[];
+  do {
+    epoch = mutationEpoch;
+    workspaces = await window.api.getWorkspaces();
+  } while (epoch !== mutationEpoch);
   return workspaces.flatMap((fetched) => {
     if (pendingDeletions.has(fetched.id)) return [];
     const stopping = pendingStops.get(fetched.id);
-    const workspace = stopping ? shownStopped(fetched, stopping.stoppedAt) : fetched;
+    const assignment = pendingAssignments.get(fetched.id);
+    const assigned = assignment ? { ...fetched, ...assignment } : fetched;
+    const workspace =
+      stopping && !stopping.confirmed ? shownStopped(assigned, stopping.stoppedAt) : assigned;
     if (pendingTrashes.has(workspace.id) && workspace.status !== 'trashed') {
       return [{ ...workspace, status: 'trashed' as const, trashedAt: Date.now() }];
     }
@@ -563,7 +579,10 @@ function askToDiscardUnsaved(workspaceIds: string[]): Promise<boolean> | undefin
  * closes one that's open: its panes would show stopped terminals still running.
  */
 function showStopping(set: WorkspacesSet, get: WorkspacesGet, workspaceIds: string[]): void {
-  const ids = new Set(workspaceIds.filter((id) => !pendingStops.has(id)));
+  // A confirmed stop may still be refreshing. A new launch needs its own stop.
+  const ids = new Set(
+    workspaceIds.filter((id) => !pendingStops.has(id) || pendingStops.get(id)?.confirmed)
+  );
   const stoppedAt = Date.now();
   for (const before of get().workspaces) {
     if (!ids.has(before.id)) continue;
@@ -587,11 +606,14 @@ function showStopping(set: WorkspacesSet, get: WorkspacesGet, workspaceIds: stri
 async function settleStopping(
   set: WorkspacesSet,
   get: WorkspacesGet,
-  workspaceId: string,
+  pending: PendingStop,
   stopped: boolean
 ): Promise<void> {
-  const pending = pendingStops.get(workspaceId);
-  if (!pending) return;
+  const workspaceId = pending.before.id;
+  if (pendingStops.get(workspaceId) !== pending) {
+    pending.settle(stopped);
+    return;
+  }
   pendingStops.delete(workspaceId);
   if (!stopped) {
     const { terminals, showsPaneSurfaces, lastStoppedAt } = pending.before;
@@ -619,7 +641,10 @@ async function stopShownStopped(
   showStopping(set, get, [workspaceId]);
   // A second stop of a workspace already stopping leaves the first to settle it.
   const pending = pendingStops.get(workspaceId);
-  const owns = pending !== undefined && !pending.claimed;
+  if (pending?.claimed) {
+    await pending.stopped;
+    return pending.failure;
+  }
   if (pending) pending.claimed = true;
   let stopCompleted = false;
   try {
@@ -656,17 +681,17 @@ async function stopShownStopped(
       useLayoutStore.getState().setCurrentWorkspace(null);
     }
 
-    // Reload workspaces to get updated state
-    const newSelectedId = get().selectedWorkspaceId;
-    const workspaces = clearAttentionForSelected(await fetchWorkspaces(), newSelectedId);
-    set({
-      workspaces,
-      selectedWorkspaceId: newSelectedId,
-    });
-    if (owns) await settleStopping(set, get, workspaceId, true);
+    // Refreshing is best effort. A read failure cannot undo a confirmed stop, and the
+    // user may have selected a different workspace while waiting for the snapshot.
+    mutationEpoch++;
+    if (pending) pending.confirmed = true;
+    await refreshWorkspaces(set, get);
+    if (pending) await settleStopping(set, get, pending, true);
   } catch (error) {
-    // A refetch that fails after the stop leaves it stopped.
-    if (owns) await settleStopping(set, get, workspaceId, stopCompleted);
+    if (pending) {
+      pending.failure = stripErrorPrefix(error as Error);
+      await settleStopping(set, get, pending, stopCompleted);
+    }
     if (!stopCompleted && wasSelected && get().selectedWorkspaceId === null) {
       const workspace = get().workspaces.find((candidate) => candidate.id === workspaceId);
       if (workspace) {
@@ -714,6 +739,7 @@ async function moveToTrash(
     pendingTrashes.set(w.id, new Promise((resolve) => settles.set(w.id, resolve)));
   }
   const settle = (workspaceId: string, trashed: boolean) => {
+    mutationEpoch++;
     pendingTrashes.delete(workspaceId);
     settles.get(workspaceId)?.(trashed);
     settles.delete(workspaceId);
@@ -971,14 +997,29 @@ function assignWorkspaceToCurrentWindow(
   const currentWindowId = useWindowStore.getState().windowId;
   if (restartedWorkspace.windowId === currentWindowId) return;
 
+  // A reload triggered by the restart may still have the previous window as owner.
+  const assignment = { windowId: currentWindowId };
+  pendingAssignments.set(workspaceId, assignment);
+
   set((state) => ({
     workspaces: state.workspaces.map((w) =>
       w.id === workspaceId ? { ...w, windowId: currentWindowId } : w
     ),
   }));
-  window.api.updateWorkspace(workspaceId, { windowId: currentWindowId }).catch((err) => {
-    console.error('Failed to persist workspace window assignment:', err);
-  });
+  void window.api
+    .updateWorkspace(workspaceId, assignment)
+    .finally(() => {
+      if (pendingAssignments.get(workspaceId) !== assignment) return;
+      pendingAssignments.delete(workspaceId);
+      mutationEpoch++;
+    })
+    .then(
+      () => window.api.notifyWorkspacesChanged().catch(() => {}),
+      (err) => {
+        console.error('Failed to persist workspace window assignment:', err);
+        void useWorkspacesStore.getState().loadWorkspaces();
+      }
+    );
 }
 
 // Clear and re-initialize the layout for a restarted workspace.
@@ -1174,6 +1215,7 @@ async function restartStoppedWorkspace(
     }));
 
     await window.api.restartWorkspace(workspaceId);
+    mutationEpoch++;
     useDevServerPreviewStore.getState().clearSshPreviewForwardState(workspaceId);
 
     // Reload to get the new terminal
@@ -1200,9 +1242,6 @@ async function restartStoppedWorkspace(
 
     assignWorkspaceToCurrentWindow(workspaceId, restartedWorkspace, set);
     reinitializeLayoutForRestart(workspaceId, restartedWorkspace);
-
-    // Notify other windows so they refresh (e.g. remove it from the Trash)
-    window.api.notifyWorkspacesChanged().catch(() => {});
   } catch (error) {
     console.error('Failed to restart workspace:', error);
     rollbackSelection();
@@ -1693,6 +1732,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     void deleting
       .then(async () => {
         useDevServerPreviewStore.getState().clearSshPreviewForwardState(workspaceId);
+        mutationEpoch++;
         pendingDeletions.delete(workspaceId);
         try {
           const workspaces = clearAttentionForSelected(
@@ -1903,6 +1943,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     )?.id;
     // Every workspace card and pane selects from this list; leave it alone when nothing changed.
     if (!workspaceId) return;
+    mutationEpoch++;
     set((state) => ({
       workspaces: state.workspaces.map((w) =>
         w.id === workspaceId

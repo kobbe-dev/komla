@@ -1299,7 +1299,7 @@ class WorkspaceService {
   }
 
   reconnectSshTerminal(...args: Parameters<WorkspaceTerminals['reconnectSshTerminal']>) {
-    return this.terminals.reconnectSshTerminal(...args);
+    return this.lifecycle.reconnect(...args);
   }
 
   findInSshTerminal(...args: Parameters<WorkspaceTerminals['findInSshTerminal']>) {

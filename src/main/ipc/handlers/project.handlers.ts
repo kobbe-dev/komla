@@ -30,6 +30,7 @@ import { recordOpenedFolder, refreshRecentFolders } from '../../services/recent-
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
 import { secretFileStore } from '../../services/secret-files.service';
 import { sshProjectSync } from '../../services/ssh-project-sync.service';
+import { WorkspaceBusyError } from '../../services/workspace/deletion-error';
 import { workspaceService } from '../../services/workspace.service';
 import { handleIpc } from '../validation/ipc-validators';
 
@@ -160,6 +161,7 @@ export function registerProjectHandlers(): void {
         await workspaceService.delete(workspace.id, true);
         deletedWorkspaceIds.push(workspace.id);
       } catch (err) {
+        if (err instanceof WorkspaceBusyError) throw err;
         logger.error('Failed to delete workspace during project deletion', err, {
           workspaceId: workspace.id,
         });

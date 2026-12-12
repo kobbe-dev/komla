@@ -417,9 +417,12 @@ export function registerWorkspaceHandlers(): void {
     }
   );
 
-  handleIpc(IPC.WORKSPACE_LIST, async (): Promise<Workspace[]> => {
-    return workspaceService.list();
-  });
+  // Order reads in main, where PTY statuses are reconciled, across all windows.
+  let listRevision = 0;
+  handleIpc(IPC.WORKSPACE_LIST, async () => ({
+    revision: ++listRevision,
+    workspaces: workspaceService.list(),
+  }));
 
   handleIpc(IPC.WORKSPACE_GET, async (_, [workspaceId]): Promise<Workspace | undefined> => {
     return workspaceService.get(workspaceId);

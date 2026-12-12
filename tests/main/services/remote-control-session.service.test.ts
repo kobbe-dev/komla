@@ -305,7 +305,7 @@ function makeFixture({
         ],
       })
     ),
-    restartWithCleanup: vi.fn(async (workspaceId: string) => {
+    restartWithCleanup: vi.fn(async (workspaceId: string, _assertAllowed: () => void) => {
       const target =
         workspaceId === workspace.id
           ? workspace
@@ -2325,7 +2325,7 @@ describe('RemoteControlSessionService', () => {
     peer.emitJson({ type: 'app:workspace:stop', requestId: 'r2', workspaceId: 'w1' });
     await flush();
 
-    expect(workspaces.stop).toHaveBeenCalledWith('w1');
+    expect(workspaces.stop).toHaveBeenCalledWith('w1', expect.any(Function));
     expect(authorities[0]!.release).toHaveBeenCalledTimes(1);
   });
 
@@ -2692,6 +2692,21 @@ describe('RemoteControlSessionService', () => {
     ).toBe(true);
   });
 
+  it('rechecks access before starting and before sending the workspace back', async () => {
+    const { peer, config, workspaces, workspace } = makeFixture();
+    workspaces.restartWithCleanup.mockImplementationOnce(async (_id, assertAllowed) => {
+      assertAllowed();
+      config.get.mockReturnValue({ defaultLaunchModeId: 'mode-1', directRemoteLocalAccess: false });
+      expect(assertAllowed).toThrow('workspace not found');
+      return workspace.terminals[0];
+    });
+    peer.emitJson({ type: 'app:workspace:start', requestId: 'r1', workspaceId: 'w1' });
+    await flush();
+    expect(peer.sent).toEqual([
+      expect.objectContaining({ type: 'app:error', requestId: 'r1', code: 'not-found' }),
+    ]);
+  });
+
   it('starts stopped workspaces for remote selection', async () => {
     const { peer, workspaces, workspace } = makeFixture();
     const window = createMockBrowserWindow();
@@ -2707,7 +2722,7 @@ describe('RemoteControlSessionService', () => {
     });
     await flush();
 
-    expect(workspaces.restartWithCleanup).toHaveBeenCalledWith('w1');
+    expect(workspaces.restartWithCleanup).toHaveBeenCalledWith('w1', expect.any(Function));
     expect(peer.sent[0]).toMatchObject({
       type: 'app:workspace:started',
       requestId: 'r1',
@@ -2777,7 +2792,7 @@ describe('RemoteControlSessionService', () => {
     });
     await flush();
 
-    expect(workspaces.stop).toHaveBeenCalledWith('w1');
+    expect(workspaces.stop).toHaveBeenCalledWith('w1', expect.any(Function));
     expect(peer.sent[0]).toMatchObject({
       type: 'app:workspace:stopped',
       requestId: 'r1',

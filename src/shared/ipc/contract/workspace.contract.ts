@@ -102,7 +102,7 @@ export const workspaceContract = {
     workspaceStopBackgroundActionRunArgsSchema
   ).returns<void>(),
   [IPC.WORKSPACE_DELETE]: invoke(workspaceDeleteArgsSchema).returns<void>(),
-  [IPC.WORKSPACE_LIST]: invoke().returns<Workspace[]>(),
+  [IPC.WORKSPACE_LIST]: invoke().returns<{ revision: number; workspaces: Workspace[] }>(),
   [IPC.WORKSPACE_GET]: invoke(workspaceGetArgsSchema).returns<Workspace | undefined>(),
   [IPC.WORKSPACE_UPDATE]: invoke(workspaceUpdateArgsSchema).returns<UpdatedWorkspace>(),
   [IPC.WORKSPACE_REMOVE_MARKER]: invoke(workspaceRemoveMarkerArgsSchema).returns<void>(),
