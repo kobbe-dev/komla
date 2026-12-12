@@ -5,7 +5,11 @@ import * as pty from 'node-pty';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { buildTerminalApiUrl } from '../../shared/lib/komla-api-url';
-import { shellQuotePosix, shellQuotePowerShell } from '../../shared/lib/shell-quote';
+import {
+  posixStartupArgumentLimit,
+  shellQuotePosix,
+  shellQuotePowerShell,
+} from '../../shared/lib/shell-quote';
 import {
   countTerminalProgramStatusQueries,
   createTerminalOscNotificationState,
@@ -641,6 +645,25 @@ class PtyService {
       else pendingCommand = startupCommand;
     } else {
       pendingCommand = startupCommand;
+    }
+
+    // The shell script includes the quoted echo as well as the command. Check the
+    // final UTF-8 argument before node-pty calls posix_spawn on macOS or exec on Linux.
+    if (process.platform !== 'win32') {
+      const limit = posixStartupArgumentLimit(process.platform);
+      for (const arg of spawnArgs) {
+        const bytes = Buffer.byteLength(arg);
+        if (bytes >= limit) {
+          logger.warn('Terminal startup argument too long', {
+            terminalId,
+            bytes,
+            limit,
+          });
+          throw new Error(
+            'Terminal command too long. Shorten the command or attach large prompts as files.'
+          );
+        }
+      }
     }
 
     logger.debug('Spawning PTY', { shell: spawnShell, spawnArgs, cwd, terminalId });

@@ -215,6 +215,22 @@ describe('PtyService', () => {
   });
 
   describe('spawn', () => {
+    it.each(['darwin', 'linux'])(
+      'rejects oversized startup scripts before native spawn on %s',
+      async (platform) => {
+        Object.defineProperty(process, 'platform', {
+          value: platform,
+          configurable: true,
+        });
+        const { ptyService } = await import('../../../src/main/services/pty.service');
+        const command = '界'.repeat(platform === 'darwin' ? 90_000 : 23_000);
+        expect(() => ptyService.spawn('term-1', '/home/user', command)).toThrow(
+          'Terminal command too long'
+        );
+        expect(mockSpawn).not.toHaveBeenCalled();
+      }
+    );
+
     it('should spawn a PTY process with default options', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
 

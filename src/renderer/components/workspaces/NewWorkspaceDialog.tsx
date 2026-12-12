@@ -118,8 +118,12 @@ import {
   actionNeedsInjection,
 } from '../../../shared/lib/action-injection';
 import { actionLastUse, byRecentUse } from '../../../shared/lib/action-order';
+import { presetChatLaunch } from '../../../shared/lib/agent-chat-preset';
 import { resolveWorkspaceCreationEnvironment } from '../../../shared/lib/agent-environment';
-import { canStartWithPrompt } from '../../../shared/lib/agent-preset-prompt';
+import {
+  canStartWithPrompt,
+  fitsPosixStartupPrompt,
+} from '../../../shared/lib/agent-preset-prompt';
 import {
   filterSkills,
   findSkillQuery,
@@ -137,7 +141,10 @@ import {
   isProvisioning,
   workspaceProvisionFailure,
 } from '../../../shared/lib/workspace-provision-state';
-import { MAX_PROMPT_ATTACHMENTS } from '../../../shared/types/workspace';
+import {
+  MAX_PROMPT_ATTACHMENTS,
+  MAX_WORKSPACE_PROMPT_LENGTH,
+} from '../../../shared/types/workspace';
 
 import type { NewWorkspaceDialogAction } from '../../../shared/constants/shortcut-scopes';
 import type { AgentSkill, AgentSkillFamily } from '../../../shared/types/agent-skill';
@@ -256,6 +263,9 @@ interface NewWorkspaceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
+
+const PROMPT_TOO_LONG =
+  'The prompt is too long to launch. Shorten it or attach the text as a file.';
 
 export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogProps) {
   // Agents update the workspaces and their git state while the dialog is open, so it reads
@@ -718,11 +728,11 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
 
   // The skills the agents to start can invoke, suggested as their names are typed. Agents that
   // invoke skills differently, like Claude Code and Codex started side by side, get none.
-  const skillFamily = commonSkillFamily(
+  const launchPresets =
     canLaunchMultiple && selectedLaunchTargets.length > 0
       ? selectedLaunchTargets.map((target) => presets.find((p) => p.id === target.presetId))
-      : [selectedPreset]
-  );
+      : [selectedPreset];
+  const skillFamily = commonSkillFamily(launchPresets);
   const skillProjectId = selectedProject?.id ?? null;
   const skillHostId = isSshLaunch && effectiveSshHostId ? effectiveSshHostId : null;
   const agentSkills = useAgentSkills(skillFamily, skillProjectId, skillHostId, open);
@@ -1473,6 +1483,27 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     }
   };
 
+  const validatePrompt = (
+    prompt: string | undefined,
+    remote: boolean,
+    targets: typeof launchPresets
+  ) => {
+    if (!prompt) return true;
+    const localTerminal =
+      !remote &&
+      window.api.platform !== 'win32' &&
+      targets.some((preset) => preset && canStartWithPrompt(preset) && !presetChatLaunch(preset));
+    if (
+      prompt.length <= MAX_WORKSPACE_PROMPT_LENGTH &&
+      (!localTerminal || fitsPosixStartupPrompt(prompt, window.api.platform))
+    ) {
+      return true;
+    }
+    setError(PROMPT_TOO_LONG);
+    promptTextareaRef.current?.focus();
+    return false;
+  };
+
   const createWorkspaceWithPrompt = async (
     initialPromptContent?: string,
     actionUsage?: { id: string; userInput?: string }
@@ -1490,6 +1521,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       await createInFolder({ scratch: true }, initialPromptContent, actionUsage);
       return;
     }
+    if (!validatePrompt(initialPromptContent, isSshLaunch, launchPresets)) return;
     const creationLaunchTargets = getCreationLaunchTargets();
     const undo = captureLaunchUndo();
 
@@ -1705,6 +1737,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     prompt: string | undefined,
     actionUsage: { id: string; userInput?: string } | undefined
   ) => {
+    if (!validatePrompt(prompt, 'scratch' in folder && isSshLaunch, [selectedPreset])) return;
     onOpenChange(false);
     resetForm();
     await finalizeCreate(
@@ -2059,6 +2092,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const handlePromptChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value;
     setInitialPromptText(value);
+    if (error === PROMPT_TOO_LONG) setError(null);
 
     // Slash command detection: Saved Prompts while the text starts with "/", and skills
     // while the word at the caret starts with the agent's trigger character

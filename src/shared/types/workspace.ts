@@ -583,6 +583,9 @@ export interface WorkspaceTerminalLayout {
   layouts: Record<string, unknown>;
 }
 
+/** Match the maximum initial prompt accepted by Agent Chat. */
+export const MAX_WORKSPACE_PROMPT_LENGTH = 1_000_000;
+
 /** The most files one new-workspace prompt carries. */
 export const MAX_PROMPT_ATTACHMENTS = 20;
 

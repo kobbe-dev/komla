@@ -13,7 +13,7 @@ import { WORKSPACE_MARKER_KEY_PATTERN } from '../../lib/workspace-markers';
 import { MAX_WORKSPACE_TAG_LENGTH, MAX_WORKSPACE_TAG_TOOLTIP } from '../../lib/workspace-tags';
 import { AGENT_CHAT_AGENT_IDS, type AgentChatAgentId } from '../../types/agent-chat';
 import { STATUS_ITEM_ID_PATTERN } from '../../types/status-items';
-import { MAX_PROMPT_ATTACHMENTS } from '../../types/workspace';
+import { MAX_PROMPT_ATTACHMENTS, MAX_WORKSPACE_PROMPT_LENGTH } from '../../types/workspace';
 
 import {
   idSchema,
@@ -75,7 +75,7 @@ export const createWorkspaceParamsSchema = z
     directoryPath: safePathSchema.optional(),
     scratch: z.boolean().optional(),
     categoryId: idSchema.optional(),
-    initialPrompt: z.string().optional(),
+    initialPrompt: z.string().max(MAX_WORKSPACE_PROMPT_LENGTH).optional(),
     attachments: z.array(untrimmedSafePathSchema).max(MAX_PROMPT_ATTACHMENTS).optional(),
     launchModeId: idSchema.optional(),
     reasoningLevelId: idSchema.nullable().optional(),

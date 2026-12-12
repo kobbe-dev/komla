@@ -708,6 +708,36 @@ describe('NewWorkspaceDialog', () => {
         .queryAllByRole('listitem')
         .map((item) => item.querySelector('[title]')?.textContent);
 
+    it.each([
+      ['large paste', 'x'.repeat(3_937_219)],
+      ['shell quoting', "'".repeat(30_000)],
+    ])(
+      'keeps an oversized prompt editable and launches after shortening it (%s)',
+      async (_, prompt) => {
+        window.api.platform = 'darwin';
+        const onOpenChange = vi.fn();
+        render(<NewWorkspaceDialog open={true} onOpenChange={onOpenChange} />);
+        const textarea = await screen.findByPlaceholderText(/what should the agent work on/i);
+        fireEvent.change(textarea, { target: { value: prompt } });
+        fireEvent.click(getLaunchButton());
+        expect(await screen.findByRole('alert')).toHaveTextContent(/prompt is too long/i);
+        expect(textarea).toHaveValue(prompt);
+        expect(onOpenChange).not.toHaveBeenCalledWith(false);
+        expect(mockCreateWorkspace).not.toHaveBeenCalled();
+
+        fireEvent.change(textarea, {
+          target: { value: 'Read the attached log' },
+        });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        fireEvent.click(getLaunchButton());
+        await waitFor(() =>
+          expect(mockCreateWorkspace).toHaveBeenCalledWith(
+            expect.objectContaining({ initialPrompt: 'Read the attached log' })
+          )
+        );
+      }
+    );
+
     it('attaches pasted files and launches with them', async () => {
       const user = userEvent.setup();
       render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
@@ -2318,6 +2348,17 @@ describe('NewWorkspaceDialog', () => {
     await waitFor(() =>
       expect(mockClearNewWorkspaceDialogPrompt).toHaveBeenCalledWith('Investigate the remote build')
     );
+  });
+
+  it('allows picking a folder but keeps an oversized draft out of its launch', async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+    const prompt = await screen.findByPlaceholderText(/what should the agent work on/i);
+    fireEvent.change(prompt, { target: { value: 'x'.repeat(1_000_001) } });
+    await pickFromProjectDropdown(user, /^open folder…$/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/prompt is too long/i);
+    expect(window.api.selectAnyDirectory).toHaveBeenCalled();
+    expect(mockCreateWorkspace).not.toHaveBeenCalled();
   });
 
   it('uses the non-git folder picker for unscoped directory workspaces', async () => {

@@ -5,6 +5,7 @@ import { join } from 'path';
 import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
+import { escapePosixPrompt } from '../../shared/lib/agent-preset-prompt';
 import { moveItem } from '../../shared/lib/move-item';
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { migrate } from '../lib/migration';
@@ -747,17 +748,7 @@ function escapePromptForShell(
     return escapePowerShellDoubleQuoted(value).replace(/\n/g, '`n');
   }
 
-  // POSIX: escape for printf's single-quoted format string, then wrap in
-  // $(printf -- '…').  The command substitution is evaluated inside double quotes
-  // added by the build methods, so the CLI receives an argument with real
-  // newline characters.
-  const escaped = normalized
-    .replace(/\\/g, '\\\\') // Backslashes (printf interprets \-sequences)
-    .replace(/%/g, '%%') // Percent signs (printf format specifiers)
-    .replace(/'/g, "'\\''") // Single quotes (end-quote, escaped quote, re-open)
-    .replace(/\n/g, '\\n'); // Newlines → printf \n (becomes real newlines)
-
-  return `$(printf -- '${escaped}')`;
+  return escapePosixPrompt(normalized);
 }
 
 /**
