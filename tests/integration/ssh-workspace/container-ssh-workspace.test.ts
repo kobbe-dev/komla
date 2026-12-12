@@ -196,8 +196,8 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
               id: 'upload-env',
               name: 'Upload .env to SSH workspace',
               command:
-                // Use the test agent even if the user's ssh_config pins another IdentityAgent.
-                'scp -o IdentityAgent=SSH_AUTH_SOCK -P {{sshPort}} "{{localProjectPath}}/.env" "{{sshTarget}}:{{workspacePath}}/.env"',
+                // Use the test agent and keep disposable Docker host keys out of the user's known_hosts.
+                'scp -o IdentityAgent=SSH_AUTH_SOCK -o UserKnownHostsFile=/dev/null -P {{sshPort}} "{{localProjectPath}}/.env" "{{sshTarget}}:{{workspacePath}}/.env"',
               placement: 'background',
               destination: 'ssh-local-copy',
               trigger: 'workspace-creation',
@@ -1296,6 +1296,55 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
       );
     }
   }, 60_000);
+
+  it('streams a native remote terminal, reconnects after opt-out and stops that run', async () => {
+    const { NativePty } = await import('../../../src/main/services/native-pty');
+    const { sshWorkspaceService: ssh } = sshWorkspaceModule;
+    const { sshHostService: hosts } = sshHostModule;
+    const backend = await createPreparedWorkspace('native-pty');
+    const id = 'npty_abcdefgh1234';
+    const workspaceId = 'native-integration';
+    const attach = (action: 'start' | 'reconnect') => {
+      const launch = ssh.buildTerminalLaunchCommand(backend, null, id, workspaceId, action);
+      if (!launch.nativePty) throw new Error('Expected native attachment');
+      const pty = new NativePty(launch.nativePty, 90, 25);
+      let text = '';
+      pty.onData((data) => {
+        text += data;
+      });
+      return { pty, output: () => text };
+    };
+    hosts.save({ ...target.host, nativeTerminals: true });
+    expect(hosts.get(target.host.id)?.nativeTerminals).toBe(true);
+    let viewer = attach('start');
+    try {
+      await vi.waitFor(() => expect(viewer.output()).toContain('remote-ready'), { timeout: 15000 });
+      viewer.pty.write('echo FIRST=$$; echo WORKSPACE=$KOMLA_WORKSPACE_ID; pwd\r');
+      await vi.waitFor(() => expect(viewer.output()).toContain('WORKSPACE=' + workspaceId), {
+        timeout: 5000,
+      });
+      expect(viewer.output()).toContain(backend.remoteDirectory);
+      const pid = viewer.output().match(/FIRST=(\d+)/)?.[1];
+      expect(pid).toBeTruthy();
+      viewer.pty.kill();
+      hosts.save(target.host);
+      expect(await ssh.findTerminalSessions(backend, [id, 'legacy-missing'])).toEqual(
+        new Set([id])
+      );
+      expect((await ssh.readTerminalSessions(backend, [id])).has(id)).toBe(true);
+      viewer = attach('reconnect');
+      await vi.waitFor(() => expect(viewer.output()).toContain('FIRST=' + pid), { timeout: 10000 });
+      viewer.pty.resize(110, 32);
+      viewer.pty.write('stty size; echo SAME=$$\r');
+      await vi.waitFor(() => expect(viewer.output()).toContain('SAME=' + pid), { timeout: 5000 });
+      expect(viewer.output()).toContain('32 110');
+    } finally {
+      hosts.save(target.host);
+      viewer.pty.kill();
+      await ssh.killTerminalSessions(backend, [id]);
+    }
+    expect(await ssh.findTerminalSessions(backend, [id])).toEqual(new Set());
+  }, 60000);
 
   it('discovers, reconnects to, and kills a persistent tmux terminal', async () => {
     const { sshWorkspaceService } = sshWorkspaceModule;

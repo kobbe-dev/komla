@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'fs';
-import { delimiter, dirname, join, posix } from 'path';
+import { basename, delimiter, dirname, join, posix } from 'path';
 
 import { app } from 'electron';
 
@@ -62,9 +62,14 @@ export function resolveKomlaArtifactRoot(options: {
   resourcesPath: string;
   appPath: string;
 }): string {
-  return options.isPackaged
-    ? join(options.resourcesPath, 'native')
-    : join(options.appPath, 'native', 'artifacts');
+  if (options.isPackaged) return join(options.resourcesPath, 'native');
+  // Electron launched directly with out/main/app.js reports out/main as the app path.
+  const { appPath } = options;
+  const root =
+    basename(appPath) === 'main' && basename(dirname(appPath)) === 'out'
+      ? dirname(dirname(appPath))
+      : appPath;
+  return join(root, 'native', 'artifacts');
 }
 
 export function getKomlaArtifactRoot(): string {

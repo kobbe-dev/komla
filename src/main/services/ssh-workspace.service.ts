@@ -8,6 +8,7 @@ import {
   isKomlaSkill,
 } from '../../shared/constants/komla-skill';
 import { buildTerminalApiUrl } from '../../shared/lib/komla-api-url';
+import { isNativeTerminal } from '../../shared/lib/native-terminal';
 import { sanitizeWorktreeProjectSegment } from '../../shared/lib/random-names';
 import { shellQuotePosix } from '../../shared/lib/shell-quote';
 import {
@@ -60,6 +61,11 @@ import {
 } from '../lib/terminal-control';
 
 import { PUBLISHED_GIT_HOST_KEYS, publishedKeyHostForGitUrl } from './git-host-keys';
+import {
+  nativeTerminalIds,
+  nativeTerminalLaunch,
+  stopNativeTerminals,
+} from './native-terminal-sessions';
 import { buildOpenCodeNotifyPlugin } from './opencode-settings.service';
 import { getKomlaBasePath } from './paths';
 import { remoteProgramResumeToken } from './program-resume-keys';
@@ -86,6 +92,7 @@ import {
   staleSetupLockLines,
 } from './workspace-git/ssh-origin-fetch';
 
+import type { NativePtyLaunch } from './native-pty';
 import type {
   SshInputRunOptions,
   SshRsyncTransport,
@@ -202,6 +209,7 @@ export interface SshWorkspaceCreateResult {
 }
 
 export interface SshTerminalLaunchCommand {
+  nativePty?: NativePtyLaunch;
   command: string;
   startupMode: 'wait-for-marker';
   /**
@@ -723,6 +731,7 @@ function pruneAgentLinksCommand(agentLink: string): string {
   const directory = shellQuotePosix(pathPosix.dirname(agentLink));
   const prune = [
     'for link do',
+    `  case "\${link##*/}" in npty_*) continue ;; esac`,
     `  case "$KOMLA_SESSIONS" in *" ${managedTmuxSessionName('')}\${link##*/} "*) ;; *) rm -f "$link" ;; esac`,
     'done',
   ].join('\n');
@@ -3062,6 +3071,13 @@ class SshWorkspaceService {
   }
 
   private async killAllTerminalSessions(host: SshHost): Promise<void> {
+    // A previous opt-in can still have native tabs after it is switched off.
+    const sockets = await this.run(
+      host,
+      'for sock in /tmp/komla-pty-$(id -u)/npty_*.sock; do if [ -S "$sock" ]; then printf native; break; fi; done'
+    );
+    if (sockets.trim() === 'native')
+      await stopNativeTerminals(host, await this.resolveRemoteBasePath(host));
     await this.run(
       host,
       [
@@ -3130,7 +3146,10 @@ class SshWorkspaceService {
   async killTerminalSessions(backend: SshWorkspaceBackend, terminalIds: string[]): Promise<void> {
     if (terminalIds.length === 0) return;
     const host = this.getHost(backend.hostId);
-    const targets = terminalIds.map(tmuxExactTarget);
+    const native = terminalIds.filter(isNativeTerminal);
+    if (native.length) await stopNativeTerminals(host, sshWorkspaceBasePath(backend), native);
+    const targets = terminalIds.filter((id) => !isNativeTerminal(id)).map(tmuxExactTarget);
+    if (!targets.length) return;
     await this.run(
       host,
       [
@@ -3154,9 +3173,17 @@ class SshWorkspaceService {
   ): Promise<Set<string>> {
     if (terminalIds.length === 0) return new Set();
     const host = this.getHost(backend.hostId);
+    const native = await nativeTerminalIds(
+      host,
+      sshWorkspaceBasePath(backend),
+      terminalIds,
+      background
+    );
+    const legacy = terminalIds.filter((id) => !isNativeTerminal(id));
+    if (!legacy.length) return native;
     const output = await this.run(
       host,
-      terminalIds
+      legacy
         .map(
           (terminalId) =>
             `${ifSessionRuns(terminalId)} printf '%s\\n' ${shellQuotePosix(terminalId)}; fi`
@@ -3164,13 +3191,10 @@ class SshWorkspaceService {
         .join('\n'),
       { purpose: { kind: background ? 'background' : 'interactive' } }
     );
-    const expected = new Set(terminalIds);
-    return new Set(
-      output
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((id) => expected.has(id))
-    );
+    const expected = new Set(legacy);
+    for (const id of output.split('\n').map((line) => line.trim()))
+      if (expected.has(id)) native.add(id);
+    return native;
   }
 
   /**
@@ -3193,6 +3217,12 @@ class SshWorkspaceService {
   ): Promise<Map<string, TerminalSessionRead>> {
     if (terminalIds.length === 0) return new Map();
     const host = this.getHost(backend.hostId);
+    const native = await nativeTerminalIds(
+      host,
+      sshWorkspaceBasePath(backend),
+      terminalIds,
+      background
+    );
     const sentAt = Date.now();
     const output = await this.run(
       host,
@@ -3209,6 +3239,8 @@ class SshWorkspaceService {
             hookInbox && journals?.has(terminalId)
               ? ` for entry in ${shellQuotePosix(hookJournalFolder(hookInbox, terminalId))}/*.json; do if [ -f "$entry" ]; then printf 'J\\t%s\\t' ${id}; cat "$entry"; printf '\\n'; fi; done;`
               : '';
+          if (isNativeTerminal(terminalId))
+            return native.has(terminalId) ? `printf 'S\\t%s\\t\\n' ${id};${journal}` : '';
           return `${ifSessionRuns(terminalId)} printf 'S\\t%s\\t%s\\n' ${id} ${status};${journal} fi`;
         }),
       ].join('\n'),
@@ -3333,7 +3365,10 @@ class SshWorkspaceService {
 
   async supportsPersistentTerminalSessions(backend: SshWorkspaceBackend): Promise<boolean> {
     const host = this.getHost(backend.hostId);
-    return (await this.getCachedRemoteTmuxStatus(host)).status === 'available';
+    return (
+      host.nativeTerminals === true ||
+      (await this.getCachedRemoteTmuxStatus(host)).status === 'available'
+    );
   }
 
   buildTerminalLaunchCommand(
@@ -3378,6 +3413,37 @@ class SshWorkspaceService {
           remoteBasePath,
         }
       );
+    }
+    if (isNativeTerminal(terminalId)) {
+      const login = remoteTerminalLoginCommand(
+        terminalEnvironment,
+        command,
+        options.keepShellOpenAfterCommand ?? false,
+        agentLink
+      );
+      const token = remoteProgramResumeToken(terminalId);
+      const pointAgent = agentLink ? pointAgentLinkCommand(agentLink) : '';
+      const nativePty = nativeTerminalLaunch(
+        host,
+        remoteBasePath,
+        terminalId,
+        action,
+        (cli) =>
+          [
+            `cd ${shellQuotePosix(backend.remoteDirectory)} || exit 1`,
+            pointAgent,
+            ...(token ? [`export OSC7577_TOKEN=${shellQuotePosix(token)}`] : []),
+            'remote_shell=${SHELL:-/bin/bash}',
+            'if [ ! -x "$remote_shell" ]; then remote_shell=/bin/sh; fi',
+            command
+              ? 'login_flags=-lic'
+              : 'case "$remote_shell" in */zsh*) login_flags=-lc ;; *) login_flags=-lic ;; esac',
+            `exec ${cli} start ${shellQuotePosix(terminalId)} "$remote_shell" "$login_flags" ${shellQuotePosix(login)}`,
+            '',
+          ].join('\n'),
+        pointAgent
+      );
+      return { startupMode: 'wait-for-marker', localLoginShell: false, command: '', nativePty };
     }
     const creationCommand = remoteTerminalCreationCommand(
       backend,

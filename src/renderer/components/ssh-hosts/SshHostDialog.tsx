@@ -124,6 +124,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       initialDraft.identityFile ||
       initialDraft.extraSshArgs ||
       initialDraft.portForwards.length > 0 ||
+      initialDraft.nativeTerminals ||
       initialDraft.isolated ||
       initialDraft.launchesElsewhere ||
       initialDraft.launchTargets.length > 0
@@ -848,6 +849,21 @@ function AdvancedOptions({
               />
             )}
           </Field>
+          <label className="flex cursor-pointer items-start justify-between gap-4">
+            <span className="min-w-0 text-xs leading-relaxed">
+              <span className="text-sm font-medium">Native remote terminals (experimental)</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                Use Komla’s built-in session manager for new terminals on this host. Existing tabs
+                keep their sessions. Native tabs aren’t available on phones yet.
+              </span>
+            </span>
+            <Switch
+              aria-label="Native remote terminals (experimental)"
+              checked={draft.nativeTerminals}
+              onCheckedChange={(checked) => onChange('nativeTerminals', checked)}
+              className="mt-0.5"
+            />
+          </label>
           <PortForwardsEditor
             forwards={draft.portForwards}
             status={unsaved ? 'unsaved' : portForwardStatus}

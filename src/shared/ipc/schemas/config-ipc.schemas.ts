@@ -81,6 +81,7 @@ export const sshHostSchema = z
       .refine(isSshKomlaFolder, { message: 'Komla folder must be an absolute path below /' })
       .optional(),
     forwardAgent: z.boolean().optional(),
+    nativeTerminals: z.boolean().optional(),
     isolated: z.boolean().optional(),
     launchesElsewhere: z.boolean().optional(),
     launchTargets: z

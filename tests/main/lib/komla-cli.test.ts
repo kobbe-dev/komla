@@ -228,15 +228,18 @@ describe('Komla CLI installation helpers', () => {
     expect(resolveKomlaBinaryTarget('Windows_NT', 'x86_64')).toBe('x86_64-pc-windows-msvc');
   });
 
-  it('resolves development artifacts from the main bundle instead of the process cwd', () => {
-    expect(
-      resolveKomlaArtifactRoot({
-        isPackaged: false,
-        resourcesPath: join('packaged', 'resources'),
-        appPath: 'repo',
-      })
-    ).toBe(join('repo', 'native', 'artifacts'));
-  });
+  it.each(['repo', join('repo', 'out', 'main')])(
+    'resolves development artifacts from %s',
+    (appPath) => {
+      expect(
+        resolveKomlaArtifactRoot({
+          isPackaged: false,
+          resourcesPath: join('packaged', 'resources'),
+          appPath,
+        })
+      ).toBe(join('repo', 'native', 'artifacts'));
+    }
+  );
 
   it('resolves packaged artifacts from the application resources', () => {
     expect(

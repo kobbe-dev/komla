@@ -16,6 +16,7 @@ export interface HostDraft {
   port: string;
   identityFile: string;
   forwardAgent: boolean;
+  nativeTerminals: boolean;
   isolated: boolean;
   launchesElsewhere: boolean;
   launchTargets: SshHostLaunchTarget[];
@@ -40,6 +41,7 @@ export const EMPTY_DRAFT: HostDraft = {
   port: '',
   identityFile: '',
   forwardAgent: true,
+  nativeTerminals: false,
   isolated: false,
   launchesElsewhere: false,
   launchTargets: [],
@@ -170,6 +172,7 @@ export function hostToDraft(host: SshHost): HostDraft {
     port: host.port ? String(host.port) : '',
     identityFile: host.identityFile ?? '',
     forwardAgent: host.forwardAgent ?? false,
+    nativeTerminals: host.nativeTerminals ?? false,
     isolated: host.isolated ?? false,
     launchesElsewhere: host.launchesElsewhere ?? false,
     launchTargets: host.launchTargets ? sortSshHostLaunchTargets(host.launchTargets) : [],
@@ -194,6 +197,7 @@ export function draftToHost(draft: HostDraft, newHostId?: string): SshHost {
     port: draft.port.trim() ? Number(draft.port.trim()) : undefined,
     identityFile: draft.identityFile.trim() || undefined,
     forwardAgent: draft.forwardAgent,
+    ...(draft.nativeTerminals ? { nativeTerminals: true } : {}),
     isolated: draft.isolated,
     launchesElsewhere: draft.launchesElsewhere || undefined,
     launchTargets:

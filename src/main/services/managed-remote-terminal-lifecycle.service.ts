@@ -40,9 +40,8 @@ const productionAdapters: ManagedRemoteTerminalLifecycleAdapters = {
       sshWorkspaceService.findTerminalSessions(backend, terminalIds),
     stopAndConfirmAbsent: (backend, terminalIds) =>
       sshWorkspaceService.killTerminalSessions(backend, terminalIds),
-    buildAttachment: (request) => ({
-      cwd: getKomlaBasePath(),
-      ...sshWorkspaceService.buildTerminalLaunchCommand(
+    buildAttachment: (request) => {
+      const launch = sshWorkspaceService.buildTerminalLaunchCommand(
         request.backend,
         request.command,
         request.terminalId,
@@ -52,8 +51,9 @@ const productionAdapters: ManagedRemoteTerminalLifecycleAdapters = {
           keepShellOpenAfterCommand: request.keepShellOpenAfterCommand,
           ...(request.companion ? { companion: request.companion } : {}),
         }
-      ),
-    }),
+      );
+      return { cwd: getKomlaBasePath(), ...launch, command: launch.nativePty ?? launch.command };
+    },
   },
   attachment: {
     spawn: (request) =>

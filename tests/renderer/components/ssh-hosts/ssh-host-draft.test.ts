@@ -7,12 +7,23 @@ import {
   applySshHostInput,
   EMPTY_DRAFT,
   draftToHost,
+  hostToDraft,
   formatExtraSshArgs,
   parseExtraSshArgs,
   parseSshHostInput,
   tmuxUpgradeRecommended,
   validateDraft,
 } from '../../../../src/renderer/components/ssh-hosts/ssh-host-draft';
+
+it('opts in per host and preserves the choice across edits', () => {
+  const draft = { ...EMPTY_DRAFT, hostname: 'build', name: 'Build' };
+  expect(draftToHost(draft).nativeTerminals).toBeUndefined();
+  const saved = draftToHost({ ...draft, nativeTerminals: true });
+  expect(hostToDraft(saved).nativeTerminals).toBe(true);
+  expect(
+    draftToHost({ ...hostToDraft(saved), nativeTerminals: false }).nativeTerminals
+  ).toBeUndefined();
+});
 
 describe('SSH extra argument formatting', () => {
   it('round-trips arguments containing spaces, quotes, and backslashes', () => {

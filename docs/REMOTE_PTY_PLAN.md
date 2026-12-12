@@ -1,7 +1,8 @@
 # Persistent remote terminals without tmux
 
-The reconnect experiment now runs inside the Unix companion under an internal command.
-The desktop and phone still launch tmux sessions.
+The desktop can now stream terminals from the Unix companion over SSH.
+Enable **Native remote terminals (experimental)** under a host’s advanced
+settings to try it on new tabs. Phone access and the observer still use tmux.
 Keep tmux as the default until the experiment and migration tests pass.
 
 ## What should work
@@ -241,7 +242,7 @@ viewer receives ongoing status and resume state before the screen bytes.
   History is plain text from the active buffer, with a 500-line scrollback
   setting. Styled history, wrapped lines, history behind the alternate screen,
   mouse modes and additional terminal queries need more work.
-- Keep the production backend unchanged pending macOS logout tests, a signed-in
+- Keep tmux as the default pending macOS logout tests, a signed-in
   agent run and the remaining screen fidelity checks. Container SSH disconnects
   do not test hosts that terminate user processes on logout.
 
@@ -259,6 +260,24 @@ failed against a replacement run. A working status survived reconnect and
 cleared after interrupting the foreground job. The inventory was empty after
 cleanup.
 
-Desktop integration still needs a framed stream adapter, renderer handling
-for automatic query replies, recovery from lost start responses and a per-host
-opt-in. Keep live tmux sessions on their existing backend.
+### Desktop opt-in checks on Linux
+
+The [desktop adapter](../src/main/services/native-pty.ts) uses a dedicated
+SSH pipe for each attachment. New native terminal IDs carry an `npty_`
+prefix through saved layouts and workspace sync. Changing the host preference
+does not move any existing sessions. Reconnect looks up the current run.
+A missing run or a failed lookup never triggers a new launch. A lost start
+reply triggers one inventory check without resubmitting the command.
+
+The [Docker SSH test](../tests/integration/ssh-workspace/container-ssh-workspace.test.ts)
+checks cwd, workspace environment, discovery, resize, reconnection after
+opt-out and explicit stop. In a separate built Electron run against Debian 13,
+a shell finished a command while the host was disconnected. After reconnect,
+the output appeared in the snapshot and the shell still reported the same PID.
+Quitting Electron mid-command and reopening the workspace with the same profile
+also reattached automatically to the original shell.
+
+Remaining checks include repeated network loss during stop and launch, signed-in
+agents and macOS logout. Phone access, tmux history search and
+the external tmux attach command are unavailable for native tabs. Host setup
+still needs tmux for the observer.

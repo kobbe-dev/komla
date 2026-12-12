@@ -4,6 +4,7 @@ import {
   buildProjectSetupPrompt,
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
+import { NATIVE_TERMINAL_PREFIX } from '../../../shared/lib/native-terminal';
 import { resolveSshWorkspaceMode } from '../../../shared/lib/ssh-workspace-mode';
 import { encodeTerminalExecution } from '../../../shared/lib/terminal-execution-state';
 import {
@@ -124,10 +125,12 @@ export class WorkspaceTerminals {
     return terminalsWithoutRemoteSessions;
   }
 
-  private generateTerminalId(): string {
+  private generateTerminalId(native: boolean): string {
     let terminalId: string;
     do {
-      terminalId = randomBytes(TERMINAL_ID_RANDOM_BYTES).toString('base64url');
+      terminalId =
+        (native ? NATIVE_TERMINAL_PREFIX : '') +
+        randomBytes(TERMINAL_ID_RANDOM_BYTES).toString('base64url');
     } while (workspaceStore.findWorkspaceByTerminalId(terminalId));
     return terminalId;
   }
@@ -185,7 +188,11 @@ export class WorkspaceTerminals {
     }
     const location = executionLocations.resolve(workspace, executionLocation);
 
-    const terminalId = this.generateTerminalId();
+    const terminalId = this.generateTerminalId(
+      location.managesSession &&
+        isSshWorkspace(workspace) &&
+        sshWorkspaceService.getHost(workspace.backend.hostId).nativeTerminals === true
+    );
 
     // Resolve the spawn command FIRST — if this throws, we must not leave
     // behind a phantom terminal or a saved auto-activation that never

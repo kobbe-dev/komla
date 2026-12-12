@@ -315,6 +315,19 @@ class SshConnectionService {
     });
   }
 
+  /** Binary terminal frames need a pipe without tty translation. Use a
+   * dedicated login so long-lived viewers cannot exhaust the interactive
+   * lane's MaxSessions or lose their forwarded agent socket. */
+  openTerminalStream(host: SshHost, remoteCommand: string): ChildProcessWithoutNullStreams {
+    assertSshHostConnected(host);
+    const args = this.standaloneArgs(host, remoteCommand, { kind: 'terminal', poolIndex: 0 });
+    args.splice(args.length - 2, 0, '-T');
+    return spawn('ssh', args, {
+      env: buildSshEnv(askpassService),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  }
+
   async runWithInput(
     host: SshHost,
     remoteCommand: string,

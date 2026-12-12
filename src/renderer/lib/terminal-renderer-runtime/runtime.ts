@@ -4,6 +4,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 
+import { isNativeTerminal } from '../../../shared/lib/native-terminal';
 import { stripTerminalFocusReports } from '../../../shared/lib/terminal-escape';
 import { skipTerminalOutput } from '../../../shared/lib/terminal-mode-tracker';
 import { subscribePtyData } from '../pty-data-dispatcher';
@@ -795,6 +796,13 @@ export class TerminalRendererRuntime {
         },
       },
     });
+    if (isNativeTerminal(request.terminalId)) {
+      // The owner answers these while detached too. Intercept the queries
+      // before xterm generates a second reply, without filtering user input.
+      terminal.parser.registerCsiHandler({ final: 'n' }, ([code]) => code === 5 || code === 6);
+      terminal.parser.registerCsiHandler({ final: 'c' }, ([code]) => code === 0);
+      terminal.parser.registerCsiHandler({ prefix: '>', final: 'c' }, ([code]) => code === 0);
+    }
     const fitAddon = new FitAddon();
     const searchAddon = new SearchAddon();
     terminal.loadAddon(fitAddon);

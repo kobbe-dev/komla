@@ -1,5 +1,6 @@
 import type { Terminal } from '../../../shared/types/terminal';
 import type { SshWorkspaceBackend } from '../../../shared/types/workspace';
+import type { NativePtyLaunch } from '../native-pty';
 import type { SshRemoteCompanionLaunch, SshTerminalSessionAction } from '../ssh-workspace.service';
 
 export type TerminalAttachmentState =
@@ -63,7 +64,7 @@ export interface ManagedRemoteSessionAdapter {
     companion?: SshRemoteCompanionLaunch;
   }): {
     cwd: string;
-    command: string;
+    command: string | NativePtyLaunch;
     startupMode: 'wait-for-marker';
     /** False starts the command without the user's local shell startup files. */
     localLoginShell?: boolean;
@@ -75,7 +76,7 @@ export interface TerminalAttachmentAdapter {
     terminalId: string;
     workspaceId: string;
     cwd: string;
-    command: string;
+    command: string | NativePtyLaunch;
     startupMode: 'wait-for-marker';
     localLoginShell?: boolean;
   }): void;
@@ -83,7 +84,7 @@ export interface TerminalAttachmentAdapter {
     terminalId: string;
     workspaceId: string;
     cwd: string;
-    command: string;
+    command: string | NativePtyLaunch;
     cols?: number;
     rows?: number;
     startupMode: 'wait-for-marker';

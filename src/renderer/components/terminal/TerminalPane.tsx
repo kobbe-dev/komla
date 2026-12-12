@@ -89,6 +89,7 @@ import { isLocalTerminalExecutionLocation, isSshWorkspace, paneOffer } from '@/t
 
 import { isDarkColor } from '../../../shared/lib/appearance';
 import { isBrowserUrl } from '../../../shared/lib/browser-tabs';
+import { isNativeTerminal } from '../../../shared/lib/native-terminal';
 import {
   buildManagedTmuxAttachCommand,
   managedTmuxSearchSupported,
@@ -323,7 +324,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     const root = actionWorkspace.workingDirectory.replace(/[\\/]$/, '');
     return `${root}/${contextMenuLink.filePath}`;
   })();
-  const usesManagedTmux = offer.managedSession;
+  const usesManagedTmux = offer.managedSession && !isNativeTerminal(terminalId);
   const isRemoteConnectionPending =
     offer.connecting ||
     (offer.stopped === 'reconnect' && (busyReason === 'reconnect' || isAutoReconnectingSsh));
@@ -347,7 +348,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     : hostDisconnected
       ? {
           title: `Disconnected from ${remoteHost?.name || 'the remote host'}`,
-          detail: 'Its tmux session keeps running there. Connect to see it again.',
+          detail: 'Its terminal session keeps running there. Connect to see it again.',
         }
       : terminal?.connectionError
         ? {
@@ -369,7 +370,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     terminal?.status === 'running' &&
     managedTmuxSearchSupported(remoteHost?.capabilities?.tmux.version);
   const remoteAttachCommand =
-    offer.attachCommand && remoteHost
+    offer.attachCommand && remoteHost && !isNativeTerminal(terminalId)
       ? buildManagedTmuxAttachCommand(remoteHost, terminalId)
       : null;
   const showRemotePill = !!remoteWorkspace && !!hostInfo && !hostInfo.isLocal;
@@ -1383,7 +1384,7 @@ export const TerminalPane = React.memo(function TerminalPane({
             </ContextMenuItem>
           )}
           <ContextMenuSeparator />
-          {usesManagedTmux && terminal?.status === 'running' ? (
+          {offer.managedSession && terminal?.status === 'running' ? (
             <ContextMenuItem
               onSelect={() => void handleReconnectRunningSsh()}
               disabled={isClosing || busyReason !== undefined || isAutoReconnectingSsh}

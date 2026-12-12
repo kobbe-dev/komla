@@ -68,6 +68,7 @@ import { terminalText, type TerminalText } from '../lib/terminal-text';
 import { isWslMode, windowsPathToWsl } from '../lib/wsl';
 
 import { configService } from './config.service';
+import { NativePty, type NativePtyLaunch } from './native-pty';
 
 import type { TerminalOscNotificationState } from '../../shared/lib/terminal-escape';
 import type { ProgramResume, TerminalHostInfo, TerminalStatus } from '../../shared/types';
@@ -566,7 +567,7 @@ class PtyService {
   spawn(
     terminalId: string,
     cwd: string,
-    command: string | null,
+    command: string | NativePtyLaunch | null,
     args: string[] = [],
     windowId?: number,
     _workspaceId?: string,
@@ -584,7 +585,12 @@ class PtyService {
 
     const shell = getShell();
     const shellArgs = getShellArgs(configService.get().wslDistro);
-    const startupCommand = buildStartupCommand(cwd, command, args);
+    const native = command && typeof command !== 'string' ? command : null;
+    const startupCommand = buildStartupCommand(
+      cwd,
+      typeof command === 'string' ? command : null,
+      args
+    );
 
     // When there's a startup command on non-Windows, spawn the shell with -c to
     // execute it directly.  This avoids the timing race that garbles the prompt
@@ -689,7 +695,12 @@ class PtyService {
       cwd,
       env,
     };
-    const { ptyProcess, bundledConpty } = spawnPty(spawnShell, spawnArgs, spawnOptions, terminalId);
+    const { ptyProcess, bundledConpty } = native
+      ? {
+          ptyProcess: new NativePty(native, initialSize.cols, initialSize.rows),
+          bundledConpty: false,
+        }
+      : spawnPty(spawnShell, spawnArgs, spawnOptions, terminalId);
 
     const starting: Extract<PtyPhase, { kind: 'starting' }> = {
       kind: 'starting',
@@ -717,14 +728,14 @@ class PtyService {
       flowStallTimer: null,
       flowExitPollTimer: null,
       statusReporter: null,
-      answersStatusQueries: process.platform !== 'win32' || bundledConpty,
+      answersStatusQueries: !native && (process.platform !== 'win32' || bundledConpty),
       answersConptyStartupQuery: bundledConpty,
       resumeToken,
       resumeRemote: remoteResumeToken !== null,
       resumeOwners: new Map(),
       lastResumeReports: new Map(),
     };
-    this.holdUntilSized(processInfo, starting.holds, sized);
+    if (!native) this.holdUntilSized(processInfo, starting.holds, sized);
 
     this.processes.set(terminalId, processInfo);
     this.outputBuffers.set(terminalId, new TerminalReplayTail(OUTPUT_BUFFER_LIMIT));
@@ -1549,7 +1560,7 @@ class PtyService {
   restart(
     terminalId: string,
     cwd: string,
-    command: string | null,
+    command: string | NativePtyLaunch | null,
     workspaceId?: string,
     cols?: number,
     rows?: number,
@@ -1712,7 +1723,8 @@ class PtyService {
 
   /** PID of the terminal's shell, the root of every process started in it. */
   getPid(terminalId: string): number | undefined {
-    return this.processes.get(terminalId)?.pty.pid;
+    const pid = this.processes.get(terminalId)?.pty.pid;
+    return pid === 0 ? undefined : pid;
   }
 
   /**
