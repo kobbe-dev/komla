@@ -1,14 +1,36 @@
 # Changelog
 
-## [Unreleased]
+## [1.8.0]
+
+### New
+
+- **Quick Look.** Open a saved file in a separate window so you can keep it visible while working in the terminal. HTML and Markdown files keep your selected view.
+- **Quit confirmation.** Komla asks before you quit or close the last window while a local agent is working. You can turn off “Confirm before quitting” in Settings → General.
+- **SSH terminals without tmux (experimental).** You can now try native terminals on individual SSH hosts. Sessions still survive disconnects. tmux remains the default, and existing tabs are unaffected.
+- **Codex image previews.** See images inline in local and SSH terminals, and open screenshot links in the file viewer.
+- **Agent Chat is now opt-in.** Enable it in Labs to reopen recent chats, answer questions inline, queue messages while an agent works, or continue a chat in a terminal. Your existing conversations and preset preferences are saved.
 
 ### Improvements
 
+- Komla loads less code at startup and waits until you open Overview or Agent Chat to load those views.
+- Switching workspaces now updates the selection and tabs together. A single running terminal gets focus sooner.
+- Cycling through many terminals is smoother because Komla reuses graphics resources during brief visits.
+- Komla loads each workspace’s file tree the first time you open it, then keeps your selection and scroll position.
+- Hidden windows pause Git checks for stopped workspaces. Idle terminals release graphics resources, and Komla limits how much text it keeps from closed diffs.
+- Choose which actions stay visible and which go under More. Komla prioritizes the panels you pin for each project.
+- Workspaces now show when an agent is waiting for you to enter a secret.
+- The dev server picker can match servers to native SSH terminals even when their tabs are detached.
 - Komla now logs where terminal input may be getting stuck, without recording keystrokes or terminal contents.
 
 ### Fixes
 
-- Free-space checks now run separately so a slow disk or unreachable network share leaves worker threads available for terminal input.
+- Workspaces now show the correct running status after a stop or restart, even across multiple windows.
+- Codex attachment links now open the full file path even when it wraps across terminal lines.
+- Slow disks and unreachable network shares no longer tie up terminal input during free-space checks.
+- Codex no longer shows duplicate completion notices or keeps spinning after a turn ends over SSH.
+- If a prompt is too long to launch, you can edit it and try again.
+- Kiro presets no longer pass an unsupported trust flag. Hermes and Droid now treat prompts starting with a dash as text.
+- The sidebar clears its scroll shadows when the workspace list fits.
 
 ## [1.7.0]
 
