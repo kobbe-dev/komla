@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 
+import { observePtyData } from '@/lib/pty-data-dispatcher';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isLocalTerminalExecutionLocation, isSshWorkspace } from '@/types';
@@ -101,7 +102,7 @@ export function useVirtualDesktopHint(): void {
       }
     });
 
-    const unsubscribePtyData = window.api.onPtyData((terminalId, data) => {
+    const unsubscribePtyData = observePtyData((terminalId, data) => {
       // Local output never gets the hint, so it skips all of the work below.
       const workspaceId = workspaceIdByTerminalId.get(terminalId);
       if (!workspaceId) return;

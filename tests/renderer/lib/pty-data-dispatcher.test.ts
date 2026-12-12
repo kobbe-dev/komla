@@ -55,6 +55,27 @@ describe('subscribePtyData', () => {
     expect(mockOnPtyData).toHaveBeenCalledOnce();
   });
 
+  it('shares one bridge with observers even as terminal views unmount', async () => {
+    const { subscribePtyData, observePtyData } = await getFreshModule();
+    const observer = vi.fn();
+    const view = vi.fn();
+    const stop = observePtyData(observer);
+    const unmount = subscribePtyData('term', view);
+    expect(mockOnPtyData).toHaveBeenCalledOnce();
+    const emit = mockOnPtyData.mock.calls[0][0];
+    emit('term', 'a', 1);
+    unmount();
+    expect(mockCleanup).not.toHaveBeenCalled();
+    emit('term', 'b', 2);
+    expect(view).toHaveBeenCalledExactlyOnceWith('a', 1);
+    expect(observer.mock.calls).toEqual([
+      ['term', 'a', 1],
+      ['term', 'b', 2],
+    ]);
+    stop();
+    expect(mockCleanup).toHaveBeenCalledOnce();
+  });
+
   it('unsubscribe removes the terminal callback', async () => {
     const { subscribePtyData } = await getFreshModule();
     const cb = vi.fn();
