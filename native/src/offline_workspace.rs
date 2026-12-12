@@ -100,6 +100,7 @@ pub(crate) trait SessionLauncher {
     fn new_terminal_id(&self) -> anyhow::Result<String> {
         random_uuid()
     }
+    #[cfg(unix)]
     fn stop_checked(&mut self, terminal_id: &str) -> anyhow::Result<()> {
         self.stop(terminal_id);
         Ok(())
@@ -1156,8 +1157,8 @@ impl SessionLauncher for TmuxSessionLauncher {
         }
         random_uuid()
     }
+    #[cfg(unix)]
     fn stop_checked(&mut self, terminal_id: &str) -> anyhow::Result<()> {
-        #[cfg(unix)]
         if crate::remote_pty::is_native(terminal_id) {
             return crate::remote_pty::stop(terminal_id);
         }
