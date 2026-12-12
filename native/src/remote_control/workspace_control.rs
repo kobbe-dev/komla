@@ -713,15 +713,18 @@ mod tests {
 
     #[test]
     fn stops_a_workspace_whose_folder_is_gone() {
-        let (_temp, caller) = host();
-        let mut written = manifest(&caller, "ws-1");
-        written["terminals"] = json!([{ "id": "old", "name": "Claude Code", "createdAt": 1 }]);
-        write_manifest(&caller.base, "ws-1", &written).unwrap();
-        let directory = written["backend"]["remoteDirectory"].as_str().unwrap();
-        fs::remove_dir_all(directory).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let written = json!({
+            "schema": 1,
+            "workspaceId": "ws-1",
+            "backend": { "remoteDirectory": base.join("worktrees/app/missing") },
+            "terminals": [{ "id": "old", "name": "Claude Code", "createdAt": 1 }],
+        });
+        write_manifest(base, "ws-1", &written).unwrap();
         let mut launcher = RecordingLauncher::new();
 
-        stop(&caller.base, "ws-1", &mut launcher).unwrap();
+        stop(base, "ws-1", &mut launcher).unwrap();
 
         assert_eq!(launcher.stopped, ["old"]);
     }

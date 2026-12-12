@@ -1286,7 +1286,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn run(directory: &Path, args: &[&str]) {
-        let status = Command::new("git")
+        let output = Command::new("git")
             .arg("-C")
             .arg(directory)
             .args(args)
@@ -1295,10 +1295,14 @@ pub(crate) mod tests {
             .env("GIT_COMMITTER_NAME", "Komla")
             .env("GIT_COMMITTER_EMAIL", "komla@example.com")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     /// A host laid out like Komla's: a bare repo, one workspace, and its manifest.
