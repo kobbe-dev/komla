@@ -22,7 +22,9 @@ function viewedFile() {
  */
 export function usePoppedOutPromptDraft(): void {
   const poppedOut = usePromptDraftStore((s) => s.poppedOut.poppedOut);
-  const workspaceId = usePromptDraftStore(selectPromptDraftWorkspace);
+  const workspaceId = usePromptDraftStore((s) =>
+    s.poppedOut.poppedOut ? selectPromptDraftWorkspace(s) : null
+  );
   const viewedFileName = useViewedFileStore((s) =>
     workspaceId ? (selectViewedFile(s, workspaceId)?.name ?? null) : null
   );

@@ -9,7 +9,7 @@ import {
 } from '../../../src/renderer/lib/open-workspace';
 import { useLayoutStore } from '../../../src/renderer/stores/layout.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
-import { createWorkspace } from '../../factories';
+import { createTerminal, createWorkspace } from '../../factories';
 
 const flash = vi.hoisted(() => vi.fn());
 
@@ -96,6 +96,22 @@ describe('openWorkspaceFromCard', () => {
     cancelOpenAfterHighlight();
     vi.useRealTimers();
     useWorkspacesStore.setState(initialWorkspaces, true);
+    useLayoutStore.setState(initialLayout, true);
+  });
+
+  it('opens a running single pane immediately and cancels a queued step', () => {
+    tabsArrive();
+    const step = vi.fn();
+    highlightThenOpen('second', step);
+    const workspace = {
+      ...here('ws'),
+      terminals: [createTerminal({ id: 'term-shell', status: 'running' })],
+    };
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    openWorkspaceFromCard(workspace, 'window-1');
+    expect(selectWorkspace).toHaveBeenCalledExactlyOnceWith('ws');
+    vi.runAllTimers();
+    expect(step).not.toHaveBeenCalled();
   });
 
   it('shows the card selected at once, and opens the workspace once that has painted', () => {

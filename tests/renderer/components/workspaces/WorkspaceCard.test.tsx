@@ -137,8 +137,11 @@ const layoutState = {
 };
 
 vi.mock('../../../../src/renderer/stores/layout.store', () => ({
-  useLayoutStore: <T,>(selector?: (state: typeof layoutState) => T) =>
-    selector ? selector(layoutState) : layoutState,
+  useLayoutStore: Object.assign(
+    <T,>(selector?: (state: typeof layoutState) => T) =>
+      selector ? selector(layoutState) : layoutState,
+    { getState: () => layoutState }
+  ),
 }));
 
 const windowState = {

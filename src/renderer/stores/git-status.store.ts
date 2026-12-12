@@ -77,6 +77,13 @@ function applySharedTargetStatus(
     ) {
       continue;
     }
+    // A refresh in one workspace shouldn't re-render every sibling card and file tree.
+    if (
+      cached.status.targetBranchHasRemote === status.targetBranchHasRemote &&
+      cached.status.targetBranchAheadRemote === status.targetBranchAheadRemote &&
+      cached.status.targetBranchBehindRemote === status.targetBranchBehindRemote
+    )
+      continue;
     statusMap.set(cachedWorkspaceId, {
       ...cached,
       status: {

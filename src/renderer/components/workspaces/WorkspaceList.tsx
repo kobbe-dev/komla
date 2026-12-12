@@ -865,10 +865,13 @@ function WorkspaceListEmptyState({
  * A card with its workspace's titles as they are now. The list keeps a workspace from before its
  * titles last changed, so that an agent's spinner re-renders one card and not the list.
  */
-function TitledWorkspaceCard({ workspace, ...props }: React.ComponentProps<typeof WorkspaceCard>) {
+const TitledWorkspaceCard = React.memo(function TitledWorkspaceCard({
+  workspace,
+  ...props
+}: React.ComponentProps<typeof WorkspaceCard>) {
   const titled = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspace.id));
   return <WorkspaceCard workspace={titled ?? workspace} {...props} />;
-}
+});
 
 /**
  * The dialog that empties the Trash, naming each workspace by its title as it is now: it lists

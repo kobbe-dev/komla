@@ -188,6 +188,22 @@ describe('git-status.store', () => {
     expect(useGitStatusStore.getState().getStatus('ws-2')?.status.targetBranchAheadRemote).toBe(4);
   });
 
+  it('keeps sibling subscriptions stable until the shared target changes', () => {
+    const store = useGitStatusStore.getState();
+    store.applyPushedStatus('a', mockBranchStatus, undefined, 'repo');
+    const original = store.getStatus('a');
+    store.applyPushedStatus('b', { ...mockBranchStatus, currentBranch: 'b' }, undefined, 'repo');
+    expect(store.getStatus('a')).toBe(original);
+    store.applyPushedStatus(
+      'b',
+      { ...mockBranchStatus, targetBranchAheadRemote: 2 },
+      undefined,
+      'repo'
+    );
+    expect(store.getStatus('a')?.status.targetBranchAheadRemote).toBe(2);
+    expect(original?.status.targetBranchAheadRemote).toBe(0);
+  });
+
   it('adopts the freshest shared target status when a cached workspace joins a scope', () => {
     useGitStatusStore.setState({
       statusMap: new Map([

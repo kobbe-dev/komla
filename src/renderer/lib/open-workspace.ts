@@ -74,6 +74,22 @@ export function openWorkspaceFromCard(workspace: Workspace, currentWindowId: str
     void openWorkspace(workspace, currentWindowId);
     return;
   }
+  // An initialized single pane can switch with its card in the same frame.
+  // Keep the early highlight for heavier layouts and workspaces that need starting.
+  const layout = useLayoutStore.getState();
+  const tab = layout.activeTabByWorkspace[workspace.id];
+  const pane = tab && layout.layoutsByTab[workspace.id]?.[tab];
+  if (
+    pane &&
+    pane.type === 'leaf' &&
+    workspace.terminals.some(
+      (terminal) => terminal.id === pane.terminalId && terminal.status === 'running'
+    )
+  ) {
+    cancelOpenAfterHighlight();
+    void openWorkspace(workspace, currentWindowId);
+    return;
+  }
   highlightThenOpen(workspace.id, () => {
     // As it is by then: it may have moved to the Trash or another window meanwhile. Opening
     // there, or failing to, leaves this window's selection, and its card, as they were.

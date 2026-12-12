@@ -190,6 +190,11 @@ function WorkArea({ banners, children }: { banners: React.ReactNode; children: R
   );
 }
 
+function SelectedPromptDraft() {
+  const workspaceId = useWorkspacesStore((s) => s.selectedWorkspaceId);
+  return <PromptDraftOutlet workspaceId={workspaceId} />;
+}
+
 export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
   const [newWorkspaceDialogOpen, setNewWorkspaceDialogOpen] = useState(false);
@@ -205,7 +210,7 @@ export default function App() {
   // Along the top, the status bar is the window's top row, over the sidebar and the work column.
   const statusBarAtTop = useStatusBarAtTop();
 
-  const selectedWorkspaceId = useWorkspacesStore((s) => s.selectedWorkspaceId);
+  const hasSelection = useWorkspacesStore((s) => s.selectedWorkspaceId !== null);
   const showDashboard = useWorkspacesStore((s) => s.showDashboard);
   const workspacesLoaded = useWorkspacesStore((s) => s.hasLoaded);
   // With a workspace open, its tab row is the top of the window (see TitleBarSlot).
@@ -215,9 +220,9 @@ export default function App() {
   const configLoading = useConfigStore((s) => s.isLoading);
   const projectsLoaded = useProjectsStore((s) => s.hasLoaded);
   // Held back until the lists load, so a launch doesn't flash the sidebar's empty state.
-  const sidebarMounted = selectedWorkspaceId !== null || (workspacesLoaded && projectsLoaded);
+  const sidebarMounted = hasSelection || (workspacesLoaded && projectsLoaded);
   // Overview hides it but keeps it mounted, so closing Overview doesn't rebuild every card.
-  const showSidebar = sidebarMounted && (selectedWorkspaceId !== null || !showDashboard);
+  const showSidebar = sidebarMounted && (hasSelection || !showDashboard);
   // A window without workspaces of its own collapses it until the first one arrives.
   const currentWindowId = useWindowStore((s) => s.windowId);
   const windowHasWorkspaces = useWorkspacesStore((s) =>
@@ -467,7 +472,7 @@ export default function App() {
           <AgentLaunchDefaultsDialog />
           <ProjectIconPromptDialog blocked={newWorkspaceDialogOpen} />
           <QuickLookDialog />
-          <PromptDraftOutlet workspaceId={selectedWorkspaceId} />
+          <SelectedPromptDraft />
           <ActionEditorHost />
           <PaneCloseConfirmHost />
 
