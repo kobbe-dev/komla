@@ -9,9 +9,10 @@ const AGENT_LAUNCH_POLICIES: readonly unknown[] = ['never', 'isolated', 'always'
 // OpenCode, Hermes, Factory Droid, Devin, Kiro), plus Gemini's and Qwen's `-y`
 // and Codex's sandbox off. Droid's `--auto low` and `--auto medium` still ask
 // before riskier commands, like the other agents' middle tiers, and Codex's
-// `--ask-for-approval never` stays inside its sandbox.
+// `--ask-for-approval never` stays inside its sandbox. With `--approve-for-me`,
+// an automatic reviewer can approve requests to leave that sandbox.
 const PERMISSION_SKIPPING_FLAGS =
-  /--dangerously-|bypass|danger-full-access|--yolo\b|(?:^|\s)-y(?=\s|$)|approval-mode[= ]yolo\b|--allow-all|--trust-all-tools\b|--force(?=[\s=]|$)|--auto(?![\s=]+(?:low|medium)\b)(?=[\s=]|$)/i;
+  /--dangerously-|bypass|danger-full-access|--yolo\b|(?:^|\s)-y(?=\s|$)|approval-mode[= ]yolo\b|--approve-for-me(?=[\s=]|$)|--allow-all|--trust-all-tools\b|--force(?=[\s=]|$)|--auto(?![\s=]+(?:low|medium)\b)(?=[\s=]|$)/i;
 
 export function skipsPermissionPrompts(mode: Pick<LaunchMode, 'arguments'>): boolean {
   return PERMISSION_SKIPPING_FLAGS.test(mode.arguments ?? '');

@@ -217,11 +217,15 @@ describe('AgentPresetService', () => {
       expect(presets.every((preset) => !('utilityCommand' in preset))).toBe(true);
     });
 
-    it('opens the Claude Code session picker when continuing', () => {
+    it('uses Claude Code’s default mode unless Manual is selected and resumes via the picker', () => {
       const claude = agentPresetService
         .listTemplates()
         .find((template: any) => template.name === 'Claude Code');
 
+      expect(agentPresetService.resolvePresetCommand(claude, 'open')).toBe('claude');
+      expect(claude.launchModes).toContainEqual(
+        expect.objectContaining({ name: 'Manual', arguments: '--permission-mode manual' })
+      );
       expect(agentPresetService.resolvePresetCommand(claude, 'continue')).toBe('claude --resume');
     });
 
@@ -296,6 +300,10 @@ describe('AgentPresetService', () => {
           arguments: '--sandbox read-only',
         }),
         expect.objectContaining({
+          name: 'Approve for me',
+          arguments: '--approve-for-me',
+        }),
+        expect.objectContaining({
           name: 'Workspace auto',
           arguments: '--sandbox workspace-write --ask-for-approval never',
         }),
@@ -327,6 +335,7 @@ describe('AgentPresetService', () => {
         '--effort xhigh',
       ]);
       expect(levelArgs('Antigravity CLI')).toEqual([
+        '--effort none',
         '--effort low',
         '--effort medium',
         '--effort high',
@@ -516,7 +525,7 @@ describe('AgentPresetService', () => {
       expect(hermes).toMatchObject({
         openCommand: 'hermes chat {{launchMode}}',
         continueCommand: 'hermes chat {{launchMode}}',
-        promptCommand: 'hermes chat {{launchMode}} -q {{prompt}}',
+        promptCommand: 'hermes chat {{launchMode}} --query={{prompt}}',
       });
       expect(hermes?.launchModes).toEqual([
         expect.objectContaining({
@@ -530,9 +539,9 @@ describe('AgentPresetService', () => {
           hermes,
           'prompt',
           hermes.launchModes[0].id,
-          'Fix the tests'
+          '--help'
         )
-      ).toBe(`hermes chat --yolo -q "$(printf -- 'Fix the tests')"`);
+      ).toBe(`hermes chat --yolo --query="$(printf -- '--help')"`);
       expect(
         agentPresetService.resolvePresetCommand(hermes, 'continue', hermes.launchModes[0].id)
       ).toBe('hermes chat --yolo');
@@ -546,7 +555,7 @@ describe('AgentPresetService', () => {
       expect(droid).toMatchObject({
         openCommand: 'droid {{launchMode}}',
         continueCommand: 'droid {{launchMode}} --resume',
-        promptCommand: 'droid {{launchMode}} {{prompt}}',
+        promptCommand: 'droid {{launchMode}} -- {{prompt}}',
       });
       expect(droid?.launchModes).toEqual([
         expect.objectContaining({
@@ -568,27 +577,22 @@ describe('AgentPresetService', () => {
       ]);
 
       expect(
-        agentPresetService.resolvePresetCommand(
-          droid,
-          'prompt',
-          droid.launchModes[0].id,
-          'Fix the tests'
-        )
-      ).toBe(`droid --use-spec "$(printf -- 'Fix the tests')"`);
+        agentPresetService.resolvePresetCommand(droid, 'prompt', droid.launchModes[0].id, '--help')
+      ).toBe(`droid --use-spec -- "$(printf -- '--help')"`);
       expect(
         agentPresetService.resolvePresetCommand(droid, 'continue', droid.launchModes[0].id)
       ).toBe('droid --use-spec --resume');
     });
 
-    it('uses documented Kiro CLI chat prompt, resume, trust, and effort flags', () => {
+    it('uses documented Kiro CLI chat prompt, resume, and effort flags without requiring workspace trust support', () => {
       const kiro = agentPresetService
         .listTemplates()
         .find((template: any) => template.name === 'Kiro CLI');
 
       expect(kiro).toMatchObject({
-        openCommand: 'kiro-cli chat --trust-workspace {{launchMode}}',
-        continueCommand: 'kiro-cli chat --trust-workspace --resume {{launchMode}}',
-        promptCommand: 'kiro-cli chat --trust-workspace {{launchMode}} -- {{prompt}}',
+        openCommand: 'kiro-cli chat {{launchMode}}',
+        continueCommand: 'kiro-cli chat --resume {{launchMode}}',
+        promptCommand: 'kiro-cli chat {{launchMode}} -- {{prompt}}',
       });
       expect(kiro?.launchModes).toEqual([
         expect.objectContaining({
@@ -610,11 +614,9 @@ describe('AgentPresetService', () => {
           'desktop',
           kiro.reasoningLevels[0].id
         )
-      ).toBe(
-        `kiro-cli chat --trust-workspace --mode spec --effort low -- "$(printf -- '- Fix the tests')"`
-      );
+      ).toBe(`kiro-cli chat --mode spec --effort low -- "$(printf -- '- Fix the tests')"`);
       expect(agentPresetService.resolvePresetCommand(kiro, 'continue')).toBe(
-        'kiro-cli chat --trust-workspace --resume'
+        'kiro-cli chat --resume'
       );
     });
 

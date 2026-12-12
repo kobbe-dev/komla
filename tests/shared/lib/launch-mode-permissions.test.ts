@@ -9,6 +9,7 @@ import {
 
 describe('skipsPermissionPrompts', () => {
   it.each([
+    '--approve-for-me',
     '--auto',
     '--auto high',
     '--auto=high',
@@ -25,6 +26,7 @@ describe('skipsPermissionPrompts', () => {
     '--auto low',
     '--auto medium',
     '--auto=medium',
+    '--approve-for-me-later',
     '--autosave',
     '--use-spec',
     '--sandbox workspace-write --ask-for-approval never',

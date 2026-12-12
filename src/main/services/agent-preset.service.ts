@@ -35,7 +35,7 @@ export type { AgentPreset, LaunchMode };
 
 function reasoningLevelName(level: string): string {
   if (level === 'xhigh') return 'Extra high';
-  // Hermes's `none` turns reasoning off; "None" would read as no override.
+  // The `none` level turns reasoning off; "None" would read as no override.
   if (level === 'none') return 'Off';
   return level[0].toUpperCase() + level.slice(1);
 }
@@ -77,7 +77,7 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
       {
         id: randomUUID(),
         name: 'Manual',
-        arguments: '--permission-mode default',
+        arguments: '--permission-mode manual',
         color: 'emerald',
       },
       {
@@ -117,6 +117,12 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
         name: 'Read only',
         arguments: '--sandbox read-only',
         color: 'blue',
+      },
+      {
+        id: randomUUID(),
+        name: 'Approve for me',
+        arguments: '--approve-for-me',
+        color: 'red',
       },
       {
         id: randomUUID(),
@@ -193,7 +199,7 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
       },
     ],
     reasoningLevels: reasoningLevels(
-      ['low', 'medium', 'high', 'xhigh', 'max'],
+      ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
       (level) => `--effort ${level}`
     ),
     isBuiltin: true,
@@ -282,8 +288,8 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
     // reuse, else the newest session anywhere, and cds into that session's
     // directory. Start fresh instead; `/resume` picks a past session.
     continueCommand: 'hermes chat {{launchMode}}',
-    // On a TTY, `-q` seeds the first turn and keeps the session open.
-    promptCommand: 'hermes chat {{launchMode}} -q {{prompt}}',
+    // On a TTY, --query seeds the first turn. Bind its value so a leading dash stays literal.
+    promptCommand: 'hermes chat {{launchMode}} --query={{prompt}}',
     launchModes: [
       {
         id: randomUUID(),
@@ -302,7 +308,7 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
     name: 'Factory Droid',
     openCommand: 'droid {{launchMode}}',
     continueCommand: 'droid {{launchMode}} --resume',
-    promptCommand: 'droid {{launchMode}} {{prompt}}',
+    promptCommand: 'droid {{launchMode}} -- {{prompt}}',
     launchModes: [
       {
         id: randomUUID(),
@@ -500,10 +506,10 @@ export const BUILTIN_PRESETS: Omit<AgentPreset, 'id'>[] = [
   },
   {
     name: 'Kiro CLI',
-    // Kiro CLI 2.33+ takes --trust-workspace.
-    openCommand: 'kiro-cli chat --trust-workspace {{launchMode}}',
-    continueCommand: 'kiro-cli chat --trust-workspace --resume {{launchMode}}',
-    promptCommand: 'kiro-cli chat --trust-workspace {{launchMode}} -- {{prompt}}',
+    // Leave workspace trust to Kiro. Older versions reject --trust-workspace.
+    openCommand: 'kiro-cli chat {{launchMode}}',
+    continueCommand: 'kiro-cli chat --resume {{launchMode}}',
+    promptCommand: 'kiro-cli chat {{launchMode}} -- {{prompt}}',
     launchModes: [
       {
         id: randomUUID(),
