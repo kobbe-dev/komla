@@ -141,6 +141,20 @@ mod tests {
         let other = UnixListener::bind(&path).unwrap();
         assert!(bind(&id).is_err());
         drop(other);
+
+        // A child forked by a parallel test can hold the listener until exec.
+        // Confirm the socket is stale before testing that bind replaces it.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            match UnixStream::connect(&path) {
+                Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => break,
+                Err(e) => panic!("unexpected socket error: {e}"),
+                Ok(_) => {
+                    assert!(std::time::Instant::now() < deadline, "listener still live");
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
         let owner = bind(&id).unwrap();
         assert!(bind(&id).is_err());
         drop(owner);
