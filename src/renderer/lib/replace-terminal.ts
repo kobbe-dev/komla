@@ -1,5 +1,5 @@
 import { closeTerminalPane } from '@/lib/close-terminal-pane';
-import { openBrowserPane, openNewNotePane } from '@/lib/pane-surfaces';
+import { openBrowserPane, openNewNotePane, type PaneSurfacePlacement } from '@/lib/pane-surfaces';
 import { getTerminalRendererDimensions } from '@/lib/terminal-renderer-runtime';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { claimTerminal, releaseTerminal, useTerminalBusyStore } from '@/stores/terminal-busy.store';
@@ -105,18 +105,23 @@ export async function replaceTerminal(
   }
 }
 
+export type PaneSurfaceReplacement =
+  | 'browser'
+  | 'note'
+  | { openChat: (placement: PaneSurfacePlacement) => string };
+
 /**
- * Opens a browser or a note in a Terminal's pane and closes the Terminal, asking first as
+ * Opens a browser, note or agent chat in a Terminal's pane and closes the Terminal, asking first as
  * replaceTerminal does.
  */
 export async function replaceTerminalWithPaneSurface(
   workspaceId: string,
   terminalId: string,
   paneId: PaneId,
-  kind: 'browser' | 'note',
+  target: PaneSurfaceReplacement,
   confirm: ConfirmTerminalReplacement
 ): Promise<void> {
-  const name = kind === 'browser' ? 'a browser' : 'a note';
+  const name = target === 'browser' ? 'a browser' : target === 'note' ? 'a note' : 'an agent chat';
   if (useTerminalCloseStore.getState().closingTerminalIds.has(terminalId)) return;
   const interruption = interruptionOf(terminalId);
   if (interruption && !(await confirm(confirmRequest(name, interruption)))) return;
@@ -124,7 +129,8 @@ export async function replaceTerminalWithPaneSurface(
 
   // The surface opens beside the pane, then takes its place as the Terminal's pane closes.
   const placement = { kind: 'split', direction: 'vertical', paneId } as const;
-  if (kind === 'browser') openBrowserPane(workspaceId, placement);
+  if (typeof target === 'object') target.openChat(placement);
+  else if (target === 'browser') openBrowserPane(workspaceId, placement);
   else if (!(await openNewNotePane(workspaceId, placement))) return;
   try {
     await closeTerminalPane(terminalId);

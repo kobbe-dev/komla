@@ -8,6 +8,7 @@ vi.mock('../../../src/renderer/lib/terminal-renderer-runtime', () => ({
 }));
 
 import { findPaneByTerminalId, getAllLeaves } from '../../../src/renderer/lib/layout-utils';
+import { openAgentChatPane, openRecentAgentChat } from '../../../src/renderer/lib/pane-surfaces';
 import {
   replaceTerminal,
   replaceTerminalWithPaneSurface,
@@ -449,6 +450,54 @@ describe('replaceTerminalWithPaneSurface', () => {
     expect(neighbour).toBe('term-2');
     expect(usePaneSurfacesStore.getState().surfaces[surfaceId]?.kind).toBe('browser');
     expect(removeTerminal).toHaveBeenCalledWith('ws-1', 'term-1');
+  });
+
+  it('reopens the selected chat in place without disturbing its neighbour', async () => {
+    const chat = {
+      workspaceId: 'ws-1',
+      agent: 'claude' as const,
+      sessionId: 'session-1',
+      title: 'Fix login',
+      closedAt: 1,
+    };
+    await replaceTerminalWithPaneSurface(
+      'ws-1',
+      'term-1',
+      paneOf('term-1'),
+      {
+        openChat: (placement) => openRecentAgentChat(chat, placement),
+      },
+      answer(true)
+    );
+    const [surfaceId, neighbour] = leafIds();
+    expect(neighbour).toBe('term-2');
+    expect(usePaneSurfacesStore.getState().surfaces[surfaceId]).toMatchObject({
+      kind: 'chat',
+      agent: 'claude',
+      sessionId: 'session-1',
+      title: 'Fix login',
+    });
+    expect(removeTerminal).toHaveBeenCalledWith('ws-1', 'term-1');
+  });
+
+  it('leaves a running command alone when replacement with a new chat is declined', async () => {
+    seed({ commandActive: true });
+    const confirm = answer(false);
+    await replaceTerminalWithPaneSurface(
+      'ws-1',
+      'term-1',
+      paneOf('term-1'),
+      {
+        openChat: (placement) => openAgentChatPane('ws-1', 'codex', placement),
+      },
+      confirm
+    );
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Replace with an agent chat?' })
+    );
+    expect(leafIds()).toEqual(['term-1', 'term-2']);
+    expect(usePaneSurfacesStore.getState().surfaces).toEqual({});
+    expect(removeTerminal).not.toHaveBeenCalled();
   });
 
   it('asks first when the agent is working, and keeps the Terminal when declined', async () => {

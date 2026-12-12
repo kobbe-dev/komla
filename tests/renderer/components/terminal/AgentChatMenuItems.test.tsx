@@ -80,6 +80,34 @@ describe('AgentChatMenuItems', () => {
     expect(openAgentChatPane).toHaveBeenCalledWith('ws-local', 'codex', { kind: 'tab' });
   });
 
+  it('waits for the terminal replacement to place a new or reopened chat', async () => {
+    const chat = {
+      workspaceId: 'ws-local',
+      agent: 'claude' as const,
+      sessionId: 'session-1',
+      title: 'Fix login',
+      closedAt: Date.now(),
+    };
+    recordClosedAgentChat(chat);
+    const replace = vi.fn();
+    render(
+      <AgentChatMenuItems
+        workspaceId="ws-local"
+        menuType="dropdown"
+        placement={{ kind: 'replace', replace }}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Codex' }));
+    await userEvent.click(screen.getByRole('button', { name: /Fix login/ }));
+    expect(openAgentChatPane).not.toHaveBeenCalled();
+    expect(openRecentAgentChat).not.toHaveBeenCalled();
+    const placement = { kind: 'split', direction: 'vertical', paneId: 'pane-1' };
+    replace.mock.calls[0][0](placement);
+    replace.mock.calls[1][0](placement);
+    expect(openAgentChatPane).toHaveBeenCalledWith('ws-local', 'codex', placement);
+    expect(openRecentAgentChat).toHaveBeenCalledWith(chat, placement);
+  });
+
   it('offers every agent until it knows which are installed', () => {
     renderMenu();
     expect(agentButtons()).toEqual(['Claude Code', 'Codex', 'Antigravity']);

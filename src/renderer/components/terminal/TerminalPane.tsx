@@ -53,7 +53,11 @@ import { openTerminalUrl } from '@/lib/open-terminal-url';
 import { useTerminalBackground, useTerminalPaneScope } from '@/lib/palette-runtime';
 import { PANE_DRAG_MIME, setDraggedPaneId } from '@/lib/pane-drag';
 import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
-import { replaceTerminal, replaceTerminalWithPaneSurface } from '@/lib/replace-terminal';
+import {
+  replaceTerminal,
+  replaceTerminalWithPaneSurface,
+  type PaneSurfaceReplacement,
+} from '@/lib/replace-terminal';
 import { executeShortcutAction } from '@/lib/shortcut-actions';
 import { useSkillMenuGroups } from '@/lib/skill-actions';
 import { addLocalCopyTerminal, addTerminalForSplit } from '@/lib/split-terminal';
@@ -95,6 +99,7 @@ import {
   managedTmuxSearchSupported,
 } from '../../../shared/lib/ssh-tmux-attach';
 
+import { AgentChatMenuItems } from './AgentChatMenuItems';
 import { AgentPresetMenuItems } from './AgentPresetMenuItems';
 import { PaneDragGrip, paneDragGripRevealProps } from './PaneDragGrip';
 import { usePaneDropTarget } from './PaneDropTarget';
@@ -275,7 +280,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     );
   });
 
-  // A browser or note takes the pane by closing its terminal; a local terminal swaps in place.
+  // A surface takes the pane by closing its terminal; a local terminal swaps in place.
   const canReplaceWithSurface = !!effectiveWorkspaceId && !isLayoutMutationDisabled;
 
   // Only the fields the pane shows: the workspace object is replaced whenever any of its
@@ -606,6 +611,17 @@ export const TerminalPane = React.memo(function TerminalPane({
   };
 
   const { confirm, confirmDialog } = useConfirmDialog();
+  const replaceWithSurface = (target: PaneSurfaceReplacement) => {
+    if (effectiveWorkspaceId && canReplaceWithSurface) {
+      void replaceTerminalWithPaneSurface(
+        effectiveWorkspaceId,
+        terminalId,
+        paneId,
+        target,
+        confirm
+      );
+    }
+  };
   const openNewQuickCommand = () =>
     closeContextMenuThen(() =>
       openNewActionEditor(projectId, () => focusTerminalRenderer(terminalId))
@@ -1333,21 +1349,21 @@ export const TerminalPane = React.memo(function TerminalPane({
                 <ContextMenuItem
                   key={kind}
                   disabled={!canReplaceWithSurface}
-                  onSelect={() =>
-                    effectiveWorkspaceId &&
-                    void replaceTerminalWithPaneSurface(
-                      effectiveWorkspaceId,
-                      terminalId,
-                      paneId,
-                      kind,
-                      confirm
-                    )
-                  }
+                  onSelect={() => replaceWithSurface(kind)}
                 >
                   {icon}
                   {label}
                 </ContextMenuItem>
               ))}
+              <AgentChatMenuItems
+                workspaceId={effectiveWorkspaceId}
+                menuType="context"
+                disabled={!canReplaceWithSurface}
+                placement={{
+                  kind: 'replace',
+                  replace: (openChat) => replaceWithSurface({ openChat }),
+                }}
+              />
               <ContextMenuSeparator />
               {/* The workspace prompt Actions launch in, so both pick the same default agent. */}
               <AgentPresetMenuItems

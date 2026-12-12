@@ -48,10 +48,17 @@ export function AgentChatMenuItems({
   workspaceId,
   menuType,
   placement,
+  disabled,
 }: {
   workspaceId: string | null | undefined;
   menuType: 'dropdown' | 'context';
-  placement: PaneSurfacePlacement;
+  disabled?: boolean;
+  placement:
+    | PaneSurfacePlacement
+    | {
+        kind: 'replace';
+        replace: (openChat: (placement: PaneSurfacePlacement) => string) => void;
+      };
 }) {
   const availability = useAgentChatAvailabilityStore((s) =>
     workspaceId ? s.byWorkspace[workspaceId] : undefined
@@ -73,6 +80,11 @@ export function AgentChatMenuItems({
     [workspaceId, availability]
   );
   if (!workspaceId) return null;
+  // Replacement may need confirmation before the selected chat opens.
+  const open = (openChat: (where: PaneSurfacePlacement) => string) => {
+    if (placement.kind === 'replace') placement.replace(openChat);
+    else openChat(placement);
+  };
   const agents = availability?.installed ?? AGENT_CHAT_AGENT_IDS;
   const [Sub, Trigger, Content, Item, Separator, Label] =
     menuType === 'dropdown'
@@ -94,7 +106,7 @@ export function AgentChatMenuItems({
         ] as const);
   return (
     <Sub>
-      <Trigger>
+      <Trigger disabled={disabled}>
         <ChatCircleDots />
         Agent Chat
         <AgentChatBetaBadge />
@@ -106,7 +118,10 @@ export function AgentChatMenuItems({
           </Item>
         ) : (
           agents.map((agent) => (
-            <Item key={agent} onSelect={() => openAgentChatPane(workspaceId, agent, placement)}>
+            <Item
+              key={agent}
+              onSelect={() => open((where) => openAgentChatPane(workspaceId, agent, where))}
+            >
               <AgentIconChip
                 preset={{
                   name: AGENT_CHAT_AGENT_NAMES[agent],
@@ -125,7 +140,7 @@ export function AgentChatMenuItems({
               <Item
                 key={chatSessionKey(workspaceId, chat.agent, chat.sessionId)}
                 title={chat.title}
-                onSelect={() => openRecentAgentChat(chat, placement)}
+                onSelect={() => open((where) => openRecentAgentChat(chat, where))}
               >
                 <AgentIconChip
                   preset={{
