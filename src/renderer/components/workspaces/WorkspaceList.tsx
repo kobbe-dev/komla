@@ -1516,6 +1516,21 @@ export function WorkspaceList({
   const listScrollRef = useRef<HTMLDivElement>(null);
   useDragAutoScroll(listScrollRef, !paneEmptyReason);
 
+  // Chromium can retain the last scroll animation frame when the list stops overflowing.
+  // Remove both fades when the content fits, whether the list shrank or the window grew.
+  useLayoutEffect(() => {
+    const viewport = listScrollRef.current?.querySelector('[data-radix-scroll-area-viewport]');
+    const content = viewport?.firstElementChild;
+    if (!viewport || !content) return;
+
+    const observer = new ResizeObserver(() => {
+      viewport.toggleAttribute('data-overflowing', viewport.scrollHeight > viewport.clientHeight);
+    });
+    observer.observe(viewport);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [paneEmptyReason]);
+
   const handleShowHiddenProjects = () => {
     unhideProjectGroups(hiddenProjectIdsWithWorkspaces);
   };
@@ -1583,7 +1598,7 @@ export function WorkspaceList({
           ref={listScrollRef}
           type="scroll"
           className={cn(
-            'min-h-0 flex-1 [&>[data-radix-scroll-area-scrollbar]]:w-1 [&>[data-radix-scroll-area-viewport]]:scroll-fade-y [&_[data-radix-scroll-area-viewport]>div]:!block',
+            'min-h-0 flex-1 [&>[data-radix-scroll-area-scrollbar]]:w-1 [&>[data-radix-scroll-area-viewport][data-overflowing]]:scroll-fade-y [&_[data-radix-scroll-area-viewport]>div]:!block',
             selectionMode && 'select-none'
           )}
         >
