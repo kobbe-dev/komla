@@ -18,6 +18,8 @@ serde_json = "=1.0.138"
 sha2 = "=0.10.8"
 
 [target.'cfg(unix)'.dependencies]
+avt = "=0.18.0"
+vte = { version = "=0.15.0", default-features = false }
 # Phone access (`src/remote_control`): the remote-control protocol's P-256, HKDF and AES-GCM, and
 # a WebSocket server.
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }

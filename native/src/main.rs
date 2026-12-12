@@ -21,6 +21,8 @@ mod program_resume;
 mod pty_proxy;
 #[cfg(unix)]
 mod remote_control;
+#[cfg(unix)]
+mod remote_pty;
 mod runtime;
 mod scanner;
 mod scratch_trust;
@@ -107,6 +109,8 @@ fn run() -> anyhow::Result<()> {
         // Runs the shell of each Managed Remote Terminal Session, for OSC 7501 statuses.
         #[cfg(unix)]
         Some("__pty-proxy") => pty_proxy::run(&args[2..]),
+        #[cfg(unix)]
+        Some("__remote-pty") => remote_pty::run(&args[2..]),
         Some(_) => cli::run(&args[1..]),
         _ => cli::usage!("usage: komla <launch|preview|title|notify|settings|skill|context|workspace|agent|desktop|git|mcp|automation|version> [arguments]"),
     }

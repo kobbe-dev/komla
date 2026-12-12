@@ -39,8 +39,8 @@ use base64::Engine;
 use crate::program_resume::{self, ResumeRelay, MAX_REPORT_BYTES, RESUME_PREFIX};
 
 const STATUS_PREFIX: &[u8] = b"\x1b]7501;";
-const QUERY_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
-const CLEAR_REPORT: &[u8] = b"\x1b]7501;state=clear\x1b\\";
+pub(crate) const QUERY_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
+pub(crate) const CLEAR_REPORT: &[u8] = b"\x1b]7501;state=clear\x1b\\";
 /// The session option that holds the fields of the program's latest report.
 const STATUS_OPTION: &str = "@komla_status";
 // Reports are a few hundred bytes; a longer sequence passes through as it came.
@@ -49,7 +49,7 @@ const MAX_STATUS_BYTES: usize = 8 * 1024;
 const MAX_PENDING_INPUT_BYTES: usize = 1024 * 1024;
 const READ_BYTES: usize = 64 * 1024;
 // How long the start of a sequence waits for the rest before it passes through as it is.
-const CARRY_FLUSH_DELAY: Duration = Duration::from_millis(100);
+pub(crate) const CARRY_FLUSH_DELAY: Duration = Duration::from_millis(100);
 // The protocol's limit on a decoded message, which Komla enforces too.
 const MAX_MESSAGE_BYTES: usize = 2048;
 // Decodes as the desktop's atob does: padding optional, stray trailing bits ignored.
@@ -91,9 +91,19 @@ pub(crate) struct Filtered {
 #[derive(Default)]
 pub(crate) struct StatusFilter {
     carry: Vec<u8>,
+    direct: bool,
 }
 
 impl StatusFilter {
+    /// The native owner has no tmux layer to unwrap reports. Only verified
+    /// resume reports should reach its clients.
+    pub(crate) fn direct() -> Self {
+        Self {
+            direct: true,
+            ..Self::default()
+        }
+    }
+
     /// With no OSC 7577 report passed on.
     #[cfg(test)]
     pub fn feed(&mut self, chunk: &[u8]) -> Filtered {
@@ -137,7 +147,12 @@ impl StatusFilter {
                     let sequence = &data[start..body_start + length];
                     let body = &data[body_start..body_start + body];
                     // One tmux would drop, it gets as it came.
-                    if sequence.len() <= MAX_REPORT_BYTES && take_resume(body) {
+                    let accepted = sequence.len() <= MAX_REPORT_BYTES && take_resume(body);
+                    if self.direct {
+                        if accepted {
+                            filtered.output.extend_from_slice(sequence);
+                        }
+                    } else if accepted {
                         filtered
                             .output
                             .extend_from_slice(&tmux_passthrough(sequence));
@@ -151,10 +166,14 @@ impl StatusFilter {
                     if body.starts_with(b"?") {
                         filtered.queries += 1;
                     } else {
-                        filtered.output.extend_from_slice(&tmux_passthrough(
-                            &data[start..body_start + length],
-                        ));
                         let sequence = &data[start..body_start + length];
+                        if self.direct {
+                            filtered.output.extend_from_slice(sequence);
+                        } else {
+                            filtered
+                                .output
+                                .extend_from_slice(&tmux_passthrough(sequence));
+                        }
                         if let Some(report) = program_report(body, sequence) {
                             filtered.reports.push(report);
                         }
@@ -782,13 +801,13 @@ fn wait(
     }
 }
 
-fn group_exists(group: libc::pid_t) -> bool {
+pub(crate) fn group_exists(group: libc::pid_t) -> bool {
     let exists = unsafe { libc::kill(-group, 0) } == 0;
     // EPERM: it exists but belongs to another user.
     exists || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-fn foreground_group(master_fd: RawFd) -> Option<libc::pid_t> {
+pub(crate) fn foreground_group(master_fd: RawFd) -> Option<libc::pid_t> {
     let group = unsafe { libc::tcgetpgrp(master_fd) };
     (group > 0).then_some(group)
 }

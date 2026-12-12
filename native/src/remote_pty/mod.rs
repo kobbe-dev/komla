@@ -1,0 +1,205 @@
+//! Experimental persistent terminal backend. Only explicit __remote-pty
+//! invocations use it. Existing tmux sessions never enter this namespace.
+mod owner;
+mod protocol;
+mod registry;
+mod reports;
+mod screen;
+
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::{bail, ensure, Result};
+use serde::{Deserialize, Serialize};
+
+use protocol::*;
+
+#[derive(Serialize, Deserialize)]
+struct Session {
+    version: u8,
+    id: String,
+    run: String,
+    pid: u32,
+}
+
+impl Session {
+    fn new(id: &str, pid: u32) -> Result<Self> {
+        let mut random = [0; 16];
+        getrandom::getrandom(&mut random)?;
+        Ok(Self {
+            version: VERSION,
+            id: id.to_owned(),
+            run: format!("{:032x}", u128::from_be_bytes(random)),
+            pid,
+        })
+    }
+
+    fn key(&self) -> Vec<u8> {
+        let mut key = vec![VERSION];
+        key.extend_from_slice(self.run.as_bytes());
+        key
+    }
+}
+
+fn connect(id: &str) -> Result<(UnixStream, Session)> {
+    let mut socket = UnixStream::connect(registry::path(id)?)?;
+    ensure!(registry::same_user(&socket), "unexpected PTY owner");
+    socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let hello = read_response(&mut socket)?;
+    ensure!(hello[0] == HELLO, "missing PTY handshake");
+    let session: Session = serde_json::from_slice(&hello[9..])?;
+    ensure!(
+        session.version == VERSION && session.id == id,
+        "incompatible PTY owner"
+    );
+    Ok((socket, session))
+}
+
+fn start(args: &[String]) -> Result<()> {
+    registry::path(&args[0])?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["__remote-pty", "owner", &args[0]])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped());
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    // The owner can outlive the command by days. Keep prompts and exported
+    // environment values out of its process listing.
+    serde_json::to_writer(child.stdin.take().unwrap(), &args[1..])?;
+    let mut reply = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut reply)?;
+    if reply.is_empty() {
+        let _ = child.wait();
+        bail!("terminal failed to start, check existing run with inspect");
+    }
+    let session: Session = serde_json::from_str(&reply)?;
+    println!("{}", serde_json::to_string(&session)?);
+    Ok(())
+}
+
+fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -> Result<()> {
+    let mut key = session.key();
+    key.extend_from_slice(&size.bytes());
+    request(&mut socket, ATTACH, &key)?;
+    let first = read_response(&mut socket)?;
+    ensure!(
+        first[0] == SNAPSHOT && first.len() >= 13,
+        "expected PTY snapshot"
+    );
+    socket.set_read_timeout(None)?;
+    let mut input = socket.try_clone()?;
+    std::thread::spawn(move || {
+        let mut stdin = io::stdin().lock();
+        if framed {
+            let _ = io::copy(&mut stdin, &mut input);
+        } else {
+            let mut buf = [0; 16384];
+            while let Ok(n) = stdin.read(&mut buf) {
+                if n == 0 || request(&mut input, INPUT, &buf[..n]).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = input.shutdown(std::net::Shutdown::Write);
+    });
+    let mut output = io::stdout().lock();
+    if framed {
+        output.write_all(&(first.len() as u32).to_be_bytes())?;
+        output.write_all(&first)?;
+        output.flush()?;
+        let mut buf = [0; 16384];
+        loop {
+            let n = socket.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            output.write_all(&buf[..n])?;
+            output.flush()?;
+        }
+    } else {
+        output.write_all(&first[13..])?;
+        output.flush()?;
+        loop {
+            let event = read_response(&mut socket)?;
+            match event[0] {
+                OUTPUT => {
+                    output.write_all(&event[9..])?;
+                    output.flush()?;
+                }
+                EXIT => break,
+                SIZE => (),
+                _ => bail!("unexpected PTY event"),
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    match args.first().map(String::as_str) {
+        Some("start") if args.len() >= 3 => start(&args[1..]),
+        Some("owner") if args.len() == 2 => {
+            let program: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
+            ensure!(!program.is_empty(), "expected PTY program");
+            owner::serve(&args[1], &program)
+        }
+        Some("list") if args.len() == 1 => {
+            println!("{}", serde_json::to_string(&registry::list()?)?);
+            Ok(())
+        }
+        Some("inspect") if args.len() == 2 => {
+            println!("{}", serde_json::to_string(&connect(&args[1])?.1)?);
+            Ok(())
+        }
+        Some(action @ ("attach" | "stream" | "stop")) if args.len() >= 3 => {
+            let (mut socket, session) = connect(&args[1])?;
+            ensure!(args[2] == session.run, "stale terminal run");
+            if action == "stop" {
+                ensure!(args.len() == 3, "unexpected stop arguments");
+                request(&mut socket, STOP, &session.key())?;
+                ensure!(read_response(&mut socket)?[0] == EXIT, "stop failed");
+                return Ok(());
+            }
+            let size = match &args[3..] {
+                [] => Size(screen::COLS, screen::ROWS),
+                [cols, rows] => Size(cols.parse()?, rows.parse()?),
+                _ => bail!("expected cols and rows"),
+            };
+            ensure!(
+                Size::from_bytes(&size.bytes()).is_some(),
+                "invalid terminal size"
+            );
+            attach(socket, &session, size, action == "stream")
+        }
+        Some("snapshot") if cfg!(debug_assertions) => {
+            let mut screen = screen::Screen::new();
+            let mut input = io::stdin().lock();
+            let mut chunk = [0; 7];
+            loop {
+                let n = input.read(&mut chunk)?;
+                if n == 0 {
+                    break;
+                }
+                screen.feed(&chunk[..n]);
+            }
+            io::stdout().write_all(&screen.snapshot())?;
+            Ok(())
+        }
+        _ => bail!(
+            "expected start ID PROGRAM [ARG...], list, inspect ID, \
+             stop ID RUN, or attach/stream ID RUN [COLS ROWS]"
+        ),
+    }
+}

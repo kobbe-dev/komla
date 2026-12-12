@@ -1,0 +1,411 @@
+use super::{protocol::*, registry, Session};
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use super::screen::{Screen, COLS, ROWS};
+
+fn spawn(args: &[String]) -> io::Result<(File, Child)> {
+    let (mut master, mut slave) = (-1, -1);
+    let mut size = libc::winsize {
+        ws_row: ROWS,
+        ws_col: COLS,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    if unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut size,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let master = unsafe { File::from_raw_fd(master) };
+    let slave = unsafe { File::from_raw_fd(slave) };
+    for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    if unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut cmd = Command::new(&args[0]);
+    cmd.args(&args[1..])
+        .env("TERM", "xterm-256color")
+        .stdin(slave.try_clone()?)
+        .stdout(slave.try_clone()?)
+        .stderr(slave);
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok((master, cmd.spawn()?))
+}
+
+fn watch(fd: RawFd, queued: bool) -> libc::pollfd {
+    libc::pollfd {
+        fd,
+        events: libc::POLLIN | if queued { libc::POLLOUT } else { 0 },
+        revents: 0,
+    }
+}
+
+fn flush(writer: &mut impl Write, queue: &mut VecDeque<u8>) -> io::Result<()> {
+    match writer.write(queue.as_slices().0) {
+        Ok(n) => {
+            queue.drain(..n);
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+const MAX_VIEWERS: usize = 16;
+// Leave room for inspection and stop even when all viewer slots are used.
+const MAX_CLIENTS: usize = MAX_VIEWERS + 4;
+const MAX_INPUT: usize = 1024 * 1024;
+const MAX_BACKLOG: usize = 1024 * 1024;
+
+struct Client {
+    socket: UnixStream,
+    input: Vec<u8>,
+    output: VecDeque<u8>,
+    size: Option<Size>,
+    connected: Instant,
+    closed: bool,
+}
+
+impl Client {
+    fn new(socket: UnixStream, hello: &[u8]) -> Self {
+        Self {
+            socket,
+            input: Vec::new(),
+            output: hello.iter().copied().collect(),
+            size: None,
+            connected: Instant::now(),
+            closed: false,
+        }
+    }
+
+    fn poll(&mut self, ready: i16, buf: &mut [u8]) -> io::Result<()> {
+        if self.size.is_none() && self.connected.elapsed() > Duration::from_secs(5) {
+            self.closed = true;
+        }
+        if ready & libc::POLLOUT != 0 {
+            flush(&mut self.socket, &mut self.output)?;
+        }
+        if ready & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+            match self.socket.read(buf) {
+                Ok(0) => self.closed = true,
+                Ok(n) => self.input.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn next(&mut self) -> Option<Vec<u8>> {
+        let header = self.input.get(..4)?;
+        let len = u32::from_be_bytes(header.try_into().unwrap()) as usize;
+        if !(1..=MAX_REQUEST).contains(&len) {
+            self.closed = true;
+            return None;
+        }
+        if self.input.len() < len + 4 {
+            return None;
+        }
+        let data = self.input[4..4 + len].to_vec();
+        self.input.drain(..4 + len);
+        Some(data)
+    }
+}
+
+struct Terminal {
+    master: File,
+    screen: Screen,
+    reports: super::reports::Reports,
+    size: Size,
+    clients: Vec<Client>,
+    seq: u64,
+    input: VecDeque<u8>,
+    key: Vec<u8>,
+    hello: Vec<u8>,
+}
+
+impl Terminal {
+    fn broadcast(&mut self, kind: u8, payload: &[u8]) {
+        self.seq += 1;
+        let frame = response(kind, self.seq, payload);
+        for client in &mut self.clients {
+            if client.size.is_some() && !client.closed {
+                if client.output.len() + frame.len() > MAX_BACKLOG {
+                    client.closed = true;
+                } else {
+                    client.output.extend(&frame);
+                }
+            }
+        }
+    }
+
+    fn resize(&mut self, size: Size) -> bool {
+        if self.size == size {
+            return true;
+        }
+        let ws = libc::winsize {
+            ws_row: size.1,
+            ws_col: size.0,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &ws) } < 0 {
+            return false;
+        }
+        self.size = size;
+        self.screen.resize(size.0, size.1);
+        self.broadcast(SIZE, &size.bytes());
+        true
+    }
+
+    fn handle(&mut self, i: usize, frame: &[u8]) -> Action {
+        let (&kind, body) = frame.split_first().unwrap();
+        let Some(last_size) = self.clients[i].size else {
+            let Some(payload) = body.strip_prefix(self.key.as_slice()) else {
+                return Action::Close;
+            };
+            if kind == STOP && payload.is_empty() {
+                return Action::Stop;
+            }
+            let Some(size) = Size::from_bytes(payload) else {
+                return Action::Close;
+            };
+            if kind != ATTACH
+                || self.clients.iter().filter(|c| c.size.is_some()).count() >= MAX_VIEWERS
+                || !self.resize(size)
+            {
+                return Action::Close;
+            }
+            // The poll loop is the only writer. No output or resize can slip
+            // between capturing the snapshot and registering this subscriber.
+            let mut snapshot = size.bytes().to_vec();
+            snapshot.extend(self.reports.replay());
+            snapshot.extend(self.screen.snapshot());
+            if snapshot.len() + 9 > MAX_RESPONSE {
+                return Action::Close;
+            }
+            let client = &mut self.clients[i];
+            client
+                .output
+                .extend(response(SNAPSHOT, self.seq, &snapshot));
+            client.size = Some(size);
+            return Action::Continue;
+        };
+        match kind {
+            INPUT if !body.is_empty() && self.input.len() + body.len() <= MAX_INPUT => {
+                if !self.resize(last_size) {
+                    return Action::Close;
+                }
+                self.input.extend(body);
+            }
+            RESIZE => {
+                let Some(size) = Size::from_bytes(body) else {
+                    return Action::Close;
+                };
+                if !self.resize(size) {
+                    return Action::Close;
+                }
+                self.clients[i].size = Some(size);
+            }
+            DETACH if body.is_empty() => return Action::Close,
+            _ => return Action::Close,
+        }
+        Action::Continue
+    }
+
+    fn output(&mut self, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
+        let replies = self.screen.feed(data);
+        if self.input.len() + replies.len() <= MAX_INPUT {
+            self.input.extend(replies);
+        }
+        self.broadcast(OUTPUT, data);
+    }
+
+    fn relay(&mut self, listener: &UnixListener, child: &mut Child) -> io::Result<Option<usize>> {
+        let mut buf = [0; 16384];
+        let mut eof = false;
+        loop {
+            let mut fds = vec![
+                watch(listener.as_raw_fd(), false),
+                watch(
+                    if eof { -1 } else { self.master.as_raw_fd() },
+                    !self.input.is_empty(),
+                ),
+            ];
+            fds.extend(
+                self.clients
+                    .iter()
+                    .map(|c| watch(c.socket.as_raw_fd(), !c.output.is_empty())),
+            );
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, 100) } < 0 {
+                let e = io::Error::last_os_error();
+                if e.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            let extra = self.reports.tick(self.master.as_raw_fd());
+            self.output(&extra);
+            if fds[1].revents & libc::POLLOUT != 0 {
+                if let Err(e) = flush(&mut self.master, &mut self.input) {
+                    if e.raw_os_error() != Some(libc::EIO) {
+                        return Err(e);
+                    }
+                    self.input.clear();
+                }
+            }
+            if fds[1].revents != 0 {
+                match self.master.read(&mut buf) {
+                    // A running program can close its terminal descriptors.
+                    // Keep servicing stop requests until the leader exits.
+                    Ok(0) => eof = true,
+                    Ok(n) => {
+                        let filtered = self.reports.feed(self.master.as_raw_fd(), &buf[..n]);
+                        for _ in 0..filtered.queries {
+                            let reply = crate::pty_proxy::QUERY_REPLY;
+                            if self.input.len() + reply.len() <= MAX_INPUT {
+                                self.input.extend(reply);
+                            }
+                        }
+                        self.output(&filtered.output);
+                    }
+                    Err(e) if e.raw_os_error() == Some(libc::EIO) => eof = true,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                    Err(e) => return Err(e),
+                }
+            } else if child.try_wait()?.is_some() {
+                break;
+            }
+            for (i, fd) in fds[2..].iter().enumerate() {
+                if self.clients[i].poll(fd.revents, &mut buf).is_err() {
+                    self.clients[i].closed = true;
+                }
+                while !self.clients[i].closed {
+                    let Some(frame) = self.clients[i].next() else {
+                        break;
+                    };
+                    match self.handle(i, &frame) {
+                        Action::Close => self.clients[i].closed = true,
+                        Action::Stop => return Ok(Some(i)),
+                        Action::Continue => (),
+                    }
+                }
+            }
+            self.clients.retain(|c| !c.closed);
+            if fds[0].revents != 0 {
+                if let Ok((socket, _)) = listener.accept() {
+                    if self.clients.len() < MAX_CLIENTS
+                        && registry::same_user(&socket)
+                        && socket.set_nonblocking(true).is_ok()
+                    {
+                        self.clients.push(Client::new(socket, &self.hello));
+                    }
+                }
+            }
+        }
+        let tail = self.reports.flush();
+        self.output(&tail);
+        Ok(None)
+    }
+}
+
+enum Action {
+    Continue,
+    Close,
+    Stop,
+}
+
+pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
+    let registration = registry::bind(id)?;
+    let (master, mut child) = spawn(args)?;
+    let session = Session::new(id, child.id())?;
+    let info = serde_json::to_vec(&session)?;
+    // A caller can lose SSH before reading this. It can inspect the stable
+    // ID later. Never terminate the shell just because the reply was lost.
+    let _ = io::stdout().write_all(&info);
+    let _ = io::stdout().flush();
+    if unsafe { libc::dup2(2, 1) } < 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    let mut terminal = Terminal {
+        master,
+        screen: Screen::new(),
+        reports: super::reports::Reports::new(child.id()),
+        size: Size(COLS, ROWS),
+        clients: Vec::new(),
+        seq: 0,
+        input: VecDeque::new(),
+        key: session.key(),
+        hello: response(HELLO, 0, &info),
+    };
+    let result = terminal.relay(&registration.listener, &mut child);
+    if !matches!(result, Ok(None)) {
+        // The unreaped session leader still owns this pid. Kill its group
+        // and any separate foreground job before closing the controlling PTY.
+        // Closing the master alone leaves programs that ignore SIGHUP alive.
+        let shell = child.id() as libc::pid_t;
+        if let Some(group) = crate::pty_proxy::foreground_group(terminal.master.as_raw_fd()) {
+            if group != shell && unsafe { libc::getsid(group) } == shell {
+                unsafe {
+                    libc::kill(-group, libc::SIGKILL);
+                }
+            }
+        }
+        unsafe {
+            libc::kill(-shell, libc::SIGKILL);
+        }
+        let _ = child.kill();
+    }
+    drop(terminal.master);
+    let status = child.wait()?;
+    let code = status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
+    let stop = result?;
+    drop(registration);
+    let exit = response(EXIT, terminal.seq + 1, &code.to_be_bytes());
+    for (i, mut client) in terminal.clients.into_iter().enumerate() {
+        if client.closed || (client.size.is_none() && stop != Some(i)) {
+            continue;
+        }
+        client.output.extend(&exit);
+        if client.socket.set_nonblocking(false).is_ok()
+            && client
+                .socket
+                .set_write_timeout(Some(Duration::from_millis(100)))
+                .is_ok()
+        {
+            let _ = client.socket.write_all(client.output.make_contiguous());
+        }
+    }
+    Ok(())
+}
