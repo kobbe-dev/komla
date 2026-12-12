@@ -94,12 +94,27 @@ frame showing the destination tab with its own terminal focused. Twelve single k
 keydown to receipt of the shell echo in the renderer. Painting the echo takes additional
 time. The benchmark clears the input without submitting a command.
 
-After five idle seconds, the report sums Electron's process CPU readings and working
+In the default run, after five idle seconds, the report sums Electron's process CPU readings and working
 sets. Shared pages may count more than once. Shell processes and external agents are
 outside these totals. Compare several runs on the same machine, display backend and
-power settings without concurrent builds. Xvfb uses DOM rendering and cannot measure
-the effect of releasing WebGL contexts. See the [performance plan](PERFORMANCE-PLAN.md)
+power settings without concurrent builds. Check `switchRenderers` for the
+destination renderer at focus on each visit. The `finalGraphics` block reports the
+WebGL device and live context count after the sampling period. Xvfb can run software WebGL through SwiftShader.
+A null renderer indicates that
+no live WebGL canvas was found. See the [performance plan](PERFORMANCE-PLAN.md)
 for reference results.
+
+For a reproducible streaming load, use a shell with Node on its path.
+
+```bash
+KOMLA_PERF_STREAM=1 KOMLA_PERF_WORKSPACES=20 npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
+```
+
+This submits a fixed Node command in all but the last sandbox shell. Each prints
+ten short lines per second for up to one minute. The benchmark checks for output
+from each during the last lap, keeps the last shell free for the echo test and
+reports CPU under load. This simulates background output. Agent tools, rich terminal
+redraws and real GPU costs need separate measurements.
 
 ## SSH Local Copy Sync Triggers
 

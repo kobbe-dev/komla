@@ -239,10 +239,7 @@ function main(argv) {
   rmSync(dirname(resultFile), { recursive: true, force: true });
   for (const file of taken) console.log(`app:screenshot: saved ${file}`);
   if (headless && taken.length > 0) {
-    console.log(
-      "app:screenshot: under xvfb, terminals draw with xterm's DOM renderer (no WebGL); " +
-        'they look the same but render differently'
-    );
+    console.log('app:screenshot: running under Xvfb. WebGL may use software rendering.');
   }
   return status === 0 ? 0 : 1;
 }

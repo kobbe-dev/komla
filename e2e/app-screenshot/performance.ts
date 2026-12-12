@@ -1,5 +1,5 @@
 // npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
-// A fresh sandbox with real shells, no agents, and no commands submitted to the shells.
+// A fresh sandbox with real shells, optionally streaming synthetic output.
 import type { Steps } from './steps';
 
 function summary(samples: number[]) {
@@ -49,15 +49,31 @@ const steps: Steps = async ({ page, app, expect }) => {
   if (await expand.isVisible()) await expand.click();
   await expect(page.locator('.workspace-card-hover')).toHaveCount(count);
   await page.waitForTimeout(1000);
-  const { first, repeat, terminalId } = await page.evaluate(async () => {
+  const streaming = process.env.KOMLA_PERF_STREAM === '1';
+  const { first, repeat, terminalId, switchRenderers } = await page.evaluate(async (stream) => {
     const workspaces = (await window.api.getWorkspaces()).sort((a, b) =>
       a.customName!.localeCompare(b.customName!)
     );
+    // Leave the last shell idle for the echo test. Use fixed, bounded output in
+    // the sandbox and verify each producer is still printing during the last lap.
+    const producers = new Set(stream ? workspaces.slice(0, -1).map((w) => w.terminals[0].id) : []);
+    const seen = new Set<string>();
+    const stop = window.api.onPtyData((id, data) => {
+      if (producers.has(id) && data.includes('komla-stream-')) seen.add(id);
+    });
+    for (const id of producers) {
+      window.api.sendInput(
+        id,
+        `node -e "let i=0;setInterval(()=>{console.log('komla-stream-'+i++);if(i===600)process.exit()},100)"\r`
+      );
+    }
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     const first: number[] = [],
       repeat: number[] = [];
+    const switchRenderers = { dom: 0, webgl: 0 };
     let terminalId = '';
     for (let round = 0; round < 3; round++) {
+      seen.clear();
       for (const ws of workspaces) {
         terminalId = ws.terminals[0].id;
         const card = Array.from(
@@ -77,11 +93,20 @@ const steps: Steps = async ({ page, app, expect }) => {
             throw new Error('No focused terminal in ' + ws.customName);
         } while (!document.querySelector(tab) || !document.activeElement?.matches(input));
         (round === 0 ? first : repeat).push(performance.now() - start);
+        const screen = document.activeElement?.closest('.xterm')?.querySelector('.xterm-screen');
+        if (!screen) throw new Error('Missing terminal screen');
+        // A 2D overlay can precede the WebGL canvas. xterm removes its DOM
+        // rows when it switches to WebGL.
+        if (screen.querySelector('.xterm-rows')) switchRenderers.dom++;
+        else if (screen.querySelector('canvas')) switchRenderers.webgl++;
+        else throw new Error('Unknown terminal renderer');
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
     }
-    return { first, repeat, terminalId };
-  });
+    stop();
+    if (seen.size !== producers.size) throw new Error('Missing output from a streaming shell');
+    return { first, repeat, terminalId, switchRenderers };
+  }, streaming);
   // Watch the renderer receive the shell's echo. This also works with WebGL, where
   // the terminal's text isn't in the DOM. Keep only one key outstanding.
   const echoes: number[] = [];
@@ -127,19 +152,36 @@ const steps: Steps = async ({ page, app, expect }) => {
   await page.waitForTimeout(1000);
   await metrics();
   await page.waitForTimeout(5000);
-  const idle = await metrics();
+  const sample = await metrics();
+  const graphics = await page.evaluate(() => {
+    const canvases = document.querySelectorAll<HTMLCanvasElement>('.xterm-screen > canvas');
+    const contexts = Array.from(canvases, (canvas) => canvas.getContext('webgl2')).filter(
+      (gl) => gl && !gl.isContextLost()
+    );
+    const gl = contexts[0];
+    const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+    return {
+      webglContexts: contexts.length,
+      renderer: gl ? gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) : null,
+    };
+  });
   console.log(
     'Komla performance',
     JSON.stringify({
       platform: process.platform,
       workspaces: count,
+      streamingShells: streaming ? count - 1 : 0,
+      switchRenderers,
+      finalGraphics: graphics,
       firstSwitchMs: summary(first),
       repeatSwitchMs: summary(repeat),
       keyToEchoMs: summary(echoes),
-      idleCpuPercent: Number(idle.reduce((sum, p) => sum + p.cpu, 0).toFixed(3)),
-      workingSetMiB: Math.round(idle.reduce((sum, p) => sum + p.kib, 0) / 1024),
+      [streaming ? 'streamCpuPercent' : 'idleCpuPercent']: Number(
+        sample.reduce((sum, p) => sum + p.cpu, 0).toFixed(3)
+      ),
+      workingSetMiB: Math.round(sample.reduce((sum, p) => sum + p.kib, 0) / 1024),
       rendererMiB: Math.round(
-        idle.filter((p) => p.type === 'Tab').reduce((sum, p) => sum + p.kib, 0) / 1024
+        sample.filter((p) => p.type === 'Tab').reduce((sum, p) => sum + p.kib, 0) / 1024
       ),
     })
   );
