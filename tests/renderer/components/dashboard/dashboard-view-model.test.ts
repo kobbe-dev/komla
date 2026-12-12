@@ -332,8 +332,13 @@ describe('dashboard-view-model', () => {
     const workspaces = [
       createWorkspace({ id: 'ws-blocked', windowId: 'window-1', tag: 'blocked' }),
       createWorkspace({ id: 'ws-review', windowId: 'window-1', tag: 'In review' }),
-      createWorkspace({ id: 'ws-plain', windowId: 'window-1' }),
-      createWorkspace({ id: 'ws-own', windowId: 'window-1', tag: 'Mine' }),
+      createWorkspace({ id: 'ws-plain', windowId: 'window-1', lastActivityAt: NOW }),
+      createWorkspace({
+        id: 'ws-own',
+        windowId: 'window-1',
+        tag: 'Mine',
+        lastActivityAt: NOW - MINUTE,
+      }),
     ];
 
     const all = build({ workspaces, tags });
