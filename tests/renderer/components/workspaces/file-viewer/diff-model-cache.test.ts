@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   chooseDiffModelPaths,
   MAX_IDLE_DIFF_MODELS,
+  MAX_IDLE_DIFF_CHARS,
   resetDiffModelCacheForTests,
   retainDiffModels,
   type DiffModelPaths,
@@ -94,6 +95,22 @@ describe('diff model cache', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('bounds idle source text without evicting open editors or small recent diffs', () => {
+    const text = 'x'.repeat(MAX_IDLE_DIFF_CHARS / 2);
+    const open = show(source('open', text));
+    const older = show(source('older', text));
+    older.close();
+    const newer = show(source('newer', text));
+    newer.close();
+    expect(older.modified.disposed).toBe(true);
+    expect(open.modified.disposed).toBe(false);
+    expect(newer.modified.disposed).toBe(false);
+    const huge = show(source('huge', text + text));
+    huge.close();
+    expect(huge.original.disposed).toBe(true);
+    expect(newer.original.disposed).toBe(false);
   });
 
   it('shows a diff opened again with the models it had', () => {

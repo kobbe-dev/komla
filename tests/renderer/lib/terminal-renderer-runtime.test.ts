@@ -1800,6 +1800,23 @@ describe('TerminalRendererRuntime', () => {
     expect(xtermState.fit).toHaveBeenCalledTimes(2);
   });
 
+  it('releases only persistently hidden WebGL renderers and resumes the same terminal', () => {
+    const runtime = new TerminalRendererRuntime();
+    for (const id of ['away', 'back']) {
+      attach(runtime, id, makeHost());
+      runtime.setVisible(id, false);
+    }
+    vi.advanceTimersByTime(60_000);
+    expect(runtime.diagnostics().activeWebglContexts).toBe(2);
+    runtime.setVisible('back', true);
+    vi.advanceTimersByTime(60_000);
+    expect(runtime.diagnostics().activeWebglContexts).toBe(1);
+    expect(xtermState.webglInstances[0].dispose).toHaveBeenCalledOnce();
+    runtime.setVisible('away', true);
+    expect(runtime.diagnostics().activeWebglContexts).toBe(2);
+    expect(xtermState.terminals).toHaveLength(2);
+  });
+
   it('gives up hidden WebGL renderers at once when the context budget is lowered', () => {
     const runtime = new TerminalRendererRuntime();
     const terminalIds = Array.from({ length: 6 }, (_, index) => `term-limit-${index}`);

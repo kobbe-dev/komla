@@ -566,11 +566,12 @@ describe('TerminalView resize repair', () => {
       </>
     );
     const view = render(renderTerminals(0));
-    act(() => vi.runOnlyPendingTimers());
+    act(() => vi.advanceTimersByTime(250));
 
+    // Rapid switches hit the context limit before hidden terminals expire from inactivity.
     for (let index = 1; index < 15; index++) {
       view.rerender(renderTerminals(index));
-      act(() => vi.runOnlyPendingTimers());
+      act(() => vi.advanceTimersByTime(250));
     }
 
     expect(createWebglAddon).toHaveBeenCalledTimes(15);

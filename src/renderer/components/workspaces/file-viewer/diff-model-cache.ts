@@ -34,6 +34,9 @@ const SCHEME = 'komla-diff';
  * program, so keep few.
  */
 export const MAX_IDLE_DIFF_MODELS = 6;
+// The count alone lets a few large files retain millions of tokens and worker state.
+// Bound the combined source lengths (UTF-16 code units), not Monaco's actual heap usage.
+export const MAX_IDLE_DIFF_CHARS = 2_000_000;
 /** How long a pair stays promised to an editor that hasn't mounted, as one dropped mid-render. */
 const RESERVATION_MS = 10_000;
 
@@ -92,12 +95,18 @@ function trim(listModels: () => monacoEditor.ITextModel[]): void {
   for (const [key, entry] of entries) {
     if (isFree(entry) && !isPristine(entry)) dispose(key, entry);
   }
-  let idle = [...entries.values()].filter(isFree).length;
-  for (const [key, entry] of entries) {
-    if (idle <= MAX_IDLE_DIFF_MODELS) break;
+  // Prefer recently viewed pairs but skip one too large to fit, keeping smaller ones.
+  let remaining = MAX_IDLE_DIFF_CHARS;
+  let slots = MAX_IDLE_DIFF_MODELS;
+  for (const [key, entry] of [...entries].reverse()) {
     if (!isFree(entry)) continue;
-    dispose(key, entry);
-    idle--;
+    const size = entry.source.original.length + entry.source.modified.length;
+    if (slots === 0 || size > remaining) {
+      dispose(key, entry);
+      continue;
+    }
+    remaining -= size;
+    slots--;
   }
   // Models an editor made at these URIs but unmounted before handing over, such as one
   // closed while it mounted.

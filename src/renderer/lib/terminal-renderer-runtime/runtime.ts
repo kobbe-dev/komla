@@ -59,6 +59,8 @@ import type { ISearchOptions, ISearchResultChangeEvent } from '@xterm/addon-sear
 import type { IDisposable, IMarker, ITheme } from '@xterm/xterm';
 
 const MAX_WEBGL_CONTEXTS = 14;
+// Keep quick switches warm, but give back GPU resources when a pane stays out of sight.
+const HIDDEN_WEBGL_RETENTION_MS = 120_000;
 const VISIBLE_REPAIR_DELAY_MS = 100;
 // Each PTY resize sends SIGWINCH and full-screen agent UIs redraw everything, so coalesce
 // resizes during split-drag/window-resize while still fitting xterm locally every frame.
@@ -137,6 +139,7 @@ interface TerminalRendererEntry {
   savedScroll?: SavedScroll;
   webglAddon: WebglAddon | null;
   webglLastUsed: number;
+  webglExpiry?: ReturnType<typeof setTimeout>;
   webglRecovery: WebGLRecoveryState;
   visibleRepairCleanup?: () => void;
   hoveredLink: TerminalDetectedLink | null;
@@ -461,6 +464,11 @@ export class TerminalRendererRuntime {
     const entry = this.entries.get(terminalId);
     if (!entry || entry.disposed) return;
     if (!visible) {
+      if (entry.visible && entry.webglAddon) {
+        entry.webglExpiry = setTimeout(() => {
+          if (!entry.visible && !entry.disposed) this.disposeWebgl(entry);
+        }, HIDDEN_WEBGL_RETENTION_MS);
+      }
       if (entry.visible && !entry.savedScroll) entry.savedScroll = this.captureScroll(entry);
       entry.visible = false;
       resetRecoveryState(entry.webglRecovery);
@@ -469,6 +477,7 @@ export class TerminalRendererRuntime {
       return;
     }
 
+    clearTimeout(entry.webglExpiry);
     const shown = !entry.visible && !entry.movingWhileShown;
     entry.visible = true;
     entry.webglLastUsed = ++this.webglUseSequence;
@@ -1307,6 +1316,7 @@ export class TerminalRendererRuntime {
 
   private handleWebglContextLoss(entry: TerminalRendererEntry, addon: WebglAddon): void {
     if (entry.webglAddon !== addon) return;
+    clearTimeout(entry.webglExpiry);
     entry.webglAddon = null;
     this.activeWebglContextCount = Math.max(0, this.activeWebglContextCount - 1);
     this.releaseWebglAddon(entry, addon);
@@ -1332,6 +1342,7 @@ export class TerminalRendererRuntime {
     resetRecoveryState(entry.webglRecovery);
     const addon = entry.webglAddon;
     if (!addon) return;
+    clearTimeout(entry.webglExpiry);
     entry.webglAddon = null;
     this.activeWebglContextCount = Math.max(0, this.activeWebglContextCount - 1);
     this.releaseWebglAddon(entry, addon);
