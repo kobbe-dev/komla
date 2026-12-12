@@ -467,6 +467,9 @@ export class TerminalAttention {
     // A subagent's tool ends too, though its hooks are ignored otherwise.
     if (target.terminalId) this.settleClaudePermission(hook, target.terminalId);
     if (isIgnoredHook(hook)) return this.recordIgnoredHook(hook, target) ? 'ignored' : 'unmatched';
+    const resolved = this.resolveCodexHook(target, hook);
+    if (!resolved) return 'ignored';
+    target = resolved;
     if (!target.workspace) return 'unmatched';
     this.reportAgent(target.workspace, hook.source, target.terminalId);
 
@@ -894,10 +897,10 @@ export class TerminalAttention {
    * how it went before a hook says.
    */
   attachmentEnded(terminalId: string): void {
+    this.lifecycle.close(`terminal:${terminalId}`);
     this.endDetachedTurn(terminalId);
     this.forgetProgramStatus(terminalId);
     this.codexTitleStatus.close(terminalId);
-    this.lifecycle.close(`terminal:${terminalId}`);
     this.lateActivityUntil.delete(terminalId);
   }
 
@@ -919,6 +922,9 @@ export class TerminalAttention {
       this.reportProgram(workspace, terminalId, { kind: 'idle', message: turn.idleReminder });
     } else {
       this.detachedTurns.set(terminalId, status.source);
+      if (status.source === 'codex' && turn.session) {
+        this.lifecycle.resumeCodexTurn(`terminal:${terminalId}`, turn.session, turn.turnId);
+      }
     }
   }
 
@@ -1833,6 +1839,57 @@ export class TerminalAttention {
     if (kind === 'turn-complete') {
       this.lifecycle.recordInferredCompletion(`terminal:${terminalId}`, 'codex');
     }
+  }
+
+  /** Without live program status, a hook from Codex's shared process may name only the
+   * workspace. Recover the pane from its session and let its lifecycle check the turn id. */
+  private resolveCodexHook(target: HookTarget, hook: AgentHook): HookTarget | undefined {
+    const { workspace } = target;
+    if (
+      hook.source !== 'codex' ||
+      !hook.hookInput?.hook_event_name ||
+      hook.kind === 'prompt-submit' ||
+      !workspace ||
+      target.terminalId ||
+      target.hasInvalidTerminalId ||
+      this.reportsCodexStatus(workspace)
+    ) {
+      return target;
+    }
+
+    const session = hook.hookInput.session_id;
+    const workspaceScope = `workspace:${workspace.id}`;
+    if (
+      session &&
+      this.lifecycle.codexSession(workspaceScope) === session &&
+      this.lifecycle.awaitsCodexStop(workspaceScope, hook)
+    ) {
+      return target;
+    }
+    const matches = workspace.terminals.filter(
+      ({ id }) => session && this.lifecycle.codexSession(`terminal:${id}`) === session
+    );
+    const active = matches.filter(({ id }) => this.hasActiveAgentSource(workspace.id, 'codex', id));
+    if (active.length === 1) return { ...target, terminalId: active[0].id };
+
+    if (!active.length) {
+      const waiting = matches.filter(
+        ({ id, agentActive }) =>
+          !agentActive && this.lifecycle.awaitsCodexStop(`terminal:${id}`, hook)
+      );
+      if (waiting.length === 1) return { ...target, terminalId: waiting[0].id };
+    }
+
+    if (hook.kind !== 'turn-complete' || hook.hookInput.hook_event_name !== 'Stop') return target;
+
+    // Preserve workspace-only turns. A stray Stop alongside pane activity would otherwise
+    // show a second done that reading the pane can't dismiss.
+    if (this.hasActiveAgentSource(workspace.id, 'codex')) return target;
+    const hasCodexPane = workspace.terminals.some(
+      ({ id, attention }) =>
+        this.hasActiveAgentSource(workspace.id, 'codex', id) || attention?.source === 'codex'
+    );
+    return matches.length || hasCodexPane ? undefined : target;
   }
 
   /** Whether Codex reports its state in a Terminal of the workspace, which its hooks then leave alone. */

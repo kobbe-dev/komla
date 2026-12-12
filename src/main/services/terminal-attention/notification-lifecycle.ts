@@ -144,6 +144,27 @@ export function waitsForBackgroundWork(payload: LifecycleNotification): boolean 
 export class NotificationLifecycle {
   private scopes = new Map<string, Map<string, ScopeState>>();
 
+  /** Keep the turn's identity when hooks take over from a detached program's status. */
+  resumeCodexTurn(scope: string, session: string, turn?: string): void {
+    const state: ScopeState = {
+      identity: { session, turn },
+      running: true,
+      requests: new Map(),
+      answered: [],
+    };
+    this.scopes.set(scope, new Map([['codex', state]]));
+  }
+
+  codexSession(scope: string): string | undefined {
+    return this.scopes.get(scope)?.get('codex')?.identity.session;
+  }
+
+  /** A host status check can stop the spinner without delivering the turn's reply. */
+  awaitsCodexStop(scope: string, hook: LifecycleNotification): boolean {
+    const state = this.scopes.get(scope)?.get('codex');
+    return !!state?.running && !identityConflicts(state.identity, hookIdentity(hook));
+  }
+
   async accept(
     scope: string,
     payload: LifecycleNotification,
@@ -179,6 +200,15 @@ export class NotificationLifecycle {
       state.identity = identity;
     } else if (identityConflicts(state.identity, identity)) {
       return 'stale';
+    } else if (
+      source === 'codex' &&
+      payload.kind === 'turn-complete' &&
+      state.stopped &&
+      identity.turn &&
+      identity.turn === state.identity.turn
+    ) {
+      // The same Stop may arrive again through the shared process after the pane was read.
+      return 'duplicate';
     } else {
       state.identity = {
         session: identity.session ?? state.identity.session,

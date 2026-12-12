@@ -90,6 +90,92 @@ describe('Terminal Attention State: the status Codex reports in its Terminal', (
     vi.useRealTimers();
   });
 
+  it('routes a folder-only Stop to the Codex turn that detached', async () => {
+    const { attention, terminal, workspace, toTerminal, toWorkspace, settle } = harness();
+    started(attention, 't1');
+    attention.programStatusChanged('t1', codex('working'));
+    await attention.hook(toWorkspace('ws-1'), prompt('s', 'Fix it', 'current'));
+    attention.attachmentEnded('t1');
+    await attention.hook(toWorkspace('ws-1'), activity('npm test'));
+
+    await settle(toWorkspace('ws-1'), stop('s', 'Late', 'previous'));
+    expect(workspace('ws-1').attention).toBeUndefined();
+    expect(terminal('t1').agentActive).toBe(true);
+
+    await settle(toWorkspace('ws-1'), stop('s', 'Fixed', 'current'));
+    expect(terminal('t1').agentActive).toBe(false);
+    expect(workspace('ws-1').attention?.terminalId).toBe('t1');
+    expect(workspace('ws-1').agentActive).toBe(false);
+    attention.dismissed('t1');
+    await settle(toTerminal('t1'), stop('s', 'Fixed', 'current'));
+    await settle(toWorkspace('ws-1'), stop('s', 'Fixed', 'current'));
+    expect(workspace('ws-1').attention).toBeUndefined();
+  });
+
+  it('delivers a detached Stop even if a session check already stopped the spinner', async () => {
+    const { attention, terminal, toWorkspace, settle } = harness();
+    started(attention, 't1');
+    attention.programStatusChanged('t1', codex('working'));
+    await attention.hook(toWorkspace('ws-1'), prompt());
+    attention.attachmentEnded('t1');
+    attention.sessionStatusRead('t1', codex('idle'));
+    expect(terminal('t1').agentActive).toBe(false);
+    expect(terminal('t1').attention).toBeUndefined();
+
+    await settle(toWorkspace('ws-1'), stop());
+    expect(terminal('t1').attention?.kind).toBe('turn-complete');
+  });
+
+  it.each(['activity', 'prompt'])('routes a late %s after the host went idle', async (kind) => {
+    const { attention, workspace, toWorkspace, settle } = harness();
+    const target = toWorkspace('ws-1');
+    started(attention, 't1');
+    attention.programStatusChanged('t1', codex('working'));
+    await attention.hook(target, prompt('s', 'Fix it', 'old'));
+    attention.attachmentEnded('t1');
+    attention.sessionStatusRead('t1', codex('idle'));
+
+    const newTurn = kind === 'prompt';
+    await attention.hook(target, newTurn ? prompt('s', 'Again', 'new') : activity('npm test'));
+    await settle(target, stop('s', 'Fixed', newTurn ? 'new' : 'old'));
+    expect(workspace('ws-1').agentActive).toBe(false);
+    expect(workspace('ws-1').attention?.kind).toBe('turn-complete');
+    expect(workspace('ws-1').attention?.terminalId).toBe(newTurn ? undefined : 't1');
+  });
+
+  it('follows a session resumed in a different pane', async () => {
+    const { attention, terminal, toTerminal, toWorkspace, settle } = harness();
+    await attention.hook(toTerminal('t1'), prompt());
+    await settle(toTerminal('t1'), stop());
+    await attention.hook(toTerminal('t2'), prompt());
+
+    await settle(toWorkspace('ws-1'), stop());
+    expect(terminal('t2').agentActive).toBe(false);
+    expect(terminal('t2').attention?.kind).toBe('turn-complete');
+  });
+
+  it('matches a folder-only Stop by session when only hooks report activity', async () => {
+    const { attention, terminal, workspace, toTerminal, toWorkspace, settle } = harness();
+    await attention.hook(toTerminal('t1'), prompt('first'));
+    await attention.hook(toTerminal('t2'), prompt('second'));
+
+    await settle(toWorkspace('ws-1'), stop('unknown'));
+    expect(workspace('ws-1').attention).toBeUndefined();
+    await settle(toWorkspace('ws-1'), stop('second'));
+    expect(workspace('ws-1').attention?.terminalId).toBe('t2');
+    expect(terminal('t1').agentActive).toBe(true);
+    expect(terminal('t2').agentActive).toBe(false);
+  });
+
+  it('keeps a folder-only completion for a folder-only prompt', async () => {
+    const { attention, workspace, toTerminal, toWorkspace, settle } = harness();
+    await attention.hook(toTerminal('t1'), prompt('first'));
+    await attention.hook(toWorkspace('ws-1'), prompt('second'));
+    await settle(toWorkspace('ws-1'), stop('second'));
+    expect(workspace('ws-1').attention?.kind).toBe('turn-complete');
+    expect(workspace('ws-1').attention?.terminalId).toBeUndefined();
+  });
+
   it('spins only the Terminal Codex reports working in', () => {
     const { attention, terminal, workspace } = harness();
 
