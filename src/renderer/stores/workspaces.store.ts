@@ -1967,12 +1967,8 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     dropHeldSshConnects(set, workspaceId);
     restoreDeferredAttentionClear(set);
     clearTimeout(pendingUnreadClear);
-    if (get().highlightedWorkspaceId !== null) {
-      set({ highlightedWorkspaceId: null });
-    }
-
     if (!workspaceId) {
-      set({ selectedWorkspaceId: null, showDashboard: true });
+      set({ highlightedWorkspaceId: null, selectedWorkspaceId: null, showDashboard: true });
       return;
     }
 
@@ -1982,6 +1978,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     if (stopping) {
       const { selectedWorkspaceId: selectedBefore, showDashboard: dashboardBefore } = get();
       set((state) => ({
+        highlightedWorkspaceId: null,
         restartingWorkspaceIds: new Set(state.restartingWorkspaceIds).add(workspaceId),
       }));
       try {
@@ -2021,7 +2018,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     }
 
     if (!workspace) {
-      set({ selectedWorkspaceId: workspaceId, showDashboard: false });
+      set({ highlightedWorkspaceId: null, selectedWorkspaceId: workspaceId, showDashboard: false });
       return;
     }
 
@@ -2039,19 +2036,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
         });
     }
 
-    if (isSshWorkspace(workspace)) {
-      // A live SSH PTY is already attached to its managed tmux session. Switching
-      // back to it is only a renderer visibility change; probing the host would
-      // add a connection overlay and an unnecessary tmux redraw to every switch.
-      if (!connectsOnSelect(workspace)) {
-        set((state) => ({
-          workspaces: clearAttentionForSelected(state.workspaces, workspaceId),
-          selectedWorkspaceId: workspaceId,
-          showDashboard: false,
-        }));
-        return;
-      }
-
+    if (isSshWorkspace(workspace) && connectsOnSelect(workspace)) {
       // Selecting it again without a hold connects a held one now.
       const held = heldSshConnects.get(workspaceId);
       const connectsNow = held !== undefined && !options?.connectAfterMs;
@@ -2065,6 +2050,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       // attachments. Restored remote workspaces remain dormant until now.
       set((state) => ({
         workspaces: clearAttentionForSelected(state.workspaces, workspaceId),
+        highlightedWorkspaceId: null,
         selectedWorkspaceId: workspaceId,
         showDashboard: false,
         reconnectingSshWorkspaceIds: new Set(state.reconnectingSshWorkspaceIds).add(workspaceId),
@@ -2086,14 +2072,22 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       return;
     }
 
-    if (!isRunningHere(workspace) && hasWorkspaceFiles(workspace)) {
+    if (!isSshWorkspace(workspace) && !isRunningHere(workspace) && hasWorkspaceFiles(workspace)) {
+      if (get().highlightedWorkspaceId !== null) set({ highlightedWorkspaceId: null });
       // Restart to spawn a new terminal with continueCommand
       await restartStoppedWorkspace(workspaceId, set, get);
       return;
     }
 
+    // Switch an existing layout in the same turn as selection. Otherwise TerminalTabs first
+    // renders the new workspace with the old tabs and repeats that work in a layout effect.
+    const layout = useLayoutStore.getState();
+    if (layout.currentWorkspaceId !== workspaceId && layout.tabsByWorkspace[workspaceId]?.length) {
+      layout.setCurrentWorkspace(workspaceId, workspace.terminals[0]?.id);
+    }
     set((state) => ({
       workspaces: clearAttentionForSelected(state.workspaces, workspaceId),
+      highlightedWorkspaceId: null,
       selectedWorkspaceId: workspaceId,
       showDashboard: false,
     }));

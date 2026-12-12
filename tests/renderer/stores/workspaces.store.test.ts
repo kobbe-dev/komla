@@ -4083,6 +4083,30 @@ describe('workspaces.store', () => {
       expect(api.clearWorkspaceAttention).not.toHaveBeenCalledWith('ws-1');
     });
 
+    it('switches an initialized layout without reverting the highlighted card between updates', async () => {
+      const ws = createWorkspace({
+        id: 'next',
+        terminals: [createTerminal({ id: 'shell', status: 'running' })],
+      });
+      useLayoutStore.getState().initializeWorkspaceLayout('next', 'shell');
+      useWorkspacesStore.setState({
+        workspaces: [ws],
+        selectedWorkspaceId: 'old',
+        highlightedWorkspaceId: 'next',
+      });
+      const seen: (string | null)[] = [];
+      const stop = useWorkspacesStore.subscribe((s) =>
+        seen.push(s.highlightedWorkspaceId ?? s.selectedWorkspaceId)
+      );
+      try {
+        await useWorkspacesStore.getState().selectWorkspace('next');
+        expect(seen).toEqual(['next']);
+        expect(useLayoutStore.getState().currentWorkspaceId).toBe('next');
+      } finally {
+        stop();
+      }
+    });
+
     it('cancels keyboard navigation preview when reselecting the active workspace', async () => {
       const ws = createWorkspace({ id: 'ws-1' });
       useWorkspacesStore.setState({
