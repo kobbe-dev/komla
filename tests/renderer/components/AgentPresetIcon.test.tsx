@@ -14,7 +14,9 @@ describe('AgentPresetIcon', () => {
     expect(container.querySelector('[data-agent-preset-icon="claude"]')).toBeInTheDocument();
 
     rerender(<AgentPresetIcon preset={{ name: 'Renamed agent', openCommand: 'codex.exe' }} />);
-    expect(container.querySelector('[data-agent-preset-icon="codex"]')).toBeInTheDocument();
+    expect(container.querySelector('svg[data-agent-preset-icon="codex"]')).toHaveClass(
+      'text-current'
+    );
   });
 
   it.each([
@@ -128,7 +130,6 @@ describe('AgentPresetIcon', () => {
 
   it.each([
     ['agy', 'antigravity'],
-    ['codex', 'codex'],
     ['devin', 'devin'],
     ['gemini', 'gemini'],
     ['kiro-cli', 'kiro'],
