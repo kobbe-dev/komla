@@ -362,6 +362,51 @@ describe('GitStatusIndicator SSH actions', () => {
     expect(window.api.mergeToTargetBranch).not.toHaveBeenCalled();
   });
 
+  it('pauses stopped card polling while hidden and catches up on return', () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const original = useGitStatusStore.getState().fetchStatusIfStale;
+    const read = vi.fn().mockResolvedValue(undefined);
+    onTestFinished(() => {
+      hidden.mockRestore();
+      useGitStatusStore.setState({ fetchStatusIfStale: original });
+      vi.useRealTimers();
+    });
+    useGitStatusStore.setState({ fetchStatusIfStale: read });
+    const stopped = createWorkspace({ id: 'idle' });
+    useWorkspacesStore.setState({ workspaces: [stopped], selectedWorkspaceId: null });
+    vi.mocked(window.api.getChangedFilesWithSummary).mockResolvedValue({
+      files: [],
+      summary: { additions: 0, deletions: 0, filesChanged: 0 },
+    });
+    const view = render(
+      <TooltipProvider>
+        <GitStatusIndicator
+          workspaceId={stopped.id}
+          workingDirectory={stopped.workingDirectory}
+          inactive
+        />
+      </TooltipProvider>
+    );
+    const change = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      fireEvent(document, new Event('visibilitychange'));
+    };
+    expect(read).not.toHaveBeenCalled();
+    change(false);
+    expect(read).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(300_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    change(true);
+    act(() => vi.advanceTimersByTime(600_000));
+    expect(read).toHaveBeenCalledTimes(2);
+    change(false);
+    expect(read).toHaveBeenCalledTimes(3);
+    view.unmount();
+    change(false);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it('leaves muting a stopped workspace to its card instead of fading the pills again', () => {
     const stoppedWorkspace = createWorkspace({
       id: 'stopped-workspace',

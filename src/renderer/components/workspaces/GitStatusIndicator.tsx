@@ -179,35 +179,45 @@ export function GitStatusIndicator({
     // remote metadata is refreshed when the user actually selects the workspace.
     if (sshBackend && (!isSelected || isReconnectingRemoteWorkspace)) return;
 
-    // Fetch branch status and file statuses on mount (workspace activation).
-    // File statuses populate diffCache with files and summary counts for the indicator.
-    // Subsequent updates come from file watcher events (active) or polling (inactive).
-    void fetchStatusIfStale(
-      workspaceId,
-      workingDirectory,
-      projectId,
-      inactive ? INACTIVE_MAX_AGE_MS : undefined,
-      targetStatusScope
-    );
-    if (sshBackend) {
-      // A summary that failed to load keeps the last one, and the next look loads it again.
-      fetchDiffIfNeeded(workingDirectory, undefined, false, workspaceId).catch(() => {});
-    } else {
-      void fetchFileStatusesIfNeeded(workingDirectory);
+    const readBranch = () => {
+      void fetchStatusIfStale(
+        workspaceId,
+        workingDirectory,
+        projectId,
+        inactive ? INACTIVE_MAX_AGE_MS : undefined,
+        targetStatusScope
+      );
+    };
+    const refresh = () => {
+      readBranch();
+      if (sshBackend) {
+        // A summary that failed to load keeps the last one, and the next look loads it again.
+        fetchDiffIfNeeded(workingDirectory, undefined, false, workspaceId).catch(() => {});
+      } else {
+        void fetchFileStatusesIfNeeded(workingDirectory);
+      }
+    };
+    if (!inactive) {
+      // File watcher events keep active workspaces current.
+      refresh();
+      return;
     }
 
-    if (inactive) {
-      const interval = setInterval(() => {
-        void fetchStatusIfStale(
-          workspaceId,
-          workingDirectory,
-          projectId,
-          INACTIVE_MAX_AGE_MS,
-          targetStatusScope
-        );
-      }, INACTIVE_POLL_INTERVAL_MS);
-      return () => clearInterval(interval);
-    }
+    // Stopped cards need no polling while the window is hidden. Catch up from the
+    // shared caches on return, even if the card first mounted while hidden.
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const syncVisibility = () => {
+      clearInterval(interval);
+      if (document.hidden) return;
+      refresh();
+      interval = setInterval(readBranch, INACTIVE_POLL_INTERVAL_MS);
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncVisibility);
+    };
   }, [
     workspaceId,
     workingDirectory,
