@@ -1263,6 +1263,7 @@ export function TerminalView({
       <div className="h-full w-full overflow-clip pt-2 pb-[calc(0.5rem+var(--banner-inset,0px))] pl-3">
         <div
           ref={containerRef}
+          data-terminal-id={terminalId}
           className="h-full w-full overflow-clip"
           onFocusCapture={handleTerminalFocus}
           onBlurCapture={handleTerminalBlur}

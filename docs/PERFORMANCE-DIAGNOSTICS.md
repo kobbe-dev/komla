@@ -77,6 +77,30 @@ the main process when measuring `out/`, for each measured launch; open them in C
 Performance panel. Profiling slows startup, so read them for where the time goes, not for
 timings.
 
+## Running workspaces
+
+Run the built app against fresh local worktrees and shells in the screenshot sandbox.
+The first command uses ten workspaces. Set `KOMLA_PERF_WORKSPACES` to an integer from
+10 through 20 to change the load.
+
+```bash
+npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
+KOMLA_PERF_WORKSPACES=20 npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
+```
+
+Look for the `Komla performance` JSON line. It reports medians and p90s for one first
+visit and two repeat visits per workspace, timed from a sidebar click to an animation
+frame showing the destination tab with its own terminal focused. Twelve single keys measure
+keydown to receipt of the shell echo in the renderer. Painting the echo takes additional
+time. The benchmark clears the input without submitting a command.
+
+After five idle seconds, the report sums Electron's process CPU readings and working
+sets. Shared pages may count more than once. Shell processes and external agents are
+outside these totals. Compare several runs on the same machine, display backend and
+power settings without concurrent builds. Xvfb uses DOM rendering and cannot measure
+the effect of releasing WebGL contexts. See the [performance plan](PERFORMANCE-PLAN.md)
+for reference results.
+
 ## SSH Local Copy Sync Triggers
 
 `KOMLA_DIAGNOSTICS=1` also enables sync-trigger diagnostics. Rebuild the remote
