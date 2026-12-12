@@ -1,3 +1,9 @@
+import { getFileLanguage } from '@/components/workspaces/file-viewer/file-viewer-utils';
+
+import { getViewableFileKind } from '../../shared/image-utils';
+
+import { KOMLA_FILES_DIR } from './workspace-file-paths';
+
 import type {
   IBufferLine,
   IDisposable,
@@ -7,6 +13,7 @@ import type {
   Terminal,
 } from '@xterm/xterm';
 
+const IMPORT_MENTION = `@${KOMLA_FILES_DIR}/`;
 const URL_CHAR = `[^\\s<>"'\`]`;
 const URL_REGEX = new RegExp(`(https?|HTTPS?):\\/\\/${URL_CHAR}+`, 'g');
 const URL_TOKEN_AT_END_REGEX = new RegExp(`https?:\\/\\/${URL_CHAR}+$`, 'i');
@@ -353,7 +360,10 @@ export function findFileLinksInText(
     // A dotted folder name inside a folder path, such as site.d in /out/site.d/assets/.
     if (folderSpans.some(([first, last]) => startIndex >= first && endIndex <= last)) continue;
 
-    links.push({ index: startIndex, path: filePath, text: linkText, lineNumber, columnNumber });
+    // Codex prints imported attachments as @mentions. Keep the marker in the clickable
+    // range, but leave literal @ folders (for example @scope/package) alone.
+    const path = filePath.startsWith(IMPORT_MENTION) ? filePath.slice(1) : filePath;
+    links.push({ index: startIndex, path, text: linkText, lineNumber, columnNumber });
   }
 
   const sure = links.length;
@@ -491,10 +501,44 @@ export function terminalHyperlinkTarget(uri: string): TerminalDetectedLink | nul
   return { type: 'file', filePath };
 }
 
+/**
+ * Reuse the clickable link's wrap checks for the Files list. Only index cells for likely
+ * splits at the right margin, since a scan can cover thousands of scrollback rows.
+ */
+export function wrappedFileScanLine(
+  terminal: TerminalLike,
+  y: number,
+  text: string
+): { text: string; lastY: number } | undefined {
+  const trimmed = text.trimEnd();
+  if (text.length - trimmed.length > MAX_RIGHT_MARGIN_CELLS) return;
+  const tail = trimmed.match(TRAILING_TOKEN_REGEX)?.[0];
+  if (!tail || (!/[\\/]/.test(tail) && !IMPORT_MENTION.startsWith(tail))) return;
+  if (terminal.buffer.active.getLine(y + 1)?.isWrapped) return;
+  const window = buildLogicalWindow(terminal.buffer.active, y, terminal.cols, y);
+  const lastY = window?.chars.at(-1)?.end.y;
+  if (window && lastY !== undefined && lastY > y && !window.truncatedEnd) {
+    const remainder = window.text.slice(trimmed.length);
+    // Preserve independent directory listings, even when both entries fill the row.
+    // A longer chain ending in a filename can still wrap at successive separators.
+    if (
+      /[\\/]$/.test(tail) &&
+      /[\\/]$/.test(window.text) &&
+      isPlausibleFolderPath(tail) &&
+      !/\s/.test(remainder) &&
+      isPlausibleFolderPath(remainder)
+    ) {
+      return;
+    }
+    return { text: window.text, lastY };
+  }
+}
+
 function buildLogicalWindow(
   buffer: BufferLike,
   lineIndex: number,
-  terminalColumns: number | undefined
+  terminalColumns: number | undefined,
+  firstY = 0
 ): LogicalWindow | null {
   const currentLine = readIndexedLine(buffer, lineIndex, terminalColumns);
   if (!currentLine) return null;
@@ -505,7 +549,7 @@ function buildLogicalWindow(
   const candidates = [currentLine];
   let charCount = currentLine.text.length;
   let truncatedStart = false;
-  while (candidates[0].y > 0) {
+  while (candidates[0].y > firstY) {
     const first = candidates[0];
     const previous = readIndexedLine(buffer, first.y - 1, terminalColumns);
     if (!previous || !(first.isWrapped || hardWrapJoin(previous, first, reachesEdge))) break;
@@ -600,8 +644,21 @@ function hardWrapJoin(
   // After the checks that read only these two rows, as it reads the rows around them.
   if (!reachesEdge(above)) return null;
 
-  // Middle rows of a split token fill the wrap width, ending where the row above ends.
   const headFillsRow = head === rest;
+  // Two standalone entries in a listing can look like a wrap. Keep a path in prose
+  // or an established multi-row continuation together even at a directory separator.
+  if (
+    filePath &&
+    chain &&
+    !chain.lastRowFilled &&
+    headFillsRow &&
+    tail === above.text.trimStart() &&
+    isDirectoryThenFile(tail, head)
+  ) {
+    return null;
+  }
+
+  // Middle rows of a split token fill the wrap width, ending where the row above ends.
   const aboveEndX = rowEndX(above);
   const belowEndX = rowEndX(below);
   if (headFillsRow && belowEndX === aboveEndX && /[A-Za-z0-9]/.test(head)) {
@@ -611,6 +668,16 @@ function hardWrapJoin(
   // After a full middle row, the next aligned row holds the token's remainder.
   const lastRowFilled = chain ? chain.lastRowFilled : tail === above.text.trimStart();
   if (lastRowFilled && headStartX === tailStartX) return { indent, fillsRow: false };
+
+  // A short word can finish an attachment extension only if the result is recognizable.
+  if (
+    (!chain || chain.token.startsWith(IMPORT_MENTION)) &&
+    head.length <= MAX_FILE_EXTENSION_LENGTH &&
+    /^[a-z0-9]+$/i.test(head) &&
+    hasAttachmentExtension(tail + head)
+  ) {
+    return { indent, fillsRow: false };
+  }
 
   // Flush character wrapping (e.g. tmux redraws) continuing with URL punctuation.
   if (above.trailingBlankCells === 0 && indent === 0 && CONTINUATION_START_REGEX.test(head[0])) {
@@ -687,14 +754,42 @@ function continuesUrlScheme(token: string, head: string): boolean {
   return PARTIAL_URL_SCHEME_AT_END_REGEX.test(token) && URL_TOKEN_AT_END_REGEX.test(token + head);
 }
 
+function isDirectoryThenFile(tail: string, head: string): boolean {
+  return (
+    /[\\/]$/.test(tail) &&
+    isPlausibleFolderPath(tail) &&
+    /[\\/]/.test(head) &&
+    findFileLinksInText(head).some((link) => !link.unconfirmed && !/[\\/]$/.test(link.path))
+  );
+}
+
+function hasAttachmentExtension(path: string): boolean {
+  if (!FILE_EXTENSION_AT_END_REGEX.test(path)) return false;
+  return (
+    !!getViewableFileKind(path) || getFileLanguage(path) !== 'plaintext' || /\.zip$/i.test(path)
+  );
+}
+
 function continuesFilePath(chain: HardWrapChain, head: string): boolean {
   const { token } = chain;
+  // An explicit mention starts its own path, even after a directory at the margin.
+  if (head.startsWith(IMPORT_MENTION)) return false;
+  // A mention can break before its first slash, where a bare path is ambiguous.
+  if (IMPORT_MENTION.startsWith(token) && (token + head).startsWith(IMPORT_MENTION)) return true;
   // Check a printed URI's path with the same wrap heuristics as a bare path.
   const pathToken = token.replace(/^(?:.*\()?(?:sandbox:|file:(?:\/\/(?:localhost)?)?)(?=\/)/i, '');
   // The row may end in the middle of a percent escape. Decode only after joining.
   const path = pathToken === token ? token : pathToken.replace(/[%()]/g, '_');
   if (!FILE_PATH_TOKEN_REGEX.test(path) || FILE_PATH_START_REGEX.test(head)) return false;
   if (/[\\/]$/.test(token) && /^[\\/]/.test(head)) return false;
+  // Common dotfiles start a new entry. Other suffixes can be compound names like .js.map.
+  if (
+    token.startsWith(IMPORT_MENTION) &&
+    /^\.(?:env(?:\.|$)|gitignore$|npmrc$|editorconfig$)/i.test(head) &&
+    hasAttachmentExtension(token)
+  ) {
+    return false;
+  }
   if (/:\d*$/.test(token)) return /^:?\d/.test(head);
 
   const extension = token.match(FILE_EXTENSION_AT_END_REGEX)?.[1];

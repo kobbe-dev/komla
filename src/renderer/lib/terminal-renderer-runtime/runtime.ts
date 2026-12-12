@@ -38,6 +38,7 @@ import {
 import {
   terminalHyperlinkTarget,
   WrappedFileLinksAddon,
+  wrappedFileScanLine,
   WrappedUrlLinksAddon,
   type TerminalDetectedLink,
 } from '../xterm-url-links';
@@ -700,7 +701,7 @@ export class TerminalRendererRuntime {
         scanned?.dispose();
         entry.scanMarkers.set(scanner, entry.terminal.registerMarker(-buffer.cursorY));
       }
-      return this.outputFrom(entry, startY);
+      return this.outputFrom(entry, startY, scanner);
     });
   }
 
@@ -710,7 +711,11 @@ export class TerminalRendererRuntime {
     );
   }
 
-  private outputFrom(entry: TerminalRendererEntry, firstY: number): TerminalRendererOutput {
+  private outputFrom(
+    entry: TerminalRendererEntry,
+    firstY: number,
+    scanner?: TerminalOutputScanner
+  ): TerminalRendererOutput {
     const buffer = entry.terminal.buffer.active;
     const total = buffer.length;
     let startY = firstY;
@@ -725,8 +730,11 @@ export class TerminalRendererRuntime {
       if (line.isWrapped && logicalLines.length > 0) {
         logicalLines[logicalLines.length - 1] += text;
       } else {
-        logicalLines.push(text);
+        const wrapped =
+          scanner === 'files' ? wrappedFileScanLine(entry.terminal, y, text) : undefined;
+        logicalLines.push(wrapped?.text ?? text);
         printedAt.push(lineTimes[y - startY]);
+        if (wrapped) y = wrapped.lastY;
       }
     }
     return {

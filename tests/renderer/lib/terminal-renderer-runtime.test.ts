@@ -483,6 +483,39 @@ describe('TerminalRendererRuntime', () => {
     expect(runtime.dimensions('term-queries')).toBeUndefined();
   });
 
+  it('joins hard-wrapped file mentions only at the terminal edge during file scans', () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-files', makeHost());
+    const terminal = xtermState.terminals[0];
+    const first = '› See @.komla-files/Screenshot-2026-12-12-at-23.01.';
+    terminal.cols = first.length + 1;
+    const start = 'See src/renderer/components/'.padStart(terminal.cols - 1);
+    const folders = ['src/renderer/components/terminal/', 'src/renderer/components/settings/'];
+    const rows = [
+      first + ' ',
+      '  26.png',
+      start,
+      '  index.ts and docs/api/',
+      'See src/short',
+      '  another.ts',
+      ...folders.map((path) => path.padStart(terminal.cols - 1)),
+    ];
+    terminal.buffer.active.length = rows.length;
+    terminal.buffer.active.getLine.mockImplementation((y: number) =>
+      rows[y] === undefined ? undefined : { isWrapped: false, translateToString: () => rows[y] }
+    );
+    const output = runtime.outputSinceLastScan('workspace-1', 100, 'files')[0];
+    expect(output.logicalLines).toEqual([
+      first + '26.png',
+      start + 'index.ts and docs/api/',
+      ...rows.slice(4),
+    ]);
+    expect(output.printedAt).toHaveLength(6);
+    expect(runtime.recentOutput('workspace-1', 100)[0].logicalLines).toEqual(
+      rows.map((row) => row.trimEnd())
+    );
+  });
+
   it('scans the lines printed since the last scan, and the screen', () => {
     const runtime = new TerminalRendererRuntime();
     attach(runtime, 'term-scan', makeHost());

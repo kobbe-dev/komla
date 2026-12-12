@@ -7,6 +7,7 @@ import {
   findFileLinksInText,
   terminalHyperlinkTarget,
   WrappedFileLinkProvider,
+  wrappedFileScanLine,
 } from '../../../src/renderer/lib/xterm-url-links';
 
 class MockLine implements Partial<IBufferLine> {
@@ -423,6 +424,104 @@ describe('xterm URL links', () => {
 });
 
 describe('xterm file links', () => {
+  it('opens a Codex attachment from either row wherever the mention wraps', () => {
+    const path = '.komla-files/Screenshot-2026-12-12-at-23.01.26.png';
+    const mention = '@' + path;
+    for (let remaining = 1; remaining < mention.length; remaining++) {
+      const prefix = '› Check '.padEnd(60 - mention.length + remaining);
+      const first = prefix + mention.slice(0, -remaining);
+      const second = '  ' + mention.slice(-remaining);
+      const { terminal } = terminalFromLines(
+        [new MockLine(first), new MockLine(second)],
+        first.length + 1
+      );
+      for (const row of [0, 1]) {
+        const activate = vi.fn();
+        const [link] = computeWrappedFileLinks(terminal, row, activate);
+        expect(link.text).toBe(mention);
+        expect(link.range).toEqual({
+          start: { x: prefix.length + 1, y: 1 },
+          end: { x: second.length, y: 2 },
+        });
+        const event = {} as MouseEvent;
+        link.activate(event, link.text);
+        expect(activate).toHaveBeenCalledWith(event, path, undefined, undefined);
+      }
+    }
+  });
+
+  it.each(['jpeg', 'webp', 'png'])('keeps a split .%s before another mention', (extension) => {
+    const mention = '@.komla-files/image.' + extension;
+    const next = '@.komla-files/other.png';
+    for (let remaining = 1; remaining <= extension.length; remaining++) {
+      const first = '› Check ' + mention.slice(0, -remaining);
+      const second = '  ' + mention.slice(-remaining) + ' ' + next;
+      const { terminal } = terminalFromLines(
+        [new MockLine(first), new MockLine(second)],
+        first.length + 1
+      );
+      expect(computeWrappedFileLinks(terminal, 1, vi.fn()).map((link) => link.text)).toEqual([
+        mention,
+        next,
+      ]);
+    }
+  });
+
+  it.each([
+    ['t', 's'],
+    ['p', 'y'],
+    ['zi', 'p'],
+  ])('joins a split .%s%s attachment extension', (start, end) => {
+    const first = '› Check @.komla-files/example.' + start;
+    const { terminal } = terminalFromLines(
+      [new MockLine(first), new MockLine('  ' + end)],
+      first.length + 1
+    );
+    expect(computeWrappedFileLinks(terminal, 1, vi.fn())[0].text).toBe(
+      '@.komla-files/example.' + start + end
+    );
+  });
+
+  it.each([
+    ['See @.komla-files/example.ts', '  is'],
+    ['See @.komla-files/image.png', '  .env'],
+    ['src/renderer/components/terminal/', 'src/main/index.ts'],
+    ['src/renderer/components/terminal/', '@.komla-files/image.png'],
+  ])('keeps %s separate from %s at the margin', (first, second) => {
+    const { terminal } = terminalFromLines(
+      [new MockLine(first), new MockLine(second)],
+      first.length + 1
+    );
+    expect(wrappedFileScanLine(terminal, 0, first)).toBeUndefined();
+    for (const [row, text] of [first, second].entries()) {
+      expect(computeWrappedFileLinks(terminal, row, vi.fn()).map((link) => link.text)).toEqual(
+        findFileLinksInText(text).map((link) => link.text)
+      );
+    }
+  });
+
+  it.each([
+    ['› Check @.komla-files/bundle.js', '  .map', '@.komla-files/bundle.js.map'],
+    [
+      'Fixed in /Users/me/project/src/',
+      '  renderer/lib/links.ts:12 with a guard.',
+      '/Users/me/project/src/renderer/lib/links.ts:12',
+    ],
+  ])('keeps a genuine continuation after %s', (first, second, expected) => {
+    const { terminal } = terminalFromLines(
+      [new MockLine(first), new MockLine(second)],
+      first.length + 1
+    );
+    expect(wrappedFileScanLine(terminal, 0, first)?.text).toBe(first + second.trimStart());
+    for (const row of [0, 1]) {
+      expect(computeWrappedFileLinks(terminal, row, vi.fn())[0].text).toBe(expected);
+    }
+  });
+
+  it('keeps literal @ folders in other paths', () => {
+    expect(findFileLinksInText('@scope/package/index.ts')[0].path).toBe('@scope/package/index.ts');
+  });
+
   it('links the full Codex URI across rows and opens its filesystem path', () => {
     const first = 'Desktop comparison (sandbox:/tmp/before-after/stout-quartz/';
     const second = 'script-export-1280x800.png) — Script button';
