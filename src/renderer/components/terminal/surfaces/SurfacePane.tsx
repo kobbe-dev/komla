@@ -47,7 +47,6 @@ import {
 import { PaneDropLayer } from '../PaneDropTarget';
 import { PaneOutline } from '../PaneOutline';
 
-import { AgentChatSurface } from './AgentChatSurface';
 import { BrowserSurface } from './BrowserSurface';
 import { FileSurface } from './FileSurface';
 import { NoteSurface } from './NoteSurface';
@@ -56,6 +55,10 @@ import { SplitPaneMenuItems } from './SplitPaneMenuItems';
 import type { SurfaceHeader } from './surface-props';
 import type { ActionPlace } from '@/lib/action-launch';
 import type { Action, AgentPreset } from '@/types';
+
+const AgentChatSurface = React.lazy(() =>
+  import('./AgentChatSurface').then((module) => ({ default: module.AgentChatSurface }))
+);
 
 // What a pane can show instead; each pane offers the kinds it isn't.
 const REPLACEMENTS = [
@@ -295,12 +298,14 @@ export const SurfacePane = React.memo(function SurfacePane({
                 ) : surface.kind === 'note' ? (
                   <NoteSurface {...surfaceProps} name={surface.name} />
                 ) : surface.kind === 'chat' ? (
-                  <AgentChatSurface
-                    {...surfaceProps}
-                    agent={surface.agent}
-                    chatId={surface.chatId}
-                    sessionId={surface.sessionId}
-                  />
+                  <React.Suspense fallback={null}>
+                    <AgentChatSurface
+                      {...surfaceProps}
+                      agent={surface.agent}
+                      chatId={surface.chatId}
+                      sessionId={surface.sessionId}
+                    />
+                  </React.Suspense>
                 ) : (
                   <FileSurface {...surfaceProps} path={surface.path} />
                 )}

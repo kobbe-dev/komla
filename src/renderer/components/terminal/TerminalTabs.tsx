@@ -125,7 +125,6 @@ import {
 } from '../../../shared/lib/pane-surface-id';
 import { workspaceProvisionState } from '../../../shared/lib/workspace-provision-state';
 import { VIEWER_TEXT_BYTE_CAP } from '../../../shared/types/viewer-file';
-import { DashboardView } from '../dashboard';
 import { DiffStatsPills } from '../workspaces/file-viewer/DiffStatsPills';
 import { FileTypeIcon } from '../workspaces/file-viewer/file-icon-utils';
 import { getHtmlViewMode } from '../workspaces/file-viewer/html-view-mode';
@@ -169,6 +168,10 @@ interface TerminalTabsProps {
    */
   renderCollapsedSidebarControls?: () => React.ReactNode;
 }
+
+const DashboardView = React.lazy(() =>
+  import('../dashboard').then((module) => ({ default: module.DashboardView }))
+);
 
 // Stable fallbacks for store selectors; a fresh [] per call re-renders forever.
 const EMPTY_TAB_IDS: string[] = [];
@@ -1175,7 +1178,11 @@ function renderTerminalTabsEmptyState(params: {
 
   if (!selectedWorkspaceId || !selectedWorkspace) {
     if (showDashboard) {
-      return <DashboardView onNewWorkspaceDialogChange={onNewWorkspaceDialogChange} />;
+      return (
+        <React.Suspense fallback={<div className="h-full bg-card" />}>
+          <DashboardView onNewWorkspaceDialogChange={onNewWorkspaceDialogChange} />
+        </React.Suspense>
+      );
     }
     if (!hasLoaded) {
       return <div className="h-full bg-card" />;
