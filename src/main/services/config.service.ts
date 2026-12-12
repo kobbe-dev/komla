@@ -338,6 +338,7 @@ export interface AppConfig {
   showAgentSpinner?: boolean; // Show loading spinner on workspace cards while agent is processing
   activitySpinner?: ActivitySpinnerStyle; // How that spinner looks
   reduceEffects?: boolean; // Hold animations still, drop blur and keep fewer terminals on WebGL
+  warnOnQuit?: boolean;
   holdToQuit?: boolean; // macOS and Linux: Cmd+Q / Ctrl+Q quits only after it is held
   onboardingTipsDismissed?: boolean;
   agentLaunchDefaultsShown?: boolean; // True once turning on the Komla skill or MCP showed the Komla CLI launch defaults dialog
@@ -436,6 +437,7 @@ const DEFAULT_CONFIG: AppConfig = {
   agentsMenuBarInBackgroundOnly: false,
   activitySpinner: DEFAULT_ACTIVITY_SPINNER,
   reduceEffects: false,
+  warnOnQuit: true,
   holdToQuit: false,
   selfIntegrationTipCreated: false,
   selfIntegrationTipCompleted: false,
@@ -623,6 +625,7 @@ function normalizeConfig(rawConfig: Record<string, unknown>): NormalizedConfig {
       ACTIVITY_SPINNER_STYLES.find((style) => style === rawConfig.activitySpinner) ??
       DEFAULT_ACTIVITY_SPINNER,
     reduceEffects: pickWithDefault(rawConfig, 'reduceEffects'),
+    warnOnQuit: pickWithDefault(rawConfig, 'warnOnQuit'),
     holdToQuit: pickWithDefault(rawConfig, 'holdToQuit'),
     onboardingTipsDismissed: pickWithDefault(rawConfig, 'onboardingTipsDismissed'),
     agentLaunchDefaultsShown: pickWithDefault(rawConfig, 'agentLaunchDefaultsShown'),

@@ -59,6 +59,7 @@ const DEFAULT_CONFIG: AppConfig = {
   showAgentSpinner: true,
   activitySpinner: DEFAULT_ACTIVITY_SPINNER,
   reduceEffects: false,
+  warnOnQuit: true,
   holdToQuit: false,
   selfIntegrationTipCreated: false,
   selfIntegrationTipCompleted: false,

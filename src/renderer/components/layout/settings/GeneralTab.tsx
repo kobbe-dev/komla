@@ -525,6 +525,15 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
             ))}
           </Select>
         </SettingsRow>
+        <SettingsRow
+          label="Confirm before quitting"
+          description="Ask when an agent is working on this computer"
+        >
+          <Switch
+            checked={config?.warnOnQuit !== false}
+            onCheckedChange={(checked) => void updateConfig({ warnOnQuit: checked })}
+          />
+        </SettingsRow>
         {/* Windows quits on its own shortcut, with nothing to hold. */}
         {(window.api.platform === 'darwin' || window.api.platform === 'linux') && (
           <SettingsRow

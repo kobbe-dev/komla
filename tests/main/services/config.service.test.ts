@@ -114,6 +114,7 @@ describe('ConfigService', () => {
         agentsMenuBarInBackgroundOnly: false,
         activitySpinner: 'arc',
         reduceEffects: false,
+        warnOnQuit: true,
         holdToQuit: false,
         selfIntegrationTipCreated: false,
         selfIntegrationTipCompleted: false,

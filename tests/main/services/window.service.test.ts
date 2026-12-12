@@ -117,9 +117,10 @@ vi.mock('electron', () => ({
   shell: { openExternal: shellOpenExternal },
 }));
 
+let warnOnQuit = true;
 vi.mock('../../../src/main/services/config.service', () => ({
   configService: {
-    get: vi.fn(() => ({ zoomLevel: 0 })),
+    get: vi.fn(() => ({ zoomLevel: 0, warnOnQuit })),
     set: vi.fn(),
   },
 }));
@@ -144,6 +145,7 @@ vi.mock('../../../src/main/services/pty.service', () => ({
 
 describe('WindowService', () => {
   beforeEach(() => {
+    warnOnQuit = true;
     createdWindows.length = 0;
     windowCounter = 0;
     vi.clearAllMocks();
@@ -493,7 +495,7 @@ describe('WindowService', () => {
     expect(windowService.getAllWindowIds()).not.toContain(first.windowId);
   });
 
-  describe('unsaved files', () => {
+  describe('close and quit confirmation', () => {
     const DISCARD = 0;
     const CANCEL = 1;
 
@@ -502,6 +504,88 @@ describe('WindowService', () => {
       double.emitWindow('close', event);
       return event;
     }
+
+    it('warns only on the last window and skips a duplicate prompt once it closes', async () => {
+      const { windowService } = await import('../../../src/main/services/window.service');
+      windowService.hasLocalAgentWork = () => true;
+      windowService.createWindow();
+      windowService.createWindow();
+      expect(close(createdWindows[1]).preventDefault).not.toHaveBeenCalled();
+      expect(showMessageBoxSync).not.toHaveBeenCalled();
+      createdWindows[1].emitWindow('closed');
+
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(close(createdWindows[0]).preventDefault).toHaveBeenCalled();
+      expect(showMessageBoxSync).toHaveBeenCalledWith(
+        createdWindows[0].window,
+        expect.objectContaining({
+          buttons: ['Quit', 'Cancel'],
+          defaultId: CANCEL,
+          cancelId: CANCEL,
+        })
+      );
+      showMessageBoxSync.mockReturnValueOnce(0);
+      expect(close(createdWindows[0]).preventDefault).not.toHaveBeenCalled();
+      createdWindows[0].emitWindow('closed');
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(showMessageBoxSync).toHaveBeenCalledTimes(2);
+    });
+
+    it('can cancel Close All before either window has finished closing', async () => {
+      const { windowService } = await import('../../../src/main/services/window.service');
+      windowService.hasLocalAgentWork = () => true;
+      windowService.createWindow();
+      windowService.createWindow();
+      expect(close(createdWindows[0]).preventDefault).not.toHaveBeenCalled();
+      expect(showMessageBoxSync).not.toHaveBeenCalled();
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(close(createdWindows[1]).preventDefault).toHaveBeenCalled();
+      createdWindows[0].emitWindow('closed');
+      showMessageBoxSync.mockReturnValueOnce(0);
+      expect(close(createdWindows[1]).preventDefault).not.toHaveBeenCalled();
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(showMessageBoxSync).toHaveBeenCalledTimes(2);
+    });
+
+    it('still protects a window opened while the last window is closing', async () => {
+      const { windowService } = await import('../../../src/main/services/window.service');
+      windowService.createWindow();
+      expect(close(createdWindows[0]).preventDefault).not.toHaveBeenCalled();
+      const { windowId } = windowService.createWindow();
+      createdWindows[0].emitWindow('closed');
+
+      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(close(createdWindows[1]).preventDefault).toHaveBeenCalled();
+      windowService.hasLocalAgentWork = () => true;
+      showMessageBoxSync.mockReturnValueOnce(CANCEL);
+      expect(windowService.confirmQuit()).toBe(false);
+      expect(showMessageBoxSync).toHaveBeenLastCalledWith(
+        expect.objectContaining({ buttons: ['Quit', 'Cancel'] })
+      );
+    });
+
+    it('checks activity on each quit attempt and still protects unsaved files', async () => {
+      const { windowService } = await import('../../../src/main/services/window.service');
+      const { windowId } = windowService.createWindow();
+      windowService.hasLocalAgentWork = () => true;
+      warnOnQuit = false;
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(showMessageBoxSync).not.toHaveBeenCalled();
+      windowService.forgetQuitConfirmed();
+
+      warnOnQuit = true;
+      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      showMessageBoxSync.mockReturnValueOnce(0).mockReturnValueOnce(CANCEL);
+      expect(windowService.confirmQuit()).toBe(false);
+      expect(showMessageBoxSync).toHaveBeenLastCalledWith(
+        expect.objectContaining({ buttons: ['Discard', 'Cancel'] })
+      );
+      windowService.setUnsavedFiles(windowId, []);
+      windowService.hasLocalAgentWork = () => false;
+      expect(windowService.confirmQuit()).toBe(true);
+      expect(showMessageBoxSync).toHaveBeenCalledTimes(2);
+    });
 
     it('asks before a window with unsaved edits closes, and keeps it open on Cancel', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');

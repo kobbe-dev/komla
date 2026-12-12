@@ -274,6 +274,7 @@ const appConfigUpdateSchema = z
     showAgentSpinner: z.boolean().optional(),
     activitySpinner: z.enum(ACTIVITY_SPINNER_STYLES).optional(),
     reduceEffects: z.boolean().optional(),
+    warnOnQuit: z.boolean().optional(),
     holdToQuit: z.boolean().optional(),
     onboardingTipsDismissed: z.boolean().optional(),
     agentLaunchDefaultsShown: z.boolean().optional(),

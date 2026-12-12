@@ -1,4 +1,8 @@
 import {
+  agentsWorkingHere,
+  commandsWorkingHere,
+} from '../../../shared/lib/terminal-execution-state';
+import {
   attentionOutranks,
   COMMAND_ATTENTION_SOURCE,
   isSshWorkspace,
@@ -347,8 +351,9 @@ function toAttentionSource(value: string | undefined): WorkspaceAttentionSource 
 }
 
 /** The spinner scope of an Agent Chat, beside its workspace's Terminals'. */
+const CHAT_SCOPE_PREFIX = 'chat:';
 function chatScope(chatId: string): string {
-  return `chat:${chatId}`;
+  return CHAT_SCOPE_PREFIX + chatId;
 }
 
 /**
@@ -2656,6 +2661,18 @@ export class TerminalAttention {
   }
 
   // ── Spinner ──────────────────────────────────────────────────────────────
+
+  /** Local chat turns have no Terminal, so a command in another pane can mask them in the count. */
+  hasLocalAgentWork(workspace: Workspace): boolean {
+    if (agentsWorkingHere(workspace) > commandsWorkingHere(workspace)) return true;
+    if (isSshWorkspace(workspace)) return false;
+    const scopes = this.activeAgentSources.get(workspace.id);
+    if (!scopes) return false;
+    for (const scope of scopes.keys()) {
+      if (scope.startsWith(CHAT_SCOPE_PREFIX)) return true;
+    }
+    return false;
+  }
 
   private getAgentScope(terminalId?: string): string {
     return terminalId ?? WORKSPACE_AGENT_SCOPE;

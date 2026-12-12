@@ -25,7 +25,7 @@ import {
 } from '@playwright/test';
 
 import { IPC } from '../../src/shared/constants/ipc-channels';
-import { firstRendererWindow } from '../electron-app';
+import { closeElectronApp, firstRendererWindow } from '../electron-app';
 import {
   hostExec,
   publishOrigin,
@@ -1468,7 +1468,7 @@ async function sizeWindow(
  * 45s the process is killed; workspaces are saved as they change, so nothing is lost.
  */
 export async function quitApp(app: ElectronApplication): Promise<void> {
-  const closed = app.close().catch(() => undefined);
+  const closed = closeElectronApp(app).catch(() => undefined);
   const inTime = await Promise.race([
     closed.then(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 45_000)),

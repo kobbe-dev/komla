@@ -10,6 +10,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 
 import {
   E2E_GIT_IDENTITY_ENV,
+  closeElectronApp,
   firstRendererWindow,
   launchElectronApp,
   seedDefaultProject,
@@ -278,7 +279,7 @@ test('app screenshot', async () => {
   } finally {
     try {
       fs.writeFileSync(resultFile, JSON.stringify(taken));
-      await app?.close();
+      if (app) await closeElectronApp(app);
     } finally {
       for (const file of restoreHookFiles(hookFiles, sandbox)) {
         console.warn(`app:screenshot: put back ${file}, which this run's hooks reached`);

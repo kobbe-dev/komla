@@ -78,6 +78,12 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
     },
     {
       kind: 'row',
+      label: 'Confirm before quitting',
+      card: 'Startup & power',
+      keywords: 'warn close closing exit accidental agents working worktrees local computer',
+    },
+    {
+      kind: 'row',
       label: 'Hold ⌘Q to quit',
       card: 'Startup & power',
       keywords: 'cmd q quit accidental warn before quitting confirm',

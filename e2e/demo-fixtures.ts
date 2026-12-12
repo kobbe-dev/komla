@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 
 import { test as base, type ElectronApplication, type Page, _electron } from '@playwright/test';
 
-import { firstRendererWindow, sandboxShellHistory } from './electron-app';
+import { closeElectronApp, firstRendererWindow, sandboxShellHistory } from './electron-app';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Lives in $HOME, sibling to .komla / .komla-dev / .komla-staging.
@@ -742,7 +742,7 @@ export const demoTest = base.extend<DemoFixtures>({
 
       const app = await launchApp();
       await provide(app);
-      await app.close();
+      await closeElectronApp(app);
     },
     { scope: 'test' },
   ],

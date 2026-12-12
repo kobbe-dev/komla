@@ -11,7 +11,6 @@ import {
   app,
   autoUpdater as nativeAutoUpdater,
   BrowserWindow,
-  dialog,
   Menu,
   nativeImage,
   powerMonitor,
@@ -357,21 +356,9 @@ function quitMenuItem(label: string, accelerator: string): Electron.MenuItemCons
       // A pick from the menu, as a page would have seen the shortcut.
       else if (webContents.getFocusedWebContents()) app.quit();
       // With no page to see the keys, this may be the shortcut, which can't be timed.
-      else if (confirmQuit()) app.quit();
+      else if (windowService.confirmQuit({ forcePrompt: true })) app.quit();
     },
   };
-}
-
-function confirmQuit(): boolean {
-  const choice = dialog.showMessageBoxSync({
-    type: 'question',
-    message: `Quit ${app.name}?`,
-    detail: 'Running agents will stop.',
-    buttons: ['Quit', 'Cancel'],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  return choice === 0;
 }
 
 function showHoldToQuitHint(): void {
@@ -661,6 +648,13 @@ void app.whenReady().then(async () => {
     void startPersistedDirectRemoteServer('resume');
   });
   keepAwakeService.setMode(configService.get().keepAwakeMode);
+  windowService.hasLocalAgentWork = () =>
+    workspaceService
+      .list()
+      .some(
+        (workspace) =>
+          workspace.status === 'active' && workspaceService.attention.hasLocalAgentWork(workspace)
+      );
   keepAwakeWhileAgentsWork(() => workspaceService.list());
   promptDraftWindowService.init();
   agentsMenuBarService.init({

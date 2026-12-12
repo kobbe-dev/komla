@@ -186,6 +186,23 @@ export async function launchElectronApp(
   return app;
 }
 
+/** Playwright quits through app.quit(). Accept the native agent warning only during teardown. */
+export async function closeElectronApp(app: ElectronApplication): Promise<void> {
+  try {
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBoxSync = new Proxy(dialog.showMessageBoxSync, {
+        apply(show, receiver, args) {
+          const options = args.at(-1);
+          if (options.message === 'Quit Komla?' && options.buttons?.[0] === 'Quit') return 0;
+          return Reflect.apply(show, receiver, args);
+        },
+      });
+    });
+  } finally {
+    await app.close();
+  }
+}
+
 /** How many native menus, such as a text field's, the app would have opened since it launched. */
 export function nativeMenuCount(app: ElectronApplication): Promise<number> {
   return app.evaluate(
@@ -244,7 +261,7 @@ export const test = base.extend<ElectronAppFixtures>({
   electronApp: async ({ seedSandbox: _seedSandbox, appEnv }, provide) => {
     const app = await launchElectronApp(appEnv);
     await provide(app);
-    await app.close();
+    await closeElectronApp(app);
   },
 
   appWindow: async ({ electronApp }, provide) => {

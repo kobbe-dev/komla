@@ -103,6 +103,7 @@ class WindowService {
   private unsavedFiles: Map<string, string[]> = new Map();
   // The workspace each window shows, as its renderer last reported; null for none in particular.
   private shownWorkspaces: Map<string, string | null> = new Map();
+  private readonly closingWindows = new Set<string>();
   private quitConfirmed = false;
   private persistedWindowId: string | null = null;
 
@@ -272,12 +273,21 @@ class WindowService {
 
     // Its workspaces move to another window or stop, without the unsaved edits.
     window.on('close', (event) => {
+      if (this.quitConfirmed || this.closingWindows.has(windowId)) return;
+      // Close All can send every close before the first closed. Keep the last
+      // window available for Cancel while earlier windows finish unloading.
+      const last = this.windows.size === this.closingWindows.size + 1;
       const names = this.unsavedFiles.get(windowId);
-      if (this.quitConfirmed || !names) return;
-      if (!confirmDiscard(names, window)) event.preventDefault();
+      if ((last && !this.confirmAgentWork(window)) || (names && !confirmDiscard(names, window))) {
+        event.preventDefault();
+        return;
+      }
+      this.closingWindows.add(windowId);
     });
 
+    window.webContents.on('will-prevent-unload', () => this.closingWindows.delete(windowId));
     window.on('closed', () => {
+      this.closingWindows.delete(windowId);
       this.windows.delete(windowId);
       if (this.persistedWindowId === windowId) this.persistedWindowId = null;
       this.unsavedFiles.delete(windowId);
@@ -356,11 +366,39 @@ class WindowService {
       .map(([windowId]) => windowId);
   }
 
-  /** Asks before quitting throws away unsaved edits. Returns whether to quit. */
-  confirmQuit(): boolean {
+  hasLocalAgentWork: () => boolean = () => false;
+
+  private confirmAgentWork(window?: BrowserWindow, forcePrompt = false): boolean {
+    const working = configService.get().warnOnQuit !== false && this.hasLocalAgentWork();
+    if (working || forcePrompt) {
+      const options: Electron.MessageBoxSyncOptions = {
+        type: 'question',
+        message: 'Quit Komla?',
+        detail: working
+          ? 'Quitting will stop agents working on this computer.'
+          : 'Running agents will stop.',
+        buttons: ['Quit', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      };
+      const choice = window
+        ? dialog.showMessageBoxSync(window, options)
+        : dialog.showMessageBoxSync(options);
+      if (choice !== 0) return false;
+    }
+    return true;
+  }
+
+  confirmQuit({ forcePrompt = false }: { forcePrompt?: boolean } = {}): boolean {
     // Asked already, as restarting to update does before it starts installing.
     if (this.quitConfirmed) return true;
-    const names = [...this.unsavedFiles.values()].flat();
+    // Windows that accepted close already checked for agents and unsaved files.
+    if (this.windows.size > this.closingWindows.size || forcePrompt) {
+      if (!this.confirmAgentWork(undefined, forcePrompt)) return false;
+    }
+    const names = [...this.unsavedFiles].flatMap(([id, files]) =>
+      this.closingWindows.has(id) ? [] : files
+    );
     if (names.length > 0 && !confirmDiscard(names)) return false;
     this.quitConfirmed = true;
     return true;

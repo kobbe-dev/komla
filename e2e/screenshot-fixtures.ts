@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { test as base, type ElectronApplication, type Page, _electron } from '@playwright/test';
 
 import { AGENT_SUFFIX, buildPresetsJson } from './agent-profiles';
-import { firstRendererWindow, sandboxShellHistory } from './electron-app';
+import { closeElectronApp, firstRendererWindow, sandboxShellHistory } from './electron-app';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX_DIR = '/tmp/komla-screenshots';
@@ -104,7 +104,7 @@ export const freshTest = base.extend<ScreenshotFixtures>({
       seedTheme(SANDBOX_DIR);
       const app = await launchApp();
       await provide(app);
-      await app.close();
+      await closeElectronApp(app);
     },
     { scope: 'test' },
   ],
@@ -201,7 +201,7 @@ export const configuredTest = base.extend<ScreenshotFixtures>({
 
       const app = await launchApp();
       await provide(app);
-      await app.close();
+      await closeElectronApp(app);
     },
     { scope: 'test' },
   ],
@@ -449,7 +449,7 @@ export const fileViewerTest = base.extend<ScreenshotFixtures>({
 
       const app = await launchApp();
       await provide(app);
-      await app.close();
+      await closeElectronApp(app);
     },
     { scope: 'test' },
   ],

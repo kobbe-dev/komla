@@ -571,6 +571,17 @@ describe('agent hooks', () => {
       hookInput: { hook_event_name: 'UserPromptSubmit' },
     };
 
+    it('warns at quit for a local chat alongside a command, but not the command alone', async () => {
+      const h = createAttentionHarness([localWorkspace()]);
+      await h.settle(h.toTerminal('term-1'), started);
+      const workspace = h.workspace('ws-1');
+      expect(h.attention.hasLocalAgentWork(workspace)).toBe(false);
+      h.attention.chatTurnStarted('ws-1', 'chat-1', 'codex', 'Fix the build');
+      expect(h.attention.hasLocalAgentWork(workspace)).toBe(true);
+      h.attention.chatTurnEnded('ws-1', 'chat-1');
+      expect(h.attention.hasLocalAgentWork(workspace)).toBe(false);
+    });
+
     it('shows the Terminal working without naming the workspace after the command', async () => {
       const harness = createAttentionHarness([localWorkspace()]);
 

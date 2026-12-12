@@ -13,7 +13,7 @@ import {
 } from '@playwright/test';
 
 import { AGENT, AGENT_SUFFIX, buildPresetsJson } from '../agent-profiles';
-import { firstRendererWindow, sandboxShellHistory } from '../electron-app';
+import { closeElectronApp, firstRendererWindow, sandboxShellHistory } from '../electron-app';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX_DIR = '/tmp/komla-screenshots';
@@ -924,7 +924,7 @@ const landingTest = base.extend<ScreenshotFixtures>({
         app = await launchApp();
         await provide(app);
       } finally {
-        if (app) await app.close().catch(() => undefined);
+        if (app) await closeElectronApp(app).catch(() => undefined);
         if (claudeJsonBackup !== null) restoreClaudeJson(claudeJsonBackup);
         if (claudeSettingsBackup !== null) restoreClaudeSettings(claudeSettingsBackup);
         if (geminiSettingsBackup !== null) restoreGeminiSettings(geminiSettingsBackup);
