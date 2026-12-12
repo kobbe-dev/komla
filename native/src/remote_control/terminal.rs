@@ -1,7 +1,4 @@
-//! A phone's view of one terminal: a tmux client attached to the terminal's managed session in a
-//! pseudo-terminal of the phone's size. It attaches without `-d`, so the desktop's own client stays
-//! attached; tmux sizes the window for whichever client was active last.
-
+//! A phone attaches to the native owner or a managed tmux pane without detaching the desktop.
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -87,6 +84,9 @@ pub(crate) fn session_target(terminal_id: &str) -> String {
 }
 
 pub(crate) fn session_exists(socket: &str, terminal_id: &str) -> bool {
+    if crate::remote_pty::is_native(terminal_id) {
+        return crate::remote_pty::exists(terminal_id);
+    }
     Command::new("tmux")
         .args([
             "-L",
@@ -105,12 +105,18 @@ pub(crate) fn session_exists(socket: &str, terminal_id: &str) -> bool {
 
 pub(crate) struct TerminalClient {
     pub(crate) attach_id: u64,
+    backend: Backend,
+    pub(crate) overflowed: Arc<AtomicBool>,
+}
+enum Backend {
+    Native(crate::remote_pty::Viewer),
+    Tmux(TmuxClient),
+}
+struct TmuxClient {
     master: File,
     child: Child,
     socket: String,
     tty: String,
-    /// Set when the reader had to drop output because the phone fell behind.
-    pub(crate) overflowed: Arc<AtomicBool>,
 }
 
 impl TerminalClient {
@@ -123,6 +129,93 @@ impl TerminalClient {
         events: SyncSender<TerminalEvent>,
         wake: impl Fn() + Send + 'static,
     ) -> anyhow::Result<Self> {
+        let (backend, mut reader): (Backend, Box<dyn Read + Send>) =
+            if crate::remote_pty::is_native(terminal_id) {
+                let (viewer, reader) = crate::remote_pty::Viewer::attach(terminal_id, cols, rows)?;
+                (Backend::Native(viewer), Box::new(reader))
+            } else {
+                let (client, reader) = TmuxClient::attach(socket, terminal_id, cols, rows)?;
+                (Backend::Tmux(client), Box::new(reader))
+            };
+        let overflowed = Arc::new(AtomicBool::new(false));
+        let reader_overflowed = Arc::clone(&overflowed);
+        let reader_terminal = terminal_id.to_owned();
+        thread::Builder::new()
+            .name(format!("phone-terminal-{terminal_id}"))
+            .spawn(move || {
+                let mut buffer = vec![0u8; READ_CHUNK_BYTES];
+                let mut carry = Utf8Carry::default();
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(length) => {
+                            let data = carry.decode(&buffer[..length]);
+                            if data.is_empty() {
+                                continue;
+                            }
+                            let event = TerminalEvent::Output {
+                                terminal_id: reader_terminal.clone(),
+                                attach_id,
+                                data,
+                            };
+                            match events.try_send(event) {
+                                Ok(()) => wake(),
+                                Err(TrySendError::Full(_)) => {
+                                    reader_overflowed.store(true, Ordering::SeqCst);
+                                    wake();
+                                }
+                                Err(TrySendError::Disconnected(_)) => return,
+                            }
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                        // EIO once the client exits and the last slave descriptor closes.
+                        Err(_) => break,
+                    }
+                }
+                let _ = events.send(TerminalEvent::Exited {
+                    terminal_id: reader_terminal,
+                    attach_id,
+                });
+                wake();
+            })
+            .context("could not start the terminal reader")?;
+
+        Ok(Self {
+            attach_id,
+            backend,
+            overflowed,
+        })
+    }
+
+    pub(crate) fn write_input(&mut self, data: &[u8]) -> anyhow::Result<()> {
+        match &mut self.backend {
+            Backend::Native(viewer) => viewer.input(data),
+            Backend::Tmux(client) => client.master.write_all(data),
+        }
+        .context("terminal input failed")
+    }
+
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> anyhow::Result<()> {
+        match &mut self.backend {
+            Backend::Native(viewer) => Ok(viewer.resize(cols, rows)?),
+            Backend::Tmux(client) => client.resize(cols, rows),
+        }
+    }
+
+    pub(crate) fn refresh(&self) {
+        if let Backend::Tmux(client) = &self.backend {
+            client.refresh();
+        }
+    }
+}
+
+impl TmuxClient {
+    fn attach(
+        socket: &str,
+        terminal_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> anyhow::Result<(Self, File)> {
         let mut master_fd = -1;
         let mut slave_fd = -1;
         let mut size = winsize(cols, rows);
@@ -183,65 +276,18 @@ impl TerminalClient {
         drop(command);
 
         let master = File::from(master);
-        let mut reader = master.try_clone().context("pty")?;
-        let overflowed = Arc::new(AtomicBool::new(false));
-        let reader_overflowed = Arc::clone(&overflowed);
-        let reader_terminal = terminal_id.to_owned();
-        thread::Builder::new()
-            .name(format!("phone-terminal-{terminal_id}"))
-            .spawn(move || {
-                let mut buffer = vec![0u8; READ_CHUNK_BYTES];
-                let mut carry = Utf8Carry::default();
-                loop {
-                    match reader.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(length) => {
-                            let data = carry.decode(&buffer[..length]);
-                            if data.is_empty() {
-                                continue;
-                            }
-                            let event = TerminalEvent::Output {
-                                terminal_id: reader_terminal.clone(),
-                                attach_id,
-                                data,
-                            };
-                            match events.try_send(event) {
-                                Ok(()) => wake(),
-                                Err(TrySendError::Full(_)) => {
-                                    reader_overflowed.store(true, Ordering::SeqCst);
-                                    wake();
-                                }
-                                Err(TrySendError::Disconnected(_)) => return,
-                            }
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                        // EIO once the client exits and the last slave descriptor closes.
-                        Err(_) => break,
-                    }
-                }
-                let _ = events.send(TerminalEvent::Exited {
-                    terminal_id: reader_terminal,
-                    attach_id,
-                });
-                wake();
-            })
-            .context("could not start the terminal reader")?;
-
-        Ok(Self {
-            attach_id,
-            master,
-            child,
-            socket: socket.to_owned(),
-            tty,
-            overflowed,
-        })
+        let reader = master.try_clone().context("pty")?;
+        Ok((
+            Self {
+                master,
+                child,
+                socket: socket.to_owned(),
+                tty,
+            },
+            reader,
+        ))
     }
-
-    pub(crate) fn write_input(&mut self, data: &[u8]) -> anyhow::Result<()> {
-        self.master.write_all(data).context("terminal input failed")
-    }
-
-    pub(crate) fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
+    fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
         let size = winsize(cols, rows);
         // SAFETY: TIOCSWINSZ reads one winsize from the pointer.
         if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &size) } < 0 {
@@ -268,7 +314,7 @@ impl TerminalClient {
     }
 }
 
-impl Drop for TerminalClient {
+impl Drop for TmuxClient {
     fn drop(&mut self) {
         // Ends only this client; the session and the desktop's client keep running.
         // SAFETY: signalling our own child process.

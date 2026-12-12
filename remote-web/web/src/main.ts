@@ -888,6 +888,7 @@ function caretAtPoint(clientX: number, clientY: number): { node: Node; offset: n
 class RemoteAppClient {
   private readonly els = remoteUi();
   private readonly term = new Terminal({
+    allowProposedApi: true,
     cursorBlink: true,
     convertEol: false,
     scrollOnUserInput: false,
@@ -1118,6 +1119,18 @@ class RemoteAppClient {
       });
       this.resizeObserver.observe(this.els.terminalHost);
     }
+    // Native owners answer these even when no viewer is attached. Never
+    // send a second reply from the phone or filter actual keystrokes.
+    const native = () => /^npty_[A-Za-z0-9_-]{12}$/.test(this.attachedTerminalId ?? '');
+    this.term.parser.registerCsiHandler(
+      { final: 'n' },
+      ([code]) => native() && (code === 5 || code === 6)
+    );
+    this.term.parser.registerCsiHandler({ final: 'c' }, ([code]) => native() && code === 0);
+    this.term.parser.registerCsiHandler(
+      { prefix: '>', final: 'c' },
+      ([code]) => native() && code === 0
+    );
     this.term.onData((data) => {
       this.sendTerminalInput(this.applyLatchedModifiers(data));
     });

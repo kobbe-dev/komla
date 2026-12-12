@@ -59,6 +59,7 @@ interface StoredHostAccess {
   trustDigest?: string;
   /** What the host last got of `launch.json`. */
   launchDigest?: string;
+  nativeTerminals?: boolean;
   /** The server may still run there: remote control or phone access was turned off meanwhile. */
   stopPending?: boolean;
 }
@@ -551,10 +552,15 @@ export class RemoteControlHostAccessService {
   /** Projects or agents changed since the host got them: send it the new launch options. */
   private async syncIfLaunchChanged(host: SshHost): Promise<void> {
     const launch = await this.buildLaunch(host, await this.deps.resolveBasePath(host.id));
-    if (launch === null || launchDigest(launch) === this.load().hosts[host.id]?.launchDigest) {
+    const previous = this.load().hosts[host.id];
+    // The backend is server config, separate from the agent launch manifest.
+    if (
+      previous?.nativeTerminals === (host.nativeTerminals === true) &&
+      (launch === null || launchDigest(launch) === previous.launchDigest)
+    ) {
       return;
     }
-    await this.sync(host, launch);
+    await this.sync(host, launch ?? undefined);
   }
 
   /** `launch.json` for the host, or null when it can't be built; trust is written regardless. */
@@ -580,6 +586,7 @@ export class RemoteControlHostAccessService {
       port,
       basePath,
       tmuxSocket: MANAGED_TMUX_SOCKET_NAME,
+      ...(host.nativeTerminals ? { nativeTerminals: true } : {}),
       hostName: host.name,
     });
     return {
@@ -655,6 +662,7 @@ export class RemoteControlHostAccessService {
         fingerprint,
         url: `wss://${dnsName}:${plan.port}${SOCKET_PATH}`,
         syncedAt: this.deps.now(),
+        nativeTerminals: host.nativeTerminals === true,
         trustDigest: trustDigest(devices, resumeWindowMs, agentTokens),
         ...(launch !== null ? { launchDigest: launchDigest(launch) } : {}),
         stopPending: false,

@@ -97,6 +97,13 @@ pub(crate) struct TerminalSession {
 }
 
 pub(crate) trait SessionLauncher {
+    fn new_terminal_id(&self) -> anyhow::Result<String> {
+        random_uuid()
+    }
+    fn stop_checked(&mut self, terminal_id: &str) -> anyhow::Result<()> {
+        self.stop(terminal_id);
+        Ok(())
+    }
     fn start(&mut self, session: &TerminalSession) -> anyhow::Result<()>;
     fn stop(&mut self, terminal_id: &str);
 }
@@ -322,7 +329,7 @@ pub(crate) fn create_workspace_from(
     }
 
     let workspace_id = random_workspace_id()?;
-    let terminal_id = random_uuid()?;
+    let terminal_id = launcher.new_terminal_id()?;
     let name = request
         .name
         .clone()
@@ -420,7 +427,7 @@ pub(crate) fn create_scratch_workspace(
 ) -> anyhow::Result<CreatedScratchWorkspace> {
     // Made before the folder, so failing to make them leaves no folder behind.
     let workspace_id = random_workspace_id()?;
-    let terminal_id = random_uuid()?;
+    let terminal_id = launcher.new_terminal_id()?;
     let root = caller.base.join(SCRATCH_DIRECTORY);
     fs::create_dir_all(&root).with_context(|| format!("could not create {}", root.display()))?;
     let mut directory = None;
@@ -1067,6 +1074,8 @@ pub(crate) struct TmuxSessionLauncher {
     /// Where a login command too long for tmux waits for its session.
     launch_directory: PathBuf,
     socket: String,
+    #[cfg(unix)]
+    native: bool,
 }
 
 impl TmuxSessionLauncher {
@@ -1079,7 +1088,15 @@ impl TmuxSessionLauncher {
             server_setup: base.join("helpers").join(SERVER_SETUP_SCRIPT),
             launch_directory: base.join(LAUNCH_DIRECTORY),
             socket: socket.to_owned(),
+            #[cfg(unix)]
+            native: false,
         }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn with_native(mut self, native: bool) -> Self {
+        self.native = native;
+        self
     }
 
     /// Applies Komla's server settings, starting the server without the user's
@@ -1128,7 +1145,42 @@ saved here yet. Open Komla on any device once, then try again."
 }
 
 impl SessionLauncher for TmuxSessionLauncher {
+    fn new_terminal_id(&self) -> anyhow::Result<String> {
+        #[cfg(unix)]
+        if self.native {
+            use base64::Engine;
+            return Ok(format!(
+                "npty_{}",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<9>()?)
+            ));
+        }
+        random_uuid()
+    }
+    fn stop_checked(&mut self, terminal_id: &str) -> anyhow::Result<()> {
+        #[cfg(unix)]
+        if crate::remote_pty::is_native(terminal_id) {
+            return crate::remote_pty::stop(terminal_id);
+        }
+        self.stop(terminal_id);
+        Ok(())
+    }
+
     fn start(&mut self, session: &TerminalSession) -> anyhow::Result<()> {
+        #[cfg(unix)]
+        if crate::remote_pty::is_native(&session.terminal_id) {
+            let (script, file) = launchable_session_command(session, None, &self.launch_directory)?;
+            let result = crate::remote_pty::start_owner(
+                &session.terminal_id,
+                &["/bin/sh".into(), "-c".into(), script],
+                session.installation_key.as_deref(),
+            );
+            if result.is_err() {
+                if let Some(path) = file {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            return result.map(|_| ());
+        }
         self.prepare_server()?;
         let name = format!("komla-{}", session.terminal_id);
         let pty_proxy = std::env::current_exe().ok().filter(|_| cfg!(unix));
@@ -1185,6 +1237,11 @@ impl SessionLauncher for TmuxSessionLauncher {
     }
 
     fn stop(&mut self, terminal_id: &str) {
+        #[cfg(unix)]
+        if crate::remote_pty::is_native(terminal_id) {
+            let _ = crate::remote_pty::stop(terminal_id);
+            return;
+        }
         let _ = self
             .tmux()
             .args(["kill-session", "-t", &format!("=komla-{terminal_id}")])

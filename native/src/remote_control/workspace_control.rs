@@ -305,9 +305,9 @@ pub(crate) fn start(
         "This workspace has no saved agent settings yet. Open it in Komla on your computer once.",
     )?;
     for terminal_id in workspace.terminal_ids() {
-        launcher.stop(&terminal_id);
+        launcher.stop_checked(&terminal_id)?;
     }
-    let terminal_id = random_uuid()?;
+    let terminal_id = launcher.new_terminal_id()?;
     let command = launch
         .continue_command
         .clone()
@@ -335,7 +335,7 @@ pub(crate) fn stop(
     let manifest =
         read_manifest(base, workspace_id).context("This workspace is not on this host.")?;
     for terminal_id in terminal_ids(&manifest) {
-        launcher.stop(&terminal_id);
+        launcher.stop_checked(&terminal_id)?;
     }
     Ok(())
 }
@@ -373,7 +373,7 @@ pub(crate) fn add_terminal(
             (agent.agent_name, command)
         }
     };
-    let terminal_id = random_uuid()?;
+    let terminal_id = launcher.new_terminal_id()?;
     launcher.start(&workspace.session(caller, workspace_id, &terminal_id, command))?;
     let primary_listed = workspace.manifest["primaryTerminalId"]
         .as_str()
@@ -406,7 +406,7 @@ pub(crate) fn close_terminal(
     if !workspace.has_terminal(terminal_id) {
         bail!("This tab is not in this workspace.");
     }
-    launcher.stop(terminal_id);
+    launcher.stop_checked(terminal_id)?;
     if let Some(terminals) = workspace.manifest["terminals"].as_array_mut() {
         terminals.retain(|terminal| terminal["id"] != terminal_id);
     }

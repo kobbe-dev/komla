@@ -2,7 +2,7 @@
 // (`komla __phone-serve`), with a real tmux session, so the two implementations cannot
 // drift apart. ADR 0005.
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
-import { createHash, generateKeyPairSync, type KeyObject } from 'crypto';
+import { createHash, generateKeyPairSync, randomBytes, type KeyObject } from 'crypto';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs';
 import { createServer } from 'net';
 import { tmpdir } from 'os';
@@ -24,7 +24,7 @@ import {
 } from '@komla/remote-protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { fakeAuthenticate } from '../../helpers/fake-authenticator';
@@ -233,6 +233,7 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
   let phone: PhoneDevice;
   let signCount = 0;
   let launchFile: string;
+  const nativeTabs = new Set<string>();
 
   /** The next frame of `type`, checked against the protocol's strict schema. */
   async function reply(
@@ -412,6 +413,7 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
         port,
         basePath: join(root, 'base'),
         tmuxSocket,
+        nativeTerminals: true,
         hostName: 'devbox',
       })
     );
@@ -431,6 +433,11 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
 
   afterAll(() => {
     server?.kill();
+    for (const id of nativeTabs) {
+      const current = spawnSync(BINARY, ['__remote-pty', 'inspect', id], { encoding: 'utf8' });
+      if (current.status === 0)
+        execFileSync(BINARY, ['__remote-pty', 'stop', id, JSON.parse(current.stdout).run]);
+    }
     spawnSync('tmux', ['-L', tmuxSocket, 'kill-server']);
     if (root) rmSync(root, { recursive: true, force: true });
   });
@@ -472,6 +479,63 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
 
     expect(await tagsOf(['workspace-tags'])).toEqual([{ name: 'In review', tone: 'info' }]);
     expect(await tagsOf()).toEqual([undefined]);
+  });
+
+  it('shares a desktop shell only through its workspace and leaves it running on phone disconnect', async () => {
+    const terminalId = 'npty_' + randomBytes(9).toString('base64url');
+    const owner = JSON.parse(
+      execFileSync(BINARY, ['__remote-pty', 'start', terminalId, '/bin/sh', '-i'], {
+        encoding: 'utf8',
+      })
+    );
+    nativeTabs.add(terminalId);
+    const desktop = spawn(BINARY, ['__remote-pty', 'attach', terminalId, owner.run, '90', '25']);
+    let seen = '';
+    desktop.stdout.on('data', (chunk) => {
+      seen += chunk.toString();
+    });
+    const manifest = join(root, 'base/workspaces/share.json');
+    try {
+      const { connection } = await signIn();
+      const attach = {
+        type: 'app:terminal:attach',
+        requestId: 'blocked',
+        workspaceId: 'ws-1',
+        terminalId,
+        cols: 70,
+        rows: 24,
+      };
+      await connection.send(attach);
+      expect((await reply(connection, 'blocked')).type).toBe('app:error');
+      writeFileSync(
+        manifest,
+        JSON.stringify({
+          schema: 1,
+          workspaceId: 'share',
+          name: 'Shared',
+          backend: { remoteDirectory: join(root, 'work'), projectName: 'komla' },
+          terminals: [{ id: terminalId, name: 'Shell', createdAt: 2 }],
+          primaryTerminalId: terminalId,
+          createdAt: 1000,
+          updatedAt: 2000,
+        })
+      );
+      desktop.stdin.write('echo DESKTOP=$$\r');
+      await connection.send({ ...attach, workspaceId: 'share', requestId: 'ok' });
+      expect((await reply(connection, 'ok')).type).toBe('app:terminal:attached');
+      await output(connection, terminalId, 'DESKTOP=' + owner.pid);
+      await connection.send({ type: 'app:terminal:input', terminalId, data: 'echo PHONE=$$\r' });
+      await output(connection, terminalId, 'PHONE=' + owner.pid);
+      connection.close();
+      desktop.stdin.write('echo AFTER=$$\r');
+      await vi.waitFor(() => expect(seen).toContain('AFTER=' + owner.pid), { timeout: 5000 });
+      expect(seen).toContain('PHONE=' + owner.pid);
+    } finally {
+      desktop.kill();
+      rmSync(manifest, { force: true });
+      execFileSync(BINARY, ['__remote-pty', 'stop', terminalId, owner.run]);
+      nativeTabs.delete(terminalId);
+    }
   });
 
   it('attaches to the running tmux session and types into it', async () => {
@@ -541,6 +605,8 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
     expect(workspace.branchName).toBe('hello-host');
     expect(workspace.terminals).toEqual([expect.objectContaining({ status: 'running' })]);
     const agent = workspace.terminals[0]!.id;
+    expect(agent).toMatch(/^npty_[A-Za-z0-9_-]{12}$/);
+    nativeTabs.add(agent);
     await connection.send({
       type: 'app:terminal:attach',
       requestId: 'a1',
@@ -560,6 +626,41 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
     });
     const shell = await reply(connection, 't1');
     expect(shell.type).toBe('app:terminal:created');
+    const terminalId = shell.terminalId as string;
+    nativeTabs.add(terminalId);
+    const inspect = () =>
+      JSON.parse(
+        execFileSync(BINARY, ['__remote-pty', 'inspect', terminalId], { encoding: 'utf8' })
+      );
+    const owner = inspect();
+    await connection.send({
+      type: 'app:terminal:attach',
+      requestId: 'shell',
+      workspaceId: workspace.id,
+      terminalId,
+      cols: 80,
+      rows: 24,
+    });
+    expect((await reply(connection, 'shell')).type).toBe('app:terminal:attached');
+    await connection.send({ type: 'app:terminal:resize', terminalId, cols: 72, rows: 18 });
+    await connection.send({
+      type: 'app:terminal:input',
+      terminalId,
+      data: 'stty size; echo PHONE=$$\r',
+    });
+    await output(connection, terminalId, '18 72');
+    await connection.send({ type: 'app:terminal:detach', terminalId });
+    await connection.send({
+      type: 'app:terminal:attach',
+      requestId: 'again',
+      workspaceId: workspace.id,
+      terminalId,
+      cols: 72,
+      rows: 18,
+    });
+    expect((await reply(connection, 'again')).type).toBe('app:terminal:attached');
+    await output(connection, terminalId, 'PHONE=' + owner.pid);
+    expect(inspect().run).toBe(owner.run);
     await connection.send({
       type: 'app:terminal:close',
       requestId: 't2',
@@ -567,6 +668,7 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
       terminalId: shell.terminalId,
     });
     expect((await reply(connection, 't2')).type).toBe('app:terminal:closed');
+    expect(spawnSync(BINARY, ['__remote-pty', 'inspect', terminalId]).status).not.toBe(0);
 
     await connection.send({
       type: 'app:workspace:stop',
@@ -589,6 +691,7 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
     const resumed = (started.workspace as typeof workspace).terminals;
     expect(resumed).toEqual([expect.objectContaining({ status: 'running' })]);
     expect(resumed[0]!.id).not.toBe(agent);
+    nativeTabs.add(resumed[0]!.id);
     await connection.send({
       type: 'app:terminal:attach',
       requestId: 'a2',
@@ -643,6 +746,8 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server on an SS
     expect(workspace.branchName).toBeUndefined();
     expect(workspace.terminals).toEqual([expect.objectContaining({ status: 'running' })]);
     const agent = workspace.terminals[0]!.id;
+    expect(agent).toMatch(/^npty_[A-Za-z0-9_-]{12}$/);
+    nativeTabs.add(agent);
     await connection.send({
       type: 'app:terminal:attach',
       requestId: 'a1',

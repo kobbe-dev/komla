@@ -31,6 +31,10 @@ export const devPreviewServiceDetector = createDevPreviewServiceDetector({
   collectListeningPorts,
   probeHttpScheme,
   isLoopbackPortOpen,
-  collectRemoteListeningPorts: (hostId) => collectRemoteListeningPorts(runOnSshHost(hostId)),
+  collectRemoteListeningPorts: (hostId) =>
+    collectRemoteListeningPorts(
+      runOnSshHost(hostId),
+      sshWorkspaceService.getHost(hostId).komlaFolder
+    ),
   probeRemoteHttpSchemes: (hostId, ports) => probeRemoteHttpSchemes(runOnSshHost(hostId), ports),
 });

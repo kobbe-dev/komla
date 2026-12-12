@@ -58,6 +58,10 @@ describe('parseRemoteSnapshot', () => {
   it('reads tmux panes, /proc processes, and ss listeners', () => {
     const snapshot = parseRemoteSnapshot(
       [
+        '@@komla-native',
+        'npty_123456abcdef 502',
+        'legacy 99',
+        'npty_abcdef123456 0',
         '@@komla-panes',
         'komla-term-1 500',
         'komla-term-2 600',
@@ -81,6 +85,7 @@ describe('parseRemoteSnapshot', () => {
     );
 
     expect(snapshot).toEqual({
+      nativePids: new Map([['npty_123456abcdef', 502]]),
       panePids: new Map([
         ['komla-term-1', [500]],
         ['komla-term-2', [600]],

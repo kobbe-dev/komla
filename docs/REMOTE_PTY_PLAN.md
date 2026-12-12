@@ -2,7 +2,7 @@
 
 The desktop can now stream terminals from the Unix companion over SSH.
 Enable **Native remote terminals (experimental)** under a host’s advanced
-settings to try it on new tabs. Phone access and the observer still use tmux.
+settings to try it on new tabs. The observer and phone service still start under tmux.
 Keep tmux as the default until the experiment and migration tests pass.
 
 ## What should work
@@ -278,6 +278,17 @@ Quitting Electron mid-command and reopening the workspace with the same profile
 also reattached automatically to the original shell.
 
 Remaining checks include repeated network loss during stop and launch, signed-in
-agents and macOS logout. Phone access, tmux history search and
+agents and macOS logout. The tmux history search and
 the external tmux attach command are unavailable for native tabs. Host setup
 still needs tmux for the observer.
+
+### Phone viewers and dev server discovery
+
+The authenticated host phone service attaches to the owner through its private
+Unix socket. Workspace membership still determines which tabs a phone can open.
+New phone tabs follow the host preference. Old tabs keep their backend. A
+disconnect releases the viewer and an explicit close stops the selected run.
+
+The SSH port scan collects native shell PIDs and tmux pane PIDs in one
+snapshot. The detector follows process descendants and probes listening
+ports even if no viewer is attached and no URL was printed.

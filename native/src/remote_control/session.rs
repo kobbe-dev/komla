@@ -38,6 +38,7 @@ const MAX_ERROR_CHARS: usize = 2048;
 pub(crate) struct SessionEnvironment {
     pub(crate) base: PathBuf,
     pub(crate) tmux_socket: String,
+    pub(crate) native_terminals: bool,
     pub(crate) host_name: String,
     pub(crate) attention: Arc<Mutex<AttentionBoard>>,
     /// The desktop's `launch.json`: what this host may start.
@@ -338,6 +339,7 @@ impl AppSession {
 
     fn launcher(&self) -> TmuxSessionLauncher {
         TmuxSessionLauncher::on_socket(&self.environment.base, &self.environment.tmux_socket)
+            .with_native(self.environment.native_terminals)
     }
 
     /// One workspace's summary as the list now has it, and the list for the phone to refresh.
@@ -641,7 +643,7 @@ impl AppSession {
                     "chunkCount": 1,
                 },
             }),
-            // tmux repaints the whole screen once its client attaches.
+            // The backend repaints the screen as soon as the viewer attaches.
             json!({
                 "type": "app:terminal:snapshot-chunk",
                 "requestId": request_id,
@@ -778,13 +780,20 @@ impl AppSession {
         frames
     }
 
-    /// Output the phone missed starts a new generation, repainted by tmux.
+    /// Output the phone missed starts a new generation, repainted from a fresh screen.
     pub(crate) fn recover_overflow(&mut self) -> Vec<Value> {
         let Some((terminal_id, attached)) = &mut self.attached else {
             return Vec::new();
         };
         if !attached.client.overflowed.swap(false, Ordering::SeqCst) {
             return Vec::new();
+        }
+        if crate::remote_pty::is_native(terminal_id) {
+            // A new attachment starts at an atomic snapshot. Its new ID fences
+            // any queued output from the previous viewer.
+            let id = terminal_id.clone();
+            let attach_id = attached.client.attach_id;
+            return self.on_exit(&id, attach_id, now_ms());
         }
         attached.generation += 1;
         attached.client.refresh();

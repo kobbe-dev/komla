@@ -81,6 +81,16 @@ impl ManagedSessionMonitor {
             self.check_in_flight = true;
             std::thread::spawn(move || {
                 let sessions = managed_tmux_sessions(&socket);
+                #[cfg(unix)]
+                let sessions = sessions.and_then(|mut listing| {
+                    for owner in crate::remote_pty::sessions().ok()? {
+                        let installation = owner.installation.as_deref().unwrap_or("");
+                        if !installation.contains(['\n', '\r']) {
+                            listing.push_str(&format!("komla-{}:{}\n", owner.id, installation));
+                        }
+                    }
+                    Some(listing)
+                });
                 let owned = sessions
                     .as_deref()
                     .map(|sessions| has_managed_session(sessions, &installation_id));

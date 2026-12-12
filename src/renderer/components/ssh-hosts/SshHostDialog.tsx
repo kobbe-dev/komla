@@ -853,8 +853,8 @@ function AdvancedOptions({
             <span className="min-w-0 text-xs leading-relaxed">
               <span className="text-sm font-medium">Native remote terminals (experimental)</span>
               <span className="mt-0.5 block text-muted-foreground">
-                Use Komla’s built-in session manager for new terminals on this host. Existing tabs
-                keep their sessions. Native tabs aren’t available on phones yet.
+                Use Komla’s built-in session manager for new terminals on this host, including those
+                opened from a paired phone. Existing tabs keep their sessions.
               </span>
             </span>
             <Switch

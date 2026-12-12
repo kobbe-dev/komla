@@ -524,12 +524,20 @@ export function createDevPreviewServiceDetector(
 
     const roots = new Map<number, TerminalRoot>();
     for (const root of remoteTerminals) {
+      const nativePid = snapshot.nativePids?.get(root.terminalId);
+      if (nativePid) {
+        roots.set(nativePid, root);
+        continue;
+      }
       for (const pid of snapshot.panePids.get(managedTmuxSessionName(root.terminalId)) ?? []) {
         roots.set(pid, root);
       }
     }
-    // Every managed tmux pane on the host belongs to Komla, whichever workspace it serves.
-    const inKomla = mapProcessesToRoots(snapshot.processes, [...snapshot.panePids.values()].flat());
+    // Include all workspaces so another tab’s server is never claimed by folder.
+    const inKomla = mapProcessesToRoots(snapshot.processes, [
+      ...(snapshot.nativePids?.values() ?? []),
+      ...[...snapshot.panePids.values()].flat(),
+    ]);
     const { remoteDirectory } = workspace.backend;
     const inFolder = claimsProcessesInFolder(workspace, remoteDirectory)
       ? folderRoots(snapshot, (cwd) => isInFolder(cwd, remoteDirectory), inKomla)

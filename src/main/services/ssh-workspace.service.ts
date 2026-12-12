@@ -3432,6 +3432,11 @@ class SshWorkspaceService {
           [
             `cd ${shellQuotePosix(backend.remoteDirectory)} || exit 1`,
             pointAgent,
+            ...(options.companion
+              ? [
+                  `export KOMLA_INSTALLATION_KEY=${shellQuotePosix(options.companion.installationKey)}`,
+                ]
+              : []),
             ...(token ? [`export OSC7577_TOKEN=${shellQuotePosix(token)}`] : []),
             'remote_shell=${SHELL:-/bin/bash}',
             'if [ ! -x "$remote_shell" ]; then remote_shell=/bin/sh; fi',

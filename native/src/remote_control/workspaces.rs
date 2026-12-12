@@ -1,5 +1,5 @@
 //! The phone's workspace list on this host: the workspace manifests every Komla installation
-//! publishes under `<base>/workspaces`, with each terminal running while its managed tmux session
+//! publishes under `<base>/workspaces`, with each terminal running while its managed session
 //! `komla-<terminalId>` exists.
 
 use std::collections::{HashMap, HashSet};
@@ -325,6 +325,14 @@ impl HostWorkspace {
 
 /// Live managed sessions on `socket`, by terminal id, with their last activity in milliseconds.
 pub(crate) fn live_sessions(socket: &str) -> HashMap<String, u64> {
+    let mut sessions = tmux_sessions(socket);
+    if let Ok(owners) = crate::remote_pty::sessions() {
+        sessions.extend(owners.into_iter().map(|s| (s.id, 0)));
+    }
+    sessions
+}
+
+fn tmux_sessions(socket: &str) -> HashMap<String, u64> {
     let Ok(output) = Command::new("tmux")
         .args([
             "-L",

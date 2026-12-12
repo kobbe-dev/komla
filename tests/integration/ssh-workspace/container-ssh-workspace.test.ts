@@ -1568,122 +1568,136 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
     }
   }, 60_000);
 
-  it('finds the ports a managed tmux terminal listens on and probes them over SSH', async () => {
-    const { sshWorkspaceService } = sshWorkspaceModule;
-    const [{ createDevPreviewServiceDetector }, remotePorts] = await Promise.all([
-      import('../../../src/main/services/dev-preview-services/detector'),
-      import('../../../src/main/services/dev-preview-services/remote-listening-ports'),
-    ]);
-    const backend = await createPreparedWorkspace('services');
-    const terminalId = 'ssh-integration-services-terminal';
-    const portsResult = await container.exec([
-      'python3',
-      '-c',
-      'import socket\nfor _ in range(2):\n s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()',
-    ]);
-    const [httpPort, tcpPort] = portsResult.stdout.trim().split('\n').map(Number);
-    const tcpServerPath = `${backend.remoteDirectory}/.komla-tcp-server.py`;
-    // Answers every connection with a Redis-style error instead of HTTP.
-    await container.exec([
-      'python3',
-      '-c',
-      'import sys; open(sys.argv[1], "w").write(sys.argv[2])',
-      tcpServerPath,
-      [
-        'import socket, sys',
-        's = socket.socket()',
-        "s.bind(('127.0.0.1', int(sys.argv[1])))",
-        's.listen()',
-        'while True:',
-        '    c, _ = s.accept()',
-        "    c.sendall(b'-ERR unknown command\\r\\n')",
-        '    c.close()',
-      ].join('\n'),
-    ]);
-    const startCommand = sshWorkspaceService.buildTerminalCommand(
-      backend,
-      `python3 -m http.server ${httpPort} --bind 127.0.0.1 & python3 .komla-tcp-server.py ${tcpPort} & while :; do sleep 1; done`,
-      terminalId,
-      'ssh-integration-services-workspace',
-      'start'
-    );
-    const startProcess = execFile('/bin/sh', ['-lc', startCommand], {
-      timeout: 60_000,
-      maxBuffer: 1024 * 1024,
-    });
-    const runOnHost =
-      (hostId: string) =>
-      (command: string): Promise<string> =>
-        sshWorkspaceService.run(sshWorkspaceService.getHost(hostId), command, {
-          purpose: { kind: 'interactive' },
-          timeout: 10_000,
-        });
-    const detector = createDevPreviewServiceDetector({
-      getWorkspace: () => ({
-        backend,
-        terminals: [{ id: terminalId, name: 'services', status: 'running', createdAt: 0 }],
-      }),
-      getTerminalPid: () => undefined,
-      getBackgroundPids: () => [],
-      komlaPid: process.pid,
-      collectListeningPorts: async () => ({ processes: [], listeners: [] }),
-      probeHttpScheme: async () => null,
-      isLoopbackPortOpen: async () => false,
-      collectRemoteListeningPorts: (hostId) =>
-        remotePorts.collectRemoteListeningPorts(runOnHost(hostId)),
-      probeRemoteHttpSchemes: (hostId, ports) =>
-        remotePorts.probeRemoteHttpSchemes(runOnHost(hostId), ports),
-    });
-
-    // A server the user started over SSH, outside Komla's tmux sessions.
-    const otherPort = 8765;
-    await runOnHost(backend.hostId)(
-      `nohup python3 -m http.server ${otherPort} --bind 127.0.0.1 >/dev/null 2>&1 &`
-    );
-
-    try {
-      await waitForContainerCondition(['curl', '-fsS', `http://127.0.0.1:${httpPort}/`]);
-      await waitForContainerCondition(['curl', '-fsS', `http://127.0.0.1:${otherPort}/`]);
-      await waitForContainerCondition(['sh', '-c', `ss -ltn | grep -q '127.0.0.1:${tcpPort} '`]);
-
-      const result = await detector.detect('ssh-integration-services-workspace', [], [1]);
-
-      expect([...result.services].sort((a, b) => a.port - b.port)).toEqual(
-        [
-          {
-            port: httpPort,
-            scheme: 'http',
-            pid: expect.any(Number),
-            processName: 'python3',
-            terminalId,
-            executionLocation: 'workspace',
-          },
-          {
-            port: tcpPort,
-            scheme: null,
-            pid: expect.any(Number),
-            processName: 'python3',
-            terminalId,
-            executionLocation: 'workspace',
-          },
-        ].sort((a, b) => a.port - b.port)
-      );
-      expect(result.remoteOpenPorts).toEqual([]);
-      expect(result.otherServers).toEqual([
-        { port: otherPort, scheme: 'http', processName: 'python3', executionLocation: 'workspace' },
+  it.each(['tmux', 'native'])(
+    'finds the ports a managed %s terminal listens on and probes them over SSH',
+    async (kind) => {
+      const { sshWorkspaceService } = sshWorkspaceModule;
+      const [{ createDevPreviewServiceDetector }, remotePorts] = await Promise.all([
+        import('../../../src/main/services/dev-preview-services/detector'),
+        import('../../../src/main/services/dev-preview-services/remote-listening-ports'),
       ]);
+      const backend = await createPreparedWorkspace('services-' + kind);
+      const terminalId =
+        kind === 'native' ? 'npty_123456abcdef' : 'ssh-integration-services-terminal';
+      const portsResult = await container.exec([
+        'python3',
+        '-c',
+        'import socket\nfor _ in range(2):\n s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()',
+      ]);
+      const [httpPort, tcpPort] = portsResult.stdout.trim().split('\n').map(Number);
+      const tcpServerPath = `${backend.remoteDirectory}/.komla-tcp-server.py`;
+      // Answers every connection with a Redis-style error instead of HTTP.
+      await container.exec([
+        'python3',
+        '-c',
+        'import sys; open(sys.argv[1], "w").write(sys.argv[2])',
+        tcpServerPath,
+        [
+          'import socket, sys',
+          's = socket.socket()',
+          "s.bind(('127.0.0.1', int(sys.argv[1])))",
+          's.listen()',
+          'while True:',
+          '    c, _ = s.accept()',
+          "    c.sendall(b'-ERR unknown command\\r\\n')",
+          '    c.close()',
+        ].join('\n'),
+      ]);
+      const launch = sshWorkspaceService.buildTerminalLaunchCommand(
+        backend,
+        `python3 -m http.server ${httpPort} --bind 127.0.0.1 & python3 .komla-tcp-server.py ${tcpPort} & while :; do sleep 1; done`,
+        terminalId,
+        'ssh-integration-services-workspace',
+        'start'
+      );
+      const { NativePty } = await import('../../../src/main/services/native-pty');
+      const startProcess = launch.nativePty
+        ? new NativePty(launch.nativePty, 80, 24)
+        : execFile('/bin/sh', ['-lc', launch.command], {
+            timeout: 60_000,
+            maxBuffer: 1024 * 1024,
+          });
+      const runOnHost =
+        (hostId: string) =>
+        (command: string): Promise<string> =>
+          sshWorkspaceService.run(sshWorkspaceService.getHost(hostId), command, {
+            purpose: { kind: 'interactive' },
+            timeout: 10_000,
+          });
+      const detector = createDevPreviewServiceDetector({
+        getWorkspace: () => ({
+          backend,
+          terminals: [{ id: terminalId, name: 'services', status: 'running', createdAt: 0 }],
+        }),
+        getTerminalPid: () => undefined,
+        getBackgroundPids: () => [],
+        komlaPid: process.pid,
+        collectListeningPorts: async () => ({ processes: [], listeners: [] }),
+        probeHttpScheme: async () => null,
+        isLoopbackPortOpen: async () => false,
+        collectRemoteListeningPorts: (hostId) =>
+          remotePorts.collectRemoteListeningPorts(runOnHost(hostId), target.resolvedBasePath),
+        probeRemoteHttpSchemes: (hostId, ports) =>
+          remotePorts.probeRemoteHttpSchemes(runOnHost(hostId), ports),
+      });
 
-      // Once the terminal prints its URL, its other port belongs to the same server.
-      const printed = await detector.detect('ssh-integration-services-workspace', [], [httpPort]);
+      // A server the user started over SSH, outside Komla's tmux sessions.
+      const otherPort = 8765;
+      await runOnHost(backend.hostId)(
+        `nohup python3 -m http.server ${otherPort} --bind 127.0.0.1 >/dev/null 2>&1 &`
+      );
 
-      expect(printed.services.map(({ port }) => port)).toEqual([httpPort]);
-      expect(printed.remoteOpenPorts).toEqual([httpPort]);
-    } finally {
-      await runOnHost(backend.hostId)(`pkill -f 'http.server ${otherPort}'`).catch(() => {});
-      await sshWorkspaceService.killTerminalSessions(backend, [terminalId]).catch(() => {});
-      startProcess.kill('SIGTERM');
-    }
-  }, 60_000);
+      try {
+        await waitForContainerCondition(['curl', '-fsS', `http://127.0.0.1:${httpPort}/`]);
+        await waitForContainerCondition(['curl', '-fsS', `http://127.0.0.1:${otherPort}/`]);
+        await waitForContainerCondition(['sh', '-c', `ss -ltn | grep -q '127.0.0.1:${tcpPort} '`]);
+
+        if (kind === 'native') startProcess.kill(); // Detection also works with no attached desktop.
+        const result = await detector.detect('ssh-integration-services-workspace', [], [1]);
+
+        expect([...result.services].sort((a, b) => a.port - b.port)).toEqual(
+          [
+            {
+              port: httpPort,
+              scheme: 'http',
+              pid: expect.any(Number),
+              processName: 'python3',
+              terminalId,
+              executionLocation: 'workspace',
+            },
+            {
+              port: tcpPort,
+              scheme: null,
+              pid: expect.any(Number),
+              processName: 'python3',
+              terminalId,
+              executionLocation: 'workspace',
+            },
+          ].sort((a, b) => a.port - b.port)
+        );
+        expect(result.remoteOpenPorts).toEqual([]);
+        expect(result.otherServers).toEqual([
+          {
+            port: otherPort,
+            scheme: 'http',
+            processName: 'python3',
+            executionLocation: 'workspace',
+          },
+        ]);
+
+        // Once the terminal prints its URL, its other port belongs to the same server.
+        const printed = await detector.detect('ssh-integration-services-workspace', [], [httpPort]);
+
+        expect(printed.services.map(({ port }) => port)).toEqual([httpPort]);
+        expect(printed.remoteOpenPorts).toEqual([httpPort]);
+      } finally {
+        await runOnHost(backend.hostId)(`pkill -f 'http.server ${otherPort}'`).catch(() => {});
+        await sshWorkspaceService.killTerminalSessions(backend, [terminalId]).catch(() => {});
+        startProcess.kill('SIGTERM');
+      }
+    },
+    60_000
+  );
 
   it('keeps the initial tmux attachment interactive after an agent command fails', async () => {
     const { sshWorkspaceService } = sshWorkspaceModule;

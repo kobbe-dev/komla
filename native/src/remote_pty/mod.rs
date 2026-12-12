@@ -1,11 +1,10 @@
-//! Experimental persistent terminal backend. Only explicit __remote-pty
-//! invocations use it. Existing tmux sessions never enter this namespace.
+//! Persistent terminals shared by SSH viewers and the host phone server.
 mod owner;
 mod protocol;
 mod registry;
 mod reports;
 mod screen;
-
+mod viewer;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -17,12 +16,55 @@ use serde::{Deserialize, Serialize};
 
 use protocol::*;
 
+pub(crate) use viewer::Viewer;
+
+pub(crate) fn is_native(id: &str) -> bool {
+    id.strip_prefix("npty_").is_some_and(|suffix| {
+        suffix.len() == 12
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    })
+}
+
+pub(crate) fn sessions() -> Result<Vec<Session>> {
+    Ok(registry::list()?
+        .into_iter()
+        .filter(|s| is_native(&s.id))
+        .collect())
+}
+
+pub(crate) fn exists(id: &str) -> bool {
+    connect(id).is_ok()
+}
+
+pub(crate) fn stop(id: &str) -> Result<()> {
+    let (mut socket, session) = match connect(id) {
+        Err(err)
+            if err.downcast_ref::<io::Error>().is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                )
+            }) =>
+        {
+            return Ok(())
+        }
+        result => result?,
+    };
+    request(&mut socket, STOP, &session.key())?;
+    ensure!(read_response(&mut socket)?[0] == EXIT, "stop failed");
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
-struct Session {
+pub(crate) struct Session {
     version: u8,
-    id: String,
+    pub(crate) id: String,
     run: String,
     pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) installation: Option<String>,
 }
 
 impl Session {
@@ -34,6 +76,7 @@ impl Session {
             id: id.to_owned(),
             run: format!("{:032x}", u128::from_be_bytes(random)),
             pid,
+            installation: std::env::var("KOMLA_INSTALLATION_KEY").ok(),
         })
     }
 
@@ -58,11 +101,24 @@ fn connect(id: &str) -> Result<(UnixStream, Session)> {
     Ok((socket, session))
 }
 
-fn start(args: &[String]) -> Result<()> {
-    registry::path(&args[0])?;
+pub(crate) fn start_owner(
+    id: &str,
+    program: &[String],
+    installation: Option<&str>,
+) -> Result<Session> {
+    registry::path(id)?;
     let mut command = Command::new(std::env::current_exe()?);
+    if let Some(key) = installation {
+        command.env("KOMLA_INSTALLATION_KEY", key);
+    } else {
+        command.env_remove("KOMLA_INSTALLATION_KEY");
+    }
     command
-        .args(["__remote-pty", "owner", &args[0]])
+        // The phone service can itself run inside tmux. Its socket and
+        // pane never belong to the independently owned native shell.
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .args(["__remote-pty", "owner", id])
         .stdin(Stdio::piped())
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
@@ -77,7 +133,7 @@ fn start(args: &[String]) -> Result<()> {
     let mut child = command.spawn()?;
     // The owner can outlive the command by days. Keep prompts and exported
     // environment values out of its process listing.
-    serde_json::to_writer(child.stdin.take().unwrap(), &args[1..])?;
+    serde_json::to_writer(child.stdin.take().unwrap(), program)?;
     let mut reply = String::new();
     child.stdout.take().unwrap().read_to_string(&mut reply)?;
     if reply.is_empty() {
@@ -85,20 +141,28 @@ fn start(args: &[String]) -> Result<()> {
         bail!("terminal failed to start, check existing run with inspect");
     }
     let session: Session = serde_json::from_str(&reply)?;
-    println!("{}", serde_json::to_string(&session)?);
-    Ok(())
+    // A long-running phone server must reap its children when owners exit.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(session)
 }
 
-fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -> Result<()> {
+fn subscribe(socket: &mut UnixStream, session: &Session, size: Size) -> Result<Vec<u8>> {
     let mut key = session.key();
     key.extend_from_slice(&size.bytes());
-    request(&mut socket, ATTACH, &key)?;
-    let first = read_response(&mut socket)?;
+    request(socket, ATTACH, &key)?;
+    let first = read_response(socket)?;
     ensure!(
         first[0] == SNAPSHOT && first.len() >= 13,
         "expected PTY snapshot"
     );
     socket.set_read_timeout(None)?;
+    Ok(first)
+}
+
+fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -> Result<()> {
+    let first = subscribe(&mut socket, session, size)?;
     let mut input = socket.try_clone()?;
     std::thread::spawn(move || {
         let mut stdin = io::stdin().lock();
@@ -149,7 +213,21 @@ fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -
 
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
-        Some("start") if args.len() >= 3 => start(&args[1..]),
+        Some("start") if args.len() >= 3 => {
+            let session = start_owner(
+                &args[1],
+                &args[2..],
+                std::env::var("KOMLA_INSTALLATION_KEY").ok().as_deref(),
+            )?;
+            println!("{}", serde_json::to_string(&session)?);
+            Ok(())
+        }
+        Some("roots") if args.len() == 1 => {
+            for session in sessions()? {
+                println!("{} {}", session.id, session.pid);
+            }
+            Ok(())
+        }
         Some("owner") if args.len() == 2 => {
             let program: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
             ensure!(!program.is_empty(), "expected PTY program");

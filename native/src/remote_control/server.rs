@@ -79,6 +79,8 @@ pub(crate) struct PhoneServerConfig {
     port: u16,
     base_path: PathBuf,
     tmux_socket: String,
+    #[serde(default)]
+    native_terminals: bool,
     host_name: String,
 }
 
@@ -576,7 +578,8 @@ impl AgentHost for ServerAgentHost<'_> {
             &host_caller(base),
             launch,
             request,
-            &mut TmuxSessionLauncher::on_socket(base, &self.0.config.tmux_socket),
+            &mut TmuxSessionLauncher::on_socket(base, &self.0.config.tmux_socket)
+                .with_native(self.0.config.native_terminals),
             now_ms(),
         )
     }
@@ -959,6 +962,7 @@ impl Connection<'_> {
                     SessionEnvironment {
                         base: self.shared.config.base_path.clone(),
                         tmux_socket: self.shared.config.tmux_socket.clone(),
+                        native_terminals: self.shared.config.native_terminals,
                         host_name: self.shared.config.host_name.clone(),
                         attention: Arc::clone(&self.shared.attention),
                         launch_path: self.shared.launch_path.clone(),

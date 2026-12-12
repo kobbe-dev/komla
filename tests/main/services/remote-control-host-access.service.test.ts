@@ -315,6 +315,26 @@ describe('RemoteControlHostAccessService', () => {
     expect(launchBuilds).toBe(1);
   });
 
+  it('updates the phone server when only the terminal backend changes', async () => {
+    outputs = [syncOutput(), '__KOMLA_PHONE__served'];
+    const service = makeService();
+    await service.setEnabled('host-1', true);
+    try {
+      host.nativeTerminals = true;
+      outputs = [syncOutput(), '__KOMLA_PHONE__served'];
+      await service.launchRulesChanged();
+      expect(scripts.some((script) => script.includes('"nativeTerminals":true'))).toBe(true);
+      const synced = scripts.length;
+      delete host.nativeTerminals;
+      outputs = [syncOutput(), '__KOMLA_PHONE__served'];
+      await service.launchRulesChanged();
+      expect(scripts.length).toBeGreaterThan(synced);
+      expect(scripts.slice(synced).join('')).not.toContain('"nativeTerminals":true');
+    } finally {
+      delete host.nativeTerminals;
+    }
+  });
+
   it('sends a host it can reach a tightened agent launch rule at once', async () => {
     outputs = [syncOutput(), '__KOMLA_PHONE__served'];
     const service = makeService();

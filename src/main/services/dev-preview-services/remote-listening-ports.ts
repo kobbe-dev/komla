@@ -1,9 +1,11 @@
 /**
  * Finds the TCP ports listened on by processes in an SSH workspace's managed
- * tmux sessions or working in its folder, and which of them answer HTTP. Everything runs as two remote
+ * terminal sessions or working in its folder, and which of them answer HTTP. Everything runs as two remote
  * shell commands so a scan costs two round trips however many ports it finds.
  */
 
+import { isNativeTerminal } from '../../../shared/lib/native-terminal';
+import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import { MANAGED_TMUX_SOCKET_NAME } from '../../../shared/lib/ssh-tmux-attach';
 
 import {
@@ -23,12 +25,15 @@ export type RunRemoteCommand = (command: string) => Promise<string>;
 export interface RemoteListeningPortSnapshot extends ListeningPortSnapshot {
   /** Root PIDs of the panes in each session on Komla's tmux server. */
   panePids: Map<string, number[]>;
+  /** Native shell PIDs by terminal ID, including detached sessions. */
+  nativePids?: Map<string, number>;
   /** Every port the host listens on that loopback reaches; null when no tool could list them all. */
   listeningPorts: Set<number> | null;
   /** Whether a tool listed the listening sockets, so `listeners` are all of this user's. */
   listenersListed: boolean;
 }
 
+const NATIVE_SECTION = '@@komla-native';
 const PANES_SECTION = '@@komla-panes';
 const PROCESSES_SECTION = '@@komla-processes';
 const LISTENERS_SECTION = '@@komla-listeners';
@@ -40,20 +45,28 @@ const CWDS_SECTION = '@@komla-cwds';
 // A failing ss falls back to lsof so its empty output never reads as no ports.
 // Only pid, name, state and parent are kept from /proc so the output stays small,
 // and working directories are read only for the processes that listen.
-export const REMOTE_SNAPSHOT_COMMAND = [
-  `printf '%s\\n' '${PANES_SECTION}'`,
-  `tmux -L ${MANAGED_TMUX_SOCKET_NAME} list-panes -a -F '#{session_name} #{pane_pid}' 2>/dev/null`,
-  `printf '%s\\n' '${PROCESSES_SECTION}'`,
-  `if [ -r /proc/self/stat ]; then printf '%s\\n' '#proc'; cat /proc/[0-9]*/stat 2>/dev/null | sed -n 's/^\\([0-9]*\\) (\\(.*\\)) \\([A-Za-z]\\) \\([0-9]*\\) .*/\\1 (\\2) \\3 \\4/p'; else printf '%s\\n' '#ps'; ps -A -o pid= -o ppid= -o comm= 2>/dev/null; fi`,
-  `printf '%s\\n' '${LISTENERS_SECTION}'`,
-  `pids=`,
-  `if command -v ss >/dev/null 2>&1 && listeners=$(ss -ltnp 2>/dev/null); then printf '%s\\n' '#ss' "$listeners"; pids=$(printf '%s\\n' "$listeners" | grep -o 'pid=[0-9]*'); elif command -v lsof >/dev/null 2>&1; then listeners=$(lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null); printf '%s\\n' '#lsof' "$listeners"; pids=$(printf '%s\\n' "$listeners" | grep '^p'); fi`,
-  `printf '%s\\n' '${CWDS_SECTION}'`,
-  `seen=' '; list=; for pid in $pids; do pid=\${pid#pid=}; pid=\${pid#p}; case "$seen" in *" $pid "*) continue ;; esac; seen="$seen$pid "; list="\${list:+$list,}$pid"; done`,
-  // One ls for them all, as a readlink each would fork once per process, which took most of the scan.
-  `if [ -d /proc/self ]; then printf '%s\\n' '#ls'; set --; for pid in $seen; do set -- "$@" "/proc/$pid/cwd"; done; [ "$#" -gt 0 ] && LC_ALL=C QUOTING_STYLE=literal ls -ldn "$@" 2>/dev/null; elif [ -n "$list" ] && command -v lsof >/dev/null 2>&1; then printf '%s\\n' '#lsof'; lsof -a -d cwd -Fn -p "$list" 2>/dev/null; fi`,
-  'true',
-].join('\n');
+function snapshotCommand(base?: string): string {
+  const helper = base ? shellQuotePosix(base + '/helpers/komla') : '"$HOME/.komla/helpers/komla"';
+  return [
+    `printf '%s\\n' '${NATIVE_SECTION}'`,
+    // The host may still have native tabs after opt-out. Older helpers can
+    // lack this command, so their absence leaves the other sections intact.
+    `for sock in /tmp/komla-pty-$(id -u)/npty_*.sock; do if [ -S "$sock" ]; then ${helper} __remote-pty roots 2>/dev/null || true; break; fi; done`,
+    `printf '%s\\n' '${PANES_SECTION}'`,
+    `tmux -L ${MANAGED_TMUX_SOCKET_NAME} list-panes -a -F '#{session_name} #{pane_pid}' 2>/dev/null`,
+    `printf '%s\\n' '${PROCESSES_SECTION}'`,
+    `if [ -r /proc/self/stat ]; then printf '%s\\n' '#proc'; cat /proc/[0-9]*/stat 2>/dev/null | sed -n 's/^\\([0-9]*\\) (\\(.*\\)) \\([A-Za-z]\\) \\([0-9]*\\) .*/\\1 (\\2) \\3 \\4/p'; else printf '%s\\n' '#ps'; ps -A -o pid= -o ppid= -o comm= 2>/dev/null; fi`,
+    `printf '%s\\n' '${LISTENERS_SECTION}'`,
+    `pids=`,
+    `if command -v ss >/dev/null 2>&1 && listeners=$(ss -ltnp 2>/dev/null); then printf '%s\\n' '#ss' "$listeners"; pids=$(printf '%s\\n' "$listeners" | grep -o 'pid=[0-9]*'); elif command -v lsof >/dev/null 2>&1; then listeners=$(lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null); printf '%s\\n' '#lsof' "$listeners"; pids=$(printf '%s\\n' "$listeners" | grep '^p'); fi`,
+    `printf '%s\\n' '${CWDS_SECTION}'`,
+    `seen=' '; list=; for pid in $pids; do pid=\${pid#pid=}; pid=\${pid#p}; case "$seen" in *" $pid "*) continue ;; esac; seen="$seen$pid "; list="\${list:+$list,}$pid"; done`,
+    // One ls for them all, as a readlink each would fork once per process, which took most of the scan.
+    `if [ -d /proc/self ]; then printf '%s\\n' '#ls'; set --; for pid in $seen; do set -- "$@" "/proc/$pid/cwd"; done; [ "$#" -gt 0 ] && LC_ALL=C QUOTING_STYLE=literal ls -ldn "$@" 2>/dev/null; elif [ -n "$list" ] && command -v lsof >/dev/null 2>&1; then printf '%s\\n' '#lsof'; lsof -a -d cwd -Fn -p "$list" 2>/dev/null; fi`,
+    'true',
+  ].join('\n');
+}
+export const REMOTE_SNAPSHOT_COMMAND = snapshotCommand();
 
 /** Parses `ss -ltnp`, whose column layout differs between iproute2 versions. */
 export function parseSsListeners(
@@ -86,6 +99,7 @@ export function parseRemoteSnapshot(output: string): RemoteListeningPortSnapshot
   let current: string[] | null = null;
   for (const line of output.split('\n')) {
     if (
+      line === NATIVE_SECTION ||
       line === PANES_SECTION ||
       line === PROCESSES_SECTION ||
       line === LISTENERS_SECTION ||
@@ -98,6 +112,11 @@ export function parseRemoteSnapshot(output: string): RemoteListeningPortSnapshot
     }
   }
 
+  const nativePids = new Map<string, number>();
+  for (const line of sections.get(NATIVE_SECTION) ?? []) {
+    const match = /^(\S+) ([1-9]\d{0,9})$/.exec(line);
+    if (match && isNativeTerminal(match[1])) nativePids.set(match[1], Number(match[2]));
+  }
   const panePids = new Map<string, number[]>();
   for (const line of sections.get(PANES_SECTION) ?? []) {
     const match = /^(\S+) (\d+)$/.exec(line.trim());
@@ -143,6 +162,7 @@ export function parseRemoteSnapshot(output: string): RemoteListeningPortSnapshot
 
   return {
     panePids,
+    nativePids,
     processes,
     listeners,
     listeningPorts,
@@ -152,9 +172,10 @@ export function parseRemoteSnapshot(output: string): RemoteListeningPortSnapshot
 }
 
 export async function collectRemoteListeningPorts(
-  run: RunRemoteCommand
+  run: RunRemoteCommand,
+  base?: string
 ): Promise<RemoteListeningPortSnapshot> {
-  return parseRemoteSnapshot(await run(REMOTE_SNAPSHOT_COMMAND));
+  return parseRemoteSnapshot(await run(base ? snapshotCommand(base) : REMOTE_SNAPSHOT_COMMAND));
 }
 
 /**
