@@ -1,5 +1,6 @@
 import { useAgentChatStore } from '@/stores/agent-chat.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
+import { useConfigStore } from '@/stores/config.store';
 import { useDevServerPreviewStore } from '@/stores/dev-server-preview.store';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
 import { useLayoutStore } from '@/stores/layout.store';
@@ -314,6 +315,7 @@ export function openPresetChat(
   presetId: string,
   placement: PaneSurfacePlacement
 ): boolean {
+  if (useConfigStore.getState().config?.agentChatEnabled !== true) return false;
   const presets = useAgentPresetsStore.getState();
   const agent = presetChatLaunch(presets.presets.find((preset) => preset.id === presetId));
   if (!agent) return false;

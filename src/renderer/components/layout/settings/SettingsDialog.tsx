@@ -8,6 +8,7 @@ import {
   Cloud,
   Download,
   FileCode,
+  Flask,
   Folder,
   GearSix,
   GitBranch,
@@ -70,6 +71,7 @@ import { AutomationsTab } from './AutomationsTab';
 import { FilesTab } from './FilesTab';
 import { GeneralTab } from './GeneralTab';
 import { GitTab } from './GitTab';
+import { LabsTab } from './LabsTab';
 import {
   PROJECT_SECTIONS,
   projectSectionOfCard,
@@ -187,6 +189,13 @@ const PAGES: SettingsPage[] = [
     group: 'Advanced',
   },
   { value: 'plugins', label: 'Plugins', icon: PuzzlePiece, group: 'Advanced' },
+  {
+    value: 'labs',
+    label: 'Labs',
+    icon: Flask,
+    group: 'Advanced',
+    description: 'Try experimental features. They may change or be removed.',
+  },
   {
     value: 'changelog',
     label: 'What’s New',
@@ -1084,6 +1093,7 @@ export function SettingsDialog({
                   {activeTab === 'access' && <AgentAccessTab />}
 
                   {activeTab === 'plugins' && <PluginsTab />}
+                  {activeTab === 'labs' && <LabsTab />}
 
                   {activeTab === 'ssh' && <SshTab />}
 

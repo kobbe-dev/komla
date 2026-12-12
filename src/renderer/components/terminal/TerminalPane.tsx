@@ -1355,15 +1355,6 @@ export const TerminalPane = React.memo(function TerminalPane({
                   {label}
                 </ContextMenuItem>
               ))}
-              <AgentChatMenuItems
-                workspaceId={effectiveWorkspaceId}
-                menuType="context"
-                disabled={!canReplaceWithSurface}
-                placement={{
-                  kind: 'replace',
-                  replace: (openChat) => replaceWithSurface({ openChat }),
-                }}
-              />
               <ContextMenuSeparator />
               {/* The workspace prompt Actions launch in, so both pick the same default agent. */}
               <AgentPresetMenuItems
@@ -1372,6 +1363,15 @@ export const TerminalPane = React.memo(function TerminalPane({
                 onLaunch={(presetId, launchModeId) =>
                   void handleRestartWithAgent(presetId, launchModeId)
                 }
+              />
+              <AgentChatMenuItems
+                workspaceId={effectiveWorkspaceId}
+                menuType="context"
+                disabled={!canReplaceWithSurface}
+                placement={{
+                  kind: 'replace',
+                  replace: (openChat) => replaceWithSurface({ openChat }),
+                }}
               />
               <ContextMenuSeparator />
               {quickCommandMenuItem({ kind: 'replace', terminalId, confirm })}

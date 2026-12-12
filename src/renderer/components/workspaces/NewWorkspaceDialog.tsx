@@ -1492,7 +1492,12 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     const localTerminal =
       !remote &&
       window.api.platform !== 'win32' &&
-      targets.some((preset) => preset && canStartWithPrompt(preset) && !presetChatLaunch(preset));
+      targets.some(
+        (preset) =>
+          preset &&
+          canStartWithPrompt(preset) &&
+          (config?.agentChatEnabled !== true || !presetChatLaunch(preset))
+      );
     if (
       prompt.length <= MAX_WORKSPACE_PROMPT_LENGTH &&
       (!localTerminal || fitsPosixStartupPrompt(prompt, window.api.platform))

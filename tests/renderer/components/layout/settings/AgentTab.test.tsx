@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useConfigStore } from '../../../../../src/renderer/stores/config.store';
+import type { AppConfig } from '../../../../../src/renderer/types';
 import { useSettingsDialogStore } from '../../../../../src/renderer/stores/settings-dialog.store';
 import { AgentTab } from '../../../../../src/renderer/components/layout/settings/AgentTab';
 
@@ -121,6 +123,7 @@ vi.mock('../../../../../src/renderer/components/layout/settings/AgentIntegration
 describe('AgentTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useConfigStore.setState({ config: null });
     mockTemplates = [claudeTemplate, shellOnlyTemplate, customTemplate];
     mockPresets = [];
     mockActivePresets = [];
@@ -146,6 +149,18 @@ describe('AgentTab', () => {
       showMessageBox: vi.fn().mockResolvedValue(1),
     };
   });
+
+  it.each([false, true])(
+    'shows the preset chat switch only with Labs enabled (%s)',
+    async (agentChatEnabled) => {
+      useConfigStore.setState({ config: { agentChatEnabled } as AppConfig });
+      const user = userEvent.setup();
+      render(<AgentTab onClose={vi.fn()} />);
+      await user.click(screen.getByRole('button', { name: /Add preset/i }));
+      await user.click(screen.getByRole('button', { name: /Claude Code/i }));
+      expect(!!screen.queryByRole('switch', { name: 'Open in Agent Chat' })).toBe(agentChatEnabled);
+    }
+  );
 
   it('adds Shell Only directly without showing the edit form', async () => {
     const user = userEvent.setup();

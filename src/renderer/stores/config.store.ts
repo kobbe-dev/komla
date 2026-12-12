@@ -38,6 +38,7 @@ const DEFAULT_CONFIG: AppConfig = {
   defaultFileTreeOpen: false,
   defaultFileTreeMode: 'diff',
   defaultCompareTargetBranch: false,
+  agentChatEnabled: false,
   defaultDevServerPreviewAutoReload: true,
   webLinkOpenTarget: 'external',
   directRemoteKeepAwake: false,

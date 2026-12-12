@@ -260,6 +260,7 @@ export interface AppConfig {
   disableMcpServer?: boolean; // Master kill switch: when true, the HTTP server stops serving /api/v1/mcp and /api/v1/workspace
   disableNotificationEndpoint?: boolean; // When true, the HTTP server stops serving /api/v1/notify
   defaultLaunchModeId?: string; // Default launch mode for new agent tabs (global, last-used)
+  agentChatEnabled?: boolean; // Labs opt-in for new chats and preset launches
   vimModeEnabled?: boolean; // Enable vim keybindings in the Monaco file viewer
   windowsUseConptyDll?: boolean; // Windows: spawn terminals with node-pty's bundled conpty.dll instead of the inbox ConPTY; on unless false
   showSystemMetrics?: boolean; // Show live CPU and memory usage in the status bar

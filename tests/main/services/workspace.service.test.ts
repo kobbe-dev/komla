@@ -4768,7 +4768,27 @@ describe('WorkspaceService', () => {
         expect(workspace.terminals[0].agentActive).toBeFalsy();
       });
 
+      it('launches a saved chat preset in the terminal by default', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+        mockAgentPresetService.getActive.mockReturnValue(
+          createClaudePreset({ id: 'chat', openInChat: true })
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const workspace = await workspaceService.create({
+          mode: 'directory',
+          directoryPath: '/some/path',
+          initialPrompt: 'Help me with tests',
+        });
+        expect(workspace.chatLaunch).toBeUndefined();
+        expect(mockPtyService.spawn).toHaveBeenCalledWith(
+          expect.any(String),
+          '/some/path',
+          expect.stringContaining('claude')
+        );
+      });
+
       it('starts the agent in a chat for a preset that opens in Agent Chat', async () => {
+        mockConfigService.get.mockReturnValue({ agentChatEnabled: true });
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
         mockAgentPresetService.getActive.mockReturnValue(
           createClaudePreset({ id: 'chat', openInChat: true })

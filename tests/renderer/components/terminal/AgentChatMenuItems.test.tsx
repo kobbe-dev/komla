@@ -12,7 +12,9 @@ import {
   recordClosedAgentChat,
 } from '../../../../src/renderer/lib/recent-agent-chats';
 import { useAgentChatAvailabilityStore } from '../../../../src/renderer/stores/agent-chat-availability.store';
+import { useConfigStore } from '../../../../src/renderer/stores/config.store';
 
+import type { AppConfig } from '../../../../src/renderer/types';
 import type { AgentChatAvailability } from '../../../../src/shared/types/agent-chat';
 
 const openAgentChatPane = vi.fn();
@@ -47,6 +49,7 @@ describe('AgentChatMenuItems', () => {
   const agentChatAvailability = vi.fn<(workspaceId: string) => Promise<AgentChatAvailability>>();
 
   beforeEach(() => {
+    useConfigStore.setState({ config: { agentChatEnabled: true } as AppConfig });
     openAgentChatPane.mockClear();
     openRecentAgentChat.mockClear();
     openSessions.clear();
@@ -69,6 +72,17 @@ describe('AgentChatMenuItems', () => {
       .map((button) => button.textContent)
       .filter((name) => name !== '');
   }
+
+  it('hides the menu and skips agent discovery until Labs is enabled', () => {
+    useConfigStore.setState({ config: {} as AppConfig });
+    renderMenu();
+    expect(screen.queryByText('Agent Chat')).not.toBeInTheDocument();
+    expect(agentChatAvailability).not.toHaveBeenCalled();
+    act(() => {
+      useConfigStore.setState({ config: { agentChatEnabled: true } as AppConfig });
+    });
+    expect(screen.getByText('Agent Chat')).toBeInTheDocument();
+  });
 
   it('opens a chat with the agent picked where the menu says', async () => {
     render(

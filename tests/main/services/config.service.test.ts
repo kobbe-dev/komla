@@ -40,6 +40,18 @@ describe('ConfigService', () => {
   });
 
   describe('load', () => {
+    it.each([
+      [true, true],
+      [false, false],
+      ['true', false],
+      [undefined, false],
+    ])('loads the Labs chat opt-in from %j', async (agentChatEnabled, enabled) => {
+      mockExistsSync.mockReturnValue(true);
+      mockReadFileSync.mockReturnValue(JSON.stringify({ agentChatEnabled }));
+      const { configService } = await import('../../../src/main/services/config.service');
+      expect(configService.get().agentChatEnabled).toBe(enabled);
+    });
+
     it('should return default config when config file does not exist', async () => {
       mockExistsSync.mockReturnValue(false);
 
@@ -48,6 +60,7 @@ describe('ConfigService', () => {
 
       expect(config).toEqual({
         agentSetupComplete: false,
+        agentChatEnabled: false,
         scrollbackLines: 10000,
         theme: 'system',
         defaultProjectId: null,

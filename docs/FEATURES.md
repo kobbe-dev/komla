@@ -11,7 +11,7 @@ Pick the agent, launch mode, and effort right in the new workspace dialog.
 
 ## Agent Chat
 
-Run Claude Code, Codex or Antigravity in a chat pane instead of a terminal. Choose Agent Chat from New tab, Split Right, Split Down or a terminal’s Replace With menu.
+Turn on **Settings → Labs → Enable Agent Chat** to run Claude Code, Codex or Antigravity in a chat pane. Agent Chat is off by default. Choose Agent Chat from New tab, Split Right, Split Down or a terminal’s Replace With menu.
 Messages render as Markdown. Tool calls show as one line each, a run of them folds into a summary such as "Edited 2 files, ran 3 commands" once the agent moves on, and edits open as diffs. Permission requests are buttons.
 Model, effort and permission mode are pickers under the prompt box. Typing / lists the agent's commands and skills.
 Up in an empty prompt box brings back earlier messages. What's left unsent stays in the box for the session, across tab switches and restarts.
@@ -24,7 +24,7 @@ Chats resume their session when the workspace starts again.
 Choose a closed conversation under Reopen in the Agent Chat menu to resume it.
 A Claude Code or Codex chat's terminal button continues its session in a terminal tab (`claude --resume <id>`, `codex resume <id>`) and stops the chat; Restart loads the session back into it.
 Settings → Agents → an agent → Open in Agent Chat starts that agent's new workspaces and tabs in a chat, with the workspace's prompt as its first message.
-It's in beta, so it says so where it shows.
+Turning off Agent Chat keeps existing chats open and sends new preset launches to terminals. Turn it back on to reopen closed conversations and use your saved chat preferences.
 
 ## Smart Notifications
 

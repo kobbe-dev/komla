@@ -256,6 +256,7 @@ const appConfigUpdateSchema = z
     disableMcpServer: z.boolean().optional(),
     disableNotificationEndpoint: z.boolean().optional(),
     defaultLaunchModeId: z.string().optional(),
+    agentChatEnabled: z.boolean().optional(),
     vimModeEnabled: z.boolean().optional(),
     windowsUseConptyDll: z.boolean().optional(),
     showSystemMetrics: z.boolean().optional(),

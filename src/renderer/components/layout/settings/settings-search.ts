@@ -38,6 +38,10 @@ const rows = (cardTitle: string | undefined, ...labels: string[]): SettingsSearc
 // conditionally, so this is a static list rather than something read from the
 // DOM. Keep it in step when cards or rows are added, renamed, or removed.
 const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
+  labs: [
+    card('Agent Chat', 'experimental beta ACP Claude Code Codex Antigravity'),
+    ...rows('Agent Chat', 'Enable Agent Chat'),
+  ],
   general: [
     card(AI_UTILITIES_CARD, 'llm provider openai anthropic ollama'),
     ...rows(

@@ -319,6 +319,7 @@ export interface AppConfig {
   disableMcpServer?: boolean; // Master kill switch: when true, the HTTP server stops serving /api/v1/mcp and /api/v1/workspace
   disableNotificationEndpoint?: boolean; // When true, the HTTP server stops serving /api/v1/notify
   defaultLaunchModeId?: string; // Default launch mode for new agent tabs (global, last-used)
+  agentChatEnabled?: boolean; // Labs opt-in for new chats and preset launches
   vimModeEnabled?: boolean; // Enable vim keybindings in the Monaco file viewer
   windowsUseConptyDll?: boolean; // Windows: spawn terminals with node-pty's bundled conpty.dll instead of the inbox ConPTY; on unless false
   showSystemMetrics?: boolean; // Show live CPU and memory usage in the status bar
@@ -392,6 +393,7 @@ const DEFAULT_CONFIG: AppConfig = {
   defaultFileTreeOpen: false,
   defaultFileTreeMode: 'diff',
   defaultCompareTargetBranch: false,
+  agentChatEnabled: false,
   defaultDevServerPreviewAutoReload: true,
   webLinkOpenTarget: 'external',
   workspaceGrouping: 'project',
@@ -593,6 +595,7 @@ function normalizeConfig(rawConfig: Record<string, unknown>): NormalizedConfig {
     disableMcpServer: pickWithDefault(rawConfig, 'disableMcpServer'),
     disableNotificationEndpoint: pickWithDefault(rawConfig, 'disableNotificationEndpoint'),
     defaultLaunchModeId: rawConfig.defaultLaunchModeId as string | undefined,
+    agentChatEnabled: rawConfig.agentChatEnabled === true,
     vimModeEnabled: pickWithDefault(rawConfig, 'vimModeEnabled'),
     windowsUseConptyDll: pickWithDefault(rawConfig, 'windowsUseConptyDll'),
     showSystemMetrics: pickWithDefault(rawConfig, 'showSystemMetrics'),

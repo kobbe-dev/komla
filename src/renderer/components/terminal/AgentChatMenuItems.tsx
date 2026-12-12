@@ -25,6 +25,7 @@ import {
 } from '@/lib/pane-surfaces';
 import { chatSessionKey, recentAgentChats } from '@/lib/recent-agent-chats';
 import { useAgentChatAvailabilityStore } from '@/stores/agent-chat-availability.store';
+import { useConfigStore } from '@/stores/config.store';
 
 import { formatRelativeTime } from '../../../shared/lib/format-time';
 import {
@@ -60,26 +61,27 @@ export function AgentChatMenuItems({
         replace: (openChat: (placement: PaneSurfacePlacement) => string) => void;
       };
 }) {
+  const enabled = useConfigStore((s) => s.config?.agentChatEnabled === true);
   const availability = useAgentChatAvailabilityStore((s) =>
     workspaceId ? s.byWorkspace[workspaceId] : undefined
   );
   const refresh = useAgentChatAvailabilityStore((s) => s.refresh);
   // The menu mounts as it opens, so an agent installed since shows up the next time.
   useEffect(() => {
-    if (workspaceId) refresh(workspaceId);
-  }, [workspaceId, refresh]);
+    if (enabled && workspaceId) refresh(workspaceId);
+  }, [enabled, workspaceId, refresh]);
   const recent = useMemo(
     () =>
-      workspaceId
+      enabled && workspaceId
         ? recentAgentChats(workspaceId, openAgentChatSessions(workspaceId))
             .filter(
               (chat) => !availability?.installed || availability.installed.includes(chat.agent)
             )
             .slice(0, RECENT_SHOWN)
         : [],
-    [workspaceId, availability]
+    [enabled, workspaceId, availability]
   );
-  if (!workspaceId) return null;
+  if (!enabled || !workspaceId) return null;
   // Replacement may need confirmation before the selected chat opens.
   const open = (openChat: (where: PaneSurfacePlacement) => string) => {
     if (placement.kind === 'replace') placement.replace(openChat);

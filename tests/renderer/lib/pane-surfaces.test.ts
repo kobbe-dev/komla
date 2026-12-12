@@ -29,6 +29,7 @@ import {
   openInBrowserPane,
   openLaunchedChat,
   openPaneSurface,
+  openPresetChat,
   registerPaneCloseConfirm,
   replacePaneSurface,
   reportUnsavedFiles,
@@ -45,6 +46,7 @@ import { recentAgentChats } from '../../../src/renderer/lib/recent-agent-chats';
 import { buildWorkspaceLayoutHydration } from '../../../src/renderer/lib/workspace-layout-hydration';
 import { useAgentChatStore } from '../../../src/renderer/stores/agent-chat.store';
 import { useAgentPresetsStore } from '../../../src/renderer/stores/agent-presets.store';
+import { useConfigStore } from '../../../src/renderer/stores/config.store';
 import { useFileViewerStore } from '../../../src/renderer/stores/file-viewer.store';
 import { useLayoutStore } from '../../../src/renderer/stores/layout.store';
 import { useNotesStore } from '../../../src/renderer/stores/notes.store';
@@ -54,9 +56,10 @@ import { useToastStore } from '../../../src/renderer/stores/toast.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
 import { addBrowserTab } from '../../../src/shared/lib/browser-tabs';
 import { isPaneSurfaceId } from '../../../src/shared/lib/pane-surface-id';
-import { createTerminal, createWorkspace } from '../../factories';
+import { createClaudePreset, createTerminal, createWorkspace } from '../../factories';
 
 import type { PaneSurface } from '../../../src/renderer/stores/pane-surfaces.store';
+import type { AppConfig } from '../../../src/renderer/types';
 import type { LayoutNode } from '../../../src/renderer/types/layout';
 import type {
   Workspace,
@@ -1689,6 +1692,25 @@ describe('replacePaneSurface', () => {
     await replacePaneSurface(WS, browserId, findPaneByTerminalId(root, browserId)!.id, 'note');
 
     expect(leafIds('term-1')).toEqual(['term-1', browserId]);
+  });
+});
+
+describe('openPresetChat', () => {
+  it('uses the saved chat preference only while Labs is enabled', () => {
+    const preset = createClaudePreset({ openInChat: true });
+    useAgentPresetsStore.setState({
+      presets: [preset],
+      setActivePreset: vi.fn().mockResolvedValue(undefined),
+    });
+    useConfigStore.setState({ config: null });
+    expect(openPresetChat(WS, preset.id, { kind: 'tab' })).toBe(false);
+    useConfigStore.setState({ config: { agentChatEnabled: true } as AppConfig });
+    expect(openPresetChat(WS, preset.id, { kind: 'tab' })).toBe(true);
+    useConfigStore.setState({ config: { agentChatEnabled: false } as AppConfig });
+    expect(openPresetChat(WS, preset.id, { kind: 'tab' })).toBe(false);
+    expect(Object.values(usePaneSurfacesStore.getState().surfaces)).toMatchObject([
+      { kind: 'chat', agent: 'claude' },
+    ]);
   });
 });
 

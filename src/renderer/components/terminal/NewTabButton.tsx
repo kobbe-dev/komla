@@ -21,6 +21,7 @@ import { openNewActionEditor } from '@/stores/action-editor.store';
 import { useActionsStore } from '@/stores/actions.store';
 import { useAgentChatAvailabilityStore } from '@/stores/agent-chat-availability.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
+import { useConfigStore } from '@/stores/config.store';
 import { useLayoutStore } from '@/stores/layout.store';
 import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -78,11 +79,12 @@ export function NewTabButton({
   // Controlled so the Actions list, which has no menu items, can close the menu.
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const chatEnabled = useConfigStore((s) => s.config?.agentChatEnabled === true);
   const refreshAgentChatAvailability = useAgentChatAvailabilityStore((s) => s.refresh);
   // Looked up ahead, so the menu's first Agent Chat list is already the installed agents.
   useEffect(() => {
-    refreshAgentChatAvailability(workspaceId);
-  }, [workspaceId, refreshAgentChatAvailability]);
+    if (chatEnabled) refreshAgentChatAvailability(workspaceId);
+  }, [chatEnabled, workspaceId, refreshAgentChatAvailability]);
 
   const launchAgent = async (presetId: string, launchModeId: string | null) => {
     if (openPresetChat(workspaceId, presetId, { kind: 'tab' })) return;
@@ -173,17 +175,17 @@ export function NewTabButton({
           <NotePencil />
           New note
         </DropdownMenuItem>
-        <AgentChatMenuItems
-          workspaceId={workspaceId}
-          menuType="dropdown"
-          placement={{ kind: 'tab' }}
-        />
         <DropdownMenuSeparator />
         <AgentPresetMenuItems
           workspaceId={workspaceId}
           menuType="dropdown"
           newAgentShortcut={newAgentShortcut}
           onLaunch={(presetId, launchModeId) => void launchAgent(presetId, launchModeId)}
+        />
+        <AgentChatMenuItems
+          workspaceId={workspaceId}
+          menuType="dropdown"
+          placement={{ kind: 'tab' }}
         />
         <DropdownMenuSeparator />
         <QuickCommandMenuItem

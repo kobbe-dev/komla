@@ -435,7 +435,7 @@ describe('SettingsDialog', () => {
       ['Projects', ['Projects', 'Git defaults', 'Quick Commands']],
       ['Machines', ['SSH Hosts', 'Remote Alpha']],
       ['Interface', ['Appearance', 'Terminal', 'Files & Diffs', 'Voice', 'Shortcuts']],
-      ['Advanced', ['Agent access', 'Plugins']],
+      ['Advanced', ['Agent access', 'Plugins', 'Labs']],
     ]);
   });
 

@@ -708,6 +708,17 @@ describe('NewWorkspaceDialog', () => {
         .queryAllByRole('listitem')
         .map((item) => item.querySelector('[title]')?.textContent);
 
+    it('checks the shell limit for a saved chat preset while Agent Chat is off', async () => {
+      window.api.platform = 'darwin';
+      Object.assign(mockPresetStore.activePreset, { openInChat: true });
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      const textarea = await screen.findByPlaceholderText(/what should the agent work on/i);
+      fireEvent.change(textarea, { target: { value: "'".repeat(30_000) } });
+      fireEvent.click(getLaunchButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(/prompt is too long/i);
+      expect(mockCreateWorkspace).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['large paste', 'x'.repeat(3_937_219)],
       ['shell quoting', "'".repeat(30_000)],

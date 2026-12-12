@@ -116,7 +116,6 @@ export function SplitPaneMenuItems({
             <NotePencil />
             Note
           </ContextMenuItem>
-          <AgentChatMenuItems workspaceId={workspaceId} menuType="context" placement={placement} />
           <ContextMenuSeparator />
           <AgentPresetMenuItems
             workspaceId={workspaceId}
@@ -127,6 +126,7 @@ export function SplitPaneMenuItems({
               void splitAgentBesidePane(workspaceId, paneId, direction, presetId, launchModeId)
             }
           />
+          <AgentChatMenuItems workspaceId={workspaceId} menuType="context" placement={placement} />
           {quickCommands && (
             <>
               <ContextMenuSeparator />

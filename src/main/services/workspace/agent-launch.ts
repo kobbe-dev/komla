@@ -13,6 +13,7 @@ import { publishHookEvent } from '../../lib/hook-events';
 import { createLogger } from '../../lib/logger';
 import { templateExecutable } from '../agent-detection.service';
 import { agentPresetService } from '../agent-preset.service';
+import { configService } from '../config.service';
 import { executionLocations } from '../execution-location';
 import { workspaceFileService } from '../workspace-file.service';
 
@@ -198,7 +199,7 @@ export function resolveChatLaunchAgent(
 ): AgentChatAgentId | null {
   if (params.chatSession) return params.chatSession.agent;
   if (params.initialCommand || params.agentCommand) return null;
-  return presetChatLaunch(activePreset);
+  return configService.get().agentChatEnabled === true ? presetChatLaunch(activePreset) : null;
 }
 
 /**
