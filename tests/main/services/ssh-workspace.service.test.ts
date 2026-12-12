@@ -516,7 +516,7 @@ describe('generateTmuxServerScript', () => {
         expect(calls).toContain('-L komla-v1 set-option -as terminal-features *:hyperlinks');
         expect(calls).toContain('-L komla-v1 set-option -as terminal-features *:sync');
         expect(calls).toContain('-L komla-v1 set-option -sa terminal-features ,xterm-256color:RGB');
-        expect(calls).toContain('-L komla-v1 set-option -g allow-passthrough on');
+        expect(calls).toContain('-L komla-v1 set-option -g allow-passthrough all');
         expect(calls).toContain('-L komla-v1 set-option -s set-clipboard on');
         expect(calls).toContain('-L komla-v1 set-option -s escape-time 10');
         expect(calls).toContain('-L komla-v1 set-option -s focus-events on');
@@ -524,7 +524,7 @@ describe('generateTmuxServerScript', () => {
         expect(calls).toContain(
           '-L komla-v1 set-hook -g client-attached run-shell -b "kill -CONT #{pane_pid} 2>/dev/null || true"'
         );
-        expect(calls.at(-1)).toBe('-L komla-v1 set-option -g @komla_config_version 12');
+        expect(calls.at(-1)).toBe('-L komla-v1 set-option -g @komla_config_version 13');
       } finally {
         rmSync(tempPath, { recursive: true, force: true });
       }
@@ -584,7 +584,7 @@ describe('generateTmuxServerScript', () => {
     // tmux before 3.2 has no terminal-features option.
     writeFileSync(
       join(tempPath, 'tmux'),
-      '#!/bin/sh\nprintf "%s\\n" "$*" >> "$TMUX_LOG"\ncase "$*" in *has-session*|*terminal-features*) exit 1 ;; esac\nexit 0\n',
+      '#!/bin/sh\nprintf "%s\\n" "$*" >> "$TMUX_LOG"\ncase "$*" in *has-session*|*terminal-features*|*allow-passthrough*all*) exit 1 ;; esac\nexit 0\n',
       { mode: 0o755 }
     );
 
@@ -598,6 +598,7 @@ describe('generateTmuxServerScript', () => {
       });
 
       const calls = readFileSync(logPath, 'utf8').trim().split('\n');
+      expect(calls).toContain('-L komla-v1 set-option -g allow-passthrough on');
       expect(calls).toContain('-L komla-v1 set-option -ga terminal-overrides ,xterm-256color:Tc');
     } finally {
       rmSync(tempPath, { recursive: true, force: true });
@@ -1723,10 +1724,11 @@ describe('sshWorkspaceService', () => {
       'new-session -d -s "$session_name" -x "$komla_cols" -y "$komla_rows"'
     );
     expect(command).toContain('komla-term-inline');
-    expect(command).toMatch(/@komla_config_version 2>[^\n]+ != ['"]+12['"]+ \]; then/);
-    expect(command).toMatch(/set-option -g @komla_config_version ['"]+12['"]+/);
+    expect(command).toMatch(/@komla_config_version 2>[^\n]+ != ['"]+13['"]+ \]; then/);
+    expect(command).toMatch(/set-option -g @komla_config_version ['"]+13['"]+/);
     expect(command).toContain('tmux -L komla-v1 set-option -g set-titles on');
     expect(command).toContain('tmux -L komla-v1 set-option -g set-titles-string "#{pane_title}"');
+    expect(command).toContain('#{client_termtype}');
     expect(command).toContain('codex --resume');
   });
 
@@ -2244,7 +2246,7 @@ describe('sshWorkspaceService', () => {
         const calls = readFileSync(tmuxLog, 'utf8').trim().split('\n');
         const attach = calls.findIndex((call) => call.includes(' attach-session '));
         const bind = calls.findIndex((call) => call.includes(' bind-key -n User0 '));
-        const configured = calls.indexOf('-L komla-v1 set-option -g @komla_config_version 12');
+        const configured = calls.indexOf('-L komla-v1 set-option -g @komla_config_version 13');
 
         expect(result.status, result.stderr).toBe(0);
         expect(calls.some((call) => call.includes(' new-session '))).toBe(false);

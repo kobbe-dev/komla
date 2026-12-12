@@ -28,6 +28,7 @@ import {
   type WebGLRecoveryState,
 } from '../webgl-recovery';
 import { HyperlinkUnderlineAddon } from '../xterm-hyperlink-underline';
+import { KittyGraphicsAddon } from '../xterm-kitty-graphics';
 import {
   holdHiddenTerminalDrawing,
   resumeTerminalRendering,
@@ -116,6 +117,7 @@ interface TerminalRendererEntry {
   searchAddon: SearchAddon;
   xtermElement: HTMLElement;
   dataCleanup: () => void;
+  graphics: KittyGraphicsAddon;
   liveWriter: FrameBufferedWriter;
   dedup: PtyStreamDedup;
   scrollFollow: TerminalScrollFollowState;
@@ -751,6 +753,7 @@ export class TerminalRendererRuntime {
     if (!entry || entry.disposed) return;
     entry.liveWriter.clear();
     entry.dedup.reset();
+    entry.graphics.reset();
     entry.terminal.reset();
     entry.savedScroll = undefined;
     entry.scrollFollow.followBottom = true;
@@ -819,6 +822,8 @@ export class TerminalRendererRuntime {
     // The PTY's snapshot replays output printed before this renderer, which holds no new
     // links and whose lines' times are unknown. xterm parses it later, so this counts its writes.
     let replaying = 0;
+    const graphics = new KittyGraphicsAddon(() => replaying > 0);
+    terminal.loadAddon(graphics);
     // Sees each OSC 8 link's full target, however the text wraps, and leaves it to xterm.
     terminal.parser.registerOscHandler(8, (data) => {
       const uri = data.slice(data.indexOf(';') + 1);
@@ -842,7 +847,7 @@ export class TerminalRendererRuntime {
     const scrollFollow = createTerminalScrollFollowState();
     const writeTerminalData = (data: string): void => {
       lineTimes.noteWrite();
-      writeTerminalDataFollowingScroll(terminal, scrollFollow, data, () =>
+      writeTerminalDataFollowingScroll(terminal, scrollFollow, graphics.translate(data), () =>
         this.reportOutput(entry, data.length, false)
       );
     };
@@ -864,10 +869,15 @@ export class TerminalRendererRuntime {
       if (snapshot) {
         replaying++;
         try {
-          writeTerminalDataFollowingScroll(terminal, scrollFollow, snapshot, () => {
-            replaying--;
-            this.reportOutput(entry, snapshot.length, false);
-          });
+          writeTerminalDataFollowingScroll(
+            terminal,
+            scrollFollow,
+            graphics.translate(snapshot),
+            () => {
+              replaying--;
+              this.reportOutput(entry, snapshot.length, false);
+            }
+          );
         } catch (error) {
           replaying--;
           throw error;
@@ -891,6 +901,7 @@ export class TerminalRendererRuntime {
       searchAddon,
       xtermElement,
       dataCleanup,
+      graphics,
       liveWriter,
       dedup,
       scrollFollow,

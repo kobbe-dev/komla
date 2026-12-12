@@ -650,6 +650,8 @@ class PtyService {
     // Asks CLIs such as Claude Code to mark file paths as OSC 8 hyperlinks, which stay
     // clickable when wrapped. Only Komla's terminals render them, so setup steps don't get it.
     env.FORCE_HYPERLINK = '1';
+    // Codex detects inline Kitty graphics by substring. Keep TERM portable for SSH and curses.
+    env.TERM_PROGRAM = 'Komla-kitty';
     if (env.KOMLA_API_URL) {
       env.KOMLA_API_URL = buildTerminalApiUrl(env.KOMLA_API_URL, terminalId);
     }

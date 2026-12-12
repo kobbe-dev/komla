@@ -226,6 +226,7 @@ describe('PtyService', () => {
         ['-l', '-o', 'nopromptsp'],
         expect.objectContaining({
           name: 'xterm-256color',
+          env: expect.objectContaining({ TERM_PROGRAM: 'Komla-kitty' }),
           cols: 120,
           rows: 30,
           cwd: '/home/user',

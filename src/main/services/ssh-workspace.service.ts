@@ -142,7 +142,7 @@ const CLAUDE_VERSION_COMMAND = [
 const SSH_DATA_MARKER_FILE = '.komla-managed';
 const SSH_DATA_MARKER_CONTENT = 'komla-ssh-data-v1';
 const TMUX_HISTORY_LIMIT = 10_000;
-const TMUX_CONFIG_VERSION = 12;
+const TMUX_CONFIG_VERSION = 13;
 // Komla's terminals always decode UTF-8, so the client writes it even when the remote command's
 // locale names none, as zsh gets on RHEL-family hosts. Clients of other devices stay attached
 // where the window takes the size of the client used last, tmux's default since 3.1; before it,
@@ -587,7 +587,8 @@ function remoteTmuxServerSetupCommand(): string {
     `  tmux -L ${TMUX_SOCKET_NAME} set-option -as terminal-features '*:sync' 2>/dev/null || true`,
     // Carries the OSC 7501 statuses the companion's PTY proxy wraps. tmux before 3.3 passes them
     // through without it.
-    `  tmux -L ${TMUX_SOCKET_NAME} set-option -g allow-passthrough on 2>/dev/null || true`,
+    // Codex uploads graphics even from hidden panes. Older tmux supports only on/off.
+    `  tmux -L ${TMUX_SOCKET_NAME} set-option -g allow-passthrough all 2>/dev/null || tmux -L ${TMUX_SOCKET_NAME} set-option -g allow-passthrough on 2>/dev/null || true`,
     // The proxy repeats a turn's status for a client that attaches; SIGCONT leaves a shell started
     // without it alone.
     `  tmux -L ${TMUX_SOCKET_NAME} set-hook -g client-attached 'run-shell -b "kill -CONT #{pane_pid} 2>/dev/null || true"' 2>/dev/null || true`,
@@ -760,6 +761,21 @@ function remoteTerminalLoginCommand(
   ];
   if (!command) return [...lines, ...openShell].join('\n');
 
+  // The session starts detached. Codex probes client_termtype once on startup, before
+  // a high-latency client may have answered tmux's XTVERSION. Bound the wait for older
+  // clients and for sessions whose first connection has gone away.
+  if (/\bcodex\b/.test(command)) {
+    lines.push(
+      'komla_attempt=0',
+      'while [ "$komla_attempt" -lt 20 ]; do',
+      '  [ -z "${TMUX_PANE:-}" ] && break',
+      '  [ -z "$(tmux display-message -p -t "$TMUX_PANE" "#{client_termtype}" 2>/dev/null)" ] || break',
+      '  sleep 0.05 || break',
+      '  komla_attempt=$((komla_attempt+1))',
+      'done',
+      'unset komla_attempt'
+    );
+  }
   lines.push(
     command,
     'command_status=$?',
