@@ -21,7 +21,7 @@ impl Viewer {
     pub(crate) fn attach(id: &str, cols: u16, rows: u16) -> anyhow::Result<(Self, Reader)> {
         let (mut socket, session) = super::connect(id)?;
         socket.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let first = super::subscribe(&mut socket, &session, size(cols, rows))?;
+        let first = super::subscribe(&mut socket, &session, size(cols, rows), false)?;
         let reader = Reader {
             socket: socket.try_clone()?,
             sequence: sequence(&first),

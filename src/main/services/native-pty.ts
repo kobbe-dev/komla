@@ -15,6 +15,7 @@ const SNAPSHOT = 17;
 const OUTPUT = 18;
 const SIZE = 19;
 const EXIT = 20;
+const RESYNC = 21;
 const MAX_FRAME = 8 * 1024 * 1024;
 const MAX_WRITE = 65535;
 const MAX_QUEUE = 1024 * 1024;
@@ -43,8 +44,10 @@ export class NativePty implements IPty {
   private child?: ChildProcessWithoutNullStreams;
   private paused = false;
   private ended = false;
-  private readonly decoder = new StringDecoder('utf8');
+  private decoder = new StringDecoder('utf8');
   private sequence?: bigint;
+  private resizeTimer?: ReturnType<typeof setTimeout>;
+  private pendingSize?: Buffer;
   private readonly header = Buffer.alloc(4);
   private body?: Buffer;
   private offset = 0;
@@ -107,6 +110,7 @@ export class NativePty implements IPty {
   private finish(exitCode: number): void {
     if (this.ended) return;
     this.ended = true;
+    clearTimeout(this.resizeTimer);
     this.controller.abort();
     this.child?.kill();
     if (this.sequence === undefined && exitCode !== 0) {
@@ -117,7 +121,8 @@ export class NativePty implements IPty {
     this.exitListener?.({ exitCode });
   }
 
-  // Fill each buffer exactly once. A large snapshot can span many pipe reads.
+  // Decode complete frames directly out of the SSH read. Only a split
+  // frame (typically a snapshot) needs a separate allocation and copy.
   private receive(chunk: Buffer): void {
     while (chunk.length && !this.ended) {
       const target = this.body ?? this.header;
@@ -129,7 +134,12 @@ export class NativePty implements IPty {
       if (!this.body) {
         const length = this.header.readUInt32BE();
         if (length < 9 || length > MAX_FRAME) return this.finish(1);
-        this.body = Buffer.allocUnsafe(length);
+        if (chunk.length >= length) {
+          this.event(chunk.subarray(0, length));
+          chunk = chunk.subarray(length);
+        } else {
+          this.body = Buffer.allocUnsafe(length);
+        }
       } else {
         this.body = undefined;
         this.event(target);
@@ -154,6 +164,15 @@ export class NativePty implements IPty {
       );
       return;
     }
+    if (kind === RESYNC) {
+      // The owner skipped output while our pipe was blocked. Cancel any
+      // unfinished escape and discard incomplete UTF-8 before the new screen.
+      if (seq <= this.sequence || payload.length < 4) return this.finish(1);
+      this.sequence = seq;
+      this.decoder = new StringDecoder('utf8');
+      this.dataListener?.(`\x18\x1bc${this.decoder.write(payload.subarray(4))}`);
+      return;
+    }
     if (seq !== this.sequence + BigInt(1)) return this.finish(1);
     this.sequence = seq;
     if (kind === EXIT && payload.length === 4) return this.finish(payload.readInt32BE());
@@ -172,6 +191,7 @@ export class NativePty implements IPty {
   }
 
   write(data: string | Buffer): void {
+    this.flushResize();
     const bytes = Buffer.from(data);
     if ((this.child?.stdin.writableLength ?? 0) + bytes.length > MAX_QUEUE)
       throw new Error('SSH terminal input queue full');
@@ -184,7 +204,21 @@ export class NativePty implements IPty {
     this.rows = rows;
     if (this.ended || this.sequence === undefined) return;
     if (!this.child?.stdin.writable) return this.finish(1);
-    this.send(request(4, dimensions(cols, rows)));
+    this.pendingSize = dimensions(cols, rows);
+    if (this.resizeTimer) return;
+    // Send the first size immediately, then at most once per display frame.
+    this.flushResize();
+    this.resizeTimer = setTimeout(() => {
+      this.resizeTimer = undefined;
+      if (this.pendingSize) this.resize(this.cols, this.rows);
+    }, 16);
+  }
+
+  private flushResize(): void {
+    if (!this.pendingSize) return;
+    const size = this.pendingSize;
+    this.pendingSize = undefined;
+    this.send(request(4, size));
   }
   clear(): void {}
   pause(): void {

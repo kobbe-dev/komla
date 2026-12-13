@@ -40,6 +40,12 @@ describe('extractHostOsc', () => {
 });
 
 describe('splitPendingOsc', () => {
+  it('releases a recovery snapshot when CAN cancels an unfinished OSC', () => {
+    const { carry } = splitPendingOsc('output\x1b]0;partial');
+    const input = carry + '\x18\x1bcnew screen';
+    expect(splitPendingOsc(input)).toEqual({ ready: input, carry: '' });
+  });
+
   it('passes data through unchanged when no OSC prefix is present', () => {
     const input = 'user@host:~$ ls\r\nfile.txt\r\n';
     expect(splitPendingOsc(input)).toEqual({ ready: input, carry: '' });

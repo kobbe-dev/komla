@@ -322,3 +322,31 @@ disconnect releases the viewer and an explicit close stops the selected run.
 The SSH port scan collects native shell PIDs and tmux pane PIDs in one
 snapshot. The detector follows process descendants and probes listening
 ports even if no viewer is attached and no URL was printed.
+
+## Desktop stream recovery
+
+A new owner advertises `resync` in its version 1 handshake. The desktop's
+`follow` helper requests a recoverable attachment only when the owner supports
+it. Older owners continue using the original attachment protocol until their
+process exits. The original `stream`, unframed attachments and phone readers
+still require contiguous events.
+
+When a recoverable viewer exceeds the 1 MiB output queue, the owner finishes
+sending its queued frames and keeps updating the screen without queuing more
+events for that viewer. It sends a replacement snapshot at the current sequence
+once the queue drains. Only this event can advance past a gap. The desktop
+discards incomplete UTF-8, cancels any unfinished escape, resets the screen
+and resumes at the next sequence. It never replays input. A slow viewer may
+lose intermediate lines outside the retained history. Save complete logs on
+the host when needed.
+
+A reconnect selects the current owner on the same socket used to subscribe.
+Normal starts use `ensure` to check the requested ID before creating an owner.
+The desktop pins the resulting attachment, explicit stops and replacements
+to their run IDs. See the [SSH benchmark](PERFORMANCE-DIAGNOSTICS.md#native-remote-terminals)
+for measurements.
+
+On exit the owner unregisters the session and flushes viewers concurrently.
+Recoverable viewers have a shared three-second deadline so a paused desktop
+can receive the last snapshot and exit code. A viewer stalled beyond that
+deadline can still miss the exit.

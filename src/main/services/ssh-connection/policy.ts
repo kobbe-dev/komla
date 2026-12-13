@@ -27,7 +27,7 @@ export type SshRunPurpose = { kind: 'background' } | { kind: 'interactive' };
 export type SshConnectionPurpose =
   | SshRunPurpose
   | { kind: 'workspace-stream'; workspaceId: string }
-  | { kind: 'terminal'; poolIndex: SshTerminalPoolIndex };
+  | { kind: 'terminal'; poolIndex: SshTerminalPoolIndex; nativeConfig?: string };
 
 function hasSshOption(args: string[] | undefined, keyword: string): boolean {
   if (!args) return false;
@@ -122,6 +122,7 @@ function purposePolicy(purpose: SshConnectionPurpose): {
       return {
         lane: 'terminal',
         poolIndex: purpose.poolIndex,
+        scope: purpose.nativeConfig,
         persistSeconds: SSH_CONTROL_PERSIST_SECONDS,
       };
     case 'background':

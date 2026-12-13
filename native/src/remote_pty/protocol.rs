@@ -11,11 +11,13 @@ pub const STOP: u8 = 2;
 pub const INPUT: u8 = 3;
 pub const RESIZE: u8 = 4;
 pub const DETACH: u8 = 5;
+pub const ATTACH_RECOVERABLE: u8 = 6;
 pub const HELLO: u8 = 16;
 pub const SNAPSHOT: u8 = 17;
 pub const OUTPUT: u8 = 18;
 pub const SIZE: u8 = 19;
 pub const EXIT: u8 = 20;
+pub const RESYNC: u8 = 21;
 pub const MAX_REQUEST: usize = 64 * 1024;
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 

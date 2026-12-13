@@ -94,6 +94,9 @@ struct Client {
     connected: Instant,
     closed: bool,
     hung_up: bool,
+    recoverable: bool,
+    needs_snapshot: bool,
+    status_revision: u64,
 }
 
 impl Client {
@@ -107,6 +110,9 @@ impl Client {
             connected: Instant::now(),
             closed: false,
             hung_up: false,
+            recoverable: false,
+            needs_snapshot: false,
+            status_revision: 0,
         }
     }
 
@@ -163,14 +169,51 @@ struct Terminal {
 impl Terminal {
     fn broadcast(&mut self, kind: u8, payload: &[u8]) {
         self.seq += 1;
-        let frame = response(kind, self.seq, payload);
+        let mut frame = None;
         for client in &mut self.clients {
-            if client.size.is_some() && !client.closed {
+            if client.size.is_some() && !client.closed && !client.needs_snapshot {
+                let frame = frame.get_or_insert_with(|| response(kind, self.seq, payload));
                 if client.output.len() - client.snapshot_pending + frame.len() > MAX_BACKLOG {
-                    client.closed = true;
+                    // A partially written frame must finish. Skip new events until
+                    // the backlog drains, then replace the screen at one sequence.
+                    if client.recoverable {
+                        client.needs_snapshot = true;
+                    } else {
+                        client.closed = true;
+                    }
                 } else {
-                    client.output.extend(&frame);
+                    client.output.extend(frame.iter().copied());
+                    client.status_revision = self.reports.revision;
                 }
+            }
+        }
+    }
+
+    fn snapshot(&self, kind: u8, missed_status: bool) -> Option<Vec<u8>> {
+        let mut snapshot = self.size.bytes().to_vec();
+        snapshot.extend(self.reports.replay(missed_status));
+        snapshot.extend(self.screen.snapshot());
+        (snapshot.len() + 9 <= MAX_RESPONSE).then(|| response(kind, self.seq, &snapshot))
+    }
+
+    fn recover_viewers(&mut self, exiting: bool) {
+        let mut snapshots = [None, None];
+        for i in 0..self.clients.len() {
+            let client = &self.clients[i];
+            if client.closed || !client.needs_snapshot || (!exiting && !client.output.is_empty()) {
+                continue;
+            }
+            let missed_status = client.status_revision != self.reports.revision;
+            let frame = snapshots[usize::from(missed_status)]
+                .get_or_insert_with(|| self.snapshot(RESYNC, missed_status));
+            let client = &mut self.clients[i];
+            if let Some(frame) = frame {
+                client.output.extend(frame.iter().copied());
+                client.snapshot_pending = frame.len();
+                client.status_revision = self.reports.revision;
+                client.needs_snapshot = false;
+            } else {
+                client.closed = true;
             }
         }
     }
@@ -206,7 +249,7 @@ impl Terminal {
             let Some(size) = Size::from_bytes(payload) else {
                 return Action::Close;
             };
-            if kind != ATTACH
+            if !matches!(kind, ATTACH | ATTACH_RECOVERABLE)
                 || self.clients.iter().filter(|c| c.size.is_some()).count() >= MAX_VIEWERS
                 || !self.resize(size)
             {
@@ -214,19 +257,15 @@ impl Terminal {
             }
             // The poll loop is the only writer. No output or resize can slip
             // between capturing the snapshot and registering this subscriber.
-            let mut snapshot = size.bytes().to_vec();
-            snapshot.extend(self.reports.replay());
-            snapshot.extend(self.screen.snapshot());
-            if snapshot.len() + 9 > MAX_RESPONSE {
+            let Some(frame) = self.snapshot(SNAPSHOT, false) else {
                 return Action::Close;
-            }
+            };
             let client = &mut self.clients[i];
-            client
-                .output
-                .extend(response(SNAPSHOT, self.seq, &snapshot));
-            // The one initial frame has its own MAX_RESPONSE bound. Charge
-            // only subsequent output against the live backlog.
+            client.output.extend(frame);
+            // Snapshots have their own MAX_RESPONSE bound, separate from live output.
             client.snapshot_pending = client.output.len();
+            client.status_revision = self.reports.revision;
+            client.recoverable = kind == ATTACH_RECOVERABLE;
             client.size = Some(size);
             return Action::Continue;
         };
@@ -260,7 +299,7 @@ impl Terminal {
         let detached = !self
             .clients
             .iter()
-            .any(|c| c.size.is_some() && !c.closed && !c.hung_up);
+            .any(|c| c.size.is_some() && !c.closed && !c.hung_up && !c.needs_snapshot);
         let replies = self.screen.feed(data, detached);
         if self.input.len() + replies.len() <= MAX_INPUT {
             self.input.extend(replies);
@@ -342,6 +381,7 @@ impl Terminal {
                     }
                 }
             }
+            self.recover_viewers(false);
             self.clients.retain(|c| !c.closed);
             if fds[0].revents != 0 {
                 if let Ok((socket, _)) = listener.accept() {
@@ -407,6 +447,7 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         }
         let _ = child.kill();
     }
+    terminal.recover_viewers(true);
     drop(terminal.master);
     let status = child.wait()?;
     let code = status
@@ -415,19 +456,56 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
     let stop = result?;
     drop(registration);
     let exit = response(EXIT, terminal.seq + 1, &code.to_be_bytes());
-    for (i, mut client) in terminal.clients.into_iter().enumerate() {
-        if client.closed || (client.size.is_none() && stop != Some(i)) {
-            continue;
+    let mut clients: Vec<_> = terminal
+        .clients
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, mut client)| {
+            if client.closed || (client.size.is_none() && stop != Some(i)) {
+                return None;
+            }
+            client.output.extend(&exit);
+            Some(client)
+        })
+        .collect();
+    // A renderer may pause the pipe for up to two seconds. Give it time to
+    // receive its final snapshot and EXIT, without delaying another viewer
+    // (especially a stop acknowledgement) or waiting once per stalled client.
+    let start = Instant::now();
+    while !clients.is_empty() {
+        let grace = if clients.iter().any(|c| c.recoverable) {
+            Duration::from_secs(3)
+        } else {
+            Duration::from_millis(100)
+        };
+        let Some(remaining) = grace.checked_sub(start.elapsed()) else {
+            break;
+        };
+        let mut fds: Vec<_> = clients
+            .iter()
+            .map(|client| libc::pollfd {
+                fd: client.socket.as_raw_fd(),
+                events: libc::POLLOUT,
+                revents: 0,
+            })
+            .collect();
+        let ready =
+            unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, remaining.as_millis() as _) };
+        if ready <= 0 {
+            if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
         }
-        client.output.extend(&exit);
-        if client.socket.set_nonblocking(false).is_ok()
-            && client
-                .socket
-                .set_write_timeout(Some(Duration::from_millis(100)))
-                .is_ok()
-        {
-            let _ = client.socket.write_all(client.output.make_contiguous());
+        for (client, fd) in clients.iter_mut().zip(fds) {
+            if fd.revents != 0
+                && (fd.revents & libc::POLLOUT == 0
+                    || flush(&mut client.socket, &mut client.output).is_err())
+            {
+                client.closed = true;
+            }
         }
+        clients.retain(|client| !client.closed && !client.output.is_empty());
     }
     Ok(())
 }

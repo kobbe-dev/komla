@@ -175,3 +175,28 @@ The socket/session name and installation key are recorded in the companion's
 config under `<remoteBasePath>/helpers/companion/`. With `LOG_LEVEL=debug`,
 compare snapshot hashes and timestamps between the remote trace and desktop logs
 to identify which events requested transfers. Diagnostics do not change watcher filtering or sync behavior.
+
+## Native remote terminals
+
+Build the companion for the test host with `cargo build --release --locked` in
+`native/`. Put that binary on a disposable Unix SSH host with Bash and key-based
+login. Give the benchmark the connection settings and absolute path on that host.
+
+```bash
+KOMLA_PERF_SSH_HOST='{"hostname":"dev.example.org","user":"dev","extraSshArgs":["-o","BatchMode=yes"]}' \
+KOMLA_PERF_SSH_BINARY=/home/dev/komla \
+npx vitest run --config vitest.integration.config.ts --reporter verbose --silent=false tests/integration/native-pty-performance.test.ts
+```
+
+The test creates a temporary PTY and measures time to its first marker, five
+reattachments and 60 single-byte echoes through the desktop SSH service. It
+pauses reading for 300 ms during a 10 MiB burst, checks for the final marker
+and verifies input still works. A recovery count of zero means the stream
+kept up. Compare runs at the same network delay and load. These measurements
+end at the desktop PTY adapter and exclude Electron rendering. The running
+workspaces benchmark above measures the local desktop separately.
+
+The desktop can reuse idle native terminal connections when SSH multiplexing
+is available and agent forwarding is known to be off. Each connection serves
+one live stream at a time and is scoped to the effective SSH configuration. With forwarding, custom control
+options or an unknown SSH configuration, expect standalone login times.

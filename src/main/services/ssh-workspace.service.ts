@@ -3450,7 +3450,7 @@ class SshWorkspaceService {
             command
               ? 'login_flags=-lic'
               : 'case "$remote_shell" in */zsh*) login_flags=-lc ;; *) login_flags=-lic ;; esac',
-            `exec ${cli} start ${shellQuotePosix(terminalId)} "$remote_shell" "$login_flags" ${shellQuotePosix(login)}`,
+            `exec ${cli} ${action === 'start' ? 'ensure' : 'start'} ${shellQuotePosix(terminalId)} "$remote_shell" "$login_flags" ${shellQuotePosix(login)}`,
             '',
           ].join('\n'),
         pointAgent

@@ -62,9 +62,19 @@ struct Viewer {
 }
 impl Viewer {
     fn attach(run: &Run) -> Self {
-        let mut child = run.stream();
+        Self::read_stream(run.stream(), 1024)
+    }
+    fn desktop(run: &Run) -> Self {
+        let child = command(&["follow", &run.id, "current"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self::read_stream(child, 1)
+    }
+    fn read_stream(mut child: Child, capacity: usize) -> Self {
         let mut out = child.stdout.take().unwrap();
-        let (tx, frames) = mpsc::channel();
+        let (tx, frames) = mpsc::sync_channel(capacity);
         std::thread::spawn(move || {
             let mut size = [0; 4];
             while out.read_exact(&mut size).is_ok() {
@@ -102,6 +112,19 @@ impl Viewer {
         }
         self.sequence = Some(seq);
         body[9..].to_vec()
+    }
+    fn recover(&mut self) -> Vec<u8> {
+        loop {
+            let frame = self.frames.recv_timeout(Duration::from_secs(8)).unwrap();
+            let seq = u64::from_be_bytes(frame[1..9].try_into().unwrap());
+            let last = self.sequence.replace(seq).unwrap();
+            if frame[0] == 21 {
+                assert!(seq > last + 1);
+                return frame[13..].to_vec();
+            }
+            assert_eq!(frame[0], 18);
+            assert_eq!(seq, last + 1);
+        }
     }
     fn closed(&mut self) {
         assert!(matches!(
@@ -265,4 +288,79 @@ fn explicit_stop_ends_jobs_that_ignore_hangup() {
     assert!(run.stop());
     std::thread::sleep(Duration::from_millis(1200));
     assert!(!marker.exists());
+}
+
+#[test]
+fn ensure_reuses_the_owner_and_follow_checks_the_run() {
+    let run = Run::start(id(), "exec cat");
+    let out = command(&["ensure", &run.id, "false"]).output().unwrap();
+    assert!(out.status.success());
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["run"], run.run);
+    for action in ["follow", "stop", "stream"] {
+        let key = if action == "follow" {
+            "wrong"
+        } else {
+            "current"
+        };
+        assert!(!command(&[action, &run.id, key])
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+    assert!(run.stop());
+}
+
+#[test]
+fn slow_desktop_resynchronizes_then_accepts_input() {
+    let run = Run::start(
+        id(),
+        "stty -echo; printf '\\033]7501;state=working\\007'; read go; dd if=/dev/zero bs=16384 count=256 2>/dev/null; printf '\\033]7501;state=clear\\007'; echo finished; read input; echo live-$input; exit 23",
+    );
+    let mut slow = Viewer::desktop(&run);
+    slow.read(17);
+    // Keep the first viewer stalled until an independent viewer sees the end.
+    let mut fast = Viewer::attach(&run);
+    fast.read(17);
+    fast.send(3, b"go\n");
+    let mut tail = Vec::new();
+    while !tail.windows(8).any(|s| s == b"finished") {
+        let keep = tail.len().saturating_sub(7);
+        tail.drain(..keep);
+        tail.extend(fast.read(18));
+    }
+    let snapshot = slow.recover();
+    assert!(snapshot.starts_with(b"\x1b]7501;state=clear"));
+    assert!(snapshot.windows(8).any(|s| s == b"finished"));
+    slow.send(3, b"ok\n");
+    let mut text = vec![];
+    while !text.windows(7).any(|s| s == b"live-ok") {
+        text.extend(slow.read(18));
+    }
+    assert_eq!(slow.read(20), 23i32.to_be_bytes());
+}
+
+#[test]
+fn exit_reaches_a_paused_desktop_after_a_burst() {
+    let run = Run::start(
+        id(),
+        "read go; dd if=/dev/zero bs=16384 count=256 2>/dev/null; printf '\\033]7501;state=done\\007'; echo finished; exit 23",
+    );
+    let mut slow = Viewer::desktop(&run);
+    slow.read(17);
+    let mut fast = Viewer::attach(&run);
+    fast.read(17);
+    fast.send(3, b"go\n");
+    loop {
+        let frame = fast.frames.recv_timeout(Duration::from_secs(8)).unwrap();
+        if frame[0] == 20 {
+            break;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let snapshot = slow.recover();
+    assert!(snapshot.starts_with(b"\x1b]7501;state=done"));
+    assert!(snapshot.windows(8).any(|s| s == b"finished"));
+    assert_eq!(slow.read(20), 23i32.to_be_bytes());
 }

@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { createReadStream, existsSync } from 'fs';
 import { Readable } from 'stream';
 import { promisify } from 'util';
@@ -151,6 +152,8 @@ interface RunSlots {
 
 class SshConnectionService {
   private runSlots = new Map<string, RunSlots>();
+  private readonly nativePaths = new Map<string, Set<string>>();
+  private readonly busyNativePaths = new Set<string>();
   private terminalPool = new SshTerminalPool();
   private readonly hostChecks = new Map<string, Promise<SshHostStatus | undefined>>();
   private readonly warmUps = new Map<string, Promise<void>>();
@@ -315,17 +318,68 @@ class SshConnectionService {
     });
   }
 
-  /** Binary terminal frames need a pipe without tty translation. Use a
-   * dedicated login so long-lived viewers cannot exhaust the interactive
-   * lane's MaxSessions or lose their forwarded agent socket. */
-  openTerminalStream(host: SshHost, remoteCommand: string): ChildProcessWithoutNullStreams {
+  /** Binary streams share only the terminal lane. Keep a dedicated login
+   * when the stream owns the forwarded agent or ssh controls its own pool. */
+  async openTerminalStream(
+    host: SshHost,
+    remoteCommand: string,
+    signal: AbortSignal
+  ): Promise<ChildProcessWithoutNullStreams> {
     assertSshHostConnected(host);
-    const args = this.standaloneArgs(host, remoteCommand, { kind: 'terminal', poolIndex: 0 });
-    args.splice(args.length - 2, 0, '-T');
-    return spawn('ssh', args, {
-      env: buildSshEnv(askpassService),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    signal.throwIfAborted();
+    const open = (args: string[]) => {
+      args.splice(args.length - 2, 0, '-T');
+      return spawn('ssh', args, {
+        env: buildSshEnv(askpassService),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    };
+    if (!host.forwardAgent && sshControlPath(host, FIRST_TERMINAL_PURPOSE)) {
+      // A host alias can change destinations between attachments. Scope idle
+      // masters to the full effective configuration, including user and port.
+      // Match rules can depend on the command. Do not join an earlier
+      // probe started for a different operation.
+      const args = [...sshOptionArgs(host), '-T', '-G', sshTarget(host), remoteCommand];
+      const nativeConfig = await execFileAsync('ssh', args, {
+        timeout: SSH_CONFIG_CHECK_TIMEOUT_MS,
+      }).then(
+        ({ stdout }) =>
+          /^forwardagent no\r?$/m.test(stdout)
+            ? createHash('sha256').update(stdout).digest('hex')
+            : undefined,
+        () => undefined
+      );
+      signal.throwIfAborted();
+      assertSshHostConnected(host);
+      if (nativeConfig) {
+        let slot: { path: string; purpose: SshConnectionPurpose } | undefined;
+        for (const poolIndex of SSH_TERMINAL_POOL_INDICES) {
+          const purpose = { kind: 'terminal', poolIndex, nativeConfig } as const;
+          const path = sshControlPath(host, purpose);
+          if (!path || this.busyNativePaths.has(path)) continue;
+          if (existsSync(path)) {
+            slot = { path, purpose };
+            break;
+          }
+          slot ??= { path, purpose };
+        }
+        if (slot) {
+          const { path, purpose } = slot;
+          // One active stream per master works even with MaxSessions=1.
+          // Remote stderr can imitate a mux refusal. Never retry a stream.
+          const child = open(['-a', ...this.sharedArgs(host, remoteCommand, purpose)]);
+          const paths = this.nativePaths.get(host.id) ?? new Set<string>();
+          paths.add(path);
+          this.nativePaths.set(host.id, paths);
+          this.busyNativePaths.add(path);
+          child.once('close', () => this.busyNativePaths.delete(path));
+          return child;
+        }
+      }
+    }
+    signal.throwIfAborted();
+    assertSshHostConnected(host);
+    return open(this.standaloneArgs(host, remoteCommand, FIRST_TERMINAL_PURPOSE));
   }
 
   async runWithInput(
@@ -398,7 +452,7 @@ class SshConnectionService {
         return this.checkSshConfig(host);
       })
       .then((config) => {
-        if (!this.forwardsAgentWith(host, config)) {
+        if (!host.nativeTerminals && !this.forwardsAgentWith(host, config)) {
           this.warmConnection(host, FIRST_TERMINAL_PURPOSE);
         }
       })
@@ -711,7 +765,9 @@ class SshConnectionService {
     ];
     const controlPaths = purposes
       .map((purpose) => sshControlPath(host, purpose))
+      .concat([...(this.nativePaths.get(host.id) ?? [])])
       .filter((path): path is string => path !== undefined && existsSync(path));
+    this.nativePaths.delete(host.id);
     await Promise.all(controlPaths.map((controlPath) => this.exitShared(host, controlPath)));
   }
 

@@ -97,3 +97,46 @@ it('handles a resize racing with SSH shutdown after attachment', async () => {
   child.emit('close', 1);
   expect(exit).toHaveBeenCalledExactlyOnceWith({ exitCode: 1 });
 });
+
+it('resets the screen and decoder at a recovery snapshot without replaying input or startup', async () => {
+  const { child, pty, exit, text } = await setup();
+  child.stdout.write(frame(17, 1, size));
+  pty.write('a');
+  child.stdin.read();
+  child.stdout.write(frame(18, 2, Buffer.of(0xe7)));
+  const screen = Buffer.from('new界');
+  child.stdout.write(frame(21, 40, Buffer.concat([size, screen.subarray(0, 4)])));
+  child.stdout.write(frame(18, 41, screen.subarray(4)));
+  expect(text()).toContain('\x18\x1bcnew界');
+  expect(text()).not.toContain('�');
+  expect(text().match(/remote-ready/g)).toHaveLength(1);
+  expect(child.stdin.read()).toBeNull();
+  expect(exit).not.toHaveBeenCalled();
+  child.stdout.write(frame(21, 40, size));
+  expect(exit).toHaveBeenCalledExactlyOnceWith({ exitCode: 1 });
+});
+
+it('coalesces resize bursts and flushes the latest size before input', async () => {
+  const { child, pty } = await setup();
+  child.stdout.write(frame(17, 1, size));
+  vi.useFakeTimers();
+  try {
+    pty.resize(81, 24);
+    pty.resize(82, 24);
+    pty.resize(83, 24);
+    expect(child.stdin.read()).toEqual(Buffer.from([0, 0, 0, 5, 4, 0, 81, 0, 24]));
+    vi.advanceTimersByTime(16);
+    expect(child.stdin.read()).toEqual(Buffer.from([0, 0, 0, 5, 4, 0, 83, 0, 24]));
+    pty.resize(84, 24);
+    pty.write('a');
+    expect(child.stdin.read()).toEqual(
+      Buffer.from([0, 0, 0, 5, 4, 0, 84, 0, 24, 0, 0, 0, 2, 3, 97])
+    );
+    pty.resize(85, 24);
+    pty.kill();
+    vi.runAllTimers();
+    expect(child.stdin.read()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});

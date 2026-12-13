@@ -40,18 +40,18 @@ pub(crate) fn exists(id: &str) -> bool {
     connect(id).is_ok()
 }
 
+fn missing(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<io::Error>().is_some_and(|e| {
+        matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+        )
+    })
+}
+
 pub(crate) fn stop(id: &str) -> Result<()> {
     let (mut socket, session) = match connect(id) {
-        Err(err)
-            if err.downcast_ref::<io::Error>().is_some_and(|e| {
-                matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                )
-            }) =>
-        {
-            return Ok(())
-        }
+        Err(err) if missing(&err) => return Ok(()),
         result => result?,
     };
     request(&mut socket, STOP, &session.key())?;
@@ -65,6 +65,8 @@ pub(crate) struct Session {
     pub(crate) id: String,
     run: String,
     pid: u32,
+    #[serde(default)]
+    resync: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) installation: Option<String>,
 }
@@ -78,6 +80,7 @@ impl Session {
             id: id.to_owned(),
             run: format!("{:032x}", u128::from_be_bytes(random)),
             pid,
+            resync: true,
             installation: std::env::var("KOMLA_INSTALLATION_KEY").ok(),
         })
     }
@@ -150,10 +153,20 @@ pub(crate) fn start_owner(
     Ok(session)
 }
 
-fn subscribe(socket: &mut UnixStream, session: &Session, size: Size) -> Result<Vec<u8>> {
+fn subscribe(
+    socket: &mut UnixStream,
+    session: &Session,
+    size: Size,
+    recover: bool,
+) -> Result<Vec<u8>> {
     let mut key = session.key();
     key.extend_from_slice(&size.bytes());
-    request(socket, ATTACH, &key)?;
+    let kind = if recover && session.resync {
+        ATTACH_RECOVERABLE
+    } else {
+        ATTACH
+    };
+    request(socket, kind, &key)?;
     let first = read_response(socket)?;
     ensure!(
         first[0] == SNAPSHOT && first.len() >= 13,
@@ -163,8 +176,9 @@ fn subscribe(socket: &mut UnixStream, session: &Session, size: Size) -> Result<V
     Ok(first)
 }
 
-fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -> Result<()> {
-    let first = subscribe(&mut socket, session, size)?;
+fn attach(mut socket: UnixStream, session: &Session, size: Size, action: &str) -> Result<()> {
+    let framed = action != "attach";
+    let first = subscribe(&mut socket, session, size, action == "follow")?;
     let mut input = socket.try_clone()?;
     std::thread::spawn(move || {
         let mut stdin = io::stdin().lock();
@@ -215,7 +229,17 @@ fn attach(mut socket: UnixStream, session: &Session, size: Size, framed: bool) -
 
 pub fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
-        Some("start") if args.len() >= 3 => {
+        Some(action @ ("start" | "ensure")) if args.len() >= 3 => {
+            if action == "ensure" {
+                match connect(&args[1]) {
+                    Ok((_, session)) => {
+                        println!("{}", serde_json::to_string(&session)?);
+                        return Ok(());
+                    }
+                    Err(error) if missing(&error) => (),
+                    Err(error) => return Err(error),
+                }
+            }
             let session = start_owner(
                 &args[1],
                 &args[2..],
@@ -243,9 +267,14 @@ pub fn run(args: &[String]) -> Result<()> {
             println!("{}", serde_json::to_string(&connect(&args[1])?.1)?);
             Ok(())
         }
-        Some(action @ ("attach" | "stream" | "stop")) if args.len() >= 3 => {
+        Some(action @ ("attach" | "stream" | "follow" | "stop")) if args.len() >= 3 => {
             let (mut socket, session) = connect(&args[1])?;
-            ensure!(args[2] == session.run, "stale terminal run");
+            // A reconnect can select the live run on this very socket. A start,
+            // replacement or explicit stop must still match its original run.
+            ensure!(
+                args[2] == session.run || (action == "follow" && args[2] == "current"),
+                "stale terminal run"
+            );
             if action == "stop" {
                 ensure!(args.len() == 3, "unexpected stop arguments");
                 request(&mut socket, STOP, &session.key())?;
@@ -261,7 +290,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Size::from_bytes(&size.bytes()).is_some(),
                 "invalid terminal size"
             );
-            attach(socket, &session, size, action == "stream")
+            attach(socket, &session, size, action)
         }
         Some("snapshot") if cfg!(debug_assertions) => {
             let mut screen = screen::Screen::new();
@@ -278,8 +307,8 @@ pub fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "expected start ID PROGRAM [ARG...], list, inspect ID, \
-             stop ID RUN, or attach/stream ID RUN [COLS ROWS]"
+            "expected start/ensure ID PROGRAM [ARG...], list, inspect ID, \
+             stop ID RUN, or attach/stream/follow ID RUN [COLS ROWS]"
         ),
     }
 }

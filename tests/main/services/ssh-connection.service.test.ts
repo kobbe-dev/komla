@@ -79,6 +79,66 @@ describe('sshConnectionService', () => {
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
   });
 
+  it('reuses only idle binary connections with the same resolved SSH configuration', async () => {
+    const { sshConnectionService } =
+      await import('../../../src/main/services/ssh-connection.service');
+    let facts = 'forwardagent no\nhostname first\n';
+    execFileMock.mockImplementation((_file, _args, _options, callback) =>
+      callback(null, { stdout: facts })
+    );
+    const open = () =>
+      sshConnectionService.openTerminalStream(host, 'follow', new AbortController().signal);
+    const path = (i: number) =>
+      (spawnMock.mock.calls[i][1] as string[]).find((arg) => arg.startsWith('ControlPath='));
+    const first = await open();
+    expect(execFileMock.mock.calls[0][1].slice(-4)).toEqual([
+      '-T',
+      '-G',
+      'dev@connection.example.com',
+      'follow',
+    ]);
+    const second = await open();
+    expect(spawnMock.mock.calls[0][1]).toEqual(
+      expect.arrayContaining(['-a', '-T', 'ControlMaster=auto'])
+    );
+    expect(path(0)).not.toEqual(path(1));
+    first.emit('close', 0, null);
+    const third = await open();
+    expect(path(2)).toEqual(path(0));
+    second.emit('close', 0, null);
+    third.emit('close', 0, null);
+    const idle = path(1)!.slice('ControlPath='.length);
+    writeFileSync(idle, '');
+    try {
+      const reused = await open();
+      expect(path(3)).toEqual(path(1));
+      reused.emit('close', 0, null);
+    } finally {
+      rmSync(idle);
+    }
+    facts = 'forwardagent no\nhostname second\n';
+    const redirected = await open();
+    expect(path(4)).not.toEqual(path(0));
+    redirected.emit('close', 0, null);
+    facts = 'forwardagent yes\nhostname second\n';
+    await open();
+    expect(path(5)).toBe('ControlPath=none');
+  });
+
+  it('keeps agent forwarding on a dedicated binary stream', async () => {
+    const { sshConnectionService } =
+      await import('../../../src/main/services/ssh-connection.service');
+    const streamHost = { ...host, forwardAgent: true };
+    await sshConnectionService.openTerminalStream(
+      streamHost,
+      'follow',
+      new AbortController().signal
+    );
+    expect(spawnMock.mock.calls[0][1]).toEqual(
+      expect.arrayContaining(['-T', '-A', 'ControlPath=none'])
+    );
+  });
+
   it.each(['background', 'interactive'] as const)(
     'expires queued %s commands without launching them later',
     async (kind) => {

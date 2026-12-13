@@ -36,6 +36,9 @@ const key = (host: SshHost, id: string) => JSON.stringify([host.id, id]);
 // Serialize creation and explicit stop. Dropping an attachment during a start
 // must not allow a subsequent close to miss an owner that is still starting.
 const pending = new Map<string, Promise<unknown>>();
+// Workspace recovery may ask for many subsets of the same host's inventory.
+// Only share concurrent reads. A lifecycle operation invalidates prior reads.
+const surveys = new Map<string, Map<string, Promise<Map<string, Owner>>>>();
 async function serialize<T>(host: SshHost, id: string, operation: () => Promise<T>): Promise<T> {
   const name = key(host, id);
   const next = (pending.get(name) ?? Promise.resolve()).catch(() => undefined).then(operation);
@@ -43,6 +46,7 @@ async function serialize<T>(host: SshHost, id: string, operation: () => Promise<
   try {
     return await next;
   } finally {
+    surveys.delete(host.id);
     if (pending.get(name) === next) pending.delete(name);
   }
 }
@@ -76,7 +80,26 @@ export async function nativeTerminalIds(
   await Promise.allSettled(
     targets.map((id) => pending.get(key(host, id))).filter((value) => value !== undefined)
   );
-  const live = await inventory(host, await helper(host, base), background);
+  // Foreground checks can authorize replacement. They must observe the
+  // owner after the request, even if a different check is still in flight.
+  if (!background) {
+    const live = await inventory(host, await helper(host, base));
+    return new Set(targets.filter((id) => live.has(id)));
+  }
+  const scope = JSON.stringify([host, base]);
+  const reads = surveys.get(host.id) ?? new Map<string, Promise<Map<string, Owner>>>();
+  surveys.set(host.id, reads);
+  let read = reads.get(scope);
+  if (!read) {
+    read = helper(host, base)
+      .then((cli) => inventory(host, cli, background))
+      .finally(() => {
+        reads.delete(scope);
+        if (!reads.size && surveys.get(host.id) === reads) surveys.delete(host.id);
+      });
+    reads.set(scope, read);
+  }
+  const live = await read;
   return new Set(targets.filter((id) => live.has(id)));
 }
 
@@ -119,18 +142,16 @@ export function nativeTerminalLaunch(
   return {
     hostId: host.id,
     async open(size, signal) {
-      const { cli, session } = await serialize(host, id, async () => {
+      const { cli, run } = await serialize(host, id, async () => {
         const cli = await helper(host, base);
         signal.throwIfAborted();
-        const current = (await inventory(host, cli)).get(id);
-        signal.throwIfAborted();
-        if (action === 'reconnect') {
-          if (!current) throw new Error('Remote session ended');
-          return { cli, session: current };
-        }
-        if (current) {
-          if (action === 'start') return { cli, session: current };
-          await stop(host, cli, current);
+        // Reconnect selects the live run inside the attach helper. A normal
+        // start checks for an existing owner in the same call as creation.
+        if (action === 'reconnect') return { cli, run: 'current' };
+        if (action === 'replace') {
+          const current = (await inventory(host, cli)).get(id);
+          signal.throwIfAborted();
+          if (current) await stop(host, cli, current);
         }
         signal.throwIfAborted();
         try {
@@ -142,12 +163,12 @@ export function nativeTerminalLaunch(
           );
           const created = owner(JSON.parse(reply));
           if (created.id !== id) throw new Error('Unexpected terminal ID');
-          return { cli, session: created };
+          return { cli, run: created.run };
         } catch (error) {
           // The SSH reply may have been lost after the program started.
           // Look up that ID once. Never submit the command a second time.
           const existing = (await inventory(host, cli)).get(id);
-          if (existing) return { cli, session: existing };
+          if (existing) return { cli, run: existing.run };
           throw error;
         }
       });
@@ -155,10 +176,11 @@ export function nativeTerminalLaunch(
 
       const cols = Math.max(2, Math.min(400, size.cols));
       const rows = Math.max(2, Math.min(200, size.rows));
-      const command = `exec ${cli} stream ${quote(id)} ${quote(session.run)} ${cols} ${rows}`;
+      const command = `exec ${cli} follow ${quote(id)} ${quote(run)} ${cols} ${rows}`;
       return sshConnectionService.openTerminalStream(
         host,
-        [beforeAttach, command].filter(Boolean).join('\n')
+        [beforeAttach, command].filter(Boolean).join('\n'),
+        signal
       );
     },
   };

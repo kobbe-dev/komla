@@ -9,7 +9,8 @@ use crate::pty_proxy::{self, Filtered, ProgramReport, StatusFilter};
 pub struct Reports {
     filter: StatusFilter,
     resume: ResumeRelay,
-    ongoing: Option<Vec<u8>>,
+    latest: Option<ProgramReport>,
+    pub revision: u64,
     reporter: Option<libc::pid_t>,
     shell: libc::pid_t,
     pending: Option<Instant>,
@@ -21,7 +22,8 @@ impl Reports {
         Self {
             filter: StatusFilter::direct(),
             resume: ResumeRelay::from_environment(),
-            ongoing: None,
+            latest: None,
+            revision: 0,
             reporter: None,
             shell: shell as _,
             pending: None,
@@ -38,19 +40,24 @@ impl Reports {
             self.pending = None;
         }
         for report in filtered.reports.drain(..) {
-            self.ongoing = match report {
-                ProgramReport::Ongoing(bytes) => Some(bytes),
+            self.revision += 1;
+            self.reporter = match report {
+                ProgramReport::Ongoing(_) => pty_proxy::foreground_group(fd),
                 _ => None,
             };
-            self.reporter = self
-                .ongoing
-                .as_ref()
-                .and_then(|_| pty_proxy::foreground_group(fd));
+            self.latest = Some(report);
         }
         filtered
     }
-    pub fn replay(&self) -> Vec<u8> {
-        let mut bytes = self.ongoing.clone().unwrap_or_default();
+    pub fn replay(&self, missed_status: bool) -> Vec<u8> {
+        // Only recover a completion or clear if this viewer missed it.
+        // Repeating an already delivered completion could notify twice.
+        let mut bytes = match &self.latest {
+            Some(ProgramReport::Ongoing(status)) => status.clone(),
+            Some(ProgramReport::Reporting(status)) if missed_status => status.clone(),
+            Some(ProgramReport::Clear) if missed_status => pty_proxy::CLEAR_REPORT.to_vec(),
+            _ => Vec::new(),
+        };
         for report in self.resume.repeat(program_resume::unix_time()) {
             bytes.extend(report);
         }
@@ -76,7 +83,8 @@ impl Reports {
                     && (!pty_proxy::group_exists(group)
                         || pty_proxy::foreground_group(fd) == Some(self.shell))
             }) {
-                self.ongoing = None;
+                self.revision += 1;
+                self.latest = Some(ProgramReport::Clear);
                 self.reporter = None;
                 output.extend(pty_proxy::CLEAR_REPORT);
             }
@@ -85,5 +93,25 @@ impl Reports {
             }
         }
         output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_repeats_only_missed_turn_endings() {
+        let mut reports = Reports::new(1);
+        assert!(reports.replay(true).is_empty());
+        reports.feed(-1, pty_proxy::CLEAR_REPORT);
+        assert_eq!(reports.replay(true), pty_proxy::CLEAR_REPORT);
+        assert!(reports.replay(false).is_empty());
+        let done = b"\x1b]7501;state=done\x07";
+        let previous = reports.revision;
+        reports.feed(-1, done);
+        assert_ne!(reports.revision, previous);
+        assert_eq!(reports.replay(true), done);
+        assert!(reports.replay(false).is_empty());
     }
 }

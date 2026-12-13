@@ -59,8 +59,13 @@ export function splitPendingOsc(data: string): { ready: string; carry: string } 
   }
 
   // Terminator after the last OSC start? Then every OSC is complete.
-  const bel = data.indexOf('\x07', lastEsc);
-  if (bel !== -1) {
+  // CAN and SUB cancel an OSC. A native recovery snapshot begins with
+  // CAN and may be the last output, so waiting for BEL or ST can hide it.
+  if (
+    data.includes('\x07', lastEsc) ||
+    data.includes('\x18', lastEsc) ||
+    data.includes('\x1a', lastEsc)
+  ) {
     return trailingEsc ? { ready: completePrefix, carry: '\x1b' } : { ready: data, carry: '' };
   }
   for (let i = lastEsc + 2; i < data.length - 1; i++) {
