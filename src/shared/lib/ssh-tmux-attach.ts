@@ -1,3 +1,4 @@
+import { isNativeTerminal } from './native-terminal';
 import { shellQuotePosix } from './shell-quote';
 
 import type { SshHost } from '../types/ssh';
@@ -18,6 +19,8 @@ export const MANAGED_TMUX_FIND_INPUTS = {
 
 /** A search in a managed session's tmux history; null where the host's tmux can't tell. */
 export interface ManagedTmuxFindResult {
+  /** A native search returns matching lines without changing the live terminal. */
+  lines?: string[];
   found: boolean | null;
   count: number | null;
   /** A full-screen program has the pane, so the only text is on screen and nothing was searched. */
@@ -53,7 +56,10 @@ function shellWord(value: string): string {
  * leading `=` as a command path; tmux still prefers the exact session name.
  */
 export function buildManagedTmuxAttachCommand(
-  host: Pick<SshHost, 'hostname' | 'user' | 'port' | 'identityFile' | 'extraSshArgs'>,
+  host: Pick<
+    SshHost,
+    'hostname' | 'user' | 'port' | 'identityFile' | 'extraSshArgs' | 'komlaFolder'
+  >,
   terminalId: string
 ): string {
   const args = ['ssh', '-t'];
@@ -61,6 +67,13 @@ export function buildManagedTmuxAttachCommand(
   if (host.identityFile) args.push('-i', host.identityFile);
   if (host.extraSshArgs) args.push(...host.extraSshArgs);
   args.push(host.user ? `${host.user}@${host.hostname}` : host.hostname);
+  if (isNativeTerminal(terminalId)) {
+    const binary = host.komlaFolder
+      ? shellWord(host.komlaFolder + '/helpers/komla')
+      : '"$HOME/.komla/helpers/komla"';
+    args.push(`${binary} __remote-pty join ${terminalId}`);
+    return args.map(shellWord).join(' ');
+  }
   args.push(
     'tmux',
     '-L',

@@ -12,6 +12,16 @@ describe('buildManagedTmuxAttachCommand', () => {
     ).toBe('ssh -t agent@203.0.113.10 tmux -L komla-v1 attach-session -t komla-terminal-1');
   });
 
+  it('joins a native owner with the helper on the remote host', () => {
+    const id = 'npty_abcdefghijkl';
+    expect(buildManagedTmuxAttachCommand({ hostname: 'host' }, id)).toBe(
+      `ssh -t host '"$HOME/.komla/helpers/komla" __remote-pty join ${id}'`
+    );
+    expect(buildManagedTmuxAttachCommand({ hostname: 'host', komlaFolder: '/opt/app' }, id)).toBe(
+      `ssh -t host '/opt/app/helpers/komla __remote-pty join ${id}'`
+    );
+  });
+
   it('omits the user when the host relies on ssh config for it', () => {
     expect(buildManagedTmuxAttachCommand({ hostname: 'hetzner' }, 'terminal-1')).toBe(
       'ssh -t hetzner tmux -L komla-v1 attach-session -t komla-terminal-1'

@@ -65,6 +65,29 @@ describe('TerminalSearchBar', () => {
     useTerminalSearchStore.getState().openSearch('term-1');
   });
 
+  it('searches native history only on request and clears old lines on edits', async () => {
+    const id = 'npty_abcdefghijkl';
+    const findInSshTerminal = vi.fn().mockResolvedValue({ lines: ['history match'] });
+    vi.stubGlobal('api', { findInSshTerminal });
+    try {
+      useTerminalSearchStore.getState().openSearch(id);
+      render(
+        <TooltipProvider>
+          <TerminalSearchBar terminalId={id} />
+        </TooltipProvider>
+      );
+      fireEvent.change(getInput(), { target: { value: 'match' } });
+      expect(findInSshTerminal).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Search host history' }));
+      expect(await screen.findByText('history match')).toBeInTheDocument();
+      expect(findInSshTerminal).toHaveBeenCalledWith(id, 'match');
+      fireEvent.change(getInput(), { target: { value: 'changed' } });
+      expect(screen.queryByText('history match')).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows the active match and the total', () => {
     renderSearchBar();
     fireEvent.change(getInput(), { target: { value: 'error' } });

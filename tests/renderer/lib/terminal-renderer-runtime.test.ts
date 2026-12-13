@@ -1080,7 +1080,7 @@ describe('TerminalRendererRuntime', () => {
     const runtime = new TerminalRendererRuntime();
     const onHyperlinkPrinted = vi.fn();
     runtime.attach({
-      terminalId: 'term-links',
+      terminalId: 'npty_abcdefgh1234',
       container: makeHost(),
       options: { fontSize: 14, fontFamily: 'monospace' },
       visible: true,
@@ -1094,6 +1094,7 @@ describe('TerminalRendererRuntime', () => {
     });
     const handler = xtermState.terminals[0].oscHandlers.get(8);
 
+    expect(handler?.('komla=replay;https://example.com/previous')).toBe(false);
     expect(handler?.('id=1;https://example.com/a;b')).toBe(false);
     expect(handler?.(';')).toBe(false);
     expect(onHyperlinkPrinted.mock.calls).toEqual([['https://example.com/a;b']]);

@@ -364,3 +364,30 @@ fn exit_reaches_a_paused_desktop_after_a_burst() {
     assert!(snapshot.windows(8).any(|s| s == b"finished"));
     assert_eq!(slow.read(20), 23i32.to_be_bytes());
 }
+
+#[test]
+fn read_only_search_finds_primary_history_and_active_text() {
+    let run = Run::start(
+        id(),
+        r#"printf 'Find before\n'; i=0; while [ $i -lt 50 ]; do echo line; i=$((i+1)); done; printf '\033[?1049h\033[HFind after'; exec cat"#,
+    );
+    let mut viewer = Viewer::attach(&run);
+    let mut bytes = viewer.read(17);
+    while !bytes.windows(10).any(|s| s == b"Find after") {
+        bytes.extend(viewer.read(18));
+    }
+    let mut search = command(&["search", &run.id])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    search.stdin.take().unwrap().write_all(b"find").unwrap();
+    let out = search.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        serde_json::json!(["Find before", "Find after"])
+    );
+    viewer.send(3, b"still here\n");
+    assert!(viewer.read(18).windows(10).any(|s| s == b"still here"));
+}

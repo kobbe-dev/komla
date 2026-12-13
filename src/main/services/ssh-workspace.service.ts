@@ -3294,6 +3294,19 @@ class SshWorkspaceService {
     query: string
   ): Promise<ManagedTmuxFindResult> {
     const host = this.getHost(backend.hostId);
+    if (isNativeTerminal(terminalId)) {
+      const binary = joinRemote(sshWorkspaceBasePath(backend), 'helpers', 'komla');
+      const output = await this.runWithInput(
+        host,
+        `${shellQuotePosix(binary)} __remote-pty search ${terminalId}`,
+        query
+      );
+      const lines: unknown = JSON.parse(output);
+      if (!Array.isArray(lines) || !lines.every((line) => typeof line === 'string')) {
+        throw new Error('Invalid terminal search response');
+      }
+      return { found: lines.length > 0, count: lines.length, alternateScreen: false, lines };
+    }
     // A pane target can't take the exact-match prefix alone, so it names the session's window.
     const target = shellQuotePosix(`=${managedTmuxSessionName(terminalId)}:`);
     // tmux reads an argument ending in `;` as the end of a command.

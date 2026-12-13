@@ -870,7 +870,12 @@ export class TerminalRendererRuntime {
     // Sees each OSC 8 link's full target, however the text wraps, and leaves it to xterm.
     terminal.parser.registerOscHandler(8, (data) => {
       const uri = data.slice(data.indexOf(';') + 1);
-      if (uri && !isReplaying()) {
+      // Reconnect and recovery snapshots can also arrive on the live stream.
+      if (
+        uri &&
+        !isReplaying() &&
+        !(isNativeTerminal(request.terminalId) && data.startsWith('komla=replay;'))
+      ) {
         this.entries.get(request.terminalId)?.callbacks.onHyperlinkPrinted?.(uri);
       }
       return false;
@@ -900,7 +905,8 @@ export class TerminalRendererRuntime {
       () => scrollFollow.pendingWrites,
       () =>
         Math.max(
-          MIN_BACKLOG_CHARS,
+          // A single native snapshot can fill the 8 MiB protocol frame.
+          isNativeTerminal(request.terminalId) ? 8 * 1024 * 1024 : MIN_BACKLOG_CHARS,
           ((terminal.options.scrollback ?? 1000) + terminal.rows) *
             terminal.cols *
             BACKLOG_CHARS_PER_CELL

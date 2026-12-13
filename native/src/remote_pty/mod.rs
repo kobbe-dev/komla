@@ -1,6 +1,8 @@
 //! Persistent terminals shared by SSH viewers and the host phone server.
 mod graphics;
 mod history;
+mod join;
+mod links;
 mod owner;
 mod protocol;
 mod registry;
@@ -246,6 +248,23 @@ pub fn run(args: &[String]) -> Result<()> {
                 std::env::var("KOMLA_INSTALLATION_KEY").ok().as_deref(),
             )?;
             println!("{}", serde_json::to_string(&session)?);
+            Ok(())
+        }
+        Some("join") if args.len() == 2 => join::join(&args[1]),
+        Some("search") if args.len() == 2 => {
+            let (mut socket, session) = connect(&args[1])?;
+            let mut query = String::new();
+            io::stdin().take(4097).read_to_string(&mut query)?;
+            ensure!(
+                !query.is_empty() && query.len() <= 4096,
+                "expected search text on stdin (up to 4096 bytes)"
+            );
+            let mut key = session.key();
+            key.extend_from_slice(query.as_bytes());
+            request(&mut socket, SEARCH, &key)?;
+            let result = read_response(&mut socket)?;
+            ensure!(result[0] == MATCHES, "expected search results");
+            io::stdout().write_all(&result[9..])?;
             Ok(())
         }
         Some("roots") if args.len() == 1 => {

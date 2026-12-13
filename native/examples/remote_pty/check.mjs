@@ -81,6 +81,7 @@ await compare(
   '\x1b[4m' + 'hi\r\n'.repeat(50) + '\x1b[0m' + 'clean\r\n'.repeat(25),
   'more'
 );
+await compare('primary history behind alternate screen', 'earlier\r\n'.repeat(60) + 'shell$ \x1b[?1049h\x1b[Happ', '\x1b[?1049lmore');
 await compare('alternate screen', 'shell$ \x1b[?1049h\x1b[H\x1b[2Jnew\x1b[?1h', '\x1b[?1049lmore');
 await compare(
   'full-screen mouse and focus',

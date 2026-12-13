@@ -1,10 +1,10 @@
-//! Rebuild only direct PNG uploads for Codex's virtual Kitty placements.
+//! Rebuild only direct PNG uploads for virtual and cursor-anchored Kitty placements.
 //! Never splice captured escape strings into a snapshot.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::collections::VecDeque;
 use std::fmt::Write;
 
-const MAX_BYTES: usize = 384 * 1024;
+const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_IMAGES: usize = 32;
 const CHUNK: usize = 4096;
 
@@ -20,6 +20,7 @@ struct Picture {
     id: u32,
     alternate: bool,
     size: Option<(u16, u16)>,
+    anchor: Option<(usize, usize)>,
     data: String,
 }
 
@@ -29,14 +30,34 @@ impl Graphics {
         self.pictures.retain(|p| !p.alternate);
     }
 
-    pub fn feed(&mut self, data: &[u8], alternate: bool) {
+    pub fn erase(&mut self, alternate: bool) {
+        self.pictures
+            .retain(|p| p.alternate != alternate || p.anchor.is_none());
+    }
+
+    pub fn scroll(&mut self, rows: usize, alternate: bool) {
+        self.pictures.retain_mut(|p| {
+            if p.alternate != alternate {
+                return true;
+            }
+            if let Some((_, row)) = &mut p.anchor {
+                if *row < rows {
+                    return false;
+                }
+                *row -= rows;
+            }
+            true
+        });
+    }
+
+    pub fn feed(&mut self, data: &[u8], alternate: bool, pos: (usize, usize)) {
         for &byte in data {
             if self.escaped {
                 self.escaped = false;
                 if let Some(body) = self.command.take() {
                     if byte == b'\\' {
                         if let Ok(command) = std::str::from_utf8(&body) {
-                            self.apply(command, alternate);
+                            self.apply(command, alternate, pos);
                         }
                     } else {
                         self.upload = None;
@@ -60,7 +81,7 @@ impl Graphics {
         }
     }
 
-    fn apply(&mut self, command: &str, alternate: bool) {
+    fn apply(&mut self, command: &str, alternate: bool, pos: (usize, usize)) {
         let Some(command) = command.strip_prefix('G') else {
             return;
         };
@@ -74,13 +95,11 @@ impl Graphics {
             .and_then(|s| s.parse::<u32>().ok())
             .unwrap_or_default();
         let size = || {
-            if field("U=") != Some("1") {
-                return None;
-            }
             let cols = field("c=")?.parse::<u16>().ok()?;
             let rows = field("r=")?.parse::<u16>().ok()?;
             ((1..=4096).contains(&cols) && (1..=4096).contains(&rows)).then_some((cols, rows))
         };
+        let anchor = (field("U=") != Some("1") && size().is_some()).then_some(pos);
         let matches = |p: &Picture| p.id == id && p.alternate == alternate;
         let mut picture = match field("a=") {
             Some("d") => {
@@ -88,6 +107,7 @@ impl Graphics {
                 if field("d=") == Some("i") {
                     if let Some(p) = self.pictures.iter_mut().find(|p| matches(p)) {
                         p.size = None;
+                        p.anchor = None;
                     }
                 } else if field("d=") == Some("I") {
                     self.pictures.retain(|p| !matches(p));
@@ -100,6 +120,7 @@ impl Graphics {
                 self.upload = None;
                 if let Some(p) = self.pictures.iter_mut().find(|p| matches(p)) {
                     p.size = size();
+                    p.anchor = anchor;
                 }
                 return;
             }
@@ -116,6 +137,11 @@ impl Graphics {
                 Picture {
                     id,
                     alternate,
+                    anchor: if field("a=") == Some("T") {
+                        anchor
+                    } else {
+                        None
+                    },
                     size: if field("a=") == Some("T") {
                         size()
                     } else {
@@ -170,12 +196,20 @@ impl Graphics {
             if alternate != picture.alternate {
                 continue;
             }
+            if let Some((col, row)) = picture.anchor {
+                write!(out, "\x1b[{};{}H", row + 1, col + 1).unwrap();
+            }
             for (index, chunk) in picture.data.as_bytes().chunks(CHUNK).enumerate() {
                 out.push_str("\x1b_G");
                 if index == 0 {
                     if let Some((cols, rows)) = picture.size {
-                        write!(out, "a=T,i={},f=100,U=1,c={cols},r={rows},q=2,", picture.id)
-                            .unwrap();
+                        let virtual_flag = if picture.anchor.is_none() { "U=1," } else { "" };
+                        write!(
+                            out,
+                            "a=T,i={},f=100,{virtual_flag}c={cols},r={rows},q=2,",
+                            picture.id
+                        )
+                        .unwrap();
                     } else {
                         write!(out, "a=t,i={},f=100,q=2,", picture.id).unwrap();
                     }
@@ -187,6 +221,9 @@ impl Graphics {
                     std::str::from_utf8(chunk).unwrap()
                 )
                 .unwrap();
+            }
+            if picture.anchor.is_some() {
+                out.push_str("\x1b[H");
             }
         }
         out
@@ -201,6 +238,33 @@ mod tests {
 
     fn replay(screen: &Screen) -> String {
         String::from_utf8(screen.snapshot()).unwrap()
+    }
+
+    #[test]
+    fn scrolls_alternate_images_off_the_screen() {
+        let mut screen = Screen::new();
+        screen.feed(
+            format!("\x1b[?1049h\x1b[2;6H\x1b_Ga=T,i=42,c=2,r=1,f=100;{PNG}\x1b\\\x1b[24;1H\n")
+                .as_bytes(),
+            true,
+        );
+        assert!(replay(&screen).contains("\x1b[1;6H\x1b_Ga=T"));
+        screen.feed(b"\n", true);
+        assert!(!replay(&screen).contains(PNG));
+    }
+
+    #[test]
+    fn restores_cursor_placement_at_upload_position_and_forgets_erases() {
+        let mut screen = Screen::new();
+        screen.feed(
+            format!("\x1b[3;6H\x1b_Ga=T,i=42,c=2,r=1,f=100;{PNG}\x1b\\\x1b[7;12H").as_bytes(),
+            true,
+        );
+        let snapshot = replay(&screen);
+        assert!(snapshot.contains("\x1b[3;6H\x1b_Ga=T,i=42,f=100,c=2,r=1,"));
+        assert!(snapshot.contains("\x1b[7;12H"));
+        screen.feed(b"\x1b[2J", true);
+        assert!(!replay(&screen).contains(PNG));
     }
 
     #[test]

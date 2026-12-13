@@ -246,6 +246,19 @@ impl Terminal {
             if kind == STOP && payload.is_empty() {
                 return Action::Stop;
             }
+            if kind == SEARCH
+                && (1..=4096).contains(&payload.len())
+                && self.clients[i].snapshot_pending == 0
+            {
+                let Ok(query) = std::str::from_utf8(payload) else {
+                    return Action::Close;
+                };
+                let matches = self.screen.search(query);
+                let client = &mut self.clients[i];
+                client.output.extend(response(MATCHES, self.seq, &matches));
+                client.snapshot_pending = client.output.len();
+                return Action::Continue;
+            }
             let Some(size) = Size::from_bytes(payload) else {
                 return Action::Close;
             };

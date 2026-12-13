@@ -10,6 +10,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useTerminalSearchStore } from '@/stores/terminal-search.store';
 
+import { isNativeTerminal } from '../../../shared/lib/native-terminal';
+
 import { useTmuxFind, type TmuxFindResult } from './useTmuxFind';
 
 // @xterm/addon-search stops counting (and highlighting) matches at its default highlightLimit.
@@ -59,6 +61,73 @@ function searchStatus(
     return label && { ...label, noResults: results.found === false };
   }
   return { ...describeResults(results), noResults: results.resultCount === 0 };
+}
+
+// Keep the default search local. Send text to the SSH host on an explicit
+// request only. A changed query remounts this control and drops stale replies.
+function HostSearch({
+  terminalId,
+  query,
+  caseSensitive,
+}: {
+  terminalId: string;
+  query: string;
+  caseSensitive: boolean;
+}) {
+  const [lines, setLines] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const find = async () => {
+    if (lines || failed) {
+      setLines(null);
+      setFailed(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await window.api.findInSshTerminal(terminalId, query);
+      if (!result.lines) throw new Error('Missing host lines');
+      setLines(caseSensitive ? result.lines.filter((line) => line.includes(query)) : result.lines);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <IconButton
+        label="Search host history"
+        size="xs"
+        tooltipSide="bottom"
+        disabled={busy}
+        aria-pressed={!!lines || failed}
+        onClick={find}
+        className="w-auto px-1 text-2xs"
+      >
+        {busy ? '…' : 'Host'}
+      </IconButton>
+      {(lines || failed) && (
+        <div className="absolute top-full right-0 mt-1 max-h-60 w-full overflow-auto rounded-md border bg-background p-2 text-xs shadow-md select-text">
+          <div role="status" className="text-muted-foreground">
+            {failed
+              ? 'Host history unavailable'
+              : lines?.length
+                ? `${lines.length} matching lines · newest first`
+                : 'No results on host'}
+          </div>
+          {lines
+            ?.slice()
+            .reverse()
+            .map((line, i) => (
+              <div key={i} className="mt-1 font-mono break-all whitespace-pre-wrap">
+                {line}
+              </div>
+            ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 interface TerminalSearchBarProps {
@@ -216,6 +285,14 @@ export function TerminalSearchBar({ terminalId, inTmux = false }: TerminalSearch
           <span aria-hidden>{resultsLabel.shown}</span>
           <span className="sr-only">{resultsLabel.spoken}</span>
         </span>
+      )}
+      {isNativeTerminal(terminalId) && searchQuery && (
+        <HostSearch
+          key={JSON.stringify([terminalId, searchQuery, caseSensitive])}
+          terminalId={terminalId}
+          query={searchQuery}
+          caseSensitive={caseSensitive}
+        />
       )}
       {/* tmux matches case only when the search has capitals. */}
       {!searchesTmux && (

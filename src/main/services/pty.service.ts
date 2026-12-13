@@ -80,9 +80,8 @@ const logger = createLogger('PtyService');
 const STARTUP_TIMEOUT_MS = 300;
 // Characters of recent output kept per terminal for renderer snapshots (getBuffer).
 const OUTPUT_BUFFER_LIMIT = 50000;
-// Native SSH reconnects can deliver 512 KiB of styled history plus the current screen
-// before the renderer requests its first buffer. Match the owner's viewer queue.
-const NATIVE_OUTPUT_BUFFER_LIMIT = 1024 * 1024;
+// Include the owner's bounded 2 MiB PNG cache, history and both screen buffers.
+const NATIVE_OUTPUT_BUFFER_LIMIT = 4 * 1024 * 1024;
 /** How long `komla send` waits after pasting before it presses Enter. */
 const SUBMIT_AFTER_PASTE_MS = 100;
 // node-pty delivers every read on its own event-loop turn, so a flood arrives as tens of

@@ -8,17 +8,24 @@ use unicode_width::UnicodeWidthChar;
 // Independently cap the history portion of the initial snapshot.
 const MAX_HISTORY_BYTES: usize = 512 * 1024;
 
-pub fn replay(vt: &Vt) -> String {
+pub fn replay(vt: &Vt, links: &super::links::Links) -> String {
     let rows = vt.size().1;
     let history = vt.lines().count().saturating_sub(rows);
     if history == 0 {
         return String::new();
     }
     let lines: Vec<_> = vt.lines().take(history).collect();
+    let link_rows = links.history();
+    let mut link_rows = link_rows.iter().rev();
     let mut encoded = Vec::new();
     let mut remaining = MAX_HISTORY_BYTES;
     for (i, line) in lines.into_iter().rev().enumerate() {
         let row = encode(line, i == 0);
+        let row = if let Some(tags) = link_rows.next() {
+            links.row(&row, tags)
+        } else {
+            row
+        };
         let Some(left) = remaining.checked_sub(row.len()) else {
             break;
         };
@@ -34,8 +41,7 @@ pub fn replay(vt: &Vt) -> String {
     if !out.ends_with('\n') {
         out.push_str(" \r");
     }
-    out.push_str(&"\n".repeat(rows - 1));
-    out.push_str("\x1b[H");
+
     out
 }
 
@@ -133,7 +139,7 @@ mod tests {
     fn preserves_combining_text_within_history() {
         let mut vt = Vt::new(8, 2);
         vt.feed_str("e\u{301}abcdefgh\r\nnext\r\nvisible\r\n");
-        assert!(replay(&vt).starts_with("e\u{301}abcdefgh\r\n"));
+        assert!(replay(&vt, &Default::default()).starts_with("e\u{301}abcdefgh\r\n"));
     }
 
     #[test]
@@ -145,7 +151,7 @@ mod tests {
             vt.feed_str(&row);
         }
         vt.feed_str("\x1b[0mnewest\r\nvisible\r\n");
-        let output = replay(&vt);
+        let output = replay(&vt, &Default::default());
         assert!(output.len() <= MAX_HISTORY_BYTES + 4);
         assert!(!output.contains("oldest"));
         assert!(output.contains("newest\r\n"));

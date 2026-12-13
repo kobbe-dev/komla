@@ -375,7 +375,7 @@ export const TerminalPane = React.memo(function TerminalPane({
     terminal?.status === 'running' &&
     managedTmuxSearchSupported(remoteHost?.capabilities?.tmux.version);
   const remoteAttachCommand =
-    offer.attachCommand && remoteHost && !isNativeTerminal(terminalId)
+    offer.attachCommand && remoteHost
       ? buildManagedTmuxAttachCommand(remoteHost, terminalId)
       : null;
   const showRemotePill = !!remoteWorkspace && !!hostInfo && !hostInfo.isLocal;
@@ -725,8 +725,15 @@ export const TerminalPane = React.memo(function TerminalPane({
   const handleCopyRemoteAttachCommand = useCallback(() => {
     if (!remoteAttachCommand) return;
     window.api.copyToClipboard(remoteAttachCommand);
-    useToastStore.getState().addToast('Copied tmux attach command', 'success');
-  }, [remoteAttachCommand]);
+    useToastStore
+      .getState()
+      .addToast(
+        isNativeTerminal(terminalId)
+          ? 'Copied SSH attach command. Press Ctrl+] to detach.'
+          : 'Copied tmux attach command',
+        'success'
+      );
+  }, [remoteAttachCommand, terminalId]);
 
   const handleCopyUrl = useCallback(() => {
     if (contextMenuUrl) {
@@ -887,8 +894,16 @@ export const TerminalPane = React.memo(function TerminalPane({
               {remoteAttachCommand && (
                 <button
                   type="button"
-                  aria-label="Copy tmux attach command"
-                  title="Copy tmux attach command"
+                  aria-label={
+                    isNativeTerminal(terminalId)
+                      ? 'Copy SSH attach command'
+                      : 'Copy tmux attach command'
+                  }
+                  title={
+                    isNativeTerminal(terminalId)
+                      ? 'Copy SSH attach command'
+                      : 'Copy tmux attach command'
+                  }
                   onClick={handleCopyRemoteAttachCommand}
                   className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
                 >
