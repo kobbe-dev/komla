@@ -26,7 +26,7 @@ function installHint(pkg: string) {
   );
 }
 
-function checkItems(result: SshHostSetupResult): CheckItem[] {
+function checkItems(result: SshHostSetupResult, native: boolean): CheckItem[] {
   const items: CheckItem[] = [];
 
   items.push(
@@ -39,7 +39,16 @@ function checkItems(result: SshHostSetupResult): CheckItem[] {
         }
   );
 
-  if (result.tmux.status === 'available') {
+  if (native) {
+    items.push({
+      label: 'Native terminals',
+      tone: 'ok',
+      detail:
+        result.tmux.status === 'available'
+          ? 'Komla keeps new terminals running when you disconnect.'
+          : 'Native terminals work without tmux. Direct phone access, host automations and offline CLI workspace launches still need tmux.',
+    });
+  } else if (result.tmux.status === 'available') {
     items.push(
       tmuxUpgradeRecommended(result.tmux.version)
         ? {
@@ -141,10 +150,16 @@ const TONE_ICONS: Record<Tone, ReactNode> = {
 const TONE_NAMES: Record<Tone, string> = { ok: 'Ready', warning: 'Note', error: 'Needs fixing' };
 
 /** What a check found on an SSH host, one row per requirement. */
-export function SshHostChecklist({ result }: { result: SshHostSetupResult }) {
+export function SshHostChecklist({
+  result,
+  native = false,
+}: {
+  result: SshHostSetupResult;
+  native?: boolean;
+}) {
   return (
     <ul aria-label="Check results" className="divide-y divide-border/60 rounded-lg border">
-      {checkItems(result).map((item) => (
+      {checkItems(result, native).map((item) => (
         <li key={item.label} className="flex gap-2.5 px-3 py-2">
           <span className="mt-px shrink-0" role="img" aria-label={TONE_NAMES[item.tone]}>
             {TONE_ICONS[item.tone]}

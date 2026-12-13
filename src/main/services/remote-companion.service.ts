@@ -197,6 +197,7 @@ export class RemoteCompanionService {
     const key = hostKey(host);
     const signature = JSON.stringify({
       ...options,
+      nativeTerminals: host.nativeTerminals === true,
       workspaces: [...options.workspaces].sort((left, right) =>
         left.workspaceId.localeCompare(right.workspaceId)
       ),
@@ -307,12 +308,6 @@ export class RemoteCompanionService {
       ),
       turnedOffCommands: options.turnedOffCommands ?? {},
     };
-    const configJson = `${JSON.stringify(config, null, 2)}\n`;
-    const configHash = createHash('sha256')
-      .update(binaryPath)
-      .update('\0')
-      .update(configJson)
-      .digest('hex');
     // A running companion with the same runtime reloads its workspace list in place, so
     // opening or closing a terminal does not resend every workspace as changed.
     // Nor does the CLI's list of commands turned off, which only the CLI reads.
@@ -326,6 +321,14 @@ export class RemoteCompanionService {
       .update(binaryPath)
       .update('\0')
       .update(JSON.stringify(runtimeConfig))
+      .digest('hex');
+    const native = host.nativeTerminals === true;
+    const startup = native ? { ...config, observerRuntime: runtimeHash } : config;
+    const configJson = `${JSON.stringify(startup, null, 2)}\n`;
+    const configHash = createHash('sha256')
+      .update(binaryPath)
+      .update('\0')
+      .update(configJson)
       .digest('hex');
     const remoteConfigPath = pathPosix.join(remoteConfigDirectory, `${configHash}.json`);
     const currentConfigPointer = pathPosix.join(remoteConfigDirectory, 'current-config');
@@ -365,26 +368,49 @@ export class RemoteCompanionService {
           'for old_config in "$config_dir"/*.json; do',
           '  [ "$old_config" = "$config_path" ] || rm -f "$old_config"',
           'done',
-          'if tmux -L "$tmux_socket" has-session -t "=$session" 2>/dev/null; then',
-          '  current=$(tmux -L "$tmux_socket" show-options -qv -t "$session" @komla_config_hash)',
-          '  current_runtime=$(tmux -L "$tmux_socket" show-options -qv -t "$session" @komla_runtime_hash)',
-          '  if [ "$current" != "$config_hash" ] && [ "$current_runtime" != "$runtime_hash" ]; then',
-          '    tmux -L "$tmux_socket" kill-session -t "=$session"',
-          '  fi',
-          'fi',
-          'if ! tmux -L "$tmux_socket" has-session -t "=$session" 2>/dev/null; then',
-          // Like the terminals' server, this one never reads ~/.tmux.conf, so its plugins
-          // and hooks don't run in a server the user can't see.
-          '  tmux -L "$tmux_socket" -f /dev/null new-session -d -s "$session" "$start_command"',
-          'fi',
-          'tmux -L "$tmux_socket" set-option -t "$session" @komla_config_hash "$config_hash"',
-          'tmux -L "$tmux_socket" set-option -t "$session" @komla_runtime_hash "$runtime_hash"',
+          ...(native
+            ? [
+                // Retire only this installation's legacy observer on migration.
+                'if tmux -L "$tmux_socket" has-session -t "=$session" 2>/dev/null; then',
+                '  tmux -L "$tmux_socket" kill-session -t "=$session"',
+                'fi',
+                `exec ${shellQuotePosix(binaryPath)} __companion-start "$config_path"`,
+              ]
+            : [
+                'if tmux -L "$tmux_socket" has-session -t "=$session" 2>/dev/null; then',
+                '  current=$(tmux -L "$tmux_socket" show-options -qv -t "$session" @komla_config_hash)',
+                '  current_runtime=$(tmux -L "$tmux_socket" show-options -qv -t "$session" @komla_runtime_hash)',
+                '  if [ "$current" != "$config_hash" ] && [ "$current_runtime" != "$runtime_hash" ]; then',
+                '    tmux -L "$tmux_socket" kill-session -t "=$session"',
+                '  fi',
+                'fi',
+                'if ! tmux -L "$tmux_socket" has-session -t "=$session" 2>/dev/null; then',
+                // Like the terminals' server, this one never reads ~/.tmux.conf, so its plugins
+                // and hooks don't run in a server the user can't see.
+                '  tmux -L "$tmux_socket" -f /dev/null new-session -d -s "$session" "$start_command"',
+                // A native observer keeps its runtime ID here until the new
+                // tmux observer takes the lock and opens the inbox. Don't let
+                // a queued workspace update supersede its startup config.
+                // Allow up to a minute for the five-second lock handoff and
+                // synchronous watcher initialization, within SSH's 120s limit.
+                '  tries=0',
+                '  while [ -s "$config_dir/observer.lock" ]; do',
+                '    tmux -L "$tmux_socket" has-session -t "=$session" || exit 1',
+                '    [ "$tries" -lt 600 ] || exit 1',
+                '    tries=$((tries + 1))',
+                '    sleep 0.1',
+                '  done',
+                'fi',
+                'tmux -L "$tmux_socket" set-option -t "$session" @komla_config_hash "$config_hash"',
+                'tmux -L "$tmux_socket" set-option -t "$session" @komla_runtime_hash "$runtime_hash"',
+              ]),
         ].join('\n'),
         localConfigPath
       );
     } catch (error) {
       // The companion still runs on its old config.
-      if ((error as { code?: unknown }).code === CONFIG_NOT_WRITTEN_EXIT_CODE) throw error;
+      if (native || (error as { code?: unknown }).code === CONFIG_NOT_WRITTEN_EXIT_CODE)
+        throw error;
       try {
         await this.dependencies.run(
           host,

@@ -412,6 +412,17 @@ describe('RemoteCompanionService', () => {
     expect(lifecycleCommand).not.toContain('#{pane_start_command}');
     expect(configs).toHaveLength(1);
     expect(run).toHaveBeenCalledTimes(callsAfterFirstConfiguration);
+
+    const nativeHost = { ...host, nativeTerminals: true };
+    await service.ensureRunning(nativeHost, options);
+    expect(configs[1]?.observerRuntime).toMatch(/^[a-f0-9]{64}$/);
+    const nativeStart = upload.mock.calls.at(-1)![1];
+    expect(nativeStart).toContain('__companion-start "$config_path"');
+    expect(nativeStart).not.toContain('new-session');
+    await service.ensureRunning(nativeHost, { ...options, workspaces: [] });
+    expect(configs[2]?.observerRuntime).toBe(configs[1]?.observerRuntime);
+    await service.ensureRunning(nativeHost, { ...options, endpoint: 'http://127.0.0.1:62001/' });
+    expect(configs[3]?.observerRuntime).not.toBe(configs[1]?.observerRuntime);
     expect(configs[0]?.installationId).toMatch(/^[a-f0-9]{16}$/);
     expect(configs[0]).not.toHaveProperty('epoch');
     rmSync(root, { recursive: true, force: true });

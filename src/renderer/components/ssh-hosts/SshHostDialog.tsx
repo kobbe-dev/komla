@@ -163,7 +163,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       : 0
   );
   const locksConnectionIdentity = workspaceCount > 0;
-  const canSetUp = canSetUpAfter(setupState, setupResult);
+  const canSetUp = canSetUpAfter(setupState, setupResult, draft.nativeTerminals);
   const preparing = setupState === 'preparing';
   const busy = isBusy(setupState);
   const portForwardStatus = usePortForwardStatus(draft, open);
@@ -398,6 +398,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
 
               <div role="status" aria-live="polite">
                 <CheckStatus
+                  native={draft.nativeTerminals}
                   setupState={setupState}
                   result={setupResult}
                   hostname={draft.hostname.trim()}
@@ -554,8 +555,11 @@ function primaryLabel(setupState: SetupState, canSetUp: boolean, isEdit: boolean
 const isBusy = (setupState: SetupState) => setupState === 'checking' || setupState === 'preparing';
 
 /** Setup needs a check of the current details that found everything it requires. */
-const canSetUpAfter = (setupState: SetupState, result: SshHostSetupResult | null) =>
-  setupState === 'checked' && result !== null && setupRequirementsMet(result);
+const canSetUpAfter = (
+  setupState: SetupState,
+  result: SshHostSetupResult | null,
+  native: boolean
+) => setupState === 'checked' && result !== null && setupRequirementsMet(result, native);
 
 /**
  * Says which ~/.ssh/config entry the host field connects through, while it still holds the
@@ -889,6 +893,7 @@ function AdvancedOptions({
 
 /** What the check found, or what checking does before it has run. */
 function CheckStatus({
+  native,
   setupState,
   result,
   hostname,
@@ -897,6 +902,7 @@ function CheckStatus({
   setupState: SetupState;
   result: SshHostSetupResult | null;
   hostname: string;
+  native: boolean;
   isEdit: boolean;
 }) {
   if (setupState === 'checking') {
@@ -910,7 +916,7 @@ function CheckStatus({
   if (result && (setupState === 'checked' || setupState === 'preparing')) {
     return (
       <div ref={revealOnMount}>
-        <SshHostChecklist result={result} />
+        <SshHostChecklist result={result} native={native} />
       </div>
     );
   }
@@ -1145,8 +1151,8 @@ function SetupExplainer({ isEdit }: { isEdit: boolean }) {
           them.
         </li>
         <li>
-          Terminals run in Komla&apos;s own tmux server, so agents keep running after you
-          disconnect.
+          Komla keeps agents running after you disconnect using tmux or the native session manager
+          you select in Advanced.
         </li>
         <li>
           Agent hooks, MCP, the Komla skill, automations, and phone access change more on the

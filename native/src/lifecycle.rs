@@ -166,7 +166,12 @@ fn managed_tmux_sessions(socket: &str) -> Option<String> {
         ])
         .env_remove("TMUX")
         .stdin(Stdio::null());
-    let output = run_command_with_deadline(&mut command, Duration::from_secs(1))?;
+    let output = match run_command_with_deadline(&mut command, Duration::from_secs(1)) {
+        Ok(Some(output)) => output,
+        // A host without tmux can still have native sessions to monitor.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(String::new()),
+        _ => return None,
+    };
     if !output.status.success() {
         return Some(String::new());
     }
@@ -200,20 +205,23 @@ fn other_managed_sessions(output: &str, installation_id: &str) -> BTreeSet<Strin
         .collect()
 }
 
-fn run_command_with_deadline(command: &mut Command, timeout: Duration) -> Option<Output> {
+fn run_command_with_deadline(
+    command: &mut Command,
+    timeout: Duration,
+) -> std::io::Result<Option<Output>> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.spawn().ok()?;
+    let mut child = command.spawn()?;
     let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(Some(_)) => return child.wait_with_output().map(Some),
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Ok(None) | Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Ok(None);
             }
         }
     }
@@ -336,7 +344,11 @@ mod tests {
         command.args(["-c", "sleep 2"]);
         let started = Instant::now();
 
-        assert!(run_command_with_deadline(&mut command, Duration::from_millis(50)).is_none());
+        assert!(
+            run_command_with_deadline(&mut command, Duration::from_millis(50))
+                .unwrap()
+                .is_none()
+        );
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

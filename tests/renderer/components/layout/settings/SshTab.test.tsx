@@ -983,6 +983,27 @@ describe('SshTab', () => {
       expect(mockSaveHost).not.toHaveBeenCalled();
     });
 
+    it('allows native SSH terminal setup without tmux', async () => {
+      mockHosts = [];
+      vi.mocked(window.api.verifySshHost).mockResolvedValue({
+        ok: true,
+        prepared: false,
+        resolvedBasePath: '/home/dev/.komla',
+        git: { status: 'available' },
+        tmux: { status: 'missing' },
+        monitoring: { status: 'available', missingRequirements: [] },
+        localCopy: { platform: 'supported', localRsync: 'available', remoteRsync: 'available' },
+      });
+      const user = userEvent.setup();
+      renderSsh();
+      const dialog = within(await startAdding(user, 'native.example.com'));
+      await user.click(dialog.getByText('Advanced'));
+      await user.click(dialog.getByLabelText('Native remote terminals (experimental)'));
+      await user.click(dialog.getByRole('button', { name: 'Check machine' }));
+      expect(await dialog.findByText(/Native terminals work without tmux/)).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: 'Set up machine' })).toBeEnabled();
+    });
+
     it('recommends tmux 3.4 without blocking setup on an older tmux', async () => {
       mockHosts = [];
       vi.mocked(window.api.verifySshHost).mockResolvedValue({

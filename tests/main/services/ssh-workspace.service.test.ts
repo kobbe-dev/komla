@@ -7872,6 +7872,34 @@ describe('sshWorkspaceService', () => {
     expect(launch).not.toHaveProperty('displayCommand');
   });
 
+  it('rejects native setup without a compatible companion even when the shell tools work', async () => {
+    const { sshWorkspaceService } =
+      await import('../../../src/main/services/ssh-workspace.service');
+    const capabilities = vi.spyOn(sshWorkspaceService, 'checkHostCapabilities').mockResolvedValue({
+      ok: true,
+      prepared: false,
+      resolvedBasePath: '/home/dev/.komla',
+      git: { status: 'available' },
+      tmux: { status: 'missing' },
+      monitoring: { status: 'available', missingRequirements: [] },
+      localCopy: { platform: 'supported', localRsync: 'available', remoteRsync: 'available' },
+    });
+    const run = vi.spyOn(sshWorkspaceService, 'run').mockResolvedValue('Linux\narmv7l\n');
+    try {
+      await expect(
+        sshWorkspaceService.verifyAndPrepareHost({
+          id: 'unsupported-native',
+          name: 'Unsupported',
+          hostname: 'arm.example.com',
+          nativeTerminals: true,
+        })
+      ).rejects.toThrow('does not support Linux armv7l');
+    } finally {
+      capabilities.mockRestore();
+      run.mockRestore();
+    }
+  });
+
   it('verifies and prepares a host before workspace creation', async () => {
     Object.defineProperty(process, 'platform', {
       value: 'linux',

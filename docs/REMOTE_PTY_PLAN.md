@@ -2,7 +2,9 @@
 
 The desktop can now stream terminals from the Unix companion over SSH.
 Enable **Native remote terminals (experimental)** under a host’s advanced
-settings to try it on new tabs. The observer and phone service still start under tmux.
+settings to try it on new tabs. The observer runs independently on native hosts.
+Direct phone access, host automations and offline CLI workspace launches still
+use tmux.
 Keep tmux as the default until the experiment and migration tests pass.
 
 ## What should work
@@ -303,8 +305,12 @@ also reattached automatically to the original shell.
 
 Remaining checks include repeated network loss during stop and launch, signed-in
 agents and macOS logout. The tmux history search and
-the external tmux attach command are unavailable for native tabs. Host setup
-still needs tmux for the observer.
+the external tmux attach command are unavailable for native tabs. Native host setup
+and the observer work without tmux. Each installation holds an exclusive
+observer lock. A workspace change reloads in place. A new endpoint or
+binary changes the runtime hash, so the previous observer releases its lock
+before its replacement starts. Switching back to tmux also waits for this
+handoff. Terminal owners continue independently.
 
 ### Phone viewers and dev server discovery
 

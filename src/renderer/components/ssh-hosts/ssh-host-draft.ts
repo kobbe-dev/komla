@@ -72,10 +72,10 @@ export function tmuxUpgradeRecommended(version: string | undefined): boolean {
 }
 
 /** Whether a check found everything setup needs. rsync and the Git identity are optional. */
-export function setupRequirementsMet(result: SshHostSetupResult): boolean {
+export function setupRequirementsMet(result: SshHostSetupResult, native = false): boolean {
   return (
     result.git.status === 'available' &&
-    result.tmux.status === 'available' &&
+    (native || result.tmux.status === 'available') &&
     result.monitoring?.status === 'available'
   );
 }

@@ -61,13 +61,13 @@ import { HostWorkspacesPanel } from './HostWorkspacesPanel';
 import { SettingsCard } from './SettingsCard';
 
 /** What the last check found missing or dated on a host; nothing when all is well. */
-function hostWarnings(capabilities: SshHostCapabilities | undefined): string[] {
+function hostWarnings(capabilities: SshHostCapabilities | undefined, native = false): string[] {
   if (!capabilities) return [];
   const warnings: string[] = [];
   if (capabilities.git.status !== 'available') warnings.push('Git missing');
-  if (capabilities.tmux.status !== 'available') {
+  if (!native && capabilities.tmux.status !== 'available') {
     warnings.push(`tmux ${capabilities.tmux.status}`);
-  } else if (tmuxUpgradeRecommended(capabilities.tmux.version)) {
+  } else if (!native && tmuxUpgradeRecommended(capabilities.tmux.version)) {
     warnings.push(`${capabilities.tmux.version}: 3.4 or later keeps long file links clickable`);
   }
   if (capabilities.monitoring?.status === 'missing') warnings.push('Utilities missing');
@@ -554,7 +554,7 @@ function HostActions({
 /** Why the host didn't answer, and what its last check found missing. */
 function HostNotes({ host, status }: { host: SshHost; status: SshHostStatus | undefined }) {
   const error = status?.state === 'unreachable' ? status.message : undefined;
-  const warnings = hostWarnings(host.capabilities);
+  const warnings = hostWarnings(host.capabilities, host.nativeTerminals);
   if (!error && warnings.length === 0) return null;
   return (
     <div className="space-y-1 pl-11 text-xs leading-relaxed">

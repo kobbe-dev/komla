@@ -33,6 +33,7 @@ struct CompanionConfig {
     #[serde(default)]
     diagnostics: bool,
     endpoint: String,
+    observer_runtime: Option<String>,
     installation_id: String,
     #[serde(default = "default_tmux_socket")]
     managed_tmux_socket: String,
@@ -274,7 +275,37 @@ impl WorkspaceRuntime {
 
 pub(crate) fn serve(config_path: &str) -> anyhow::Result<()> {
     let config = read_config(Path::new(config_path))?;
-    run(config, ConfigReload::new(config_path))
+    // When switching back to tmux, let the detached observer release
+    // the inbox first. Pure tmux installations have no observer lock.
+    #[cfg(unix)]
+    let _lock = crate::observer::acquire(config_path, None)?;
+    run(config, ConfigReload::new(config_path), || {
+        #[cfg(unix)]
+        if let Some(lock) = &_lock {
+            lock.set_len(0)?;
+        }
+        Ok(None)
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn serve_detached(config_path: &str) -> anyhow::Result<()> {
+    use std::io::Write;
+    let config = read_config(Path::new(config_path))?;
+    let runtime = config
+        .observer_runtime
+        .clone()
+        .context("missing observer runtime")?;
+    let Some(mut lock) = crate::observer::acquire(config_path, Some(&runtime))? else {
+        return Ok(());
+    };
+    // Keep the lock for the entire event loop. Signal startup only after
+    // opening the inbox and initializing the watchers.
+    run(config, ConfigReload::new(config_path), || {
+        lock.write_all(runtime.as_bytes())?;
+        crate::observer::ready()?;
+        Ok(Some(&lock))
+    })
 }
 
 fn read_config(config_path: &Path) -> anyhow::Result<CompanionConfig> {
@@ -371,7 +402,11 @@ fn reload_workspaces(
     removed
 }
 
-fn run(mut config: CompanionConfig, mut reload: ConfigReload) -> anyhow::Result<()> {
+fn run<'a>(
+    mut config: CompanionConfig,
+    mut reload: ConfigReload,
+    ready: impl FnOnce() -> anyhow::Result<Option<&'a fs::File>>,
+) -> anyhow::Result<()> {
     SYNC_DIAGNOSTICS.store(config.diagnostics, Ordering::Relaxed);
     // A host with only scratch folders, which aren't repositories, has none to watch, yet its
     // agents' hooks still come through the mailbox.
@@ -410,6 +445,7 @@ fn run(mut config: CompanionConfig, mut reload: ConfigReload) -> anyhow::Result<
         config.startup_grace_seconds,
         now_ms(),
     );
+    let _observer_lock = ready()?;
     loop {
         receive_events(&receiver, &mut workspaces);
         receive_scan_results(&mut scanner, &mut workspaces);
@@ -421,7 +457,21 @@ fn run(mut config: CompanionConfig, mut reload: ConfigReload) -> anyhow::Result<
             &mut host_changes,
         );
         let now = now_ms();
+        // Deleting host data unlinks the detached observer's lock. Stop
+        // even if the desktop tunnel still answers or setup has started again.
+        #[cfg(unix)]
+        if now >= reload.next_check_at_ms {
+            use std::os::unix::fs::MetadataExt;
+            if let Some(lock) = &_observer_lock {
+                if lock.metadata()?.nlink() == 0 {
+                    return Ok(());
+                }
+            }
+        }
         if let Some(reloaded) = reload.poll(now) {
+            if config.observer_runtime != reloaded.observer_runtime {
+                return Ok(());
+            }
             SYNC_DIAGNOSTICS.store(reloaded.diagnostics, Ordering::Relaxed);
             for removed in reload_workspaces(
                 &mut workspaces,

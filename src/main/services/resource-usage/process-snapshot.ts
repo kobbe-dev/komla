@@ -32,7 +32,7 @@ export interface KomlaTmuxProcesses {
   servers: number[];
   /** Clients attached to its sessions: one per terminal a device has open. */
   clients: number[];
-  /** The companions' tmux servers and the processes in their panes. */
+  /** The companions' tmux servers and process roots, including detached observers. */
   companionServers: number[];
   companionPanes: number[];
 }
@@ -62,7 +62,7 @@ const MACHINE_SECTION = '@@komla-machine';
 const DISKS_SECTION = '@@komla-disks';
 const SECTIONS = [TMUX_SECTION, PROCESSES_SECTION, MACHINE_SECTION, DISKS_SECTION];
 
-// Each device's companion runs on a tmux server of its own, `komla-companion-<key>` (see
+// Each device's legacy companion runs on a tmux server of its own, `komla-companion-<key>` (see
 // remote-companion.service), whose socket sits next to Komla's.
 const TMUX_LINES = [
   `printf '%s\\n' '${TMUX_SECTION}'`,
@@ -71,6 +71,20 @@ const TMUX_LINES = [
   `for socket in "\${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/komla-companion-*; do`,
   `  [ -S "$socket" ] && tmux -S "$socket" list-panes -a -F 'companion #{pid} #{pane_pid}' 2>/dev/null`,
   'done',
+  // Keep command lines on the host. Only return PIDs of our detached owners.
+  'if [ -r /proc/self/stat ]; then',
+  '  uid=$(id -u)',
+  '  for proc in /proc/[0-9]*; do',
+  '    read -r name 2>/dev/null < "$proc/comm" || continue',
+  '    [ "$name" = komla ] || continue',
+  `    awk -v uid="$uid" '$1 == "Uid:" && $2 == uid {found=1} END {exit !found}' "$proc/status" 2>/dev/null || continue`,
+  `    if tr '\\000' '\\n' 2>/dev/null < "$proc/cmdline" | awk 'NR == 2 && $0 == "__companion-owner" {found=1} END {exit !found}'; then`,
+  '      echo "observer ${proc##*/}"',
+  '    fi',
+  '  done',
+  'else',
+  `  ps -ww -U "$(id -u)" -o pid= -o args= 2>/dev/null | awk '/\\/[k]omla __companion-owner .*\\.json$/ {print "observer", $1}'`,
+  'fi',
 ];
 
 // Of /proc/<pid>/stat, after the parenthesized name (which may hold spaces and parentheses):
@@ -247,6 +261,8 @@ function parseTmux(lines: string[]): Pick<ProcessSnapshot, 'panes' | 'tmux'> {
       panes.set(fields[2], [...(panes.get(fields[2]) ?? []), second]);
     } else if (kind === 'client') {
       clients.push(first);
+    } else if (kind === 'observer' && first > 0) {
+      companionPanes.push(first);
     } else if (kind === 'companion' && Number.isInteger(second)) {
       companionServers.add(first);
       companionPanes.push(second);

@@ -1576,7 +1576,7 @@ class SshWorkspaceService {
     const result = await this.checkHostCapabilities(host);
     if (
       result.git.status !== 'available' ||
-      result.tmux.status !== 'available' ||
+      (!host.nativeTerminals && result.tmux.status !== 'available') ||
       result.monitoring?.status !== 'available'
     ) {
       return result;
@@ -1588,6 +1588,13 @@ class SshWorkspaceService {
     await this.ensureRemoteLayout(host, result.resolvedBasePath, {
       refreshNotifyScript: true,
     });
+    if (host.nativeTerminals) {
+      // A native host cannot start even its first terminal without a
+      // compatible executable. Check the actual binary before saving it.
+      const { remoteCompanionService } = await import('./remote-companion.service');
+      remoteCompanionService.invalidateHost(host.id);
+      await remoteCompanionService.ensureInstalled(host, result.resolvedBasePath);
+    }
     return {
       ...result,
       prepared: true,

@@ -13,6 +13,8 @@ mod hook_journal;
 mod host_changes;
 mod lifecycle;
 mod mailbox;
+#[cfg(unix)]
+mod observer;
 mod offline_workspace;
 mod outbox;
 #[cfg(unix)]
@@ -61,6 +63,10 @@ fn run() -> anyhow::Result<()> {
             cli::print_help();
             Ok(())
         }
+        #[cfg(unix)]
+        Some("__companion-start") => observer::start(args.get(2).context("observer config required")?),
+        #[cfg(unix)]
+        Some("__companion-owner") => runtime::serve_detached(args.get(2).context("observer config required")?),
         Some("__companion") => {
             let config_path = args
                 .get(2)

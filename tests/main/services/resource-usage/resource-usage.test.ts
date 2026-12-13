@@ -77,6 +77,7 @@ describe('process snapshot', () => {
         'client 120',
         'client 121',
         'companion 130 131',
+        'observer 132',
         'companion oops',
         '@@komla-processes',
         '#proc 100 4096',
@@ -98,7 +99,7 @@ describe('process snapshot', () => {
       servers: [90],
       clients: [120, 121],
       companionServers: [130],
-      companionPanes: [131],
+      companionPanes: [131, 132],
     });
     expect(snapshot.processes).toEqual([
       { pid: 100, ppid: 1, cpuTimeMs: 3000, childCpuTimeMs: 500, memoryBytes: 10 * MB },
