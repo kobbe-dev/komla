@@ -236,15 +236,31 @@ viewer receives ongoing status and resume state before the screen bytes.
   round trip took about 0.8 ms on both. Detached resident memory was about
   2.9 MiB for one owner and 8.3 MiB for the shared tmux server with one
   session. These measurements do not predict multi-session performance.
-- The owner uses avt for screen state and vte for bracketed paste, which
-  avt alone lost on reconnect. The comparison covers visible text and selected
+- The owner uses avt for screen state and vte for bracketed paste, mouse
+  tracking, mouse encoding and focus reports across reconnects. The comparison covers visible text and selected
   cell attributes, modes and cursor coordinates. It ignores trailing spaces.
   History is plain text from the active buffer, with a 500-line scrollback
   setting. Styled history, wrapped lines, history behind the alternate screen,
-  mouse modes and additional terminal queries need more work.
+  and additional terminal queries need more work.
 - Keep tmux as the default pending macOS logout tests, a signed-in
   agent run and the remaining screen fidelity checks. Container SSH disconnects
   do not test hosts that terminate user processes on logout.
+
+### Desktop terminal capabilities
+
+New native sessions advertise `TERM_PROGRAM=Komla-kitty` for Codex image
+previews and retain `TERM=xterm-256color`. Live Kitty uploads reach the
+desktop. The owner does not store image uploads in its screen snapshot.
+Reopen an image after reconnecting to request a fresh upload.
+
+Live OSC 52 writes from the focused native terminal in the focused window
+can copy text. Clipboard reads are ignored. Restoring scrollback does not
+repeat historical clipboard writes. If a full-screen application enables
+mouse tracking, the restored terminal forwards wheel events to it. Without
+mouse tracking, xterm can map the wheel to arrow keys.
+
+Existing owners keep the version that started them. Use a new native tab
+when checking a companion update.
 
 ### Protocol checks on Linux
 

@@ -44,6 +44,8 @@ fn spawn(args: &[String]) -> io::Result<(File, Child)> {
     let mut cmd = Command::new(&args[0]);
     cmd.args(&args[1..])
         .env("TERM", "xterm-256color")
+        // Match desktop PTYs so Codex can detect inline graphics before a viewer attaches.
+        .env("TERM_PROGRAM", "Komla-kitty")
         .stdin(slave.try_clone()?)
         .stdout(slave.try_clone()?)
         .stderr(slave);

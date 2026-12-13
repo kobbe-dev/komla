@@ -184,6 +184,24 @@ fn oversized_input_closes_only_its_viewer() {
 }
 
 #[test]
+fn advertises_kitty_and_streams_live_graphics_without_replaying_uploads() {
+    let run = Run::start(
+        id(),
+        r#"read go; printf '%s %s\033_Ga=q,i=1;AAAA\033\\done' "$TERM" "$TERM_PROGRAM"; exec cat"#,
+    );
+    let mut viewer = Viewer::attach(&run);
+    viewer.read(17);
+    viewer.send(3, b"\n");
+    let mut output = Vec::new();
+    while !output.ends_with(b"done") {
+        output.extend(viewer.read(18));
+    }
+    assert!(output.ends_with(b"xterm-256color Komla-kitty\x1b_Ga=q,i=1;AAAA\x1b\\done"));
+    let snapshot = Viewer::attach(&run).read(17);
+    assert!(!snapshot.windows(4).any(|s| s == b"AAAA"));
+}
+
+#[test]
 fn answers_queries_before_a_viewer_arrives() {
     // The program cannot reach the prompt without a reply from its owner.
     let run = Run::start(
