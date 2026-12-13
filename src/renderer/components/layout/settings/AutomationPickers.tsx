@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -15,7 +16,9 @@ import { stopWheelPropagation } from '@/lib/dialog-scroll-lock';
 import { getLaunchModeColor, LAUNCH_MODE_PILL_CLASSES } from '@/lib/launch-mode-colors';
 import { cn } from '@/lib/utils';
 
-import type { AgentPreset, Project, SshHost } from '@/types';
+import { canStartWithPrompt } from '../../../../shared/lib/agent-preset-prompt';
+
+import type { ActivePresetEntry, AgentPreset, Project, SshHost } from '@/types';
 
 /** The automation editor's pickers: menus styled as form fields, with the icons used elsewhere. */
 
@@ -151,6 +154,84 @@ export function TargetPicker({
   );
 }
 
+/** The agents the user turned on that can start with a prompt, most recently used first. */
+export function recentAutomationPresets(
+  presets: AgentPreset[],
+  activePresets: ActivePresetEntry[]
+): AgentPreset[] {
+  return [...activePresets]
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+    .map((entry) => presets.find((preset) => preset.id === entry.presetId))
+    .filter((preset): preset is AgentPreset => !!preset && canStartWithPrompt(preset));
+}
+
+/** What an automation agent picker offers, keeping the chosen agent even after it was turned off. */
+export function agentPickerPresets(
+  presets: AgentPreset[],
+  activePresets: ActivePresetEntry[],
+  presetId = ''
+): AgentPreset[] {
+  const recent = recentAutomationPresets(presets, activePresets);
+  const offered = recent.length > 0 ? recent : presets.filter(canStartWithPrompt);
+  const chosen = presetId ? presets.find((preset) => preset.id === presetId) : undefined;
+  return chosen && !offered.includes(chosen) ? [...offered, chosen] : offered;
+}
+
+export interface AgentPickerMenuContentProps {
+  presets: AgentPreset[];
+  inspectedPresetId: string | null;
+  onInspectPreset: (presetId: string) => void;
+  /** Currently selected preset and mode, or null when using the active preset or mixed. */
+  selectedTarget: { presetId: string; launchModeId: string | null } | null;
+  /** Whether the "Active preset (default)" row should show a checkmark. */
+  activePresetSelected: boolean;
+  align?: 'start' | 'end';
+  label?: string;
+  getPreferredLaunchModeId: (preset: AgentPreset) => string | null;
+  onSelect: (presetId: string, launchModeId: string) => void;
+}
+
+export function AgentPickerMenuContent({
+  presets,
+  inspectedPresetId,
+  onInspectPreset,
+  selectedTarget,
+  activePresetSelected,
+  align = 'start',
+  label,
+  getPreferredLaunchModeId,
+  onSelect,
+}: AgentPickerMenuContentProps) {
+  return (
+    <DropdownMenuContent
+      align={align}
+      collisionPadding={8}
+      className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-max max-w-[min(22rem,calc(100vw-2rem))] min-w-[min(18rem,calc(100vw-2rem))] overflow-y-auto py-1"
+      onWheel={stopWheelPropagation}
+    >
+      {label && <DropdownMenuLabel>{label}</DropdownMenuLabel>}
+      <DropdownMenuItem onSelect={() => onSelect('', '')}>
+        <AgentPresetIcon preset={null} className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">Active preset (default)</span>
+        {activePresetSelected && <Check className="ml-auto" />}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      {presets.length === 0 ? (
+        <DropdownMenuItem disabled>No agents can start with a prompt</DropdownMenuItem>
+      ) : (
+        <AgentLaunchPickerMatrix
+          presets={presets}
+          inspectedPresetId={inspectedPresetId}
+          onInspectPreset={onInspectPreset}
+          selectedTarget={selectedTarget}
+          onSelectTarget={(target) => onSelect(target.presetId, target.launchModeId ?? '')}
+          getPreferredLaunchModeId={getPreferredLaunchModeId}
+        />
+      )}
+    </DropdownMenuContent>
+  );
+}
+
 /** The agent and its launch mode in one menu, as the new workspace dialog picks them. */
 export function AgentPicker({
   id,
@@ -202,33 +283,15 @@ export function AgentPicker({
           </span>
         )}
       </FieldTrigger>
-      <DropdownMenuContent
-        align="start"
-        collisionPadding={8}
-        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-max max-w-[min(22rem,calc(100vw-2rem))] min-w-[min(18rem,calc(100vw-2rem))] overflow-y-auto py-1"
-        onWheel={stopWheelPropagation}
-      >
-        <DropdownMenuItem onSelect={() => onChange('', '')}>
-          <AgentPresetIcon preset={null} className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">Active preset (default)</span>
-          {!presetId && <Check className="ml-auto" />}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {presets.length === 0 ? (
-          <DropdownMenuItem disabled>No agents can start with a prompt</DropdownMenuItem>
-        ) : (
-          <AgentLaunchPickerMatrix
-            presets={presets}
-            inspectedPresetId={inspectedPresetId}
-            onInspectPreset={setInspectedPresetId}
-            selectedTarget={
-              selected ? { presetId: selected.id, launchModeId: mode?.id ?? null } : null
-            }
-            onSelectTarget={(target) => onChange(target.presetId, target.launchModeId ?? '')}
-            getPreferredLaunchModeId={getPreferredLaunchModeId}
-          />
-        )}
-      </DropdownMenuContent>
+      <AgentPickerMenuContent
+        presets={presets}
+        inspectedPresetId={inspectedPresetId}
+        onInspectPreset={setInspectedPresetId}
+        selectedTarget={selected ? { presetId: selected.id, launchModeId: mode?.id ?? null } : null}
+        activePresetSelected={!presetId}
+        getPreferredLaunchModeId={getPreferredLaunchModeId}
+        onSelect={onChange}
+      />
     </DropdownMenu>
   );
 }

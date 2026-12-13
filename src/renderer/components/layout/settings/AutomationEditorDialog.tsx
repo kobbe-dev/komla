@@ -34,7 +34,6 @@ import {
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/lib/automation-templates';
 import { cn } from '@/lib/utils';
 
-import { canStartWithPrompt } from '../../../../shared/lib/agent-preset-prompt';
 import { automationScheduleError } from '../../../../shared/lib/automation-schedule';
 import { levelPickerOf, shownReasoningLevels } from '../../../../shared/lib/level-picker';
 import { projectRepoPath } from '../../../../shared/lib/project-repo-path';
@@ -53,7 +52,14 @@ import {
   previewMayAskPermission,
   useCommandPreview,
 } from './AutomationCommandPreview';
-import { AgentPicker, LOCAL_TARGET_VALUE, ProjectPicker, TargetPicker } from './AutomationPickers';
+import {
+  AgentPicker,
+  agentPickerPresets,
+  LOCAL_TARGET_VALUE,
+  ProjectPicker,
+  recentAutomationPresets,
+  TargetPicker,
+} from './AutomationPickers';
 import { AutomationScheduleSection } from './AutomationScheduleFields';
 
 import type { ActivePresetEntry, AgentPreset, Project, ReasoningLevel, SshHost } from '@/types';
@@ -447,33 +453,13 @@ function toSaveParams(
   };
 }
 
-/** The agents the user turned on that can start with a prompt, most recently used first. */
-function recentPresets(presets: AgentPreset[], activePresets: ActivePresetEntry[]): AgentPreset[] {
-  return [...activePresets]
-    .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
-    .map((entry) => presets.find((preset) => preset.id === entry.presetId))
-    .filter((preset): preset is AgentPreset => !!preset && canStartWithPrompt(preset));
-}
-
-/** What the agent picker offers, keeping the chosen agent even after it was turned off. */
-function agentPickerPresets(
-  presets: AgentPreset[],
-  activePresets: ActivePresetEntry[],
-  presetId: string
-): AgentPreset[] {
-  const recent = recentPresets(presets, activePresets);
-  const offered = recent.length > 0 ? recent : presets.filter(canStartWithPrompt);
-  const chosen = presets.find((preset) => preset.id === presetId);
-  return chosen && !offered.includes(chosen) ? [...offered, chosen] : offered;
-}
-
 /** The agent a new automation starts with: the one used last, as in the new workspace dialog. */
 function recentAgent(
   presets: AgentPreset[],
   activePresets: ActivePresetEntry[],
   defaultLaunchModeId: string | null | undefined
 ): { presetId: string; launchModeId: string } | undefined {
-  const preset = recentPresets(presets, activePresets)[0];
+  const preset = recentAutomationPresets(presets, activePresets)[0];
   return preset
     ? {
         presetId: preset.id,

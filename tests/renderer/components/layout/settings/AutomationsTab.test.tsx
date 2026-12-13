@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,7 @@ import type {
   Automation,
   AutomationTargetSnapshot,
 } from '../../../../../src/shared/types/automation';
+import type { ActivePresetEntry, AgentPreset } from '../../../../../src/renderer/types';
 
 vi.mock('../../../../../src/renderer/components/layout/settings/AutomationEditorDialog', () => ({
   AutomationEditorDialog: ({
@@ -44,8 +45,41 @@ vi.mock('../../../../../src/renderer/stores/projects.store', () => ({
     selector({ projects: [{ id: 'p1', name: 'web-app' }] }),
 }));
 
+const claudePreset: AgentPreset = {
+  id: 'claude',
+  name: 'Claude Code',
+  openCommand: 'claude',
+  promptCommand: 'claude "{{prompt}}"',
+  launchModes: [
+    { id: 'auto', name: 'Auto', arguments: '--dangerously-skip-permissions', color: 'amber' },
+  ],
+  isBuiltIn: true,
+  isDefault: true,
+  order: 0,
+};
+
+const codexPreset: AgentPreset = {
+  id: 'codex',
+  name: 'Codex',
+  openCommand: 'codex',
+  promptCommand: 'codex "{{prompt}}"',
+  launchModes: [{ id: 'full-auto', name: 'Full auto', arguments: '--full-auto', color: 'emerald' }],
+  isBuiltIn: true,
+  isDefault: false,
+  order: 1,
+};
+
+const agentPresetsStore = {
+  presets: [claudePreset, codexPreset] as AgentPreset[],
+  activePresets: [
+    { presetId: 'claude', lastUsedAt: 200 },
+    { presetId: 'codex', lastUsedAt: 100 },
+  ] as ActivePresetEntry[],
+  loadPresets: vi.fn(),
+};
+
 vi.mock('../../../../../src/renderer/stores/agent-presets.store', () => ({
-  useAgentPresetsStore: () => ({ presets: [], loadPresets: vi.fn() }),
+  useAgentPresetsStore: () => agentPresetsStore,
 }));
 
 vi.mock('../../../../../src/renderer/stores/ssh-hosts.store', () => ({
@@ -180,9 +214,12 @@ describe('AutomationsTab', () => {
     ];
     renderTab(onClose);
 
-    expect(screen.getByText('devbox')).toBeInTheDocument();
-    expect(screen.getByText('Weekdays at 08:30 · Codex')).toBeInTheDocument();
-    expect(screen.getByTitle('Runs in web-app')).toHaveTextContent('web-app');
+    const hostCard = screen.getByText('devbox').closest('section')!;
+    expect(within(hostCard).getByText('Weekdays at 08:30')).toBeInTheDocument();
+    expect(
+      within(hostCard).getByRole('button', { name: 'Switch agent for Morning triage (Codex)' })
+    ).toHaveTextContent('Codex');
+    expect(within(hostCard).getByTitle('Runs in web-app')).toHaveTextContent('web-app');
     expect(screen.getByText(/cron isn’t installed on this host/)).toBeInTheDocument();
     expect(screen.getByText(/Last run started/)).toBeInTheDocument();
 
@@ -240,5 +277,257 @@ describe('AutomationsTab', () => {
     expect(screen.getByText('Start from a template')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Flaky test hunt/ }));
     expect(screen.getByText('Automation editor for Flaky test hunt')).toBeInTheDocument();
+  });
+
+  it('switches an automation’s agent preset inline without opening the editor', async () => {
+    const user = userEvent.setup();
+    store.saveAutomation.mockResolvedValue({});
+    const localAutomation: Automation = {
+      ...automation,
+      id: 'local-1',
+      target: { kind: 'local' },
+      presetId: 'claude',
+      launchModeId: 'auto',
+      reasoningLevelId: 'high',
+      extraArguments: '--verbose',
+      startBranch: 'main',
+      agentName: undefined,
+    };
+    store.snapshots = [
+      {
+        target: { kind: 'local' },
+        automations: [localAutomation],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    const trigger = screen.getByRole('button', {
+      name: 'Switch agent for Morning triage (Claude Code, Auto)',
+    });
+    expect(trigger).toHaveTextContent('Claude Code');
+    expect(trigger).toHaveTextContent('Auto');
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /Show Codex launch modes/ }));
+
+    expect(store.saveAutomation).toHaveBeenCalledWith({
+      id: 'local-1',
+      previousTarget: { kind: 'local' },
+      name: 'Morning triage',
+      prompt: 'Label new issues',
+      projectId: 'p1',
+      target: { kind: 'local' },
+      presetId: 'codex',
+      extraArguments: '--verbose',
+      startBranch: 'main',
+      schedule: { cron: '30 8 * * 1-5', timeZone: 'Europe/Oslo' },
+      enabled: true,
+      missedRunGraceMinutes: 720,
+    });
+  });
+
+  it('keeps reasoning level when switching launch mode on the same preset', async () => {
+    const user = userEvent.setup();
+    store.saveAutomation.mockResolvedValue({});
+    const localAutomation: Automation = {
+      ...automation,
+      id: 'local-1',
+      target: { kind: 'local' },
+      presetId: 'claude',
+      reasoningLevelId: 'high',
+      agentName: undefined,
+    };
+    store.snapshots = [
+      {
+        target: { kind: 'local' },
+        automations: [localAutomation],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Switch agent for Morning triage (Claude Code)' })
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Claude Code, Auto' }));
+
+    expect(store.saveAutomation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'local-1',
+        presetId: 'claude',
+        launchModeId: 'auto',
+        reasoningLevelId: 'high',
+      })
+    );
+  });
+
+  it('disables inline switching when an automation’s project isn’t on this computer', () => {
+    store.snapshots = [
+      {
+        target: { kind: 'ssh', hostId: 'h1' },
+        automations: [
+          { ...automation, id: 'remote-only', projectId: undefined, projectName: 'other-repo' },
+        ],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    expect(
+      screen.getByRole('button', { name: 'Switch agent for Morning triage (Codex)' })
+    ).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Switch all agents' })).not.toBeInTheDocument();
+  });
+
+  it('switches an SSH automation from another device’s agent to Active preset', async () => {
+    const user = userEvent.setup();
+    store.saveAutomation.mockResolvedValue({});
+    const remoteAgentAutomation: Automation = {
+      ...automation,
+      id: 'ssh-1',
+      presetId: undefined,
+      agentName: 'Codex',
+    };
+    store.snapshots = [
+      {
+        target: { kind: 'ssh', hostId: 'h1' },
+        automations: [remoteAgentAutomation],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Switch agent for Morning triage (Codex)' })
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Active preset (default)' }));
+
+    expect(store.saveAutomation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'ssh-1',
+        target: { kind: 'ssh', hostId: 'h1' },
+      })
+    );
+    expect(store.saveAutomation.mock.calls[0][0]).not.toHaveProperty('presetId');
+  });
+
+  it('skips saving when the already-selected agent is chosen and reports bulk partial failures', async () => {
+    const user = userEvent.setup();
+    store.saveAutomation
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('Host unreachable'));
+    const first: Automation = {
+      ...automation,
+      id: 'a1',
+      name: 'First',
+      target: { kind: 'local' },
+      presetId: 'claude',
+      agentName: undefined,
+    };
+    const second: Automation = {
+      ...automation,
+      id: 'a2',
+      name: 'Second',
+      target: { kind: 'ssh', hostId: 'h1' },
+      presetId: undefined,
+      agentName: 'Codex',
+    };
+    const remoteOnly: Automation = {
+      ...automation,
+      id: 'a3',
+      name: 'Remote only',
+      projectId: undefined,
+      projectName: 'other-repo',
+      target: { kind: 'ssh', hostId: 'h1' },
+    };
+    store.snapshots = [
+      {
+        target: { kind: 'local' },
+        automations: [first],
+        runs: {},
+        scheduler: { available: true },
+      },
+      {
+        target: { kind: 'ssh', hostId: 'h1' },
+        automations: [second, remoteOnly],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    // Selecting the already-active choice inline is a no-op.
+    await user.click(screen.getByRole('button', { name: 'Switch agent for First (Claude Code)' }));
+    await user.click(screen.getByRole('menuitem', { name: /Show Claude Code launch modes/ }));
+    expect(store.saveAutomation).not.toHaveBeenCalled();
+
+    // Bulk switching to Active preset updates both switchable automations (including remote agentName)
+    // and skips the remote-only automation whose project isn't on this computer.
+    await user.click(screen.getByRole('button', { name: 'Switch all agents' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Active preset (default)' }));
+
+    expect(store.saveAutomation).toHaveBeenCalledTimes(2);
+    expect(addToast).toHaveBeenCalledWith('Switched 1 of 2 automations: Host unreachable', 'error');
+  });
+
+  it('switches all switchable automations at once from the header menu', async () => {
+    const user = userEvent.setup();
+    store.saveAutomation.mockResolvedValue({});
+    const first: Automation = {
+      ...automation,
+      id: 'a1',
+      name: 'First',
+      target: { kind: 'local' },
+      presetId: 'claude',
+      agentName: undefined,
+    };
+    const second: Automation = {
+      ...automation,
+      id: 'a2',
+      name: 'Second',
+      projectId: undefined,
+      scratch: true,
+      target: { kind: 'local' },
+      presetId: 'codex',
+      agentName: undefined,
+    };
+    const third: Automation = {
+      ...automation,
+      id: 'a3',
+      name: 'Third',
+      projectId: undefined,
+      scratch: true,
+      target: { kind: 'local' },
+      presetId: undefined,
+      agentName: undefined,
+    };
+    store.snapshots = [
+      {
+        target: { kind: 'local' },
+        automations: [first, second, third],
+        runs: {},
+        scheduler: { available: true },
+      },
+    ];
+    renderTab();
+
+    await user.click(screen.getByRole('button', { name: 'Switch all agents' }));
+    await user.click(screen.getByRole('menuitem', { name: /Show Codex launch modes/ }));
+
+    expect(store.saveAutomation).toHaveBeenCalledTimes(2);
+    expect(store.saveAutomation).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: 'a1', presetId: 'codex' })
+    );
+    expect(store.saveAutomation).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ id: 'a3', presetId: 'codex' })
+    );
+    expect(addToast).toHaveBeenCalledWith('Switched 2 automations to Codex', 'success');
   });
 });
