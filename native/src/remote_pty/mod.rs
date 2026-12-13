@@ -9,10 +9,12 @@ mod registry;
 mod reports;
 mod screen;
 mod viewer;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Result};
@@ -201,6 +203,8 @@ fn attach(mut socket: UnixStream, session: &Session, size: Size, action: &str) -
     let framed = action != "attach";
     let first = subscribe(&mut socket, session, size, action == "follow")?;
     let mut input = socket.try_clone()?;
+    let stdin_closed = Arc::new(AtomicBool::new(false));
+    let closed = Arc::clone(&stdin_closed);
     std::thread::spawn(move || {
         let mut stdin = io::stdin().lock();
         if framed {
@@ -208,7 +212,11 @@ fn attach(mut socket: UnixStream, session: &Session, size: Size, action: &str) -
         } else {
             let mut buf = [0; 16384];
             while let Ok(n) = stdin.read(&mut buf) {
-                if n == 0 || request(&mut input, INPUT, &buf[..n]).is_err() {
+                if n == 0 {
+                    closed.store(true, Ordering::Release);
+                    break;
+                }
+                if request(&mut input, INPUT, &buf[..n]).is_err() {
                     break;
                 }
             }
@@ -232,19 +240,34 @@ fn attach(mut socket: UnixStream, session: &Session, size: Size, action: &str) -
     } else {
         output.write_all(&first[13..])?;
         output.flush()?;
-        loop {
-            let event = read_response(&mut socket)?;
-            match event[0] {
-                OUTPUT => {
-                    output.write_all(&event[9..])?;
-                    output.flush()?;
-                }
-                EXIT => break,
-                SIZE => (),
-                _ => bail!("unexpected PTY event"),
+        raw_events(io::BufReader::new(socket), &mut output, &stdin_closed)?;
+    }
+    Ok(())
+}
+
+fn raw_events(
+    mut reader: impl BufRead,
+    output: &mut impl Write,
+    stdin_closed: &AtomicBool,
+) -> Result<()> {
+    // The owner closes this viewer after stdin EOF. Only accept EOF between
+    // events so a partial length or payload still fails in read_response.
+    while !reader.fill_buf()?.is_empty() {
+        let event = read_response(&mut reader)?;
+        match event[0] {
+            OUTPUT => {
+                output.write_all(&event[9..])?;
+                output.flush()?;
             }
+            EXIT => return Ok(()),
+            SIZE => (),
+            _ => bail!("unexpected PTY event"),
         }
     }
+    ensure!(
+        stdin_closed.load(Ordering::Acquire),
+        "PTY owner disconnected"
+    );
     Ok(())
 }
 
@@ -349,5 +372,24 @@ pub fn run(args: &[String]) -> Result<()> {
             "expected start/ensure ID PROGRAM [ARG...], list, inspect ID, \
              stop ID RUN, or attach/stream/follow ID RUN [COLS ROWS]"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_attach_requires_complete_events_even_after_stdin_eof() {
+        let closed = AtomicBool::new(true);
+        let frame = response(OUTPUT, 1, b"last");
+        for end in 1..frame.len() {
+            assert!(raw_events(&frame[..end], &mut io::sink(), &closed).is_err());
+        }
+        assert!(raw_events(&[0, 0, 0, 8][..], &mut io::sink(), &closed).is_err());
+        let mut output = Vec::new();
+        raw_events(&frame[..], &mut output, &closed).unwrap();
+        assert_eq!(output, b"last");
+        assert!(raw_events(&frame[..], &mut io::sink(), &AtomicBool::new(false)).is_err());
     }
 }

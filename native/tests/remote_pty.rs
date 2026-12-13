@@ -161,6 +161,22 @@ fn rejects_duplicate_launch_and_stale_stop() {
 }
 
 #[test]
+fn raw_attach_stdin_eof_detaches_cleanly_and_allows_reattachment() {
+    let run = Run::start(id(), "stty -echo; read line; echo received-$line; read end");
+    let detached = command(&["attach", &run.id, &run.run]).output().unwrap();
+    assert!(detached.status.success(), "{detached:?}");
+    assert!(detached.stderr.is_empty());
+
+    let mut viewer = Viewer::attach(&run);
+    viewer.read(17);
+    viewer.send(3, b"again\n");
+    let mut output = Vec::new();
+    while !output.windows(14).any(|s| s == b"received-again") {
+        output.extend(viewer.read(18));
+    }
+}
+
+#[test]
 fn viewers_share_ordered_data_and_last_active_size() {
     let run = Run::start(
         id(),
