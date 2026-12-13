@@ -132,15 +132,19 @@ export function StatusBarSides({
   const [observers] = useState(() => {
     if (typeof ResizeObserver === 'undefined') return null;
     const remeasure = () => measureRef.current();
+    const invalidate = (records: MutationRecord[]) => {
+      for (const { target } of records) {
+        const element = target instanceof Element ? target : target.parentElement;
+        const key =
+          element?.closest<HTMLElement>('[data-status-bar-entry]')?.dataset.statusBarEntry;
+        if (key) widths.current.delete(key);
+      }
+    };
     return {
+      invalidate,
       resize: new ResizeObserver(remeasure),
       mutation: new MutationObserver((records) => {
-        for (const { target } of records) {
-          const element = target instanceof Element ? target : target.parentElement;
-          const key =
-            element?.closest<HTMLElement>('[data-status-bar-entry]')?.dataset.statusBarEntry;
-          if (key) widths.current.delete(key);
-        }
+        invalidate(records);
         remeasure();
       }),
     };
@@ -188,6 +192,9 @@ export function StatusBarSides({
     const leftSide = sideRefs.left.current;
     const bar = leftSide?.parentElement;
     if (!leftSide || !bar) return;
+    // React has already changed the entries by the time the layout effect runs.
+    // Consume those changes here so the observer won't measure the same bar again.
+    if (observers) observers.invalidate(observers.mutation.takeRecords());
     // Read before the entries are measured, which lays the bar out again.
     const barStyle = getComputedStyle(bar);
     const barWidth =

@@ -179,6 +179,27 @@ describe('StatusBarSides', () => {
     expect(screen.getByRole('button', { name: '2 more items' })).toBeInTheDocument();
   });
 
+  it('measures a changed label once and still watches later updates from the item', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+      }
+    );
+    const entry = (name: string) => ({ key: 'counter', node: <Counter name={name} /> });
+    const { rerender } = render(<Bar width={500} left={[entry('old')]} />);
+    const bar = screen.getByTestId('bar');
+    const read = vi.fn(bar.getBoundingClientRect.bind(bar));
+    bar.getBoundingClientRect = read;
+    rerender(<Bar width={500} left={[entry('new')]} />);
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledOnce();
+    read.mockClear();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'new 0' }));
+    expect(read).toHaveBeenCalled();
+  });
+
   it('stops watching the size of an item that goes away', () => {
     const watched = new Set<Element>();
     vi.stubGlobal(
