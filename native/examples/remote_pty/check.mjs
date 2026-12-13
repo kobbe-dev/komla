@@ -60,6 +60,7 @@ async function compare(name, before, after) {
 }
 
 await compare('styles and cursor', 'abcdef界\x1b[1;31mred\x1b[3;4H', 'updated');
+await compare('RGB and literal text', '\x1b[38;2;0;0;42m38:2:0:0:42m', 'more');
 await compare('split UTF-8', Buffer.from([0xe7, 0x95]), Buffer.from([0x8c]));
 await compare('partial CSI', 'progress\x1b[32', 'mOK');
 await compare('history', 'hello\r\n'.repeat(50), 'next');

@@ -72,6 +72,7 @@ impl vte::Perform for Modes {
 }
 
 pub struct Screen {
+    graphics: super::graphics::Graphics,
     parser: vte::Parser,
     modes: Modes,
     vt: avt::Vt,
@@ -82,6 +83,7 @@ pub struct Screen {
 impl Screen {
     pub fn new() -> Self {
         Self {
+            graphics: Default::default(),
             parser: vte::Parser::new(),
             modes: Modes::default(),
             vt: avt::Vt::builder()
@@ -99,6 +101,12 @@ impl Screen {
         let mut replies = Vec::new();
         while !data.is_empty() {
             let n = self.parser.advance_until_terminated(&mut self.modes, data);
+            self.graphics.feed(&data[..n], self.hidden_cols.is_some());
+            if let Some(Query::Switch(enter)) = self.modes.query {
+                if enter != self.hidden_cols.is_some() {
+                    self.graphics.switch();
+                }
+            }
             // avt reflows the hidden primary buffer only on returning to
             // it. Switch back at its original width before a large shrink.
             let (cols, rows) = self.vt.size();
@@ -119,7 +127,10 @@ impl Screen {
                 Some(Query::Switch(true)) => {
                     self.hidden_cols.get_or_insert(cols);
                 }
-                Some(Query::Reset) => self.hidden_cols = None,
+                Some(Query::Reset) => {
+                    self.graphics = Default::default();
+                    self.hidden_cols = None;
+                }
                 // avt leaves application cursor keys enabled on DECSTR.
                 Some(Query::SoftReset) => {
                     self.vt.feed_str("\x1b[?1l");
@@ -213,11 +224,53 @@ impl Screen {
         {
             out.push_str(&format!("\x1b[?{mode}h"));
         }
-        out.push_str(&self.vt.dump().replace('\u{9b}', "\x1b["));
+        let alternate = self.hidden_cols.is_some();
+        let graphics = self.graphics.replay(alternate);
+        let dump = xterm_dump(&self.vt.dump());
+        // Pictures are buffer-local. Install them after avt switches to
+        // the alternate buffer, and before its possibly incomplete suffix.
+        const ENTER: &str = "\x1b[?1047h";
+        if alternate {
+            if let Some((normal, alt)) = dump.split_once(ENTER) {
+                out.push_str(normal);
+                out.push_str(ENTER);
+                out.push_str(&graphics);
+                out.push_str(alt);
+            } else {
+                out.push_str(&dump);
+            }
+        } else {
+            out.push_str(&graphics);
+            out.push_str(&dump);
+        }
         let mut data = out.into_bytes();
         data.extend_from_slice(&self.pending);
         data
     }
+}
+
+// avt emits RGB with five colon-separated fields. xterm expects an
+// additional color-space field in that form, so use the semicolon form
+// for complete SGR commands only. Kitty stores the image ID in foreground RGB.
+fn xterm_dump(dump: &str) -> String {
+    let normalized = dump.replace('\u{9b}', "\x1b[");
+    let mut parts = normalized.split("\x1b[");
+    let mut out = String::from(parts.next().unwrap());
+    for part in parts {
+        out.push_str("\x1b[");
+        let end = part
+            .bytes()
+            .take_while(|b| b.is_ascii_digit() || matches!(b, b';' | b':'))
+            .count();
+        let params = &part[..end];
+        if part.as_bytes().get(end) == Some(&b'm') && params.contains(":2:") {
+            out.push_str(&params.replace(':', ";"));
+            out.push_str(&part[end..]);
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

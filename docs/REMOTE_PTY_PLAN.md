@@ -256,8 +256,10 @@ viewer receives ongoing status and resume state before the screen bytes.
 
 New native sessions advertise `TERM_PROGRAM=Komla-kitty` for Codex image
 previews and retain `TERM=xterm-256color`. Live Kitty uploads reach the
-desktop. The owner does not store image uploads in its screen snapshot.
-Reopen an image after reconnecting to request a fresh upload.
+desktop. The owner caches up to 32 direct PNGs within 384 KiB of base64
+data. Reconnection rebuilds virtual placements with matching Kitty cells
+in the active buffer. Cursor-anchored and evicted images need a fresh upload.
+Replayed uploads use generated headers, never the original command bytes.
 
 Live OSC 52 writes from the focused native terminal in the focused window
 can copy text. Clipboard reads are ignored. Restoring scrollback does not
