@@ -108,13 +108,32 @@ fn connect(id: &str) -> Result<(UnixStream, Session)> {
     Ok((socket, session))
 }
 
-pub(crate) fn start_owner(
+// Offline launches are siblings of the calling agent. Only pass shell basics
+// here. The launch script exports the new terminal's own Komla environment.
+pub(crate) fn start_workspace_owner(
+    id: &str,
+    program: &[String],
+    installation: Option<&str>,
+) -> Result<Session> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.env_clear();
+    for key in [
+        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    start_owner(command, id, program, installation)
+}
+
+fn start_owner(
+    mut command: Command,
     id: &str,
     program: &[String],
     installation: Option<&str>,
 ) -> Result<Session> {
     registry::path(id)?;
-    let mut command = Command::new(std::env::current_exe()?);
     if let Some(key) = installation {
         command.env("KOMLA_INSTALLATION_KEY", key);
     } else {
@@ -243,6 +262,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             }
             let session = start_owner(
+                Command::new(std::env::current_exe()?),
                 &args[1],
                 &args[2..],
                 std::env::var("KOMLA_INSTALLATION_KEY").ok().as_deref(),

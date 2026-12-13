@@ -213,6 +213,7 @@ interface PhoneServerPlan {
   binary: string;
   config: string;
   signature: string;
+  native?: boolean;
 }
 
 /**
@@ -222,6 +223,7 @@ interface PhoneServerPlan {
 export function buildSyncScript(plan: PhoneServerPlan): string {
   const state = shellQuotePosix(plan.stateDir);
   const socket = shellQuotePosix(plan.socket);
+  const stop = shellQuotePosix(plan.binary) + ' __phone-stop "$state"';
   const serve = [
     'exec',
     shellQuotePosix(plan.binary),
@@ -251,19 +253,30 @@ export function buildSyncScript(plan: PhoneServerPlan): string {
     // start, and one already running stops.
     `if printf '%s' "$serve" | tr -d ' \\t\\r\\n' | grep -q '"AllowFunnel":{[^}]*:${plan.port}":true'; then`,
     `  tmux -L ${socket} kill-server 2>/dev/null || true`,
+    `  ${stop}`,
     `  printf '${MARKER}funnel\\n'`,
     'else',
-    `  running=$(tmux -L ${socket} show-options -gqv @komla_runtime 2>/dev/null || true)`,
-    `  if [ "$running" != ${shellQuotePosix(plan.signature)} ] || ! tmux -L ${socket} has-session -t ${shellQuotePosix(`=${plan.socket}`)} 2>/dev/null; then`,
-    `    tmux -L ${socket} kill-server 2>/dev/null || true`,
-    `    tmux -L ${socket} -f /dev/null new-session -d -s ${socket} ${shellQuotePosix(serve)}`,
-    `    tmux -L ${socket} set-option -g @komla_runtime ${shellQuotePosix(plan.signature)} 2>/dev/null || true`,
-    '    sleep 1',
-    `    if ! tmux -L ${socket} has-session -t ${shellQuotePosix(`=${plan.socket}`)} 2>/dev/null; then`,
-    `      printf '${MARKER}exited\\n'`,
-    '      tail -n 5 "$state/server.log" 2>/dev/null || true',
-    '    fi',
-    '  fi',
+    ...(plan.native
+      ? [
+          `  if command -v tmux >/dev/null 2>&1; then tmux -L ${socket} kill-server 2>/dev/null || true; fi`,
+          `  printf '%s' ${shellQuotePosix(plan.signature)} > "$state/phone-runtime.tmp"`,
+          '  mv -f "$state/phone-runtime.tmp" "$state/phone-runtime"',
+          `  ${shellQuotePosix(plan.binary)} __phone-start "$state/config.json" ${shellQuotePosix(plan.signature)}`,
+        ]
+      : [
+          `  if [ -f "$state/phone-runtime" ]; then ${stop}; fi`,
+          `  running=$(tmux -L ${socket} show-options -gqv @komla_runtime 2>/dev/null || true)`,
+          `  if [ "$running" != ${shellQuotePosix(plan.signature)} ] || ! tmux -L ${socket} has-session -t ${shellQuotePosix(`=${plan.socket}`)} 2>/dev/null; then`,
+          `    tmux -L ${socket} kill-server 2>/dev/null || true`,
+          `    tmux -L ${socket} -f /dev/null new-session -d -s ${socket} ${shellQuotePosix(serve)}`,
+          `    tmux -L ${socket} set-option -g @komla_runtime ${shellQuotePosix(plan.signature)} 2>/dev/null || true`,
+          '    sleep 1',
+          `    if ! tmux -L ${socket} has-session -t ${shellQuotePosix(`=${plan.socket}`)} 2>/dev/null; then`,
+          `      printf '${MARKER}exited\\n'`,
+          '      tail -n 5 "$state/server.log" 2>/dev/null || true',
+          '    fi',
+          '  fi',
+        ]),
     'fi',
     `printf '\\n${MARKER}status\\n'`,
     'if [ -z "$ts" ]; then printf "missing\\n"; else "$ts" status --json 2>&1 || true; fi',
@@ -283,12 +296,13 @@ function buildServeScript(port: number): string {
   ].join('\n');
 }
 
-function buildStopScript(stateDir: string, socket: string, port: number): string {
+function buildStopScript({ stateDir, socket, port, binary }: PhoneServerPlan): string {
   return [
     `tmux -L ${shellQuotePosix(socket)} kill-server 2>/dev/null || true`,
     `rm -f ${shellQuotePosix(`${stateDir}/trust.json`)} ${shellQuotePosix(`${stateDir}/launch.json`)}`,
     ...TAILSCALE_LOOKUP,
     `if [ -n "$ts" ]; then "$ts" serve --https=${port} off >/dev/null 2>&1 || true; fi`,
+    `${shellQuotePosix(binary)} __phone-stop ${shellQuotePosix(stateDir)}`,
   ].join('\n');
 }
 
@@ -597,7 +611,8 @@ export class RemoteControlHostAccessService {
         port,
         binary,
         config,
-        signature: createHash('sha256').update(`${binary}\0${config}`).digest('hex').slice(0, 16),
+        native: host.nativeTerminals,
+        signature: createHash('sha256').update(`${binary}\0${config}`).digest('hex'),
       },
     };
   }
@@ -638,11 +653,7 @@ export class RemoteControlHostAccessService {
       const serveStatus = parseJson(parts.get('serve'));
       const httpsPort = String(plan.port);
       if (parts.has('funnel') || hasFunnel(serveStatus, httpsPort)) {
-        await this.deps.runWithInput(
-          host,
-          buildStopScript(plan.stateDir, plan.socket, plan.port),
-          ''
-        );
+        await this.deps.runWithInput(host, buildStopScript(plan), '');
         throw new Error(
           `Tailscale Funnel is on for port ${httpsPort} on this host, which would put remote control on the public internet. Turn it off with "tailscale funnel --https=${httpsPort} off" there, then try again.`
         );
@@ -714,11 +725,7 @@ export class RemoteControlHostAccessService {
   private async stopOn(host: SshHost): Promise<void> {
     try {
       const { plan } = await this.plan(host);
-      await this.deps.runWithInput(
-        host,
-        buildStopScript(plan.stateDir, plan.socket, plan.port),
-        ''
-      );
+      await this.deps.runWithInput(host, buildStopScript(plan), '');
       this.update(host.id, (entry) => ({
         ...entry,
         stopPending: false,

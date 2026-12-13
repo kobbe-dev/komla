@@ -311,6 +311,8 @@ struct KomlaEnvironmentValues {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ManagedCompanionRoute {
+    #[serde(default)]
+    hook_inbox: Option<String>,
     endpoint: String,
     workspaces: Vec<ManagedCompanionWorkspace>,
 }
@@ -598,7 +600,7 @@ fn discover_managed_companion_route(
     routes: &[(SystemTime, String, ManagedCompanionRoute)],
     cwd: &Path,
 ) -> KomlaEnvironmentValues {
-    let mut best: Option<(usize, SystemTime, &str, &str)> = None;
+    let mut best: Option<(usize, SystemTime, &str, &str, &ManagedCompanionRoute)> = None;
     for (modified, api_url, route) in routes {
         for workspace in &route.workspaces {
             if workspace.workspace_id.trim().is_empty() || !cwd.starts_with(&workspace.working_tree)
@@ -608,21 +610,28 @@ fn discover_managed_companion_route(
             let specificity = workspace.working_tree.components().count();
             if best
                 .as_ref()
-                .is_some_and(|(best_specificity, best_modified, _, _)| {
+                .is_some_and(|(best_specificity, best_modified, ..)| {
                     (*best_specificity, *best_modified) >= (specificity, *modified)
                 })
             {
                 continue;
             }
-            best = Some((specificity, *modified, api_url, &workspace.workspace_id));
+            best = Some((
+                specificity,
+                *modified,
+                api_url,
+                &workspace.workspace_id,
+                route,
+            ));
         }
     }
-    let Some((_, _, api_url, workspace_id)) = best else {
+    let Some((_, _, api_url, workspace_id, route)) = best else {
         return KomlaEnvironmentValues::default();
     };
     KomlaEnvironmentValues {
         api_url: Some(api_url.to_owned()),
         workspace_id: Some(workspace_id.to_owned()),
+        companion_inbox: route.hook_inbox.clone(),
         ..KomlaEnvironmentValues::default()
     }
 }
@@ -859,7 +868,7 @@ impl KomlaApi for HttpKomlaApi {
             // It never makes a Scratch folder.
             agent_config: None,
         };
-        let mut launcher = TmuxSessionLauncher::new(&caller.base);
+        let mut launcher = TmuxSessionLauncher::for_caller(&caller);
         offline_workspace::create_workspace(&caller, request, &mut launcher, crate::clock::now_ms())
     }
 
@@ -945,6 +954,10 @@ fn host_data_dir_from(executable: Option<&Path>, komla_cli: Option<&Path>) -> Op
 
 /// The installation that last attached to a managed terminal session.
 fn session_installation_key(terminal_id: &str) -> Option<String> {
+    #[cfg(unix)]
+    if crate::remote_pty::is_native(terminal_id) {
+        return non_empty_env("KOMLA_INSTALLATION_KEY");
+    }
     let output = Command::new("tmux")
         .args([
             "-L",

@@ -77,6 +77,14 @@ pub(crate) fn directory_for(inbox: &Path) -> Option<PathBuf> {
 /// What the desktop said the CLI answers for this operation, which the user turned off, as of
 /// the companion config it last wrote beside `inbox`.
 pub(crate) fn turned_off_message(inbox: &Path, operation_type: &str) -> Option<String> {
+    current_config(inbox)?
+        .get("turnedOffCommands")?
+        .get(operation_type)?
+        .as_str()
+        .map(str::to_owned)
+}
+
+pub(crate) fn current_config(inbox: &Path) -> Option<Value> {
     let companion = inbox.parent()?;
     let pointer = fs::read_to_string(companion.join("current-config")).ok()?;
     let config = Path::new(pointer.trim());
@@ -84,12 +92,7 @@ pub(crate) fn turned_off_message(inbox: &Path, operation_type: &str) -> Option<S
     if config.parent()? != companion {
         return None;
     }
-    let config: Value = serde_json::from_slice(&fs::read(config).ok()?).ok()?;
-    config
-        .get("turnedOffCommands")?
-        .get(operation_type)?
-        .as_str()
-        .map(str::to_owned)
+    serde_json::from_slice(&fs::read(config).ok()?).ok()
 }
 
 /// Whether commands still wait in `outbox`, so a new one must queue behind them.

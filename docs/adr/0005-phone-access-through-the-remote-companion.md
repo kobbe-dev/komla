@@ -79,8 +79,9 @@ spinner), which the host lists for phones that agreed to tags.
 
 ## Consequences
 
-- The host server is a long-lived process in its own tmux server, started and stopped by the desktop;
-  like the companion it has no boot daemon, so a host reboot ends it until the desktop reconnects.
+- The desktop starts and stops the host server. Hosts using native terminals run a detached
+  server with a private lock and a runtime marker. Legacy hosts use a dedicated tmux server.
+  A host reboot ends either process until the desktop reconnects.
 - Removing a phone, or turning remote control off, reaches a host only when the desktop next
   connects to it. The lease bounds how long a host that the desktop cannot reach keeps honoring a
   removed phone.

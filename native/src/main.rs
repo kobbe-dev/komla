@@ -64,7 +64,7 @@ fn run() -> anyhow::Result<()> {
             Ok(())
         }
         #[cfg(unix)]
-        Some("__companion-start") => observer::start(args.get(2).context("observer config required")?),
+        Some("__companion-start") => observer::start("__companion-owner", args.get(2..3).context("observer config required")?),
         #[cfg(unix)]
         Some("__companion-owner") => runtime::serve_detached(args.get(2).context("observer config required")?),
         Some("__companion") => {
@@ -84,9 +84,14 @@ fn run() -> anyhow::Result<()> {
             remote_control::init(state_dir)
         }
         #[cfg(unix)]
-        Some("__phone-serve") => {
+        Some("__phone-start") => observer::start("__phone-owner", args.get(2..4).context("phone config and runtime required")?),
+        #[cfg(unix)]
+        Some("__phone-stop") => remote_control::stop(args.get(2).context("phone directory required")?),
+        #[cfg(unix)]
+        Some("__phone-serve" | "__phone-owner") => {
             let config = args.get(2).context("usage: komla __phone-serve <config>")?;
-            remote_control::serve(config)
+            let runtime = if args[1] == "__phone-owner" { Some(args.get(3).context("phone runtime required")?.as_str()) } else { None };
+            remote_control::serve(config, runtime)
         }
         // Run by the desktop over SSH when its user interrupts an agent.
         Some("__relay-interrupt") => {

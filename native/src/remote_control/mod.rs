@@ -20,4 +20,4 @@ mod webauthn;
 mod workspace_control;
 mod workspaces;
 
-pub(crate) use server::{init, serve};
+pub(crate) use server::{init, serve, stop};

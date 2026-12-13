@@ -46,7 +46,7 @@ function checkItems(result: SshHostSetupResult, native: boolean): CheckItem[] {
       detail:
         result.tmux.status === 'available'
           ? 'Komla keeps new terminals running when you disconnect.'
-          : 'Native terminals work without tmux. Direct phone access, host automations and offline CLI workspace launches still need tmux.',
+          : 'Native terminals work without tmux. Existing tmux sessions still need tmux.',
     });
   } else if (result.tmux.status === 'available') {
     items.push(

@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
 
-pub fn start(path: &str) -> Result<()> {
+pub fn start(owner: &str, args: &[String]) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command
-        .args(["__companion-owner", path])
+        .arg(owner)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -34,7 +35,7 @@ pub fn start(path: &str) -> Result<()> {
     io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut reply)?;
     if reply != "ready\n" {
         let _ = child.wait();
-        anyhow::bail!("remote observer failed to start");
+        anyhow::bail!("detached service failed to start");
     }
     Ok(())
 }
@@ -49,6 +50,20 @@ pub fn acquire(path: &str, runtime: Option<&str>) -> Result<Option<File>> {
     if runtime.is_none() && !lock_path.try_exists()? {
         return Ok(None);
     }
+    acquire_lock(&lock_path, runtime, || {
+        ensure!(
+            fs::read_to_string(config.with_file_name("current-config"))?.trim_end() == path,
+            "observer config superseded"
+        );
+        Ok(())
+    })
+}
+
+pub fn acquire_lock(
+    lock_path: &Path,
+    runtime: Option<&str>,
+    check: impl Fn() -> Result<()>,
+) -> Result<Option<File>> {
     let lock = File::options()
         .read(true)
         .write(true)
@@ -56,7 +71,7 @@ pub fn acquire(path: &str, runtime: Option<&str>) -> Result<Option<File>> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(&lock_path)?;
+        .open(lock_path)?;
     let metadata = lock.metadata()?;
     ensure!(
         metadata.is_file() && metadata.nlink() == 1,
@@ -64,10 +79,7 @@ pub fn acquire(path: &str, runtime: Option<&str>) -> Result<Option<File>> {
     );
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        ensure!(
-            fs::read_to_string(config.with_file_name("current-config"))?.trim_end() == path,
-            "observer config superseded"
-        );
+        check()?;
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
             // The desktop waits for tmux to clear the native runtime ID
             // only once the replacement has opened the inbox.

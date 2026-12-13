@@ -220,7 +220,44 @@ impl Shared {
     }
 }
 
-pub(crate) fn serve(config_path: &str) -> anyhow::Result<()> {
+pub(crate) fn stop(directory: &str) -> anyhow::Result<()> {
+    let dir = Path::new(directory);
+    match fs::remove_file(dir.join("phone-runtime")) {
+        Err(err) if err.kind() != ErrorKind::NotFound => return Err(err.into()),
+        _ => {}
+    }
+    let lock = dir.join("phone.lock");
+    if lock.try_exists()? {
+        crate::observer::acquire_lock(&lock, None, || Ok(()))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn serve(config_path: &str, runtime: Option<&str>) -> anyhow::Result<()> {
+    let marker = Path::new(config_path).with_file_name("phone-runtime");
+    let mut owner = None;
+    // A delayed starter must never adopt the runtime of a newer deployment.
+    if let Some(runtime) = runtime {
+        anyhow::ensure!(
+            runtime.len() == 64 && runtime.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid phone runtime"
+        );
+        let Some(lock) = crate::observer::acquire_lock(
+            &marker.with_file_name("phone.lock"),
+            Some(runtime),
+            || {
+                anyhow::ensure!(
+                    fs::read_to_string(&marker)? == runtime,
+                    "phone runtime superseded"
+                );
+                Ok(())
+            },
+        )?
+        else {
+            return Ok(());
+        };
+        owner = Some((lock, runtime.to_owned()));
+    }
     let config_path = Path::new(config_path);
     let config: PhoneServerConfig = serde_json::from_slice(
         &fs::read(config_path).context("could not read the phone server configuration")?,
@@ -267,6 +304,20 @@ pub(crate) fn serve(config_path: &str) -> anyhow::Result<()> {
         .spawn(move || watch_hooks_and_trust(&watcher, &inbox))
         .context("could not start the hook watcher")?;
 
+    if let Some((lock, runtime)) = &mut owner {
+        let expected = runtime.clone();
+        // Keep shutdown independent of clients and the trust refresh loop.
+        thread::Builder::new()
+            .name("phone-lifetime".into())
+            .spawn(move || loop {
+                if fs::read_to_string(&marker).ok().as_ref() != Some(&expected) {
+                    std::process::exit(0);
+                }
+                thread::sleep(Duration::from_millis(100));
+            })?;
+        lock.write_all(runtime.as_bytes())?;
+        crate::observer::ready()?;
+    }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         if shared.connections.load(Ordering::SeqCst) >= MAX_CONNECTIONS {

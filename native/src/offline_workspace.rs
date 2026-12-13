@@ -1080,8 +1080,18 @@ pub(crate) struct TmuxSessionLauncher {
 }
 
 impl TmuxSessionLauncher {
-    pub(crate) fn new(base: &Path) -> Self {
-        Self::on_socket(base, TMUX_SOCKET_NAME)
+    pub(crate) fn for_caller(caller: &OfflineCaller) -> Self {
+        let launcher = Self::on_socket(&caller.base, TMUX_SOCKET_NAME);
+        #[cfg(unix)]
+        let launcher = {
+            let native = caller
+                .companion_inbox
+                .as_deref()
+                .and_then(|inbox| crate::outbox::current_config(Path::new(inbox)))
+                .is_some_and(|config| config["observerRuntime"].is_string());
+            launcher.with_native(native)
+        };
+        launcher
     }
 
     pub(crate) fn on_socket(base: &Path, socket: &str) -> Self {
@@ -1170,7 +1180,7 @@ impl SessionLauncher for TmuxSessionLauncher {
         #[cfg(unix)]
         if crate::remote_pty::is_native(&session.terminal_id) {
             let (script, file) = launchable_session_command(session, None, &self.launch_directory)?;
-            let result = crate::remote_pty::start_owner(
+            let result = crate::remote_pty::start_workspace_owner(
                 &session.terminal_id,
                 &["/bin/sh".into(), "-c".into(), script],
                 session.installation_key.as_deref(),

@@ -3,8 +3,10 @@
 The desktop can now stream terminals from the Unix companion over SSH.
 Enable **Native remote terminals (experimental)** under a host’s advanced
 settings to try it on new tabs. The observer runs independently on native hosts.
-Direct phone access, host automations and offline CLI workspace launches still
-use tmux.
+Direct phone access runs in a separate detached process. Host automations
+use the most recently connected installation's companion configuration.
+Offline CLI launches use the calling workspace's companion configuration.
+Existing tmux tabs keep their original backend.
 Keep tmux as the default until the experiment and migration tests pass.
 
 ## What should work
@@ -186,6 +188,8 @@ Use disposable sessions while testing. The desktop does not manage them yet.
 | `list` | Return a JSON array of owners for this Unix user. A failed inventory is inconclusive. |
 | `stream ID RUN [COLS ROWS]` | Open the framed protocol over SSH without allocating another PTY. |
 | `attach ID RUN [COLS ROWS]` | Raw byte adapter for the test harness. Connect to a fresh emulator with raw input. |
+| `join ID` | Join interactively with `ssh -t`. Ctrl+] detaches this viewer. |
+| `search ID` | Read a literal UTF-8 query from stdin, up to 4096 bytes. Print matching lines in order as JSON. |
 | `stop ID RUN` | Terminate the shell group and foreground job, reap the child and release the socket. |
 
 An ID has 1–64 ASCII letters, digits, hyphens or underscores. Every launch
@@ -241,33 +245,47 @@ viewer receives ongoing status and resume state before the screen bytes.
 - The owner uses avt for screen state and vte for bracketed paste, mouse
   tracking, mouse encoding and focus reports across reconnects. The comparison covers visible text and selected
   cell attributes, modes and cursor coordinates. It ignores trailing spaces.
-  Reconnect restores up to 2,000 rows of active-buffer history, keeping the
-  newest complete rows within 512 KiB of encoded history. It preserves SGR
-  styles and soft wraps. History behind the alternate screen and OSC 8 link
-  targets still need work. The SSH check forces five more transport drops
+  Reconnect restores up to 2,000 primary rows, including history behind the
+  alternate screen. The newest complete rows fit within 512 KiB of encoded
+  history. Replay preserves SGR styles, soft wraps and bounded OSC 8 links
+  (up to 256 recent destinations). The SSH check forces five more transport drops
   after the output flood and checks the shell PID after each reconnect.
 - While detached, the owner answers DEC private mode queries for cursor keys,
   cursor visibility, mouse tracking and encoding, focus and bracketed paste.
   It reports unrecognized modes as unknown. Attached viewers handle these
   queries themselves.
-- Keep tmux as the default pending macOS logout tests, a signed-in
-  agent run and the remaining screen fidelity checks. Container SSH disconnects
+- In a loopback Linux SSH test, signed-in Claude Code and Codex each kept
+  their PID, draft text and mouse reporting through three forced disconnects.
+  Three more trials dropped launch and stop replies before delivery. A fresh
+  inventory confirmed the run after launch and its absence after stop.
+  Keep tmux as the default pending macOS logout and active-turn checks. Container SSH disconnects
   do not test hosts that terminate user processes on logout.
 
 ### Desktop terminal capabilities
 
 New native sessions advertise `TERM_PROGRAM=Komla-kitty` for Codex image
 previews and retain `TERM=xterm-256color`. Live Kitty uploads reach the
-desktop. The owner caches up to 32 direct PNGs within 384 KiB of base64
-data. Reconnection rebuilds virtual placements with matching Kitty cells
-in the active buffer. Cursor-anchored and evicted images need a fresh upload.
+desktop. The owner caches up to 32 direct PNGs within 2 MiB of base64
+data shared by both buffers. Reconnection rebuilds virtual placements and
+visible cursor-anchored images with explicit cell dimensions. Evicted images
+and anchors scrolled off the screen need a fresh upload. A resize that
+reflows text can move a cursor anchor relative to the surrounding text.
 Replayed uploads use generated headers, never the original command bytes.
 
 Live OSC 52 writes from the focused native terminal in the focused window
 can copy text. Clipboard reads are ignored. Restoring scrollback does not
 repeat historical clipboard writes. If a full-screen application enables
 mouse tracking, the restored terminal forwards wheel events to it. Without
-mouse tracking, xterm can map the wheel to arrow keys.
+mouse tracking, scrolling up shows a plain-text view of primary history
+above the current screen. Scroll to the bottom or press Escape to return.
+The terminal cannot recover an application's private transcript from a
+screen it has already overwritten.
+
+Use **Host** next to a search query to search the owner's retained lines
+including the primary buffer behind a full-screen application. The query goes
+over stdin only on request. Results appear newest first. Ordinary Find stays
+local. The SSH tooltip offers an attach command for a second terminal. The
+external terminal controls its own escape handling and clipboard policies.
 
 Existing owners keep the version that started them. Use a new native tab
 when checking a companion update.
@@ -303,16 +321,20 @@ the output appeared in the snapshot and the shell still reported the same PID.
 Quitting Electron mid-command and reopening the workspace with the same profile
 also reattached automatically to the original shell.
 
-Remaining checks include repeated network loss during stop and launch, signed-in
-agents and macOS logout. The tmux history search and
-the external tmux attach command are unavailable for native tabs. Native host setup
-and the observer work without tmux. Each installation holds an exclusive
+Remaining checks include forced disconnects during active agent turns and a
+full macOS user logout. Native host setup and the observer work without tmux. Each installation holds an exclusive
 observer lock. A workspace change reloads in place. A new endpoint or
 binary changes the runtime hash, so the previous observer releases its lock
 before its replacement starts. Switching back to tmux also waits for this
 handoff. Terminal owners continue independently.
 
 ### Phone viewers and dev server discovery
+
+The native phone service binds to loopback and signals readiness after it
+opens the listener. A private per-installation lock prevents duplicate
+listeners. Replacing or removing the runtime marker ends the previous process
+and its connections. Stopping waits for lock release. Switching to tmux
+stops the detached service before starting a managed phone session.
 
 The authenticated host phone service attaches to the owner through its private
 Unix socket. Workspace membership still determines which tabs a phone can open.

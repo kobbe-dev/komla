@@ -52,3 +52,45 @@ fn detached_observer_serializes_starts_reloads_and_hands_off_without_tmux() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn detached_phone_server_starts_replaces_and_revokes_without_tmux() {
+    use std::net::{TcpListener, TcpStream};
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    fs::write(
+        &config,
+        serde_json::json!({
+            "version":1,"port":addr.port(),"basePath":dir.path(),"hostName":"test",
+            "tmuxSocket":"unused","nativeTerminals":true
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let command = |role: &str, path: &std::path::Path, runtime: Option<String>| {
+        Command::new(env!("CARGO_BIN_EXE_komla"))
+            .env("PATH", dir.path())
+            .arg(role)
+            .arg(path)
+            .args(runtime)
+            .status()
+            .unwrap()
+            .success()
+    };
+    let marker = dir.path().join("phone-runtime");
+    fs::write(&marker, "b".repeat(64)).unwrap();
+    assert!(!command("__phone-start", &config, Some("a".repeat(64))));
+    for id in ["a", "a", "b"] {
+        fs::write(&marker, id.repeat(64)).unwrap();
+        assert!(command("__phone-start", &config, Some(id.repeat(64))));
+        assert!(TcpStream::connect(addr).is_ok());
+    }
+    assert!(command("__phone-stop", dir.path(), None));
+    assert!(!marker.exists());
+    assert!(TcpStream::connect(addr).is_err());
+    assert!(command("__phone-stop", dir.path(), None));
+}

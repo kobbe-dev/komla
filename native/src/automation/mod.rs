@@ -738,8 +738,9 @@ pub(crate) fn command(
         }
         ["run", id] => {
             extend_path();
-            let mut launcher = TmuxSessionLauncher::new(&base);
-            let run = run_now(&base, id, &host_caller(&base), &mut launcher, now_ms())?;
+            let caller = host_caller(&base);
+            let mut launcher = TmuxSessionLauncher::for_caller(&caller);
+            let run = run_now(&base, id, &caller, &mut launcher, now_ms())?;
             if json_output {
                 writeln!(output, "{}", serde_json::to_string(&run)?)?;
             } else if run.status == RunStatus::Started {
@@ -754,8 +755,9 @@ pub(crate) fn command(
         }
         ["tick"] => {
             extend_path();
-            let mut launcher = TmuxSessionLauncher::new(&base);
-            tick(&base, &host_caller(&base), &mut launcher, now_ms())?;
+            let caller = host_caller(&base);
+            let mut launcher = TmuxSessionLauncher::for_caller(&caller);
+            tick(&base, &caller, &mut launcher, now_ms())?;
         }
         _ => bail!(USAGE),
     }
@@ -1566,6 +1568,34 @@ pub(crate) mod tests {
         assert_eq!(runs.len(), 2);
         assert!(runs[0]["startedAt"].as_i64() > runs[1]["startedAt"].as_i64());
         assert_eq!(listed["scheduler"]["available"], false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn offline_launcher_follows_the_callers_current_companion() {
+        use crate::offline_workspace::SessionLauncher;
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("helpers/companion/aaaa");
+        fs::create_dir_all(&folder).unwrap();
+        let config = folder.join("config.json");
+        fs::write(folder.join("current-config"), config.to_str().unwrap()).unwrap();
+        let caller = host_caller(temp.path());
+        let native = || {
+            crate::remote_pty::is_native(
+                &TmuxSessionLauncher::for_caller(&caller)
+                    .new_terminal_id()
+                    .unwrap(),
+            )
+        };
+        assert!(!native());
+        fs::write(
+            &config,
+            json!({"observerRuntime":"a".repeat(64)}).to_string(),
+        )
+        .unwrap();
+        assert!(native());
+        fs::write(&config, "{}").unwrap();
+        assert!(!native());
     }
 
     #[test]
