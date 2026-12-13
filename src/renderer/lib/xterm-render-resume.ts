@@ -6,6 +6,42 @@ type SelectionChange = [
   columnSelectMode: boolean,
 ];
 
+// xterm's DOM renderer stores regular Latin-1 glyph widths separately from styled text.
+interface DomWidthCache {
+  _flat?: Float32Array;
+  _measureElements?: HTMLElement[];
+}
+
+function measureAscii(renderer: object): void {
+  const cache = (renderer as { _widthCache?: DomWidthCache })._widthCache;
+  const widths = cache?._flat;
+  const regular = cache?._measureElements?.[0];
+  const parent = regular?.parentElement;
+  // Match WidthCache.get and _measure. Leave other xterm versions and WebGL alone.
+  if (!(widths instanceof Float32Array) || widths.length !== 256 || !regular || !parent) return;
+  const unset = -9999;
+  if (widths[32] !== unset) return;
+
+  // A cold DOM renderer writes a span and reads offsetWidth for each new glyph.
+  // Clone its own probe so all printable ASCII can share one layout. Keep the
+  // results local to xterm so font and device scale changes invalidate them.
+  const probes: HTMLElement[] = [];
+  for (let code = 32; code <= 126; code++) {
+    const probe = regular.cloneNode(false) as HTMLElement;
+    probe.textContent = String.fromCharCode(code).repeat(32);
+    probes.push(probe);
+  }
+  parent.append(...probes);
+  try {
+    probes.forEach((probe, index) => {
+      const width = probe.offsetWidth / 32;
+      if (width > 0) widths[index + 32] = width;
+    });
+  } finally {
+    for (const probe of probes) probe.remove();
+  }
+}
+
 interface RenderService {
   _isPaused?: boolean;
   _renderer?: { value?: object };
@@ -97,7 +133,10 @@ export function stopHiddenTerminalDrawing(terminal: Terminal): void {
     _handleIntersectionChange.call(service, entry);
     if (service._isPaused) return;
     // A renderer that took over meanwhile, as a WebGL one does when shown, sized itself.
-    if (heldResize && drawsInDom()) handleResize.call(service, terminal.cols, terminal.rows);
+    if (heldResize && drawsInDom()) {
+      if (service._renderer?.value) measureAscii(service._renderer.value);
+      handleResize.call(service, terminal.cols, terminal.rows);
+    }
     heldResize = false;
     if (heldSelection) handleSelectionChanged.apply(service, heldSelection);
     heldSelection = undefined;

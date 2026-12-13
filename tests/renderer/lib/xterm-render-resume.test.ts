@@ -197,6 +197,38 @@ describe('stopHiddenTerminalDrawing', () => {
     terminal.dispose();
   });
 
+  it('measures regular ASCII together on a cold DOM resize and removes the probes', async () => {
+    const { terminal, reportIntersection } = openTerminal();
+    stopHiddenTerminalDrawing(terminal);
+    await hide(reportIntersection);
+    terminal.resize(30, 6);
+    await write(terminal, 'AZ');
+    const container = document.querySelector('.xterm-width-cache-measure-container')!;
+    const original = [...container.children];
+    const reads: string[] = [];
+    const width = vi
+      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.parentElement !== container) return 0;
+        reads.push(this.textContent ?? '');
+        return this.textContent === 'A'.repeat(32) ? 256 : 288;
+      });
+    try {
+      resumeTerminalRendering(terminal);
+      expect(reads).toHaveLength(95);
+      expect(reads.filter((text) => text === 'A'.repeat(32))).toHaveLength(1);
+      expect([...container.children]).toEqual(original);
+      expect(document.querySelector('.xterm-rows')?.textContent).toContain('AZ');
+      reportIntersection(hidden);
+      terminal.resize(31, 6);
+      resumeTerminalRendering(terminal);
+      expect(reads).toHaveLength(95);
+    } finally {
+      width.mockRestore();
+      terminal.dispose();
+    }
+  });
+
   it('draws the terminal at its new size, with what it printed, once it is shown', async () => {
     const { terminal, reportIntersection } = openTerminal();
     stopHiddenTerminalDrawing(terminal);
