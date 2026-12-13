@@ -45,6 +45,8 @@ import {
 import { reuploadAtlasAfterMerge } from '../xterm-webgl-atlas';
 import { disposeWebglAddon } from '../xterm-webgl-release';
 
+import { historySelection, installNativeScroll } from './native-scroll';
+
 import type {
   AttachTerminalRendererRequest,
   TerminalRendererCallbacks,
@@ -525,7 +527,9 @@ export class TerminalRendererRuntime {
   }
 
   selection(terminalId: string): string {
-    return this.entries.get(terminalId)?.terminal.getSelection() ?? '';
+    const entry = this.entries.get(terminalId);
+    if (!entry) return '';
+    return historySelection(entry.xtermElement) ?? entry.terminal.getSelection();
   }
 
   paste(terminalId: string, text: string): boolean {
@@ -883,6 +887,7 @@ export class TerminalRendererRuntime {
       throw new Error('Terminal renderer did not create an xterm element');
     }
 
+    if (isNativeTerminal(request.terminalId)) installNativeScroll(terminal, xtermElement);
     const scrollFollow = createTerminalScrollFollowState();
     const writeTerminalData = (data: string): void => {
       lineTimes.noteWrite();

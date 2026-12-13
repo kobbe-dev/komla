@@ -83,6 +83,7 @@ vi.mock('@xterm/xterm', () => ({
       registerEscHandler: vi.fn(() => ({ dispose: vi.fn() })),
     };
     buffer = {
+      onBufferChange: vi.fn(),
       active: {
         viewportY: 0,
         baseY: 0,
@@ -1160,6 +1161,42 @@ describe('TerminalRendererRuntime', () => {
 
     expect(terminal.write).toHaveBeenCalledWith('old', expect.any(Function));
     expect(copy).toHaveBeenCalledExactlyOnceWith('new');
+  });
+
+  it('scrolls native primary history without sending keys to a full-screen prompt', () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'npty_abcdefghijkl', makeHost());
+    const terminal = xtermState.terminals[0];
+    const element = terminal.element!;
+    Object.assign(terminal.buffer.active, { type: 'alternate' });
+    Object.assign(terminal.buffer.normal, {
+      getNullCell: () => ({}),
+      length: 1,
+      getLine: () => ({
+        length: 2,
+        getCell: (i: number) => ({
+          getWidth: () => 1,
+          isInvisible: () => i,
+          getChars: () => (i ? 'concealed' : 'earlier output'),
+        }),
+      }),
+    });
+    const fallback = vi.fn();
+    element.addEventListener('wheel', fallback);
+    const wheel = () =>
+      element.dispatchEvent(new WheelEvent('wheel', { deltaY: -90, cancelable: true }));
+    expect(wheel()).toBe(false);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(element.querySelector('pre')?.textContent).toContain('earlier output');
+    expect(element.querySelector('pre')?.textContent).not.toContain('concealed');
+    const selection = document.getSelection()!;
+    selection.selectAllChildren(element.querySelector('pre')!);
+    expect(runtime.selection('npty_abcdefghijkl')).toContain('earlier output');
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(element.querySelector('pre')).toBeNull();
+    terminal.modes.mouseTrackingMode = 'any';
+    expect(wheel()).toBe(true);
+    expect(fallback).toHaveBeenCalledOnce();
   });
 
   it('forwards native SSH mouse reports separately from UTF-8 text', () => {
