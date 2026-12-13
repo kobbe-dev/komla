@@ -64,3 +64,9 @@ Two runs per build and workload on Linux/Xvfb with SwiftShader, alternating buil
 | ae13daf0 | 19 | 39.75 | 51.15 | 27.6 | 34.1 |
 
 First visits improved in both runs. Streaming repeat medians were 28.5 and 26.7 ms. Idle repeats varied by a few milliseconds in both directions. The idle key-to-echo median was 6.3 ms in one updated run and 1.4 ms in the other, compared with 1.5 and 2.3 ms before. This sample is too small to establish an echo, CPU or memory improvement. First visits and repeat p90s still exceed 30 ms.
+
+## Layout and retained memory
+
+- [x] 1. Test batching status bar and item measurements. Keep the existing implementation. Across 60 switches with 20 workspaces on SwiftShader, the experiment reduced Chromium layout counts from 1,076 to 995 idle and 1,281 to 1,198 streaming. Layout time rose from 260 to 269 ms idle and 425 to 456 ms streaming. Repeat medians also rose in both profiled runs. One pair per workload gives no evidence of a user-visible win.
+- [x] 2. Compare Electron working sets while hidden WebGL contexts are retained, after expiry and on return. The [lifecycle benchmark](PERFORMANCE-DIAGNOSTICS.md#longer-visits-and-webgl-retention) records context counts alongside each sample.
+- [ ] 3. Repeat on a physical GPU with active agents. Record the device, workspace count, output workload and dwell time. Measure GPU allocations separately from host memory.

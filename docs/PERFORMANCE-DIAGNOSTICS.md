@@ -130,7 +130,15 @@ Compare runs with the same `dwellMs`. After the usual measurements it waits anot
 Compare `finalGraphics.webglContexts` with `returnVisit.hidden.webglContexts` and
 `returnVisit.after.webglContexts`. The latter includes the reopened terminal after
 550 ms. The single `returnVisit.focusMs` sample is separate from the repeat median.
-The one-minute synthetic stream ends before this return visit. Check the renderer
+The benchmark takes a snapshot 65 seconds into the wait, allowing the one-minute
+synthetic stream to finish. Compare `returnVisit.retained`, `returnVisit.hidden` and
+`returnVisit.after`. Check the context counts first. A run with no drop cannot
+show the effect of expiry.
+
+Each snapshot includes the total Electron working set, renderer working set and
+GPU process working set in MiB. A missing GPU process gives `gpuProcessMiB: null`.
+These are host memory readings and include shared pages. They do not measure
+video memory. Allocators may keep released pages for reuse. Check the renderer
 name before interpreting the results as hardware measurements.
 
 ## SSH Local Copy Sync Triggers

@@ -200,16 +200,31 @@ const steps: Steps = async ({ page, app, expect }) => {
         renderer: gl ? gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) : null,
       };
     });
+  function memory(processes: typeof sample) {
+    const mib = (group: typeof sample) =>
+      Math.round(group.reduce((sum, p) => sum + p.kib, 0) / 1024);
+    const gpu = processes.filter((p) => p.type === 'GPU');
+    return {
+      workingSetMiB: mib(processes),
+      rendererMiB: mib(processes.filter((p) => p.type === 'Tab')),
+      gpuProcessMiB: gpu.length ? mib(gpu) : null,
+    };
+  }
   const graphics = await readGraphics();
+  const snapshot = async () => ({ ...(await readGraphics()), ...memory(await metrics()) });
   // Let all hidden contexts pass the two-minute retention window, then revisit
   // the preceding workspace. Keep this single sample out of the three laps.
   let returnVisit;
   if (lifecycle) {
-    await page.waitForTimeout(123_000);
-    const hidden = await readGraphics();
+    // Give the one-minute producers time to exit before comparing idle memory
+    // with and without the hidden contexts. Keep the total wait at 123 seconds.
+    await page.waitForTimeout(65_000);
+    const retained = await snapshot();
+    await page.waitForTimeout(58_000);
+    const hidden = await snapshot();
     const result = await page.evaluate(visit, { stream: false, dwellMs, returning: true });
     const focusMs = summary(result.first).median;
-    returnVisit = { hidden, focusMs, after: await readGraphics() };
+    returnVisit = { retained, hidden, focusMs, after: await snapshot() };
   }
   console.log(
     'Komla performance',
@@ -227,10 +242,7 @@ const steps: Steps = async ({ page, app, expect }) => {
       [streaming ? 'streamCpuPercent' : 'idleCpuPercent']: Number(
         sample.reduce((sum, p) => sum + p.cpu, 0).toFixed(3)
       ),
-      workingSetMiB: Math.round(sample.reduce((sum, p) => sum + p.kib, 0) / 1024),
-      rendererMiB: Math.round(
-        sample.filter((p) => p.type === 'Tab').reduce((sum, p) => sum + p.kib, 0) / 1024
-      ),
+      ...memory(sample),
     })
   );
 };
