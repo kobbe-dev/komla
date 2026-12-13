@@ -266,7 +266,14 @@ fn subscribe(
         first[0] == SNAPSHOT && first.len() >= 13,
         "expected PTY snapshot"
     );
-    socket.set_read_timeout(None)?;
+    if let Err(error) = socket.set_read_timeout(None) {
+        // On macOS a short-lived owner can close after queuing SNAPSHOT and
+        // EXIT. Clearing SO_RCVTIMEO then returns EINVAL. Drain the queued
+        // frames so the viewer still receives the command's exit status.
+        if !cfg!(target_os = "macos") || error.raw_os_error() != Some(libc::EINVAL) {
+            return Err(error.into());
+        }
+    }
     // A rejected viewer must not take credentials away from an existing one.
     if let Some((link, agent)) = legacy_agent {
         owner::point_agent(&link, agent.as_deref())?;

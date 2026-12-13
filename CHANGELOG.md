@@ -16,6 +16,7 @@
 
 ### Fixes
 
+- On macOS, short SSH commands now return their output and exit status even if they finish before the terminal opens.
 - Scrolling in a full-screen SSH app no longer cycles through earlier prompts when the app doesn’t handle mouse scrolling.
 - Copying from apps such as Claude Code in a focused native SSH terminal now updates your local clipboard.
 - Closing an SSH viewer leaves the shell running, and programs can keep checking terminal settings while the desktop is disconnected.
