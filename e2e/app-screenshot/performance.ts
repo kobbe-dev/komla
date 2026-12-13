@@ -1,5 +1,7 @@
 // npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
 // A fresh sandbox with real shells, optionally streaming synthetic output.
+import { test } from '@playwright/test';
+
 import type { Steps } from './steps';
 
 function summary(samples: number[]) {
@@ -15,6 +17,9 @@ function summary(samples: number[]) {
 }
 
 const steps: Steps = async ({ page, app, expect }) => {
+  const lifecycle = process.env.KOMLA_PERF_LIFECYCLE === '1';
+  const dwellMs = lifecycle ? 550 : 150;
+  if (lifecycle) test.setTimeout(270_000);
   const count = Number(process.env.KOMLA_PERF_WORKSPACES ?? 10);
   if (!Number.isInteger(count) || count < 10 || count > 20) throw new Error('Use 10–20 workspaces');
   await page.evaluate(async (n) => {
@@ -50,7 +55,15 @@ const steps: Steps = async ({ page, app, expect }) => {
   await expect(page.locator('.workspace-card-hover')).toHaveCount(count);
   await page.waitForTimeout(1000);
   const streaming = process.env.KOMLA_PERF_STREAM === '1';
-  const { first, repeat, terminalId, switchRenderers } = await page.evaluate(async (stream) => {
+  async function visit({
+    stream,
+    dwellMs,
+    returning,
+  }: {
+    stream: boolean;
+    dwellMs: number;
+    returning: boolean;
+  }) {
     const workspaces = (await window.api.getWorkspaces()).sort((a, b) =>
       a.customName!.localeCompare(b.customName!)
     );
@@ -72,9 +85,11 @@ const steps: Steps = async ({ page, app, expect }) => {
       repeat: number[] = [];
     const switchRenderers = { dom: 0, webgl: 0 };
     let terminalId = '';
-    for (let round = 0; round < 3; round++) {
+    const destinations = returning ? workspaces.slice(-2, -1) : workspaces;
+    const laps = returning ? 1 : 3;
+    for (let round = 0; round < laps; round++) {
       seen.clear();
-      for (const ws of workspaces) {
+      for (const ws of destinations) {
         terminalId = ws.terminals[0].id;
         const card = Array.from(
           document.querySelectorAll<HTMLElement>('.workspace-card-hover')
@@ -100,13 +115,18 @@ const steps: Steps = async ({ page, app, expect }) => {
         if (screen.querySelector('.xterm-rows')) switchRenderers.dom++;
         else if (screen.querySelector('canvas')) switchRenderers.webgl++;
         else throw new Error('Unknown terminal renderer');
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        await new Promise((resolve) => setTimeout(resolve, dwellMs));
       }
     }
     stop();
     if (seen.size !== producers.size) throw new Error('Missing output from a streaming shell');
     return { first, repeat, terminalId, switchRenderers };
-  }, streaming);
+  }
+  const { first, repeat, terminalId, switchRenderers } = await page.evaluate(visit, {
+    stream: streaming,
+    dwellMs,
+    returning: false,
+  });
   // Watch the renderer receive the shell's echo. This also works with WebGL, where
   // the terminal's text isn't in the DOM. Keep only one key outstanding.
   const echoes: number[] = [];
@@ -153,23 +173,51 @@ const steps: Steps = async ({ page, app, expect }) => {
   await metrics();
   await page.waitForTimeout(5000);
   const sample = await metrics();
-  const graphics = await page.evaluate(() => {
-    const canvases = document.querySelectorAll<HTMLCanvasElement>('.xterm-screen > canvas');
-    const contexts = Array.from(canvases, (canvas) => canvas.getContext('webgl2')).filter(
-      (gl) => gl && !gl.isContextLost()
-    );
-    const gl = contexts[0];
-    const debug = gl?.getExtension('WEBGL_debug_renderer_info');
-    return {
-      webglContexts: contexts.length,
-      renderer: gl ? gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) : null,
-    };
-  });
+  if (streaming) {
+    // A slow lap can outlast the bounded producers. Only label CPU as streaming
+    // if every producer is still printing after the sampling window.
+    const active = await page.evaluate(async () => {
+      const ids = new Set<string>();
+      const stop = window.api.onPtyData((id, data) => {
+        if (data.includes('komla-stream-')) ids.add(id);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      stop();
+      return ids.size;
+    });
+    if (active !== count - 1) throw new Error('Streaming stopped during CPU sampling');
+  }
+  const readGraphics = () =>
+    page.evaluate(() => {
+      const canvases = document.querySelectorAll<HTMLCanvasElement>('.xterm-screen > canvas');
+      const contexts = Array.from(canvases, (canvas) => canvas.getContext('webgl2')).filter(
+        (gl) => gl && !gl.isContextLost()
+      );
+      const gl = contexts[0];
+      const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+      return {
+        webglContexts: contexts.length,
+        renderer: gl ? gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) : null,
+      };
+    });
+  const graphics = await readGraphics();
+  // Let all hidden contexts pass the two-minute retention window, then revisit
+  // the preceding workspace. Keep this single sample out of the three laps.
+  let returnVisit;
+  if (lifecycle) {
+    await page.waitForTimeout(123_000);
+    const hidden = await readGraphics();
+    const result = await page.evaluate(visit, { stream: false, dwellMs, returning: true });
+    const focusMs = summary(result.first).median;
+    returnVisit = { hidden, focusMs, after: await readGraphics() };
+  }
   console.log(
     'Komla performance',
     JSON.stringify({
       platform: process.platform,
       workspaces: count,
+      dwellMs,
+      returnVisit,
       streamingShells: streaming ? count - 1 : 0,
       switchRenderers,
       finalGraphics: graphics,

@@ -46,3 +46,21 @@ Each column gives the median of the runs' respective statistics. Each run has 40
 A separate React profile of unminified production builds counted committed renders during 40 repeat switches. Workspace cards went from 560 to 100, the terminal tab bar from 120 to 40 and inline file trees from 500 to zero. Terminal panes stayed at 80, consistent with only the old and new panes updating. These counts include background activity.
 
 The idle repeat medians were 28.1, 41.2 and 27.5 ms. The median of those runs clears 30 ms, but the result varies with load. The streaming medians were 35.7 and 29.3 ms. Improving first visits and testing hardware acceleration remain open.
+
+## First visits and streaming
+
+- [x] 1. Profile the first visit. Chromium spent most of the terminal resume time reading glyph widths. Batch regular ASCII measurements for a cold DOM renderer that missed a resize. Each terminal keeps its own widths, which xterm clears on font and scale changes.
+- [x] 2. Check switching under output. The status bar measured the same changes during React layout and again in a mutation callback. Consume pending mutations at layout time while continuing to observe later updates.
+- [x] 3. Add a [longer visit and WebGL retention benchmark](PERFORMANCE-DIAGNOSTICS.md#longer-visits-and-webgl-retention). Reject streaming CPU samples if the synthetic producers have stopped.
+- [ ] 4. Run on a physical GPU with active agents. This host has a virtual display and no GPU device available to Electron.
+
+Two runs per build and workload on Linux/Xvfb with SwiftShader, alternating build order. Each cell averages the two runs’ respective statistics in milliseconds. As above, each run includes 20 first visits and 40 repeat visits, with a 150 ms pause after focus. All timed visits used the DOM renderer.
+
+| Build | Streaming shells | First median | First p90 | Repeat median | Repeat p90 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 27bcfd40 | 0 | 71.05 | 83.8 | 25.65 | 35.75 |
+| ae13daf0 | 0 | 36.8 | 48.4 | 26.65 | 34.65 |
+| 27bcfd40 | 19 | 99.75 | 116.5 | 30.4 | 43.7 |
+| ae13daf0 | 19 | 39.75 | 51.15 | 27.6 | 34.1 |
+
+First visits improved in both runs. Streaming repeat medians were 28.5 and 26.7 ms. Idle repeats varied by a few milliseconds in both directions. The idle key-to-echo median was 6.3 ms in one updated run and 1.4 ms in the other, compared with 1.5 and 2.3 ms before. This sample is too small to establish an echo, CPU or memory improvement. First visits and repeat p90s still exceed 30 ms.

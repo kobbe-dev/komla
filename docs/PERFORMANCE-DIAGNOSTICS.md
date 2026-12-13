@@ -112,9 +112,26 @@ KOMLA_PERF_STREAM=1 KOMLA_PERF_WORKSPACES=20 npm run app:screenshot -- --steps e
 
 This submits a fixed Node command in all but the last sandbox shell. Each prints
 ten short lines per second for up to one minute. The benchmark checks for output
-from each during the last lap, keeps the last shell free for the echo test and
+from each during the last lap and after CPU sampling, keeps the last shell free for the echo test and
 reports CPU under load. This simulates background output. Agent tools, rich terminal
 redraws and real GPU costs need separate measurements.
+
+### Longer visits and WebGL retention
+
+On a desktop with GPU acceleration, use the same display and power settings for both builds.
+
+```bash
+KOMLA_PERF_LIFECYCLE=1 KOMLA_PERF_STREAM=1 KOMLA_PERF_WORKSPACES=20 npm run app:screenshot -- --steps e2e/app-screenshot/performance.ts
+```
+
+This mode waits 550 ms per visit so a terminal can switch to WebGL after 350 ms.
+Compare runs with the same `dwellMs`. After the usual measurements it waits another
+123 seconds for hidden contexts to expire, then reopens the preceding workspace.
+Compare `finalGraphics.webglContexts` with `returnVisit.hidden.webglContexts` and
+`returnVisit.after.webglContexts`. The latter includes the reopened terminal after
+550 ms. The single `returnVisit.focusMs` sample is separate from the repeat median.
+The one-minute synthetic stream ends before this return visit. Check the renderer
+name before interpreting the results as hardware measurements.
 
 ## SSH Local Copy Sync Triggers
 
