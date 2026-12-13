@@ -148,6 +148,7 @@ interface TerminalRendererEntry {
   /** The last right-button press went to the program, so its context menu shouldn't open. */
   programRightClick: boolean;
   suppressFocusReportsUntil: number;
+  isReplaying: () => boolean;
   osc52Disposable?: IDisposable;
   selectionDisposable?: IDisposable;
   lastPtySize: { cols: number; rows: number };
@@ -645,6 +646,12 @@ export class TerminalRendererRuntime {
     this.clearClipboardHandlers(entry);
     if (options.allowOsc52) {
       entry.osc52Disposable = entry.terminal.parser.registerOscHandler(52, (data) => {
+        // Restoring scrollback must never overwrite the current clipboard.
+        if (entry.isReplaying()) return true;
+        if (isNativeTerminal(terminalId)) {
+          const doc = entry.xtermElement.ownerDocument;
+          if (!doc.hasFocus() || !entry.xtermElement.contains(doc.activeElement)) return true;
+        }
         const text = options.decodeOsc52(data);
         if (text !== null) options.copy(text);
         return true;
@@ -849,19 +856,20 @@ export class TerminalRendererRuntime {
     // The PTY's snapshot replays output printed before this renderer, which holds no new
     // links and whose lines' times are unknown. xterm parses it later, so this counts its writes.
     let replaying = 0;
-    const graphics = new KittyGraphicsAddon(() => replaying > 0);
+    const isReplaying = () => replaying > 0;
+    const graphics = new KittyGraphicsAddon(isReplaying);
     terminal.loadAddon(graphics);
     // Sees each OSC 8 link's full target, however the text wraps, and leaves it to xterm.
     terminal.parser.registerOscHandler(8, (data) => {
       const uri = data.slice(data.indexOf(';') + 1);
-      if (uri && replaying === 0) {
+      if (uri && !isReplaying()) {
         this.entries.get(request.terminalId)?.callbacks.onHyperlinkPrinted?.(uri);
       }
       return false;
     });
     // Times lines for the links popover.
     const lineTimes = createTerminalLineTimes(terminal, {
-      paused: () => replaying > 0,
+      paused: isReplaying,
     });
     terminal.open(request.container);
     stopHiddenTerminalDrawing(terminal);
@@ -929,6 +937,7 @@ export class TerminalRendererRuntime {
       xtermElement,
       dataCleanup,
       graphics,
+      isReplaying,
       liveWriter,
       dedup,
       scrollFollow,

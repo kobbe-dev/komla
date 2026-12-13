@@ -2123,6 +2123,32 @@ describe('TerminalPane SSH reconnect', () => {
     expect(cover?.getAttribute('style')).toContain('oklch(var(--background)) 70%');
   });
 
+  it('accepts OSC 52 from a native SSH terminal without copying every selection', () => {
+    const terminalId = 'npty_abcdefghijkl';
+    workspace.terminals = [
+      {
+        id: terminalId,
+        name: 'Terminal',
+        status: 'running',
+        executionLocation: 'workspace',
+        remoteSessionActive: true,
+        remoteSessionResumable: true,
+      },
+    ];
+
+    render(
+      <TerminalPane
+        paneId="pane-1"
+        terminalId={terminalId}
+        workspaceId="workspace-1"
+        isTabActive={true}
+      />
+    );
+
+    expect(mocks.terminalViewProps?.allowOsc52Clipboard).toBe(true);
+    expect(mocks.terminalViewProps?.copyOnSelect).toBe(false);
+  });
+
   it('enables OSC 52 and explains automatic copying for a managed tmux pane', () => {
     workspace.terminals = [
       {

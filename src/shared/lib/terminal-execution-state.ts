@@ -235,7 +235,7 @@ export function probesOnSelect(workspace: ExecutionWorkspace): boolean {
 // --- Terminal questions ---
 
 export interface PaneOffer {
-  /** Its session lives in tmux: OSC 52 copy and the "Refresh SSH Session" menu item. */
+  /** Its resumable SSH session supports OSC 52 copy with either the native PTY or tmux. */
   readonly managedSession: boolean;
   /** Offers the `tmux attach` command. */
   readonly attachCommand: boolean;

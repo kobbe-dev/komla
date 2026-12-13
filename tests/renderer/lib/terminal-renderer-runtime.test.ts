@@ -1122,6 +1122,59 @@ describe('TerminalRendererRuntime', () => {
     ]);
   });
 
+  it('ignores OSC 52 in replayed output but copies live output queued during replay', async () => {
+    api.getPtyBuffer.mockResolvedValue({ buffer: 'old', seq: 1 });
+    const runtime = new TerminalRendererRuntime();
+    const id = 'term-replay-copy';
+    attach(runtime, id, makeHost());
+    const terminal = xtermState.terminals[0];
+    const copy = vi.fn();
+    runtime.configureClipboard(id, {
+      allowOsc52: true,
+      copyOnSelect: false,
+      decodeOsc52: (data) => data,
+      copy,
+    });
+    terminal.write.mockImplementation((data: string, callback?: () => void) => {
+      terminal.oscHandlers.get(52)?.(data);
+      callback?.();
+    });
+
+    streamState.listeners.get(id)?.('new', 2);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(terminal.write).toHaveBeenCalledWith('old', expect.any(Function));
+    expect(copy).toHaveBeenCalledExactlyOnceWith('new');
+  });
+
+  it('accepts native SSH clipboard writes only while the terminal and window have focus', () => {
+    const runtime = new TerminalRendererRuntime();
+    const id = 'npty_abcdefghijkl';
+    attach(runtime, id, makeHost());
+    const terminal = xtermState.terminals[0];
+    const input = terminal.element!.appendChild(document.createElement('textarea'));
+    const copy = vi.fn();
+    runtime.configureClipboard(id, {
+      allowOsc52: true,
+      copyOnSelect: false,
+      decodeOsc52: (data) => data,
+      copy,
+    });
+
+    const write = terminal.oscHandlers.get(52)!;
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    write('background pane');
+    input.focus();
+    focused.mockReturnValue(false);
+    write('background window');
+    focused.mockReturnValue(true);
+    write('focused');
+    focused.mockRestore();
+
+    expect(copy).toHaveBeenCalledExactlyOnceWith('focused');
+  });
+
   it('reconfigures OSC 52 and copy-on-select clipboard handlers without duplicates', () => {
     const runtime = new TerminalRendererRuntime();
     attach(runtime, 'term-clipboard', makeHost());
