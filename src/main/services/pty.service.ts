@@ -425,7 +425,7 @@ class PtyService {
     }
   }
 
-  private writeToPty(proc: PtyProcess, data: string): boolean {
+  private writeToPty(proc: PtyProcess, data: string | Buffer): boolean {
     try {
       proc.pty.write(data);
       return true;
@@ -1241,11 +1241,18 @@ class PtyService {
     return { seq: proc.seq, queue: writeQueue(proc.pty), paused: !!proc.flowStallTimer };
   }
 
-  write(terminalId: string, data: string): boolean {
+  write(terminalId: string, data: string | { mouseReport: string }): boolean {
     const proc = this.processes.get(terminalId);
     if (!proc) {
       logger.debug('Ignoring write to non-existent terminal', { terminalId });
       return false;
+    }
+
+    if (typeof data !== 'string') {
+      return (
+        proc.pty instanceof NativePty &&
+        this.writeToPty(proc, Buffer.from(data.mouseReport, 'latin1'))
+      );
     }
 
     const suppressFocusReportsUntil = this.terminalFocusReportSuppressUntil.get(terminalId) ?? 0;

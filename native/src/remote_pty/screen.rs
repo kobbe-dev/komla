@@ -1,10 +1,13 @@
 pub const COLS: u16 = 80;
 pub const ROWS: u16 = 24;
 
-// avt does not track bracketed paste. Parse mode changes across PTY reads
+// avt omits mouse, focus and paste modes. Parse mode changes across PTY reads
 // without mistaking text in an OSC for an instruction to enable paste.
 #[derive(Default)]
 struct Modes {
+    mouse: Option<u16>,
+    encoding: Option<u16>,
+    focus: bool,
     paste: bool,
     query: Option<Query>,
 }
@@ -32,14 +35,30 @@ impl vte::Perform for Modes {
             (b">", 'c', Some([0])) => Some(Query::Secondary),
             _ => None,
         };
-        if prefix == b"?" && matches!(action, 'h' | 'l') && params.iter().any(|p| p == [2004]) {
-            self.paste = action == 'h';
+        if prefix == b"!" && action == 'p' {
+            // xterm's soft reset leaves the mouse service alone.
+            self.focus = false;
+            self.paste = false;
+        }
+        if prefix == b"?" && matches!(action, 'h' | 'l') {
+            let enabled = action == 'h';
+            for param in params {
+                // xterm selects one protocol and one encoding. Resetting any
+                // member of either group clears that group.
+                match *param {
+                    [mode @ (9 | 1000 | 1002 | 1003)] => self.mouse = enabled.then_some(mode),
+                    [mode @ (1006 | 1016)] => self.encoding = enabled.then_some(mode),
+                    [1004] => self.focus = enabled,
+                    [2004] => self.paste = enabled,
+                    _ => {}
+                }
+            }
         }
     }
 
     fn esc_dispatch(&mut self, prefix: &[u8], ignore: bool, byte: u8) {
         if !ignore && prefix.is_empty() && byte == b'c' {
-            self.paste = false;
+            *self = Self::default();
         }
     }
 }
@@ -133,8 +152,17 @@ impl Screen {
             out.push_str(&"\n".repeat(rows - 1));
             out.push_str("\x1b[H");
         }
-        if self.modes.paste {
-            out.push_str("\x1b[?2004h");
+        // Restore before the dump, which can end inside an escape sequence.
+        for mode in [
+            self.modes.mouse,
+            self.modes.encoding,
+            self.modes.focus.then_some(1004),
+            self.modes.paste.then_some(2004),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            out.push_str(&format!("\x1b[?{mode}h"));
         }
         out.push_str(&self.vt.dump().replace('\u{9b}', "\x1b["));
         let mut data = out.into_bytes();
@@ -154,5 +182,32 @@ mod tests {
             screen.feed(b"6n\r\n\x1b[6n\x1b[5n\x1b[c\x1b[>c"),
             b"\x1b[1;4R\x1b[2;1R\x1b[0n\x1b[?1;2c\x1b[>0;0;0c"
         );
+    }
+
+    #[test]
+    fn restores_mouse_tracking_and_encoding_for_full_screen_programs() {
+        let mut screen = Screen::new();
+        screen.feed(b"\x1b[?1049h\x1b[?100");
+        screen.feed(b"2;1006;1004;2004h");
+        let snapshot = String::from_utf8(screen.snapshot()).unwrap();
+        for mode in [1002, 1006, 1004, 2004] {
+            assert!(
+                snapshot.contains(&format!("\x1b[?{mode}h")),
+                "missing {mode}"
+            );
+        }
+        screen.feed(b"\x1b[?1003;1016h\x1b[!p");
+        let snapshot = String::from_utf8(screen.snapshot()).unwrap();
+        assert!(snapshot.contains("\x1b[?1003h"));
+        assert!(snapshot.contains("\x1b[?1016h"));
+        for mode in [1002, 1006, 1004, 2004] {
+            assert!(!snapshot.contains(&format!("\x1b[?{mode}h")));
+        }
+        screen.feed(b"\x1b[?1003;1016l");
+        let snapshot = String::from_utf8(screen.snapshot()).unwrap();
+        assert!(!snapshot.contains("\x1b[?1003h"));
+        assert!(!snapshot.contains("\x1b[?1016h"));
+        screen.feed(b"\x1b[?1000;1006;1004;2004h\x1bc");
+        assert_eq!(screen.snapshot(), Screen::new().snapshot());
     }
 }

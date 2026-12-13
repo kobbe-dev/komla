@@ -479,7 +479,11 @@ const api = {
     ipcRenderer.invoke(IPC.WORKSPACE_TERMINAL_ATTENTION_SEEN, terminalId),
 
   // PTY operations (work for all terminals via terminalId)
-  sendInput: (terminalId: string, data: string, fromXterm = false): void => {
+  sendInput: (
+    terminalId: string,
+    data: string | { mouseReport: string },
+    fromXterm = false
+  ): void => {
     if (terminalId !== inputTerminal) {
       inputTerminal = terminalId;
       lastXtermData = lastInputSent = 0;

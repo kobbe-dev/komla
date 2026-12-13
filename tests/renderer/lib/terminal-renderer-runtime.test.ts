@@ -31,6 +31,7 @@ interface MockTerminal {
     registerCsiHandler: ReturnType<typeof vi.fn>;
     registerEscHandler: ReturnType<typeof vi.fn>;
   };
+  onBinary: ReturnType<typeof vi.fn>;
   onSelectionChange: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   paste: ReturnType<typeof vi.fn>;
@@ -102,6 +103,7 @@ vi.mock('@xterm/xterm', () => ({
     focus = vi.fn();
     getSelection = vi.fn(() => this.selection);
     onData = vi.fn();
+    onBinary = vi.fn();
     onResize = vi.fn((listener: (size: { cols: number; rows: number }) => void) => {
       this.resizeListeners.push(listener);
     });
@@ -1146,6 +1148,15 @@ describe('TerminalRendererRuntime', () => {
 
     expect(terminal.write).toHaveBeenCalledWith('old', expect.any(Function));
     expect(copy).toHaveBeenCalledExactlyOnceWith('new');
+  });
+
+  it('forwards native SSH mouse reports separately from UTF-8 text', () => {
+    const runtime = new TerminalRendererRuntime();
+    const id = 'npty_abcdefghijkl';
+    attach(runtime, id, makeHost());
+    const mouseReport = '\x1b[M\x60\xa0\x24';
+    xtermState.terminals[0].onBinary.mock.calls[0][0](mouseReport);
+    expect(api.sendInput).toHaveBeenCalledWith(id, { mouseReport }, true);
   });
 
   it('accepts native SSH clipboard writes only while the terminal and window have focus', () => {

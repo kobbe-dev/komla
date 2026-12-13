@@ -823,6 +823,10 @@ export class TerminalRendererRuntime {
       },
     });
     if (isNativeTerminal(request.terminalId)) {
+      // Legacy mouse coordinates are single bytes, even above column 95.
+      terminal.onBinary((mouseReport) => {
+        window.api.sendInput(request.terminalId, { mouseReport }, true);
+      });
       // The owner answers these while detached too. Intercept the queries
       // before xterm generates a second reply, without filtering user input.
       terminal.parser.registerCsiHandler({ final: 'n' }, ([code]) => code === 5 || code === 6);

@@ -56,6 +56,11 @@ await compare('split UTF-8', Buffer.from([0xe7, 0x95]), Buffer.from([0x8c]));
 await compare('partial CSI', 'progress\x1b[32', 'mOK');
 await compare('history', 'hello\r\n'.repeat(50), 'next');
 await compare('alternate screen', 'shell$ \x1b[?1049h\x1b[H\x1b[2Jnew\x1b[?1h', '\x1b[?1049lmore');
+await compare(
+  'full-screen mouse and focus',
+  '\x1b[?1049h\x1b[?1002;1006;1004;2004hprompt',
+  '\x1b[?1002;1006;1004;2004l\x1b[?1049l'
+);
 await compare('clipboard', '\x1b]52;c;SECRET\x07visible', '!');
 await compare('paste', '\x1b[?2004hprompt', ' input');
 await compare('paste disabled', '\x1b[?2004hprompt\x1b[?2004l', ' input');

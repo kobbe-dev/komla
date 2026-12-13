@@ -2166,6 +2166,25 @@ describe('PtyService', () => {
   });
 
   describe('write', () => {
+    it('preserves single-byte mouse coordinates only for native SSH terminals', async () => {
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+      const { NativePty } = await import('../../../src/main/services/native-pty');
+      const { ptyInputArgsSchema } =
+        await import('../../../src/shared/ipc/schemas/terminal-ipc.schemas');
+      const id = 'npty_abcdefghijkl';
+      const report = { mouseReport: '\x1b[M\x60\xa0\x24' };
+      const write = vi.spyOn(NativePty.prototype, 'write').mockImplementation(() => {});
+      ptyService.spawn(id, '/home/user', { hostId: 'host', open: vi.fn() });
+      expect(ptyService.write(...ptyInputArgsSchema.parse([id, report]))).toBe(true);
+      expect(write).toHaveBeenCalledWith(Buffer.from([27, 91, 77, 96, 160, 36]));
+      write.mockRestore();
+      expect(ptyInputArgsSchema.safeParse([id, { mouseReport: '\x1b[M\x60界$' }]).success).toBe(
+        false
+      );
+      ptyService.spawn('local', '/home/user', null);
+      expect(ptyService.write('local', report)).toBe(false);
+    });
+
     it('should write data to PTY process', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
 
