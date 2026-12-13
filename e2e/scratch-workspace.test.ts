@@ -61,6 +61,7 @@ test.describe('Scratch workspace', () => {
     fs.writeFileSync(path.join(workspace.workingDirectory, 'notes.md'), '# Keep me');
 
     await appWindow.getByText(workspace.name, { exact: true }).first().click({ button: 'right' });
+    await appWindow.getByRole('menuitem', { name: 'More' }).click();
     await appWindow.getByRole('menuitem', { name: 'Keep Folder' }).click();
     await expect
       .poll(async () =>

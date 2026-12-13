@@ -240,7 +240,8 @@ test.describe('Agents that report how to resume them (OSC 7577)', () => {
       await expect.poll(shape, { timeout: 15_000 }).toEqual(expected);
 
       await card.click({ button: 'right' });
-      await window.getByRole('menuitem', { name: 'Stop Workspace' }).click();
+      await window.getByRole('menuitem', { name: 'More' }).click();
+      await window.getByRole('menuitem', { name: 'Stop' }).click();
       // Starting it again from the workspaces it lists as recent.
       await window.getByText('lay-me-out', { exact: true }).first().click();
 

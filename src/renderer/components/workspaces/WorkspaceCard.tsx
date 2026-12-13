@@ -2064,69 +2064,58 @@ function WorkspaceMenuItems({
         <ColorPickerSubmenu currentColor={workspace.color} onColorChange={onColorChange} />
       )}
       <ContextMenuSeparator />
-      <ContextMenuItem onClick={onLinkWorkspaces}>
-        <LinkIcon />
-        {(workspace.linkedWorkspaceIds?.length ?? 0) > 0
-          ? `Linked Workspaces (${workspace.linkedWorkspaceIds!.length})...`
-          : 'Link Workspaces...'}
-      </ContextMenuItem>
-      {showNewFromHere && (
-        <ContextMenuItem onClick={onNewFromHere}>
-          <GitFork />
-          New Workspace from Here
-        </ContextMenuItem>
-      )}
       <ContinueOnMachineSubmenu workspace={workspace} />
-      <CopyWorkspaceSubmenu workspace={workspace} />
-      {workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active' && (
-        <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>
-          <FolderStar />
-          Keep Folder
+      {/* Restarting would start its agents here, even ones running on another device. */}
+      {showStop && runningHere && (
+        <ContextMenuItem onClick={onRestart} disabled={isRestarting}>
+          {isRestarting ? <Spinner size="md" /> : <ArrowsClockwise />}
+          {isRestarting ? 'Restarting...' : 'Restart'}
         </ContextMenuItem>
       )}
-      {showStop && (
-        <>
-          <ContextMenuSeparator />
-          {/* Restarting would start its agents here, even ones running on another device. */}
-          {runningHere && (
-            <ContextMenuItem onClick={onRestart} disabled={isRestarting}>
-              {isRestarting ? <Spinner size="md" /> : <ArrowsClockwise />}
-              {isRestarting ? 'Restarting Workspace...' : 'Restart Workspace'}
-            </ContextMenuItem>
-          )}
-          {/* A spinner can outlive its agent's turn, so stopping it is one click away. */}
-          {showManualSpinnerToggle && spinnerActive && (
-            <ContextMenuItem onClick={onToggleManualSpinner}>
-              <CircleNotch />
-              Stop Spinner
-            </ContextMenuItem>
-          )}
-          <ContextMenuItem onClick={onStop}>
-            <Square />
-            Stop Workspace
-          </ContextMenuItem>
-        </>
+      {/* A spinner can outlive its agent's turn, so stopping it is one click away. */}
+      {showStop && showManualSpinnerToggle && spinnerActive && (
+        <ContextMenuItem onClick={onToggleManualSpinner}>
+          <CircleNotch />
+          Stop Spinner
+        </ContextMenuItem>
       )}
-      <ContextMenuSeparator />
-      <ContextMenuItem onClick={onEnterSelectionMode}>
-        <CheckSquare />
-        Select
-        <ContextMenuShortcut>
-          {formatShortcutForDisplay('Shift+Click', window.api.platform)}
-        </ContextMenuShortcut>
-      </ContextMenuItem>
-      <TrashMenuItem workspace={workspace} onTrash={onTrash} />
       <ContextMenuSub>
         <ContextMenuSubTrigger>
           <DotsThree weight="bold" />
           More
         </ContextMenuSubTrigger>
         <ContextMenuSubContent>
+          {showNewFromHere && (
+            <ContextMenuItem onClick={onNewFromHere}>
+              <GitFork />
+              New Workspace from Here
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onClick={onLinkWorkspaces}>
+            <LinkIcon />
+            {(workspace.linkedWorkspaceIds?.length ?? 0) > 0
+              ? `Linked Workspaces (${workspace.linkedWorkspaceIds!.length})...`
+              : 'Link Workspaces...'}
+          </ContextMenuItem>
+          <CopyWorkspaceSubmenu workspace={workspace} />
+          {workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active' && (
+            <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>
+              <FolderStar />
+              Keep Folder
+            </ContextMenuItem>
+          )}
           <MoveToWindowMenuItems
             otherWindows={availableWindows.filter((w) => w.id !== currentWindowId)}
             onMoveToWindow={onMoveToWindow}
             onMoveToNewWindow={onMoveToNewWindow}
           />
+          <ContextMenuSeparator />
+          {showStop && (
+            <ContextMenuItem onClick={onStop}>
+              <Square />
+              Stop
+            </ContextMenuItem>
+          )}
           {showRefreshGit && <RefreshGitStatusItem workspace={workspace} />}
           {showManualSpinnerToggle && !spinnerActive && (
             <ContextMenuItem onClick={onToggleManualSpinner}>
@@ -2134,9 +2123,17 @@ function WorkspaceMenuItems({
               Start Spinner
             </ContextMenuItem>
           )}
+          <ContextMenuItem onClick={onEnterSelectionMode}>
+            <CheckSquare />
+            Select
+            <ContextMenuShortcut>
+              {formatShortcutForDisplay('Shift+Click', window.api.platform)}
+            </ContextMenuShortcut>
+          </ContextMenuItem>
         </ContextMenuSubContent>
       </ContextMenuSub>
       <ContextMenuSeparator />
+      <TrashMenuItem workspace={workspace} onTrash={onTrash} />
       <ContextMenuItem onClick={onDelete} variant="destructive">
         <XCircle />
         Delete Permanently...

@@ -991,6 +991,21 @@ describe('WorkspaceCard', () => {
     expect(moreMenu()).toContainElement(screen.getByText('Start Spinner'));
   });
 
+  it('keeps Restart at the top level and moves secondary actions under More', () => {
+    const workspace = createWorktreeWorkspace({ terminalCount: 1 });
+    render(<WorkspaceCard workspace={workspace} />);
+
+    const moreMenu = screen.getByText('More').closest('[data-testid="context-submenu"]');
+    expect(moreMenu).not.toBeNull();
+
+    expect(screen.getByText('Restart').closest('[data-testid="context-submenu"]')).toBeNull();
+    expect(moreMenu).toContainElement(screen.getByText('Stop'));
+    expect(moreMenu).toContainElement(screen.getByText('Copy'));
+    expect(moreMenu).toContainElement(screen.getByText('Link Workspaces...'));
+    expect(moreMenu).toContainElement(screen.getByText('Refresh Git Status'));
+    expect(moreMenu).toContainElement(screen.getByText('Select'));
+  });
+
   it('renders the SVG spinner turning on the compositor, stilled by reduced motion', () => {
     const workspace = createWorktreeWorkspace({
       agentActive: true,
@@ -1929,7 +1944,7 @@ describe('WorkspaceCard', () => {
 
     render(<WorkspaceCard workspace={workspace} />);
 
-    fireEvent.click(screen.getByText('Restart Workspace'));
+    fireEvent.click(screen.getByText('Restart'));
     await Promise.resolve();
 
     expect(workspacesState.restartWorkspace).toHaveBeenCalledWith(workspace.id);
@@ -1942,8 +1957,8 @@ describe('WorkspaceCard', () => {
 
     render(<WorkspaceCard workspace={workspace} />);
 
-    expect(screen.queryByText('Restart Workspace')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('Stop Workspace'));
+    expect(screen.queryByText('Restart')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Stop'));
 
     expect(workspacesState.stopWorkspace).toHaveBeenCalledWith(workspace.id);
   });
@@ -1969,7 +1984,7 @@ describe('WorkspaceCard', () => {
 
     render(<WorkspaceCard workspace={workspace} />);
 
-    expect(screen.queryByText('Stop Workspace')).not.toBeInTheDocument();
+    expect(screen.queryByText('Stop')).not.toBeInTheDocument();
   });
 
   it('resets the workspace title and prompt history when the title is cleared', async () => {

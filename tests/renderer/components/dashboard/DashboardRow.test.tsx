@@ -159,7 +159,8 @@ describe('DashboardRow', () => {
     });
   });
 
-  it('opens the context menu for a workspace row', () => {
+  it('opens the context menu for a workspace row', async () => {
+    const user = userEvent.setup();
     renderDashboardRow({
       workspace: createWorkspace({
         id: 'ws-regular',
@@ -175,8 +176,9 @@ describe('DashboardRow', () => {
     fireEvent.contextMenu(rowOf('Feature Work'));
 
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    expect(screen.getByText('Stop Workspace')).toBeInTheDocument();
     expect(screen.getByText('Move to Trash')).toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Stop' })).toBeInTheDocument();
   });
 
   it('resets a workspace title when the title is cleared', async () => {
@@ -287,7 +289,8 @@ describe('DashboardRow', () => {
     expect(tooltip.textContent).toBe(prompt);
   });
 
-  it('shows a row whose tmux session runs on its host, e.g. on another device, as running', () => {
+  it('shows a row whose tmux session runs on its host, e.g. on another device, as running', async () => {
+    const user = userEvent.setup();
     const { props } = renderDashboardRow({
       workspace: createSshWorkspace({
         id: 'ws-default',
@@ -303,7 +306,8 @@ describe('DashboardRow', () => {
     fireEvent.keyDown(card, { key: 's' });
     expect(props.onStopWorkspace).toHaveBeenCalledTimes(1);
     fireEvent.contextMenu(card);
-    expect(screen.getByText('Stop Workspace')).toBeInTheDocument();
+    await user.click(await screen.findByRole('menuitem', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Stop' })).toBeInTheDocument();
   });
 
   it('trashes and stops with the plain t/s row hotkeys', () => {
@@ -422,12 +426,16 @@ describe('DashboardRow', () => {
     });
 
     fireEvent.contextMenu(rowOf('Copy Work'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'More' }));
+    const copyTrigger = await screen.findByRole('menuitem', { name: 'Copy' });
+    fireEvent.keyDown(copyTrigger, { key: 'ArrowRight' });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Path' }));
     expect(copyToClipboard).toHaveBeenCalledWith('/Users/dev/.komla/worktrees/app/feature-copy');
 
     fireEvent.contextMenu(rowOf('Copy Work'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'More' }));
+    const copyTrigger2 = await screen.findByRole('menuitem', { name: 'Copy' });
+    fireEvent.keyDown(copyTrigger2, { key: 'ArrowRight' });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Branch Name' }));
     expect(copyToClipboard).toHaveBeenCalledWith('feature/copy');
   });

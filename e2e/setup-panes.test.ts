@@ -184,7 +184,7 @@ restartTest(
     await expect(address).toHaveValue('http://localhost:4321/typed');
 
     await appWindow.getByText('setup-panes/restart').first().click({ button: 'right' });
-    await appWindow.getByRole('menuitem', { name: 'Restart Workspace' }).click();
+    await appWindow.getByRole('menuitem', { name: 'Restart' }).click();
 
     // A fresh browser would show the step's first page again.
     await expectBrowserBesideAgentAt(appWindow, 'http://localhost:4321/typed');
@@ -213,7 +213,8 @@ stopTest(
 
     const card = appWindow.getByText('setup-panes/stop').first();
     await card.click({ button: 'right' });
-    await appWindow.getByRole('menuitem', { name: 'Stop Workspace' }).click();
+    await appWindow.getByRole('menuitem', { name: 'More' }).click();
+    await appWindow.getByRole('menuitem', { name: 'Stop' }).click();
     await expect(appWindow.locator('.xterm').filter({ visible: true })).toHaveCount(0, {
       timeout: 15_000,
     });
@@ -229,7 +230,7 @@ stopTest(
     await expect(note).toHaveCount(0);
     await appWindow.waitForTimeout(2_000);
     await card.click({ button: 'right' });
-    await appWindow.getByRole('menuitem', { name: 'Restart Workspace' }).click();
+    await appWindow.getByRole('menuitem', { name: 'Restart' }).click();
 
     await expectBrowserBesideAgentAt(appWindow, 'http://localhost:4321/typed');
     await expect(note).toHaveCount(0);

@@ -7,6 +7,7 @@ import {
   PushPinSlash,
   CheckSquare,
   Cloud,
+  DotsThree,
   Folder,
   FolderStar,
   GearSix,
@@ -26,6 +27,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import {
@@ -79,6 +83,7 @@ import { useProjectsStore } from '@/stores/projects.store';
 import {
   canDeleteWorkspaceBranch,
   canStop,
+  getWorkspaceCwdIdentity,
   isSshWorkspace,
   showsRunning,
   type SshHost,
@@ -359,6 +364,16 @@ function DashboardRowMenuContent({
 }: DashboardRowMenuContentProps) {
   const canRegenerateName = (workspace.promptSubmits?.length ?? 0) > 0;
 
+  const hasCopyItem = Boolean(
+    getWorkspaceCwdIdentity(workspace) || (workspace.isWorktree && workspace.branchName)
+  );
+  const canKeepScratchFolder = Boolean(
+    workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active'
+  );
+  const hasMoreTop = Boolean(workspace.projectId || hasCopyItem || canKeepScratchFolder);
+  const hasMoreBottom = Boolean(showStop || onEnterSelectionMode);
+  const hasMoreMenu = hasMoreTop || hasMoreBottom;
+
   return (
     <ContextMenuContent>
       {workspace.customName ? (
@@ -442,40 +457,50 @@ function DashboardRowMenuContent({
       {!workspace.isWorktree && !workspace.projectId && !workspace.scratch && onColorChange && (
         <ColorPickerSubmenu currentColor={workspace.color} onColorChange={onColorChange} />
       )}
-      <ContextMenuSeparator />
-      {workspace.projectId && (
-        <ContextMenuItem onClick={onOpenProjectSettings}>
-          <GearSix />
-          Project Settings
-        </ContextMenuItem>
-      )}
+      {hasMoreMenu && <ContextMenuSeparator />}
       <ContinueOnMachineSubmenu workspace={workspace} />
-      <CopyWorkspaceSubmenu workspace={workspace} />
-      {workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active' && (
-        <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>
-          <FolderStar />
-          Keep Folder
-        </ContextMenuItem>
-      )}
-      <ContextMenuSeparator />
-      {showStop && (
-        <ContextMenuItem onClick={onStopWorkspace}>
-          <Square />
-          Stop Workspace
-        </ContextMenuItem>
-      )}
-      {onEnterSelectionMode && (
-        <ContextMenuItem onClick={onEnterSelectionMode}>
-          <CheckSquare />
-          Select
-        </ContextMenuItem>
+      {hasMoreMenu && (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <DotsThree weight="bold" />
+            More
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {workspace.projectId && (
+              <ContextMenuItem onClick={onOpenProjectSettings}>
+                <GearSix />
+                Project Settings
+              </ContextMenuItem>
+            )}
+            <CopyWorkspaceSubmenu workspace={workspace} />
+            {canKeepScratchFolder && (
+              <ContextMenuItem onClick={() => void keepScratchFolder(workspace.id)}>
+                <FolderStar />
+                Keep Folder
+              </ContextMenuItem>
+            )}
+            {hasMoreTop && hasMoreBottom && <ContextMenuSeparator />}
+            {showStop && (
+              <ContextMenuItem onClick={onStopWorkspace}>
+                <Square />
+                Stop
+              </ContextMenuItem>
+            )}
+            {onEnterSelectionMode && (
+              <ContextMenuItem onClick={onEnterSelectionMode}>
+                <CheckSquare />
+                Select
+              </ContextMenuItem>
+            )}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
       )}
       <ContextMenuSeparator />
       <ContextMenuItem onClick={onToggleTrashed}>
         {workspace.status === 'trashed' ? <ArrowCounterClockwise /> : <Trash />}
         {workspace.status === 'trashed' ? 'Restore Workspace' : 'Move to Trash'}
       </ContextMenuItem>
-      <ContextMenuSeparator />
+      {workspace.status === 'trashed' && <ContextMenuSeparator />}
       <ContextMenuItem onClick={onDelete} variant="destructive">
         <XCircle />
         Delete Permanently...
