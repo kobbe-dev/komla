@@ -89,9 +89,11 @@ struct Client {
     socket: UnixStream,
     input: Vec<u8>,
     output: VecDeque<u8>,
+    snapshot_pending: usize,
     size: Option<Size>,
     connected: Instant,
     closed: bool,
+    hung_up: bool,
 }
 
 impl Client {
@@ -99,10 +101,12 @@ impl Client {
         Self {
             socket,
             input: Vec::new(),
+            snapshot_pending: 0,
             output: hello.iter().copied().collect(),
             size: None,
             connected: Instant::now(),
             closed: false,
+            hung_up: false,
         }
     }
 
@@ -111,7 +115,11 @@ impl Client {
             self.closed = true;
         }
         if ready & libc::POLLOUT != 0 {
+            let before = self.output.len();
             flush(&mut self.socket, &mut self.output)?;
+            self.snapshot_pending = self
+                .snapshot_pending
+                .saturating_sub(before - self.output.len());
         }
         if ready & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
             match self.socket.read(buf) {
@@ -158,7 +166,7 @@ impl Terminal {
         let frame = response(kind, self.seq, payload);
         for client in &mut self.clients {
             if client.size.is_some() && !client.closed {
-                if client.output.len() + frame.len() > MAX_BACKLOG {
+                if client.output.len() - client.snapshot_pending + frame.len() > MAX_BACKLOG {
                     client.closed = true;
                 } else {
                     client.output.extend(&frame);
@@ -216,6 +224,9 @@ impl Terminal {
             client
                 .output
                 .extend(response(SNAPSHOT, self.seq, &snapshot));
+            // The one initial frame has its own MAX_RESPONSE bound. Charge
+            // only subsequent output against the live backlog.
+            client.snapshot_pending = client.output.len();
             client.size = Some(size);
             return Action::Continue;
         };
@@ -245,11 +256,15 @@ impl Terminal {
         if data.is_empty() {
             return;
         }
-        let replies = self.screen.feed(data);
+        self.broadcast(OUTPUT, data);
+        let detached = !self
+            .clients
+            .iter()
+            .any(|c| c.size.is_some() && !c.closed && !c.hung_up);
+        let replies = self.screen.feed(data, detached);
         if self.input.len() + replies.len() <= MAX_INPUT {
             self.input.extend(replies);
         }
-        self.broadcast(OUTPUT, data);
     }
 
     fn relay(&mut self, listener: &UnixListener, child: &mut Child) -> io::Result<Option<usize>> {
@@ -274,6 +289,11 @@ impl Terminal {
                     continue;
                 }
                 return Err(e);
+            }
+            // A hung-up viewer cannot reply, but its final input may
+            // still be buffered. Let Client::poll drain it before closing.
+            for (client, fd) in self.clients.iter_mut().zip(&fds[2..]) {
+                client.hung_up = fd.revents & (libc::POLLHUP | libc::POLLERR) != 0;
             }
             let extra = self.reports.tick(self.master.as_raw_fd());
             self.output(&extra);

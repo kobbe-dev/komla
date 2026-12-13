@@ -271,7 +271,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 if n == 0 {
                     break;
                 }
-                screen.feed(&chunk[..n]);
+                screen.feed(&chunk[..n], true);
             }
             io::stdout().write_all(&screen.snapshot())?;
             Ok(())

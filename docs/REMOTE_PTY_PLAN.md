@@ -244,6 +244,10 @@ viewer receives ongoing status and resume state before the screen bytes.
   styles and soft wraps. History behind the alternate screen and OSC 8 link
   targets still need work. The SSH check forces five more transport drops
   after the output flood and checks the shell PID after each reconnect.
+- While detached, the owner answers DEC private mode queries for cursor keys,
+  cursor visibility, mouse tracking and encoding, focus and bracketed paste.
+  It reports unrecognized modes as unknown. Attached viewers handle these
+  queries themselves.
 - Keep tmux as the default pending macOS logout tests, a signed-in
   agent run and the remaining screen fidelity checks. Container SSH disconnects
   do not test hosts that terminate user processes on logout.
