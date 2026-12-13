@@ -69,6 +69,13 @@ vi.mock('../../../src/main/services/utility-inference.service', () => ({
 
 const sshHosts = [
   {
+    id: 'ssh-legacy',
+    name: 'Devbox',
+    hostname: '203.0.113.20',
+    user: 'devuser',
+    nativeTerminals: false,
+  },
+  {
     id: 'ssh-dev',
     name: 'Devbox',
     hostname: '203.0.113.20',
@@ -7891,7 +7898,6 @@ describe('sshWorkspaceService', () => {
           id: 'unsupported-native',
           name: 'Unsupported',
           hostname: 'arm.example.com',
-          nativeTerminals: true,
         })
       ).rejects.toThrow('does not support Linux armv7l');
     } finally {
@@ -7948,6 +7954,7 @@ describe('sshWorkspaceService', () => {
       await import('../../../src/main/services/ssh-workspace.service');
 
     const result = await sshWorkspaceService.verifyAndPrepareHost({
+      nativeTerminals: false,
       id: 'ssh-dev',
       name: 'Devbox',
       hostname: '203.0.113.20',
@@ -8266,6 +8273,7 @@ describe('sshWorkspaceService', () => {
     const { sshWorkspaceService } =
       await import('../../../src/main/services/ssh-workspace.service');
     const result = await sshWorkspaceService.verifyAndPrepareHost({
+      nativeTerminals: false,
       id: 'ssh-dev',
       name: 'Devbox',
       hostname: 'dev.example.com',
@@ -8337,6 +8345,7 @@ describe('sshWorkspaceService', () => {
     const { sshWorkspaceService } =
       await import('../../../src/main/services/ssh-workspace.service');
     const result = await sshWorkspaceService.verifyAndPrepareHost({
+      nativeTerminals: false,
       id: 'ssh-dev',
       name: 'Devbox',
       hostname: 'dev.example.com',
@@ -8384,6 +8393,7 @@ describe('sshWorkspaceService', () => {
     const { sshWorkspaceService } =
       await import('../../../src/main/services/ssh-workspace.service');
     const result = await sshWorkspaceService.verifyAndPrepareHost({
+      nativeTerminals: false,
       id: 'ssh-dev',
       name: 'Devbox',
       hostname: 'dev.example.com',
@@ -8421,6 +8431,7 @@ describe('sshWorkspaceService', () => {
 
     await expect(
       sshWorkspaceService.verifyAndPrepareHost({
+        nativeTerminals: false,
         id: 'ssh-dev',
         name: 'Devbox',
         hostname: '203.0.113.20',
@@ -8459,6 +8470,7 @@ describe('sshWorkspaceService', () => {
     const { sshWorkspaceService } =
       await import('../../../src/main/services/ssh-workspace.service');
     await sshWorkspaceService.verifyAndPrepareHost({
+      nativeTerminals: false,
       id: 'ssh-ipv6',
       name: 'IPv6 host',
       hostname: '2001:db8::1',
@@ -8508,6 +8520,7 @@ describe('sshWorkspaceService', () => {
         await import('../../../src/main/services/ssh-workspace.service');
       sshWorkspaceService.forgetHost('ssh-dev');
       const result = await sshWorkspaceService.verifyAndPrepareHost({
+        nativeTerminals: false,
         id: 'ssh-dev',
         name: 'Devbox',
         hostname: 'dev.example.com',
@@ -8529,6 +8542,25 @@ describe('sshWorkspaceService', () => {
       ).toBe(false);
     }
   );
+
+  it('keeps native sessions persistent even after switching back to tmux', async () => {
+    const { sshWorkspaceService } =
+      await import('../../../src/main/services/ssh-workspace.service');
+    await expect(
+      sshWorkspaceService.supportsPersistentTerminalSessions(
+        {
+          kind: 'ssh',
+          hostId: 'ssh-legacy',
+          remoteDirectory: '/home/dev/worktree',
+          remoteRepoPath: '/home/dev/repo.git',
+          remoteProjectRoot: '/home/dev',
+          gitUrl: 'git@example.com:repo.git',
+        },
+        'npty_abcdefghijkl'
+      )
+    ).resolves.toBe(true);
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['available', 'status=available\nversion=tmux 3.4\n', true],
@@ -8555,8 +8587,8 @@ describe('sshWorkspaceService', () => {
 
       await expect(
         Promise.all([
-          sshWorkspaceService.supportsPersistentTerminalSessions(backend),
-          sshWorkspaceService.supportsPersistentTerminalSessions(backend),
+          sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy'),
+          sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy'),
         ])
       ).resolves.toEqual([expected, expected]);
       expect(
@@ -8571,9 +8603,9 @@ describe('sshWorkspaceService', () => {
       ).toBe(false);
 
       execFileMock.mockClear();
-      await expect(sshWorkspaceService.supportsPersistentTerminalSessions(backend)).resolves.toBe(
-        expected
-      );
+      await expect(
+        sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy')
+      ).resolves.toBe(expected);
       expect(
         execFileMock.mock.calls.some((call) =>
           String((call[1] as string[]).at(-1)).includes('version="$(tmux -V')
@@ -8624,9 +8656,9 @@ describe('sshWorkspaceService', () => {
     await expect(sshWorkspaceService.checkHostCapabilities(host)).resolves.toMatchObject({
       tmux: { status: 'available', version: 'tmux 3.4' },
     });
-    await expect(sshWorkspaceService.supportsPersistentTerminalSessions(backend)).resolves.toBe(
-      true
-    );
+    await expect(
+      sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy')
+    ).resolves.toBe(true);
 
     expect(
       execFileMock.mock.calls.filter((call) =>
@@ -8660,15 +8692,15 @@ describe('sshWorkspaceService', () => {
     };
     sshWorkspaceService.forgetHost(backend.hostId);
 
-    const first = sshWorkspaceService.supportsPersistentTerminalSessions(backend);
-    const second = sshWorkspaceService.supportsPersistentTerminalSessions(backend);
+    const first = sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy');
+    const second = sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy');
     await expect(Promise.all([first, second])).rejects.toThrow('host unreachable');
     expect(execFileMock).toHaveBeenCalledOnce();
 
     shouldFail = false;
-    await expect(sshWorkspaceService.supportsPersistentTerminalSessions(backend)).resolves.toBe(
-      true
-    );
+    await expect(
+      sshWorkspaceService.supportsPersistentTerminalSessions(backend, 'legacy')
+    ).resolves.toBe(true);
   });
 
   it('enables remote Codex notification hooks for an SSH host', async () => {

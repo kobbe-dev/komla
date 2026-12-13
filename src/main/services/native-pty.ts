@@ -5,6 +5,8 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export interface NativePtyLaunch {
   hostId: string;
+  prepare?(): Promise<void>;
+  action?: 'start' | 'reconnect' | 'replace';
   open(
     size: { cols: number; rows: number },
     signal: AbortSignal
@@ -40,6 +42,7 @@ function request(kind: number, body: Buffer): Buffer {
 export class NativePty implements IPty {
   readonly process = 'ssh';
   handleFlowControl = false;
+  private readonly startedAt = performance.now();
   private readonly controller = new AbortController();
   private child?: ChildProcessWithoutNullStreams;
   private paused = false;
@@ -57,7 +60,8 @@ export class NativePty implements IPty {
   constructor(
     private readonly launch: NativePtyLaunch,
     public cols: number,
-    public rows: number
+    public rows: number,
+    private readonly reportAttach?: (elapsedMs: number, snapshotBytes: number | null) => void
   ) {
     // Match node-pty's asynchronous events even when installation fails immediately.
     queueMicrotask(() => void this.connect());
@@ -114,6 +118,7 @@ export class NativePty implements IPty {
     this.controller.abort();
     this.child?.kill();
     if (this.sequence === undefined && exitCode !== 0) {
+      this.reportAttach?.(Math.round(performance.now() - this.startedAt), null);
       this.dataListener?.(
         '\r\n[komla] Could not attach to the native SSH terminal. Check the connection and companion installation.\r\n'
       );
@@ -153,6 +158,7 @@ export class NativePty implements IPty {
     const payload = frame.subarray(9);
     if (this.sequence === undefined) {
       if (kind !== SNAPSHOT || payload.length < 4) return this.finish(1);
+      this.reportAttach?.(Math.round(performance.now() - this.startedAt), payload.length - 4);
       this.sequence = seq;
       const wanted = dimensions(this.cols, this.rows);
       if (!payload.subarray(0, 4).equals(wanted)) {

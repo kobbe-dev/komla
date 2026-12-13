@@ -75,7 +75,8 @@ let remoteCompanionModule: RemoteCompanionModule;
 
 beforeAll(async () => {
   container = await setupTestContainer();
-  target = container.target;
+  // The legacy tests inspect the tmux server and companion panes directly.
+  target = { ...container.target, host: { ...container.target.host, nativeTerminals: false } };
 
   // Import only after the fixture has selected its isolated KOMLA_DATA_DIR.
   [
@@ -1314,8 +1315,8 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
       });
       return { pty, output: () => text };
     };
-    hosts.save({ ...target.host, nativeTerminals: true });
-    expect(hosts.get(target.host.id)?.nativeTerminals).toBe(true);
+    hosts.save(container.target.host);
+    expect(hosts.get(target.host.id)?.nativeTerminals).toBeUndefined();
     let viewer = attach('start');
     try {
       await vi.waitFor(() => expect(viewer.output()).toContain('remote-ready'), { timeout: 15000 });

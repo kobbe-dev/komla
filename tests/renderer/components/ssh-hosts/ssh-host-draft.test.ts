@@ -15,13 +15,17 @@ import {
   validateDraft,
 } from '../../../../src/renderer/components/ssh-hosts/ssh-host-draft';
 
-it('opts in per host and preserves the choice across edits', () => {
+it('defaults new and existing hosts to native and preserves the legacy override', () => {
   const draft = { ...EMPTY_DRAFT, hostname: 'build', name: 'Build' };
-  expect(draftToHost(draft).nativeTerminals).toBeUndefined();
-  const saved = draftToHost({ ...draft, nativeTerminals: true });
+  expect(draft.nativeTerminals).toBe(true);
+  const saved = draftToHost(draft);
   expect(hostToDraft(saved).nativeTerminals).toBe(true);
+  expect(hostToDraft({ ...saved, nativeTerminals: true }).nativeTerminals).toBe(true);
+  const legacy = draftToHost({ ...draft, nativeTerminals: false });
+  expect(legacy.nativeTerminals).toBe(false);
+  expect(hostToDraft(legacy).nativeTerminals).toBe(false);
   expect(
-    draftToHost({ ...hostToDraft(saved), nativeTerminals: false }).nativeTerminals
+    draftToHost({ ...hostToDraft(legacy), nativeTerminals: true }).nativeTerminals
   ).toBeUndefined();
 });
 

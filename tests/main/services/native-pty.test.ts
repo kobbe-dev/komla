@@ -24,10 +24,12 @@ async function setup() {
     stderr: new PassThrough(),
     kill: vi.fn(),
   });
+  const report = vi.fn();
   const pty = new NativePty(
     { hostId: 'linux', open: async () => child as unknown as ChildProcessWithoutNullStreams },
     80,
-    24
+    24,
+    report
   );
   let text = '';
   pty.onData((data) => {
@@ -36,10 +38,24 @@ async function setup() {
   const exit = vi.fn();
   pty.onExit(exit);
   await new Promise((resolve) => setImmediate(resolve));
-  return { pty, child, exit, text: () => text };
+  return { pty, child, exit, report, text: () => text };
 }
 
 const size = Buffer.from([0, 80, 0, 24]);
+
+it('measures the first snapshot once and distinguishes failed and cancelled attachments', async () => {
+  const ok = await setup();
+  ok.child.stdout.write(frame(17, 0, Buffer.concat([size, Buffer.from('abc')])));
+  ok.child.stdout.write(frame(21, 1, size));
+  ok.child.emit('close', 1);
+  expect(ok.report).toHaveBeenCalledExactlyOnceWith(expect.any(Number), 3);
+  const failed = await setup();
+  failed.child.emit('close', 1);
+  expect(failed.report).toHaveBeenCalledExactlyOnceWith(expect.any(Number), null);
+  const cancelled = await setup();
+  cancelled.pty.kill();
+  expect(cancelled.report).not.toHaveBeenCalled();
+});
 
 it('assembles split frames and UTF-8 across the snapshot boundary, then reports exit once', async () => {
   const { child, pty, exit, text } = await setup();

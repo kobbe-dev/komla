@@ -41,7 +41,7 @@ export const EMPTY_DRAFT: HostDraft = {
   port: '',
   identityFile: '',
   forwardAgent: true,
-  nativeTerminals: false,
+  nativeTerminals: true,
   isolated: false,
   launchesElsewhere: false,
   launchTargets: [],
@@ -72,7 +72,7 @@ export function tmuxUpgradeRecommended(version: string | undefined): boolean {
 }
 
 /** Whether a check found everything setup needs. rsync and the Git identity are optional. */
-export function setupRequirementsMet(result: SshHostSetupResult, native = false): boolean {
+export function setupRequirementsMet(result: SshHostSetupResult, native = true): boolean {
   return (
     result.git.status === 'available' &&
     (native || result.tmux.status === 'available') &&
@@ -172,7 +172,7 @@ export function hostToDraft(host: SshHost): HostDraft {
     port: host.port ? String(host.port) : '',
     identityFile: host.identityFile ?? '',
     forwardAgent: host.forwardAgent ?? false,
-    nativeTerminals: host.nativeTerminals ?? false,
+    nativeTerminals: host.nativeTerminals ?? true,
     isolated: host.isolated ?? false,
     launchesElsewhere: host.launchesElsewhere ?? false,
     launchTargets: host.launchTargets ? sortSshHostLaunchTargets(host.launchTargets) : [],
@@ -197,7 +197,7 @@ export function draftToHost(draft: HostDraft, newHostId?: string): SshHost {
     port: draft.port.trim() ? Number(draft.port.trim()) : undefined,
     identityFile: draft.identityFile.trim() || undefined,
     forwardAgent: draft.forwardAgent,
-    ...(draft.nativeTerminals ? { nativeTerminals: true } : {}),
+    ...(draft.nativeTerminals ? {} : { nativeTerminals: false }),
     isolated: draft.isolated,
     launchesElsewhere: draft.launchesElsewhere || undefined,
     launchTargets:

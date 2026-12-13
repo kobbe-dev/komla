@@ -34,8 +34,8 @@ const productionAdapters: ManagedRemoteTerminalLifecycleAdapters = {
         assertSshHostConnected(sshWorkspaceService.getHost(backend.hostId));
       }
     },
-    supportsPersistence: (backend) =>
-      sshWorkspaceService.supportsPersistentTerminalSessions(backend),
+    supportsPersistence: (backend, terminalId) =>
+      sshWorkspaceService.supportsPersistentTerminalSessions(backend, terminalId),
     observe: (backend, terminalIds) =>
       sshWorkspaceService.findTerminalSessions(backend, terminalIds),
     stopAndConfirmAbsent: (backend, terminalIds) =>

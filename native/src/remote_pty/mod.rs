@@ -63,6 +63,51 @@ pub(crate) fn stop(id: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct DesktopRoute {
+    port: u16,
+    pub inbox: Option<String>,
+    installation: Option<String>,
+    agent: Option<String>,
+}
+
+impl DesktopRoute {
+    pub fn api_url(&self, id: &str) -> String {
+        format!("http://127.0.0.1:{}/terminals/{id}", self.port)
+    }
+
+    fn viewer() -> Option<Self> {
+        let port = std::env::var("KOMLA_VIEWER_PORT")
+            .ok()?
+            .parse::<u16>()
+            .ok()?;
+        Some(Self {
+            port,
+            inbox: std::env::var("KOMLA_VIEWER_INBOX")
+                .ok()
+                .filter(|v| !v.is_empty()),
+            installation: std::env::var("KOMLA_VIEWER_INSTALLATION")
+                .ok()
+                .filter(|v| !v.is_empty()),
+            agent: std::env::var("SSH_AUTH_SOCK")
+                .ok()
+                .filter(|v| !v.is_empty()),
+        })
+    }
+}
+
+pub(crate) fn desktop_route(id: &str) -> Option<(String, Option<String>)> {
+    let route = desktop_session(id)?.route?;
+    Some((route.api_url(id), route.inbox))
+}
+
+pub(crate) fn desktop_session(id: &str) -> Option<Session> {
+    if !is_native(id) {
+        return None;
+    }
+    Some(connect(id).ok()?.1)
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Session {
     version: u8,
@@ -71,6 +116,10 @@ pub(crate) struct Session {
     pid: u32,
     #[serde(default)]
     resync: bool,
+    #[serde(default)]
+    routing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) route: Option<DesktopRoute>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) installation: Option<String>,
 }
@@ -85,6 +134,8 @@ impl Session {
             run: format!("{:032x}", u128::from_be_bytes(random)),
             pid,
             resync: true,
+            routing: true,
+            route: None,
             installation: std::env::var("KOMLA_INSTALLATION_KEY").ok(),
         })
     }
@@ -189,6 +240,26 @@ fn subscribe(
     } else {
         ATTACH
     };
+    let mut legacy_agent = None;
+    // A previous owner only understands the original four-byte size.
+    if recover {
+        if let Some(route) = DesktopRoute::viewer() {
+            if session.routing {
+                key.extend(serde_json::to_vec(&route)?);
+            } else if let Some(link) = std::env::var_os("KOMLA_LEGACY_AGENT_LINK") {
+                // Older owners rely on the attaching SSH helper to update this link.
+                let link = std::path::PathBuf::from(link);
+                ensure!(
+                    link.file_name().and_then(|n| n.to_str()) == Some(session.id.as_str()),
+                    "unexpected legacy agent link"
+                );
+                // A terminal created without forwarding has no link directory.
+                if link.parent().is_some_and(|parent| parent.is_dir()) {
+                    legacy_agent = Some((link, route.agent));
+                }
+            }
+        }
+    }
     request(socket, kind, &key)?;
     let first = read_response(socket)?;
     ensure!(
@@ -196,6 +267,10 @@ fn subscribe(
         "expected PTY snapshot"
     );
     socket.set_read_timeout(None)?;
+    // A rejected viewer must not take credentials away from an existing one.
+    if let Some((link, agent)) = legacy_agent {
+        owner::point_agent(&link, agent.as_deref())?;
+    }
     Ok(first)
 }
 

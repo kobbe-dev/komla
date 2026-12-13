@@ -373,6 +373,15 @@ impl CliEnvironment {
             KomlaEnvironmentValues::default()
         };
         let mut values = resolve_route_values(process_values, tmux_values, managed_session);
+        #[cfg(unix)]
+        if let Some((url, inbox)) = values
+            .terminal_id
+            .as_deref()
+            .and_then(crate::remote_pty::desktop_route)
+        {
+            values.api_url = Some(url);
+            values.companion_inbox = inbox;
+        }
         let mut reached_host_desktop = false;
         if values.api_url.is_none() {
             let routes = komla_data_dir()
@@ -780,6 +789,18 @@ impl KomlaApi for HttpKomlaApi {
     }
 
     fn refresh_route(&mut self) {
+        #[cfg(unix)]
+        if let Some((url, inbox)) = self
+            .environment
+            .terminal_id
+            .as_deref()
+            .or(self.environment.caller_terminal_id.as_deref())
+            .and_then(crate::remote_pty::desktop_route)
+        {
+            self.environment.api_url = url;
+            self.environment.companion_inbox = inbox.map(PathBuf::from);
+            return;
+        }
         if !in_managed_tmux_session() {
             return;
         }
@@ -956,7 +977,7 @@ fn host_data_dir_from(executable: Option<&Path>, komla_cli: Option<&Path>) -> Op
 fn session_installation_key(terminal_id: &str) -> Option<String> {
     #[cfg(unix)]
     if crate::remote_pty::is_native(terminal_id) {
-        return non_empty_env("KOMLA_INSTALLATION_KEY");
+        return crate::remote_pty::desktop_session(terminal_id).and_then(|s| s.installation);
     }
     let output = Command::new("tmux")
         .args([

@@ -51,7 +51,7 @@ export interface ManagedRemoteSessionAdapter {
   isDisconnected(backend: SshWorkspaceBackend): boolean;
   /** Throws when the user disconnected from the host. */
   assertConnected(backend: SshWorkspaceBackend): void;
-  supportsPersistence(backend: SshWorkspaceBackend): Promise<boolean>;
+  supportsPersistence(backend: SshWorkspaceBackend, terminalId: string): Promise<boolean>;
   observe(backend: SshWorkspaceBackend, terminalIds: string[]): Promise<Set<string>>;
   stopAndConfirmAbsent(backend: SshWorkspaceBackend, terminalIds: string[]): Promise<void>;
   buildAttachment(request: {

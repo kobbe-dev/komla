@@ -54,6 +54,29 @@ import type { SshConnectionPurpose, SshRunPurpose } from './ssh-connection/polic
 import type { ChildProcess, ChildProcessWithoutNullStreams } from 'child_process';
 
 const execFileAsync = promisify(execFile);
+
+function terminalSshEnv(agent?: string) {
+  const env = buildSshEnv(askpassService);
+  if (agent !== undefined) env.SSH_AUTH_SOCK = agent;
+  return env;
+}
+
+// Keep login output out of the binary SSH stream. Read only the socket, including
+// an intentional unset, and never interpolate host data into a shell command.
+export async function loginAgentSocket(signal: AbortSignal): Promise<string> {
+  const { getShell } = await import('../lib/shell');
+  const { stdout } = await execFileAsync(
+    getShell(),
+    ['-ilc', 'printf \'\\000%s\\000\' "$SSH_AUTH_SOCK"'],
+    {
+      signal,
+      timeout: 15000,
+    }
+  );
+  const socket = stdout.split('\0').at(-2);
+  if (socket === undefined) throw new Error('Could not read the login shell SSH agent');
+  return socket;
+}
 const logger = createLogger('SshConnectionService');
 const SSH_TIMEOUT_MS = 120_000;
 const SSH_QUEUE_TIMEOUT_MS = 30_000;
@@ -117,6 +140,7 @@ export interface SshRunOptions {
 }
 
 export interface SshInputRunOptions {
+  terminalAgent?: string;
   purpose?: SshRunPurpose;
   timeout?: number;
   multiplex?: boolean;
@@ -323,18 +347,23 @@ class SshConnectionService {
   async openTerminalStream(
     host: SshHost,
     remoteCommand: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    terminalAgent?: string
   ): Promise<ChildProcessWithoutNullStreams> {
     assertSshHostConnected(host);
     signal.throwIfAborted();
     const open = (args: string[]) => {
       args.splice(args.length - 2, 0, '-T');
       return spawn('ssh', args, {
-        env: buildSshEnv(askpassService),
+        env: terminalSshEnv(terminalAgent),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     };
-    if (!host.forwardAgent && sshControlPath(host, FIRST_TERMINAL_PURPOSE)) {
+    if (
+      terminalAgent === undefined &&
+      !host.forwardAgent &&
+      sshControlPath(host, FIRST_TERMINAL_PURPOSE)
+    ) {
       // A host alias can change destinations between attachments. Scope idle
       // masters to the full effective configuration, including user and port.
       // Match rules can depend on the command. Do not join an earlier
@@ -403,7 +432,15 @@ class SshConnectionService {
     const release = await this.acquireRunSlot(host, purpose);
     const shellCommand = `sh -lc ${shellQuotePosix(remoteCommand)}`;
     const run = (shared: boolean) =>
-      this.runStringInputNow(host, shellCommand, input, purpose, shared, options.timeout);
+      this.runStringInputNow(
+        host,
+        shellCommand,
+        input,
+        purpose,
+        shared,
+        options.timeout,
+        options.terminalAgent
+      );
     try {
       if (!multiplex) return await run(false);
       return await this.runShared(host, purpose, 'string-input command', run, () =>
@@ -452,7 +489,7 @@ class SshConnectionService {
         return this.checkSshConfig(host);
       })
       .then((config) => {
-        if (!host.nativeTerminals && !this.forwardsAgentWith(host, config)) {
+        if (host.nativeTerminals === false && !this.forwardsAgentWith(host, config)) {
           this.warmConnection(host, FIRST_TERMINAL_PURPOSE);
         }
       })
@@ -1139,7 +1176,8 @@ class SshConnectionService {
     input: string,
     purpose: SshRunPurpose,
     multiplex: boolean,
-    timeout = SSH_TIMEOUT_MS
+    timeout = SSH_TIMEOUT_MS,
+    terminalAgent?: string
   ): Promise<string> {
     return new Promise((resolve, reject) => {
       const args = multiplex
@@ -1151,7 +1189,7 @@ class SshConnectionService {
         {
           timeout,
           maxBuffer: SSH_MAX_BUFFER,
-          env: buildSshEnv(askpassService),
+          env: terminalSshEnv(terminalAgent),
           encoding: 'utf8',
         },
         (error, stdout, stderr) => {

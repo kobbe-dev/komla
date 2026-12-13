@@ -1,13 +1,13 @@
 # Persistent remote terminals without tmux
 
-The desktop can now stream terminals from the Unix companion over SSH.
-Enable **Native remote terminals (experimental)** under a host’s advanced
-settings to try it on new tabs. The observer runs independently on native hosts.
+New SSH terminals use the Unix companion by default.
+Enable **Use legacy tmux terminals** under a host’s advanced
+settings to use tmux for new tabs. The observer runs independently on native hosts.
 Direct phone access runs in a separate detached process. Host automations
 use the most recently connected installation's companion configuration.
 Offline CLI launches use the calling workspace's companion configuration.
 Existing tmux tabs keep their original backend.
-Keep tmux as the default until the experiment and migration tests pass.
+Keep tmux available during the rollout for existing sessions and as a per-host fallback.
 
 ## What should work
 
@@ -92,7 +92,7 @@ it already works.
   viewer's dimensions and retain the last size while detached. Test conflicting
   resizes, abrupt client loss, shell exit, explicit stop and child cleanup.
 
-### 3. Integrate desktop behind a per-host opt-in
+### 3. Integrate desktop with a per-host fallback
 
 Add a native backend beside tmux in the [managed terminal lifecycle](../src/main/services/managed-remote-terminal-lifecycle/lifecycle.ts).
 Route launch, enumeration, attachment and stop through it. Keep current
@@ -129,14 +129,14 @@ legacy records as tmux candidates and reconcile against both live inventories.
 Never infer death from a failed probe. Block conflicting launches if inventories
 disagree. Test older desktop versions against the manifest before enabling
 native launches on shared hosts. If older clients could prune or duplicate
-native sessions, require a compatible client set for opt-in.
+native sessions, keep those hosts on legacy tmux until all clients are compatible.
 
-Opt in new sessions only. Existing tmux sessions finish in place. Switching
+Use the selected backend for new sessions only. Existing tmux sessions finish in place. Switching
 back changes future launches and keeps both attach paths available. Never start
 a tmux replacement after an ambiguous native launch. Retain compatible attach
 helpers for older live owners across upgrades.
 
-Before changing the default, run the SSH integration suite with tmux absent,
+Before removing the fallback, run the SSH integration suite with tmux absent,
 with both backends active, and through an upgrade and rollback. Test Linux
 and macOS hosts from Linux, macOS and Windows desktops. Compare sustained
 output, memory limits and reconnect latency with the baseline from step 1.
@@ -148,7 +148,7 @@ are defined.
 
 ## Testing the native owner
 
-The [owner](../native/src/remote_pty/mod.rs) is an experimental companion role.
+The [owner](../native/src/remote_pty/mod.rs) is a companion role.
 Run from the repository root on Linux or macOS with Node dependencies installed.
 The screen fixture command is available in debug builds only.
 
@@ -258,7 +258,7 @@ viewer receives ongoing status and resume state before the screen bytes.
   their PID, draft text and mouse reporting through three forced disconnects.
   Three more trials dropped launch and stop replies before delivery. A fresh
   inventory confirmed the run after launch and its absence after stop.
-  Keep tmux as the default pending macOS logout and active-turn checks. Container SSH disconnects
+  Both TUIs also recovered completed turns from local streaming test endpoints after three disconnects each. Container SSH disconnects
   do not test hosts that terminate user processes on logout.
 
 ### Desktop terminal capabilities
@@ -304,7 +304,7 @@ failed against a replacement run. A working status survived reconnect and
 cleared after interrupting the foreground job. The inventory was empty after
 cleanup.
 
-### Desktop opt-in checks on Linux
+### Desktop checks on Linux
 
 The [desktop adapter](../src/main/services/native-pty.ts) uses a dedicated
 SSH pipe for each attachment. New native terminal IDs carry an `npty_`
@@ -321,7 +321,7 @@ the output appeared in the snapshot and the shell still reported the same PID.
 Quitting Electron mid-command and reopening the workspace with the same profile
 also reattached automatically to the original shell.
 
-Remaining checks include forced disconnects during active agent turns and a
+Remaining checks include disconnects during hosted model inference and a
 full macOS user logout. Native host setup and the observer work without tmux. Each installation holds an exclusive
 observer lock. A workspace change reloads in place. A new endpoint or
 binary changes the runtime hash, so the previous observer releases its lock

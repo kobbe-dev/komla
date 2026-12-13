@@ -531,6 +531,17 @@ export class ManagedRemoteTerminalLifecycleService {
         keepShellOpenAfterCommand: request.keepShellOpenAfterCommand,
         companion: preparedContext.companion,
       });
+      // Saved hosts may never have passed native setup. Keep failures in the
+      // pre-launch state so closing the tab needs no working companion.
+      if (typeof launch.command !== 'string' && launch.command.prepare) {
+        await launch.command.prepare();
+        if (!this.isCurrent(context.terminal.id, initialState.generation)) {
+          return {
+            kind: 'superseded',
+            state: this.registry.optionalState(context.terminal.id) ?? initialState,
+          };
+        }
+      }
       this.adapters.attachment.spawn({
         terminalId: context.terminal.id,
         workspaceId: context.workspaceId,
@@ -569,7 +580,7 @@ export class ManagedRemoteTerminalLifecycleService {
     const result: { failure?: { error: unknown } } = {};
     let detection: Promise<boolean>;
     try {
-      detection = this.adapters.session.supportsPersistence(context.backend);
+      detection = this.adapters.session.supportsPersistence(context.backend, context.terminal.id);
     } catch (error) {
       result.failure = { error };
       logger.debug('Could not detect Managed Remote Terminal persistence', {
@@ -654,7 +665,10 @@ export class ManagedRemoteTerminalLifecycleService {
       if (action === 'replace') {
         await this.adapters.workspace.prepareObservationBestEffort(context.workspaceId);
       }
-      const supported = await this.adapters.session.supportsPersistence(context.backend);
+      const supported = await this.adapters.session.supportsPersistence(
+        context.backend,
+        context.terminal.id
+      );
       if (!this.isCurrent(request.terminalId, generation)) {
         return {
           kind: 'superseded',

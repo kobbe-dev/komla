@@ -190,7 +190,7 @@ describe('ManagedRemoteTerminalLifecycleService', () => {
       keepShellOpenAfterCommand: false,
     });
 
-    expect(harness.adapters.session.supportsPersistence).toHaveBeenCalledWith(backend);
+    expect(harness.adapters.session.supportsPersistence).toHaveBeenCalledWith(backend, 'term-1');
     await expect(ticket.ready).resolves.toMatchObject({ kind: 'ready' });
     expect(harness.adapters.attachment.spawn).toHaveBeenCalledOnce();
     expect(harness.terminal.remoteSessionResumable).toBeUndefined();
@@ -224,6 +224,34 @@ describe('ManagedRemoteTerminalLifecycleService', () => {
     expect(harness.adapters.attachment.replace.mock.invocationCallOrder[0]).toBeLessThan(
       harness.adapters.workspace.prepareObservationInBackground.mock.invocationCallOrder[0]!
     );
+  });
+
+  it('leaves an incompatible saved host closable without contacting it again', async () => {
+    const harness = createHarness();
+    harness.adapters.session.buildAttachment = () => ({
+      cwd: '/repo',
+      startupMode: 'wait-for-marker',
+      command: {
+        hostId: 'host-1',
+        prepare: async () => {
+          throw new Error('unsupported platform');
+        },
+        open: vi.fn(),
+      },
+    });
+    const ticket = harness.lifecycle.create({
+      workspaceId: 'ws-1',
+      terminalId: 'term-1',
+      command: 'claude',
+      keepShellOpenAfterCommand: false,
+    });
+    await expect(ticket.ready).resolves.toMatchObject({
+      kind: 'failed',
+      message: 'unsupported platform',
+    });
+    expect(harness.adapters.attachment.spawn).not.toHaveBeenCalled();
+    await harness.lifecycle.stop({ terminalId: 'term-1' });
+    expect(harness.adapters.session.stopAndConfirmAbsent).not.toHaveBeenCalled();
   });
 
   it('reconciles observation resources when creation launch fails', async () => {

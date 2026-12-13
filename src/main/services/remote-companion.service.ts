@@ -197,7 +197,7 @@ export class RemoteCompanionService {
     const key = hostKey(host);
     const signature = JSON.stringify({
       ...options,
-      nativeTerminals: host.nativeTerminals === true,
+      nativeTerminals: host.nativeTerminals !== false,
       workspaces: [...options.workspaces].sort((left, right) =>
         left.workspaceId.localeCompare(right.workspaceId)
       ),
@@ -322,7 +322,7 @@ export class RemoteCompanionService {
       .update('\0')
       .update(JSON.stringify(runtimeConfig))
       .digest('hex');
-    const native = host.nativeTerminals === true;
+    const native = host.nativeTerminals !== false;
     const startup = native ? { ...config, observerRuntime: runtimeHash } : config;
     const configJson = `${JSON.stringify(startup, null, 2)}\n`;
     const configHash = createHash('sha256')

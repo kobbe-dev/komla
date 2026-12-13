@@ -21,6 +21,8 @@ export interface DiscoverOptions {
   env?: Record<string, string | undefined>;
   cwd?: string;
   readFile?: (path: string) => Promise<string>;
+  /** Active desktop's loopback port for a managed native terminal. */
+  nativePort?: (id: string) => Promise<number | undefined>;
   /** `tmux show-environment`'s output, or undefined when tmux can't say. */
   tmuxEnvironment?: () => Promise<string | undefined>;
 }
@@ -60,6 +62,24 @@ function parseTmuxEnvironment(output: string): RouteValues {
   return valuesFrom((name) => variables.get(name));
 }
 
+async function nativeDesktopPort(id: string): Promise<number | undefined> {
+  // Execute only the companion inherited from our own terminal, never a path
+  // supplied in a caller's discovery options.
+  const cli = process.env.KOMLA_CLI;
+  if (!cli?.startsWith('/') || !cli.endsWith('/helpers/komla')) return undefined;
+  return new Promise((resolve) => {
+    execFile(cli, ['__remote-pty', 'inspect', id], { timeout: 2000 }, (error, stdout) => {
+      if (error) return resolve(undefined);
+      try {
+        const session = JSON.parse(stdout);
+        resolve(session?.id === id ? session.route?.port : undefined);
+      } catch {
+        resolve(undefined);
+      }
+    });
+  });
+}
+
 function showTmuxEnvironment(): Promise<string | undefined> {
   return new Promise((resolve) => {
     execFile('tmux', ['show-environment'], { timeout: 2000 }, (error, stdout) =>
@@ -90,7 +110,7 @@ export function komlaDataDir(env: Record<string, string | undefined>): string | 
 }
 
 /**
- * Finds Komla as the `komla` CLI does from a terminal or this computer: from the managed tmux
+ * Finds Komla as the `komla` CLI does from a terminal or this computer: from the managed native or tmux
  * session's environment on an SSH host, then `KOMLA_API_URL` and the other `KOMLA_*` variables,
  * then the port file in Komla's data folder. Unlike the CLI, it doesn't look through the
  * companion's routes on an SSH host for a caller outside its managed terminals (ADR 0008).
@@ -99,6 +119,19 @@ export async function discoverKomla(options: DiscoverOptions = {}): Promise<Disc
   const env = options.env ?? process.env;
   const cwd = options.cwd ?? process.cwd();
   const processValues = valuesFrom((name) => env[name]);
+  const id = processValues.terminalId;
+  const native = !!id && /^npty_[a-zA-Z0-9_-]{12}$/.test(id);
+  if (native) {
+    const port = await (options.nativePort ?? nativeDesktopPort)(id);
+    if (typeof port === 'number' && Number.isInteger(port) && port > 0 && port <= 65535) {
+      return {
+        ...processValues,
+        url: `http://127.0.0.1:${port}/terminals/${id}`,
+        cwd,
+        refresh: true,
+      };
+    }
+  }
   const tmux = nonEmpty(env.TMUX);
   const managed = tmux !== undefined && basename(tmux.split(',')[0] ?? '') === MANAGED_TMUX_SOCKET;
   const missing = !processValues.url || !processValues.terminalId || !processValues.workspaceId;
@@ -112,7 +145,7 @@ export async function discoverKomla(options: DiscoverOptions = {}): Promise<Disc
       : withMissingFrom(processValues, tmuxValues);
   }
   if (values.url) {
-    return { ...values, url: values.url.replace(/\/+$/, ''), cwd, refresh: managed };
+    return { ...values, url: values.url.replace(/\/+$/, ''), cwd, refresh: managed || native };
   }
 
   const dataDir = komlaDataDir(env);

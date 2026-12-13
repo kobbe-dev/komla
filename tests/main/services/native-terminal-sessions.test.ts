@@ -39,7 +39,8 @@ it('attaches once after losing a start reply without resubmitting the command', 
   expect(ssh.openTerminalStream).toHaveBeenCalledExactlyOnceWith(
     host,
     expect.stringContaining(run),
-    expect.any(AbortSignal)
+    expect.any(AbortSignal),
+    undefined
   );
 });
 
@@ -50,7 +51,8 @@ it('lets the helper resolve the current owner without listing sessions or starti
   expect(ssh.openTerminalStream).toHaveBeenCalledExactlyOnceWith(
     host,
     expect.stringMatching(/follow .*current.* 80 24$/),
-    expect.any(AbortSignal)
+    expect.any(AbortSignal),
+    undefined
   );
 });
 
@@ -61,7 +63,8 @@ it('pins a successful start to the returned run without a separate lookup', asyn
   expect(ssh.openTerminalStream).toHaveBeenCalledExactlyOnceWith(
     host,
     expect.stringContaining(run),
-    expect.any(AbortSignal)
+    expect.any(AbortSignal),
+    undefined
   );
 });
 

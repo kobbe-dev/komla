@@ -1,7 +1,7 @@
 import { isNativeTerminal } from '../../shared/lib/native-terminal';
 import { shellQuotePosix as quote } from '../../shared/lib/shell-quote';
 
-import { sshConnectionService } from './ssh-connection.service';
+import { loginAgentSocket, sshConnectionService } from './ssh-connection.service';
 
 import type { NativePtyLaunch } from './native-pty';
 import type { SshHost } from '../../shared/types';
@@ -137,11 +137,25 @@ export function nativeTerminalLaunch(
   id: string,
   action: 'start' | 'reconnect' | 'replace',
   startScript: (cli: string) => string,
-  beforeAttach: string
+  beforeAttach: string,
+  forwardsAgent = false
 ): NativePtyLaunch {
   return {
     hostId: host.id,
+    action,
+    async prepare() {
+      try {
+        await helper(host, base);
+      } catch {
+        // SSH failures can include the complete command. Show only recovery advice.
+        throw new Error(
+          'Could not install or run the Komla companion. Check the SSH connection. For unsupported hosts, enable “Use legacy tmux terminals” in Advanced.'
+        );
+      }
+    },
     async open(size, signal) {
+      const agent =
+        forwardsAgent && process.platform !== 'win32' ? await loginAgentSocket(signal) : undefined;
       const { cli, run } = await serialize(host, id, async () => {
         const cli = await helper(host, base);
         signal.throwIfAborted();
@@ -159,7 +173,9 @@ export function nativeTerminalLaunch(
             host,
             'sh -s',
             startScript(cli),
-            interactive
+            agent === undefined
+              ? interactive
+              : { ...interactive, terminalAgent: agent, multiplex: false }
           );
           const created = owner(JSON.parse(reply));
           if (created.id !== id) throw new Error('Unexpected terminal ID');
@@ -180,7 +196,8 @@ export function nativeTerminalLaunch(
       return sshConnectionService.openTerminalStream(
         host,
         [beforeAttach, command].filter(Boolean).join('\n'),
-        signal
+        signal,
+        agent
       );
     },
   };

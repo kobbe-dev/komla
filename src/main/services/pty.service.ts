@@ -699,7 +699,17 @@ class PtyService {
     };
     const { ptyProcess, bundledConpty } = native
       ? {
-          ptyProcess: new NativePty(native, initialSize.cols, initialSize.rows),
+          ptyProcess: new NativePty(
+            native,
+            initialSize.cols,
+            initialSize.rows,
+            (elapsedMs, snapshotBytes) => {
+              // Never log the SSH command, stderr, or the snapshot itself.
+              const details = { terminalId, action: native.action, elapsedMs, snapshotBytes };
+              if (snapshotBytes === null) logger.warn('Native SSH attachment failed', details);
+              else logger.info('Native SSH snapshot received', details);
+            }
+          ),
           bundledConpty: false,
         }
       : spawnPty(spawnShell, spawnArgs, spawnOptions, terminalId);

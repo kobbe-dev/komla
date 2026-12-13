@@ -277,6 +277,7 @@ describe('SshTab', () => {
       mockHosts = [
         {
           ...host,
+          nativeTerminals: false,
           capabilities: {
             checkedAt: '2026-10-16T00:00:00.000Z',
             git: { status: 'available', version: 'git version 2.43.0' },
@@ -741,7 +742,7 @@ describe('SshTab', () => {
 
       const results = await within(dialog).findByRole('list', { name: 'Check results' });
       expect(within(results).getByText(/git version 2\.43\.0 is installed/)).toBeInTheDocument();
-      expect(within(results).getByText(/tmux 3\.4 keeps remote terminals running/)).toBeVisible();
+      expect(within(results).getByText(/Komla keeps new terminals running/)).toBeVisible();
       expect(within(results).getByText(/rsync is on both computers/)).toBeInTheDocument();
       expect(within(results).queryByText(/3\.4 or later/)).not.toBeInTheDocument();
       expect(mockSaveHost).not.toHaveBeenCalled();
@@ -953,7 +954,7 @@ describe('SshTab', () => {
         { status: 'unusable' as const, version: 'tmux 1.8' },
         /tmux 1\.8 is installed but is not working/,
       ],
-    ])('blocks setup when tmux is %s', async (_label, tmux, message) => {
+    ])('blocks legacy setup when tmux is %s', async (_label, tmux, message) => {
       mockHosts = [];
       vi.mocked(window.api.verifySshHost).mockResolvedValue({
         ok: true,
@@ -973,6 +974,8 @@ describe('SshTab', () => {
       renderSsh();
 
       const dialog = await startAdding(user, 'no-tmux.example.com');
+      await user.click(within(dialog).getByText('Advanced'));
+      await user.click(within(dialog).getByLabelText('Use legacy tmux terminals'));
       await user.click(within(dialog).getByRole('button', { name: 'Check machine' }));
 
       expect(await within(dialog).findByText(message)).toBeInTheDocument();
@@ -998,7 +1001,7 @@ describe('SshTab', () => {
       renderSsh();
       const dialog = within(await startAdding(user, 'native.example.com'));
       await user.click(dialog.getByText('Advanced'));
-      await user.click(dialog.getByLabelText('Native remote terminals (experimental)'));
+      expect(dialog.getByLabelText('Use legacy tmux terminals')).not.toBeChecked();
       await user.click(dialog.getByRole('button', { name: 'Check machine' }));
       expect(await dialog.findByText(/Native terminals work without tmux/)).toBeInTheDocument();
       expect(dialog.getByRole('button', { name: 'Set up machine' })).toBeEnabled();
@@ -1024,6 +1027,8 @@ describe('SshTab', () => {
       renderSsh();
 
       const dialog = await startAdding(user, 'old-tmux.example.com');
+      await user.click(within(dialog).getByText('Advanced'));
+      await user.click(within(dialog).getByLabelText('Use legacy tmux terminals'));
       await user.click(within(dialog).getByRole('button', { name: 'Check machine' }));
 
       expect(

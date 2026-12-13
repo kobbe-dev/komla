@@ -1,4 +1,4 @@
-use super::{protocol::*, registry, Session};
+use super::{protocol::*, registry, DesktopRoute, Session};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::screen::{Screen, COLS, ROWS};
 
-fn spawn(args: &[String]) -> io::Result<(File, Child)> {
+fn spawn(args: &[String], agent_link: Option<&std::path::Path>) -> io::Result<(File, Child)> {
     let (mut master, mut slave) = (-1, -1);
     let mut size = libc::winsize {
         ws_row: ROWS,
@@ -41,8 +41,34 @@ fn spawn(args: &[String]) -> io::Result<(File, Child)> {
     if unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    let mut cmd = Command::new(&args[0]);
-    cmd.args(&args[1..])
+    // The creation SSH connection closes as soon as the owner replies. When
+    // forwarding, wait for the viewer's live socket before running login files
+    // or a command such as git fetch. Never interpolate a command into the gate.
+    let mut cmd = if let Some(link) = agent_link {
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .env("SSH_AUTH_SOCK", link)
+            .args([
+                "-c",
+                r#"
+          i=0
+          while [ ! -S "$SSH_AUTH_SOCK" ] && [ "$i" -lt 200 ]; do
+            sleep 0.05
+            i=$((i + 1))
+          done
+          exec "$@"
+        "#,
+                "komla",
+            ])
+            .args(args);
+        shell
+    } else {
+        let mut program = Command::new(&args[0]);
+        program.args(&args[1..]);
+        program
+    };
+    cmd.env_remove("KOMLA_FORWARD_AGENT")
+        .env_remove("KOMLA_WAIT_FOR_VIEWER")
         .env("TERM", "xterm-256color")
         // Match desktop PTYs so Codex can detect inline graphics before a viewer attaches.
         .env("TERM_PROGRAM", "Komla-kitty")
@@ -97,6 +123,7 @@ struct Client {
     recoverable: bool,
     needs_snapshot: bool,
     status_revision: u64,
+    route: Option<DesktopRoute>,
 }
 
 impl Client {
@@ -113,6 +140,7 @@ impl Client {
             recoverable: false,
             needs_snapshot: false,
             status_revision: 0,
+            route: None,
         }
     }
 
@@ -164,6 +192,8 @@ struct Terminal {
     input: VecDeque<u8>,
     key: Vec<u8>,
     hello: Vec<u8>,
+    session: Session,
+    agent_link: Option<std::path::PathBuf>,
 }
 
 impl Terminal {
@@ -237,6 +267,23 @@ impl Terminal {
         true
     }
 
+    // Only desktop viewers claim a route. Phone and raw viewers keep the active desktop.
+    fn activate(&mut self, i: usize) -> io::Result<()> {
+        let Some(route) = &self.clients[i].route else {
+            return Ok(());
+        };
+        if self.session.route.as_ref() == Some(route) {
+            return Ok(());
+        }
+        if let Some(link) = &self.agent_link {
+            point_agent(link, route.agent.as_deref())?;
+        }
+        self.session.installation.clone_from(&route.installation);
+        self.session.route = Some(route.clone());
+        self.hello = response(HELLO, 0, &serde_json::to_vec(&self.session)?);
+        Ok(())
+    }
+
     fn handle(&mut self, i: usize, frame: &[u8]) -> Action {
         let (&kind, body) = frame.split_first().unwrap();
         let Some(last_size) = self.clients[i].size else {
@@ -259,7 +306,28 @@ impl Terminal {
                 client.snapshot_pending = client.output.len();
                 return Action::Continue;
             }
-            let Some(size) = Size::from_bytes(payload) else {
+            let Some((size, route)) = payload.split_at_checked(4) else {
+                return Action::Close;
+            };
+            if !route.is_empty() {
+                let Ok(mut desktop) = serde_json::from_slice::<DesktopRoute>(route) else {
+                    return Action::Close;
+                };
+                if kind != ATTACH_RECOVERABLE {
+                    return Action::Close;
+                }
+                // A nested viewer may inherit our stable link. Remember the
+                // actual socket now, before another viewer takes over.
+                if let Some(link) = &self.agent_link {
+                    if desktop.agent.as_deref().map(std::path::Path::new) == Some(link) {
+                        desktop.agent = std::fs::read_link(link)
+                            .ok()
+                            .and_then(|path| path.into_os_string().into_string().ok());
+                    }
+                }
+                self.clients[i].route = Some(desktop);
+            }
+            let Some(size) = Size::from_bytes(size) else {
                 return Action::Close;
             };
             if !matches!(kind, ATTACH | ATTACH_RECOVERABLE)
@@ -273,6 +341,9 @@ impl Terminal {
             let Some(frame) = self.snapshot(SNAPSHOT, false) else {
                 return Action::Close;
             };
+            if self.activate(i).is_err() {
+                return Action::Close;
+            }
             let client = &mut self.clients[i];
             client.output.extend(frame);
             // Snapshots have their own MAX_RESPONSE bound, separate from live output.
@@ -284,7 +355,7 @@ impl Terminal {
         };
         match kind {
             INPUT if !body.is_empty() && self.input.len() + body.len() <= MAX_INPUT => {
-                if !self.resize(last_size) {
+                if self.activate(i).is_err() || !self.resize(last_size) {
                     return Action::Close;
                 }
                 self.input.extend(body);
@@ -322,6 +393,8 @@ impl Terminal {
     fn relay(&mut self, listener: &UnixListener, child: &mut Child) -> io::Result<Option<usize>> {
         let mut buf = [0; 16384];
         let mut eof = false;
+        let mut wait_for_viewer = std::env::var_os("KOMLA_WAIT_FOR_VIEWER").is_some();
+        let mut exited = None;
         loop {
             let mut fds = vec![
                 watch(listener.as_raw_fd(), false),
@@ -377,7 +450,14 @@ impl Terminal {
                     Err(e) => return Err(e),
                 }
             } else if child.try_wait()?.is_some() {
-                break;
+                // A short command can finish between launch and the second SSH
+                // request. Give the first viewer time to collect its screen and status.
+                eof = true;
+                if !wait_for_viewer
+                    || exited.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(10)
+                {
+                    break;
+                }
             }
             for (i, fd) in fds[2..].iter().enumerate() {
                 if self.clients[i].poll(fd.revents, &mut buf).is_err() {
@@ -393,6 +473,9 @@ impl Terminal {
                         Action::Continue => (),
                     }
                 }
+            }
+            if self.clients.iter().any(|c| c.size.is_some()) {
+                wait_for_viewer = false;
             }
             self.recover_viewers(false);
             self.clients.retain(|c| !c.closed);
@@ -419,9 +502,36 @@ enum Action {
     Stop,
 }
 
+pub(super) fn point_agent(link: &std::path::Path, socket: Option<&str>) -> io::Result<()> {
+    if let Some(socket) = socket {
+        if std::path::Path::new(socket) == link {
+            return Ok(());
+        }
+        let staging = link.with_extension(std::process::id().to_string());
+        std::os::unix::fs::symlink(socket, &staging)?;
+        std::fs::rename(&staging, link).inspect_err(|_| {
+            let _ = std::fs::remove_file(&staging);
+        })?;
+    } else if link.is_symlink() {
+        std::fs::remove_file(link)?;
+    }
+    Ok(())
+}
+
 pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
     let registration = registry::bind(id)?;
-    let (master, mut child) = spawn(args)?;
+    // Keep this path short even when the workspace lives under a long home path.
+    // The containing directory is private and the owner lock excludes other runs.
+    let agent_link = if std::env::var_os("KOMLA_FORWARD_AGENT").is_some()
+        && std::env::var_os("SSH_AUTH_SOCK").is_some_and(|s| !s.is_empty())
+    {
+        let link = registry::path(id)?.with_extension("agent");
+        point_agent(&link, None)?;
+        Some(link)
+    } else {
+        None
+    };
+    let (master, mut child) = spawn(args, agent_link.as_deref())?;
     let session = Session::new(id, child.id())?;
     let info = serde_json::to_vec(&session)?;
     // A caller can lose SSH before reading this. It can inspect the stable
@@ -441,9 +551,11 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         input: VecDeque::new(),
         key: session.key(),
         hello: response(HELLO, 0, &info),
+        session,
+        agent_link,
     };
     let result = terminal.relay(&registration.listener, &mut child);
-    if !matches!(result, Ok(None)) {
+    if !matches!(result, Ok(None)) && child.try_wait()?.is_none() {
         // The unreaped session leader still owns this pid. Kill its group
         // and any separate foreground job before closing the controlling PTY.
         // Closing the master alone leaves programs that ignore SIGHUP alive.
@@ -467,6 +579,9 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
     let stop = result?;
+    if let Some(link) = &terminal.agent_link {
+        let _ = point_agent(link, None);
+    }
     drop(registration);
     let exit = response(EXIT, terminal.seq + 1, &code.to_be_bytes());
     let mut clients: Vec<_> = terminal

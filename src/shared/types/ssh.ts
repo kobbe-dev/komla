@@ -24,7 +24,7 @@ export interface SshHost {
    */
   komlaFolder?: string;
   forwardAgent?: boolean;
-  /** Use the companion PTY owner for new desktop terminals on this host. */
+  /** New SSH terminals use the companion by default. Only false selects legacy tmux. */
   nativeTerminals?: boolean;
   /** The user treats the host as a sandbox, so agents may start modes there that skip prompts. */
   isolated?: boolean;

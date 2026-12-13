@@ -32,7 +32,7 @@ import {
 
 import type { SshHost } from '../../../src/shared/types';
 
-const host = { id: 'host-1', hostname: 'example.test' } as SshHost;
+const host = { id: 'host-1', hostname: 'example.test', nativeTerminals: false } as SshHost;
 
 describe('RemoteCompanionService', () => {
   it('maps the supported remote operating systems and architectures', () => {
@@ -413,7 +413,8 @@ describe('RemoteCompanionService', () => {
     expect(configs).toHaveLength(1);
     expect(run).toHaveBeenCalledTimes(callsAfterFirstConfiguration);
 
-    const nativeHost = { ...host, nativeTerminals: true };
+    const nativeHost = { ...host };
+    delete nativeHost.nativeTerminals;
     await service.ensureRunning(nativeHost, options);
     expect(configs[1]?.observerRuntime).toMatch(/^[a-f0-9]{64}$/);
     const nativeStart = upload.mock.calls.at(-1)![1];

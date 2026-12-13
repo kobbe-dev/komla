@@ -152,7 +152,7 @@ const TONE_NAMES: Record<Tone, string> = { ok: 'Ready', warning: 'Note', error: 
 /** What a check found on an SSH host, one row per requirement. */
 export function SshHostChecklist({
   result,
-  native = false,
+  native = true,
 }: {
   result: SshHostSetupResult;
   native?: boolean;

@@ -9,6 +9,15 @@ const noFiles = async (): Promise<string> => {
 };
 
 describe('discoverKomla', () => {
+  it('uses the active native viewer over the inherited desktop address', async () => {
+    const id = 'npty_abcdefgh1234';
+    const route = await discoverKomla({
+      env: { KOMLA_TERMINAL_ID: id, KOMLA_API_URL: 'http://127.0.0.1:61001' },
+      nativePort: async () => 61002,
+    });
+    expect(route).toMatchObject({ refresh: true, url: `http://127.0.0.1:61002/terminals/${id}` });
+  });
+
   it("takes a managed terminal's route from its environment", async () => {
     await expect(
       discoverKomla({
@@ -99,9 +108,9 @@ describe('komlaDataDir', () => {
     expect(komlaDataDir({ KOMLA_CLI: '/home/me/.komla-staging/bin/komla', HOME: '/home/me' })).toBe(
       '/home/me/.komla-staging'
     );
-    expect(
-      komlaDataDir({ KOMLA_CLI: '/home/me/.komla/helpers/bin/komla', HOME: '/home/me' })
-    ).toBe('/home/me/.komla');
+    expect(komlaDataDir({ KOMLA_CLI: '/home/me/.komla/helpers/bin/komla', HOME: '/home/me' })).toBe(
+      '/home/me/.komla'
+    );
   });
 
   it('is ~/.komla otherwise', () => {

@@ -1576,7 +1576,7 @@ class SshWorkspaceService {
     const result = await this.checkHostCapabilities(host);
     if (
       result.git.status !== 'available' ||
-      (!host.nativeTerminals && result.tmux.status !== 'available') ||
+      (host.nativeTerminals === false && result.tmux.status !== 'available') ||
       result.monitoring?.status !== 'available'
     ) {
       return result;
@@ -1588,7 +1588,7 @@ class SshWorkspaceService {
     await this.ensureRemoteLayout(host, result.resolvedBasePath, {
       refreshNotifyScript: true,
     });
-    if (host.nativeTerminals) {
+    if (host.nativeTerminals !== false) {
       // A native host cannot start even its first terminal without a
       // compatible executable. Check the actual binary before saving it.
       const { remoteCompanionService } = await import('./remote-companion.service');
@@ -3078,7 +3078,7 @@ class SshWorkspaceService {
   }
 
   private async killAllTerminalSessions(host: SshHost): Promise<void> {
-    // A previous opt-in can still have native tabs after it is switched off.
+    // Legacy hosts can still have existing native tabs.
     const sockets = await this.run(
       host,
       'for sock in /tmp/komla-pty-$(id -u)/npty_*.sock; do if [ -S "$sock" ]; then printf native; break; fi; done'
@@ -3383,10 +3383,13 @@ class SshWorkspaceService {
     );
   }
 
-  async supportsPersistentTerminalSessions(backend: SshWorkspaceBackend): Promise<boolean> {
+  async supportsPersistentTerminalSessions(
+    backend: SshWorkspaceBackend,
+    terminalId: string
+  ): Promise<boolean> {
     const host = this.getHost(backend.hostId);
     return (
-      host.nativeTerminals === true ||
+      isNativeTerminal(terminalId) ||
       (await this.getCachedRemoteTmuxStatus(host)).status === 'available'
     );
   }
@@ -3424,7 +3427,12 @@ class SshWorkspaceService {
     const forwardsAgent = sshConnectionService.forwardsAgent(host);
     const agentLink = forwardsAgent ? remoteAgentLinkPath(remoteBasePath, terminalId) : null;
     const agentLinkWarning = `${backend.hostId}\0${remoteBasePath}`;
-    if (forwardsAgent && !agentLink && !this.agentLinkTooLongWarned.has(agentLinkWarning)) {
+    if (
+      !isNativeTerminal(terminalId) &&
+      forwardsAgent &&
+      !agentLink &&
+      !this.agentLinkTooLongWarned.has(agentLinkWarning)
+    ) {
       this.agentLinkTooLongWarned.add(agentLinkWarning);
       logger.warn(
         "Agent link path is too long for a socket; terminals keep their connection's own agent socket",
@@ -3439,10 +3447,15 @@ class SshWorkspaceService {
         terminalEnvironment,
         command,
         options.keepShellOpenAfterCommand ?? false,
-        agentLink
+        null
       );
       const token = remoteProgramResumeToken(terminalId);
-      const pointAgent = agentLink ? pointAgentLinkCommand(agentLink) : '';
+      const viewer = [
+        ...(agentLink ? [`export KOMLA_LEGACY_AGENT_LINK=${shellQuotePosix(agentLink)}`] : []),
+        `export KOMLA_VIEWER_PORT=${dataPort}`,
+        `export KOMLA_VIEWER_INBOX=${shellQuotePosix(options.companion?.hookInbox ?? '')}`,
+        `export KOMLA_VIEWER_INSTALLATION=${shellQuotePosix(options.companion?.installationKey ?? '')}`,
+      ].join('\n');
       const nativePty = nativeTerminalLaunch(
         host,
         remoteBasePath,
@@ -3451,13 +3464,16 @@ class SshWorkspaceService {
         (cli) =>
           [
             `cd ${shellQuotePosix(backend.remoteDirectory)} || exit 1`,
-            pointAgent,
+            ...(forwardsAgent ? ['export KOMLA_FORWARD_AGENT=1'] : []),
             ...(options.companion
               ? [
                   `export KOMLA_INSTALLATION_KEY=${shellQuotePosix(options.companion.installationKey)}`,
                 ]
               : []),
             ...(token ? [`export OSC7577_TOKEN=${shellQuotePosix(token)}`] : []),
+            ...(command !== null && !options.keepShellOpenAfterCommand
+              ? ['export KOMLA_WAIT_FOR_VIEWER=1']
+              : []),
             'remote_shell=${SHELL:-/bin/bash}',
             'if [ ! -x "$remote_shell" ]; then remote_shell=/bin/sh; fi',
             command
@@ -3466,7 +3482,8 @@ class SshWorkspaceService {
             `exec ${cli} ${action === 'start' ? 'ensure' : 'start'} ${shellQuotePosix(terminalId)} "$remote_shell" "$login_flags" ${shellQuotePosix(login)}`,
             '',
           ].join('\n'),
-        pointAgent
+        viewer,
+        forwardsAgent
       );
       return { startupMode: 'wait-for-marker', localLoginShell: false, command: '', nativePty };
     }

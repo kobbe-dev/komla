@@ -5,8 +5,12 @@
  * commands read this computer and SSH hosts; Windows has its own PowerShell script.
  */
 
+import { isNativeTerminal } from '../../../shared/lib/native-terminal';
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
-import { MANAGED_TMUX_SOCKET_NAME } from '../../../shared/lib/ssh-tmux-attach';
+import {
+  MANAGED_TMUX_SOCKET_NAME,
+  managedTmuxSessionName,
+} from '../../../shared/lib/ssh-tmux-attach';
 
 import type { DiskSpace, MachineResources } from '../../../shared/types/resource-usage';
 
@@ -44,7 +48,7 @@ export interface CpuTicks {
 }
 
 export interface ProcessSnapshot {
-  /** Root PIDs of the panes in each session on Komla's tmux server. */
+  /** Process roots keyed by managed session name for both native and tmux tabs. */
   panes: Map<string, number[]>;
   tmux: KomlaTmuxProcesses;
   processes: ProcessSample[];
@@ -78,12 +82,20 @@ const TMUX_LINES = [
   '    read -r name 2>/dev/null < "$proc/comm" || continue',
   '    [ "$name" = komla ] || continue',
   `    awk -v uid="$uid" '$1 == "Uid:" && $2 == uid {found=1} END {exit !found}' "$proc/status" 2>/dev/null || continue`,
-  `    if tr '\\000' '\\n' 2>/dev/null < "$proc/cmdline" | awk 'NR == 2 && $0 == "__companion-owner" {found=1} END {exit !found}'; then`,
-  '      echo "observer ${proc##*/}"',
-  '    fi',
+  `    tr '\\000' '\\n' 2>/dev/null < "$proc/cmdline" | awk -v pid="\${proc##*/}" '`,
+  '      NR == 2 {role=$0}',
+  '      NR == 3 {action=$0}',
+  '      NR == 4 && role == "__remote-pty" && action == "follow" && length($0) == 17 && /^npty_[A-Za-z0-9_-]+$/ {print "client", pid}',
+  '      NR == 4 && role == "__remote-pty" && action == "owner" && length($0) == 17 && /^npty_[A-Za-z0-9_-]+$/ {print "native", pid, $0}',
+  '      END {if (role == "__companion-owner" || role == "__phone-owner") print "observer", pid}',
+  "    '",
   '  done',
   'else',
-  `  ps -ww -U "$(id -u)" -o pid= -o args= 2>/dev/null | awk '/\\/[k]omla __companion-owner .*\\.json$/ {print "observer", $1}'`,
+  `  ps -ww -U "$(id -u)" -o pid= -o args= 2>/dev/null | awk '`,
+  `    /\\/[k]omla __companion-owner .*\\.json$/ || /\\/[k]omla __phone-owner .*\\.json [a-f0-9]+$/ {print "observer", $1}`,
+  `    /\\/[k]omla __remote-pty follow npty_[A-Za-z0-9_-]+ / {print "client", $1}`,
+  `    /\\/[k]omla __remote-pty owner npty_[A-Za-z0-9_-]+$/ && length($NF) == 17 {print "native", $1, $NF}`,
+  "  '",
   'fi',
 ];
 
@@ -259,6 +271,8 @@ function parseTmux(lines: string[]): Pick<ProcessSnapshot, 'panes' | 'tmux'> {
     if (kind === 'pane' && Number.isInteger(second) && fields[2]) {
       servers.add(first);
       panes.set(fields[2], [...(panes.get(fields[2]) ?? []), second]);
+    } else if (kind === 'native' && first > 0 && fields[1] && isNativeTerminal(fields[1])) {
+      panes.set(managedTmuxSessionName(fields[1]), [first]);
     } else if (kind === 'client') {
       clients.push(first);
     } else if (kind === 'observer' && first > 0) {

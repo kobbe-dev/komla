@@ -46,6 +46,13 @@ describe('SshHostService', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it('retains the legacy override across reloads and clears it when switching back', () => {
+    sshHostService.save({ ...HOST, nativeTerminals: false });
+    expect(new SshHostService(directory).get(HOST.id)?.nativeTerminals).toBe(false);
+    sshHostService.save(HOST);
+    expect(new SshHostService(directory).get(HOST.id)?.nativeTerminals).toBeUndefined();
+  });
+
   it('saves, normalizes, and retrieves hosts in insertion order', () => {
     expect(
       sshHostService.save({

@@ -132,8 +132,10 @@ describe('sshConnectionService', () => {
     await sshConnectionService.openTerminalStream(
       streamHost,
       'follow',
-      new AbortController().signal
+      new AbortController().signal,
+      '/login/agent'
     );
+    expect(spawnMock.mock.calls[0][2].env.SSH_AUTH_SOCK).toBe('/login/agent');
     expect(spawnMock.mock.calls[0][1]).toEqual(
       expect.arrayContaining(['-T', '-A', 'ControlPath=none'])
     );
@@ -180,7 +182,12 @@ describe('sshConnectionService', () => {
     const { sshConnectionService } =
       await import('../../../src/main/services/ssh-connection.service');
     const { sshControlPath } = await import('../../../src/main/services/ssh-connection/policy');
-    const warmHost = { ...host, id: 'ssh-connection-warm', hostname: 'warm.example.com' };
+    const warmHost = {
+      ...host,
+      nativeTerminals: false,
+      id: 'ssh-connection-warm',
+      hostname: 'warm.example.com',
+    };
     const calls: string[][] = [];
     const envs: NodeJS.ProcessEnv[] = [];
     execFileMock.mockImplementation(
@@ -245,7 +252,12 @@ describe('sshConnectionService', () => {
       const retries = outcome === 'keeps' ? 2 : 0;
       const { sshConnectionService } =
         await import('../../../src/main/services/ssh-connection.service');
-      const refusedHost = { ...host, id: `ssh-connection-${id}`, hostname: `${id}.example.com` };
+      const refusedHost = {
+        ...host,
+        nativeTerminals: false,
+        id: `ssh-connection-${id}`,
+        hostname: `${id}.example.com`,
+      };
       const calls: string[][] = [];
       const pendingLogins: Array<() => void> = [];
       execFileMock.mockImplementation((_file, args: string[], _options, callback) => {
@@ -325,7 +337,12 @@ describe('sshConnectionService', () => {
   it('leaves open connections alone', async () => {
     const { sshConnectionService } =
       await import('../../../src/main/services/ssh-connection.service');
-    const openHost = { ...host, id: 'ssh-connection-open', hostname: 'open.example.com' };
+    const openHost = {
+      ...host,
+      nativeTerminals: false,
+      id: 'ssh-connection-open',
+      hostname: 'open.example.com',
+    };
     const calls: string[][] = [];
     execFileMock.mockImplementation((_file, args: string[], _options, callback) => {
       calls.push(args);

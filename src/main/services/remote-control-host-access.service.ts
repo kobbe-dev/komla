@@ -569,7 +569,7 @@ export class RemoteControlHostAccessService {
     const previous = this.load().hosts[host.id];
     // The backend is server config, separate from the agent launch manifest.
     if (
-      previous?.nativeTerminals === (host.nativeTerminals === true) &&
+      previous?.nativeTerminals === (host.nativeTerminals !== false) &&
       (launch === null || launchDigest(launch) === previous.launchDigest)
     ) {
       return;
@@ -600,7 +600,7 @@ export class RemoteControlHostAccessService {
       port,
       basePath,
       tmuxSocket: MANAGED_TMUX_SOCKET_NAME,
-      ...(host.nativeTerminals ? { nativeTerminals: true } : {}),
+      ...(host.nativeTerminals !== false ? { nativeTerminals: true } : {}),
       hostName: host.name,
     });
     return {
@@ -611,7 +611,7 @@ export class RemoteControlHostAccessService {
         port,
         binary,
         config,
-        native: host.nativeTerminals,
+        native: host.nativeTerminals !== false,
         signature: createHash('sha256').update(`${binary}\0${config}`).digest('hex'),
       },
     };
@@ -673,7 +673,7 @@ export class RemoteControlHostAccessService {
         fingerprint,
         url: `wss://${dnsName}:${plan.port}${SOCKET_PATH}`,
         syncedAt: this.deps.now(),
-        nativeTerminals: host.nativeTerminals === true,
+        nativeTerminals: host.nativeTerminals !== false,
         trustDigest: trustDigest(devices, resumeWindowMs, agentTokens),
         ...(launch !== null ? { launchDigest: launchDigest(launch) } : {}),
         stopPending: false,

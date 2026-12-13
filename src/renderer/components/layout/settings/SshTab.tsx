@@ -61,7 +61,7 @@ import { HostWorkspacesPanel } from './HostWorkspacesPanel';
 import { SettingsCard } from './SettingsCard';
 
 /** What the last check found missing or dated on a host; nothing when all is well. */
-function hostWarnings(capabilities: SshHostCapabilities | undefined, native = false): string[] {
+function hostWarnings(capabilities: SshHostCapabilities | undefined, native = true): string[] {
   if (!capabilities) return [];
   const warnings: string[] = [];
   if (capabilities.git.status !== 'available') warnings.push('Git missing');

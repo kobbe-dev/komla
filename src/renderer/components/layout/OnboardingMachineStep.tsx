@@ -48,8 +48,8 @@ export function OnboardingMachineStep({ machine, onMachineChange }: OnboardingMa
 
       {machine === 'ssh' && (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          After setup, Komla connects over your ssh, checks for Git and tmux, and installs a few
-          helper scripts. <SshGuideLink /> ·{' '}
+          After setup, Komla connects over your ssh, checks for Git and required utilities, and
+          installs a few helper scripts. <SshGuideLink /> ·{' '}
           <SshGuideLink section="no-machine">No machine yet? ↗</SshGuideLink>
         </p>
       )}

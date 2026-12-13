@@ -407,3 +407,103 @@ fn read_only_search_finds_primary_history_and_active_text() {
     viewer.send(3, b"still here\n");
     assert!(viewer.read(18).windows(10).any(|s| s == b"still here"));
 }
+
+#[test]
+fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let id = format!("npty_{}", &id()[5..17]);
+    let first_agent = dir.path().join("first");
+    let _listener = std::os::unix::net::UnixListener::bind(&first_agent).unwrap();
+    let link = std::path::PathBuf::from(format!(
+        "/tmp/komla-pty-{}/{}.agent",
+        unsafe { libc::geteuid() },
+        id
+    ));
+    let out = command(&[
+        "start",
+        &id,
+        "sh",
+        "-c",
+        "readlink \"$SSH_AUTH_SOCK\" > \"$1\"; exec cat",
+        "sh",
+        dir.path().join("startup").to_str().unwrap(),
+    ])
+    .env("KOMLA_FORWARD_AGENT", "1")
+    .env("SSH_AUTH_SOCK", "/initial")
+    .output()
+    .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let run = Run {
+        id,
+        run: info["run"].as_str().unwrap().to_owned(),
+    };
+    assert!(!dir.path().join("startup").exists());
+    let attach = |port: &str, agent: &str| {
+        let child = command(&["follow", &run.id, "current"])
+            .env("KOMLA_VIEWER_PORT", port)
+            .env("KOMLA_VIEWER_INSTALLATION", format!("desktop-{port}"))
+            .env("KOMLA_VIEWER_INBOX", format!("/inbox/{port}"))
+            .env("SSH_AUTH_SOCK", agent)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut viewer = Viewer::read_stream(child, 32);
+        viewer.read(17);
+        viewer
+    };
+    let check = |port: u16, agent: Option<&str>| {
+        let out = command(&["inspect", &run.id]).output().unwrap();
+        let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(info["installation"], format!("desktop-{port}"));
+        assert_eq!(info["route"]["port"], port);
+        assert_eq!(info["route"]["inbox"], format!("/inbox/{port}"));
+        assert_eq!(
+            std::fs::read_link(&link).ok().as_deref(),
+            agent.map(std::path::Path::new)
+        );
+    };
+    let _first = attach("61001", first_agent.to_str().unwrap());
+    for _ in 0..100 {
+        if std::fs::read_to_string(dir.path().join("startup")).is_ok_and(|s| !s.is_empty()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("startup"))
+            .unwrap()
+            .trim(),
+        first_agent.to_str().unwrap()
+    );
+    check(61001, first_agent.to_str());
+    let mut same_link = attach("61001", link.to_str().unwrap());
+    check(61001, first_agent.to_str());
+    let _second = attach("61002", "/second");
+    check(61002, Some("/second"));
+    same_link.send(3, b"hello\n");
+    same_link.read(18);
+    check(61001, first_agent.to_str());
+    let _third = attach("61003", "");
+    check(61003, None);
+}
+
+#[test]
+fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
+    let id = id();
+    let out = command(&["start", &id, "sh", "-c", "echo finished"])
+        .env("KOMLA_WAIT_FOR_VIEWER", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let run = Run {
+        id,
+        run: info["run"].as_str().unwrap().to_owned(),
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let mut viewer = Viewer::desktop(&run);
+    assert!(String::from_utf8_lossy(&viewer.read(17)).contains("finished"));
+    assert_eq!(viewer.read(20), 0i32.to_be_bytes());
+}

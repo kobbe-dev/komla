@@ -124,7 +124,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       initialDraft.identityFile ||
       initialDraft.extraSshArgs ||
       initialDraft.portForwards.length > 0 ||
-      initialDraft.nativeTerminals ||
+      !initialDraft.nativeTerminals ||
       initialDraft.isolated ||
       initialDraft.launchesElsewhere ||
       initialDraft.launchTargets.length > 0
@@ -855,16 +855,16 @@ function AdvancedOptions({
           </Field>
           <label className="flex cursor-pointer items-start justify-between gap-4">
             <span className="min-w-0 text-xs leading-relaxed">
-              <span className="text-sm font-medium">Native remote terminals (experimental)</span>
+              <span className="text-sm font-medium">Use legacy tmux terminals</span>
               <span className="mt-0.5 block text-muted-foreground">
-                Use Komla’s built-in session manager for new terminals on this host, including those
-                opened from a paired phone. Existing tabs keep their sessions.
+                Use tmux instead of Komla’s built-in terminal service for new sessions on this host.
+                Existing tabs keep running. Requires tmux on the host.
               </span>
             </span>
             <Switch
-              aria-label="Native remote terminals (experimental)"
-              checked={draft.nativeTerminals}
-              onCheckedChange={(checked) => onChange('nativeTerminals', checked)}
+              aria-label="Use legacy tmux terminals"
+              checked={!draft.nativeTerminals}
+              onCheckedChange={(checked) => onChange('nativeTerminals', !checked)}
               className="mt-0.5"
             />
           </label>
@@ -909,7 +909,7 @@ function CheckStatus({
     return (
       <p className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-xs text-muted-foreground">
         <Spinner size="sm" />
-        Checking {hostname} for Git, tmux and the tools Komla needs…
+        Checking {hostname} for Git and the tools Komla needs…
       </p>
     );
   }
@@ -971,8 +971,8 @@ function ForwardAgentRow({
           <InfoTip tone="warning" ariaLabel="About forwarding your SSH agent">
             <InfoTip.Section label="Risk">
               Forwarding lets agents and any other process on the machine use every key in your
-              local SSH agent while Komla is connected, not only the ones for Git. Agents kept
-              running in tmux lose them once Komla disconnects.
+              local SSH agent while Komla is connected, not only the ones for Git. Agents lose
+              access to those keys when Komla disconnects.
             </InfoTip.Section>
             <InfoTip.Section label="Recommended">
               Set up a dedicated SSH key on the machine with access to your Git repositories instead
@@ -1151,8 +1151,8 @@ function SetupExplainer({ isEdit }: { isEdit: boolean }) {
           them.
         </li>
         <li>
-          Komla keeps agents running after you disconnect using tmux or the native session manager
-          you select in Advanced.
+          Komla keeps agents running after you disconnect. You can switch new sessions to legacy
+          tmux in Advanced.
         </li>
         <li>
           Agent hooks, MCP, the Komla skill, automations, and phone access change more on the

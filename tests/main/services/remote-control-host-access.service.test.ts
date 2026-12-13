@@ -320,12 +320,12 @@ describe('RemoteControlHostAccessService', () => {
     const service = makeService();
     await service.setEnabled('host-1', true);
     try {
-      host.nativeTerminals = true;
+      expect(scripts.join('')).toContain('__phone-start');
       outputs = [syncOutput(), '__KOMLA_PHONE__served'];
       await service.launchRulesChanged();
       expect(scripts.some((script) => script.includes('"nativeTerminals":true'))).toBe(true);
       const synced = scripts.length;
-      delete host.nativeTerminals;
+      host.nativeTerminals = false;
       outputs = [syncOutput(), '__KOMLA_PHONE__served'];
       await service.launchRulesChanged();
       expect(scripts.length).toBeGreaterThan(synced);

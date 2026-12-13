@@ -498,7 +498,10 @@ function createMockSshWorkspacePlan(args: {
 
 const mockSshWorkspaceService = {
   createWorkspace: vi.fn(),
-  getHost: vi.fn(() => ({ id: 'ssh-dev', hostname: 'example.test' })),
+  getHost: vi.fn((): { id: string; hostname: string; nativeTerminals?: boolean } => ({
+    id: 'ssh-dev',
+    hostname: 'example.test',
+  })),
   hasHost: vi.fn(() => true),
   ensureWorkspaceReady: vi.fn(() =>
     Promise.resolve({ createdBranch: true, createdWorktree: true })
@@ -6389,8 +6392,15 @@ describe('WorkspaceService', () => {
         );
         const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
-        workspaceService.addTerminal('ssh-ws-1', 'First');
-        workspaceService.addTerminal('ssh-ws-1', 'Second');
+        const first = await workspaceService.addTerminal('ssh-ws-1', 'First');
+        expect(first.id).toMatch(/^npty_[A-Za-z0-9_-]{12}$/);
+        mockSshWorkspaceService.getHost.mockReturnValueOnce({
+          id: 'ssh-dev',
+          hostname: 'example.test',
+          nativeTerminals: false,
+        });
+        const second = await workspaceService.addTerminal('ssh-ws-1', 'Second');
+        expect(second.id).toMatch(/^[A-Za-z0-9_-]{12}$/);
 
         await vi.waitFor(() => expect(mockPtyService.spawn).toHaveBeenCalledTimes(2));
         expect(mockSshWorkspaceService.ensureWorkspaceReady).not.toHaveBeenCalled();

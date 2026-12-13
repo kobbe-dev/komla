@@ -178,6 +178,13 @@ to identify which events requested transfers. Diagnostics do not change watcher 
 
 ## Native remote terminals
 
+The desktop PTY log records the terminal ID, action (start, reconnect or replace),
+time in milliseconds from opening the attachment until its first snapshot, and
+the snapshot payload size in bytes. Failed attachments log a warning with a
+null size. Deliberate cancellations are excluded. These records contain no
+terminal text or SSH command. Resource Usage counts each native owner and
+its child processes toward the terminal's workspace on the host.
+
 Build the companion for the test host with `cargo build --release --locked` in
 `native/`. Put that binary on a disposable Unix SSH host with Bash and key-based
 login. Give the benchmark the connection settings and absolute path on that host.

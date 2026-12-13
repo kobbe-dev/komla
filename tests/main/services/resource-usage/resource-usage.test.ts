@@ -78,6 +78,8 @@ describe('process snapshot', () => {
         'client 121',
         'companion 130 131',
         'observer 132',
+        'native 145 npty_abcdefghijkl',
+        'native 150 invalid',
         'companion oops',
         '@@komla-processes',
         '#proc 100 4096',
@@ -94,7 +96,12 @@ describe('process snapshot', () => {
       ].join('\n')
     );
 
-    expect(snapshot.panes).toEqual(new Map([['komla-term-1', [100, 105]]]));
+    expect(snapshot.panes).toEqual(
+      new Map([
+        ['komla-term-1', [100, 105]],
+        ['komla-npty_abcdefghijkl', [145]],
+      ])
+    );
     expect(snapshot.tmux).toEqual({
       servers: [90],
       clients: [120, 121],
