@@ -130,6 +130,7 @@ export function _resetPendingDeletions(): void {
   for (const pending of pendingStops.values()) pending.settle(false);
   pendingStops.clear();
   pendingAssignments.clear();
+  for (const id of pendingTitles.keys()) cancelDynamicTitleDebounce(id);
   trashCleanups = Promise.resolve();
   for (const timer of heldSshConnects.values()) clearTimeout(timer);
   heldSshConnects.clear();
@@ -147,8 +148,9 @@ async function fetchWorkspaces(): Promise<Workspace[]> {
     epoch = mutationEpoch;
     workspaces = await window.api.getWorkspaces();
   } while (epoch !== mutationEpoch);
-  return workspaces.flatMap((fetched) => {
-    if (pendingDeletions.has(fetched.id)) return [];
+  return workspaces.flatMap((snapshot) => {
+    if (pendingDeletions.has(snapshot.id)) return [];
+    const fetched = withPendingTitles(snapshot);
     const stopping = pendingStops.get(fetched.id);
     const assignment = pendingAssignments.get(fetched.id);
     const assigned = assignment ? { ...fetched, ...assignment } : fetched;
@@ -161,8 +163,27 @@ async function fetchWorkspaces(): Promise<Workspace[]> {
   });
 }
 
-// Debounce tracking for dynamic title persistence
-const dynamicTitleDebounceTimers: Map<string, NodeJS.Timeout> = new Map();
+// A spinner can keep resetting the save timer for an entire turn. Keep the live title
+// over snapshots from main through the debounce and both IPC writes.
+const pendingTitles = new Map<string, { title: string; timer: ReturnType<typeof setTimeout> }>();
+
+function withPendingTitles(workspace: Workspace): Workspace {
+  if (!pendingTitles.size || !workspace.terminals.some((t) => pendingTitles.has(t.id))) {
+    return workspace;
+  }
+  const terminals = workspace.terminals.map((terminal) => {
+    const pending = pendingTitles.get(terminal.id);
+    return pending ? { ...terminal, dynamicTitle: pending.title } : terminal;
+  });
+  const primaryId = workspace.primaryTerminalId ?? terminals[0].id;
+  const primary = pendingTitles.get(primaryId);
+  return {
+    ...workspace,
+    terminals,
+    ...(primary && { lastDynamicTitle: primary.title }),
+  };
+}
+
 const DYNAMIC_TITLE_DEBOUNCE_MS = 1000;
 
 // Debounce tracking for attention clearing — prevents notifications from being
@@ -179,10 +200,10 @@ let pendingUnreadClear: ReturnType<typeof setTimeout> | undefined;
 
 /** Cancel any pending dynamic-title debounce for a terminal. */
 function cancelDynamicTitleDebounce(terminalId: string): void {
-  const timer = dynamicTitleDebounceTimers.get(terminalId);
-  if (timer) {
-    clearTimeout(timer);
-    dynamicTitleDebounceTimers.delete(terminalId);
+  const pending = pendingTitles.get(terminalId);
+  if (pending) {
+    clearTimeout(pending.timer);
+    pendingTitles.delete(terminalId);
   }
 }
 
@@ -2251,28 +2272,31 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     }));
 
     // Debounce persistence to avoid excessive disk writes
-    const existingTimer = dynamicTitleDebounceTimers.get(terminalId);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-    }
-
+    cancelDynamicTitleDebounce(terminalId);
     const timer = setTimeout(() => {
-      dynamicTitleDebounceTimers.delete(terminalId);
       void (async () => {
         try {
           // Persist terminal dynamic title
           await window.api.updateTerminal(terminalId, { dynamicTitle: title });
-          // Also persist at workspace level if this is the primary terminal
-          if (isPrimaryTerminal && workspaceId) {
-            await window.api.updateWorkspace(workspaceId, { lastDynamicTitle: title });
+          // The primary can change during the debounce or while the terminal write runs.
+          if (pendingTitles.get(terminalId)?.timer !== timer) return;
+          const current = get().workspaces.find((w) => w.id === workspaceId);
+          if (current && (current.primaryTerminalId ?? current.terminals[0]?.id) === terminalId) {
+            await window.api.updateWorkspace(current.id, { lastDynamicTitle: title });
           }
         } catch (err) {
           console.error('Failed to persist dynamic title:', err);
+        } finally {
+          // A newer spinner frame may have arrived while this write was in flight.
+          if (pendingTitles.get(terminalId)?.timer === timer) {
+            pendingTitles.delete(terminalId);
+            mutationEpoch++;
+          }
         }
       })();
     }, DYNAMIC_TITLE_DEBOUNCE_MS);
 
-    dynamicTitleDebounceTimers.set(terminalId, timer);
+    pendingTitles.set(terminalId, { title, timer });
   },
 
   setPrimaryTerminal: async (workspaceId, terminalId) => {

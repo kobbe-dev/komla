@@ -3316,6 +3316,65 @@ describe('workspaces.store', () => {
     expect(api.updateWorkspace).not.toHaveBeenCalledWith('ws-1', { windowId: 'window-1' });
   });
 
+  it('keeps the latest spinner frame across refreshes until both title writes finish', async () => {
+    vi.useFakeTimers();
+    const workspace = createWorkspace({
+      id: 'ws-1',
+      terminals: [createTerminal({ id: 'term-1' }), createTerminal({ id: 'term-2' })],
+      primaryTerminalId: 'term-2',
+    });
+    const saving = createDeferred<void>();
+    const api = createApiMock({
+      getWorkspaces: vi.fn().mockResolvedValue([{ ...workspace, customName: 'Renamed' }]),
+      updateWorkspace: vi.fn().mockReturnValue(saving.promise),
+    });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    const { setTerminalDynamicTitle, loadWorkspaces } = useWorkspacesStore.getState();
+    setTerminalDynamicTitle('term-1', 'Secondary');
+    for (const title of ['⠋ Build', '⠙ Build']) {
+      setTerminalDynamicTitle('term-2', title);
+      await flushTimersAndMicrotasks(400);
+      await loadWorkspaces();
+      expect(useWorkspacesStore.getState().workspaces[0]).toMatchObject({
+        customName: 'Renamed',
+        terminals: [{ dynamicTitle: 'Secondary' }, { dynamicTitle: title }],
+        lastDynamicTitle: title,
+      });
+    }
+    expect(api.updateTerminal).not.toHaveBeenCalled();
+    await flushTimersAndMicrotasks(1000);
+    expect(api.updateWorkspace).toHaveBeenCalledWith('ws-1', { lastDynamicTitle: '⠙ Build' });
+    await loadWorkspaces();
+    expect(useWorkspacesStore.getState().workspaces[0].lastDynamicTitle).toBe('⠙ Build');
+    saving.resolve();
+    await flushMicrotasks();
+    await loadWorkspaces();
+    expect(useWorkspacesStore.getState().workspaces[0].lastDynamicTitle).toBeUndefined();
+  });
+
+  it('saves the title of the terminal that became primary while its save was pending', async () => {
+    vi.useFakeTimers();
+    const first = createTerminal({ id: 'term-1' });
+    const second = createTerminal({ id: 'term-2' });
+    const workspace = createWorkspace({ id: 'ws-1', terminals: [first, second] });
+    const api = createApiMock({
+      getWorkspaces: vi.fn().mockResolvedValue([{ ...workspace, primaryTerminalId: second.id }]),
+    });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    const { setTerminalDynamicTitle, loadWorkspaces } = useWorkspacesStore.getState();
+    setTerminalDynamicTitle(first.id, 'Old primary');
+    setTerminalDynamicTitle(second.id, 'New primary');
+    await loadWorkspaces();
+    setTerminalDynamicTitle(second.id, 'New primary');
+    await flushTimersAndMicrotasks(1000);
+
+    expect(api.updateWorkspace).toHaveBeenCalledExactlyOnceWith('ws-1', {
+      lastDynamicTitle: 'New primary',
+    });
+  });
+
   it('ignores a dynamic title that has not changed', async () => {
     vi.useFakeTimers();
     const terminal = createTerminal({ id: 'term-1', dynamicTitle: 'build running' });
