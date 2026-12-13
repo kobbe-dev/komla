@@ -77,7 +77,7 @@ impl Screen {
             modes: Modes::default(),
             vt: avt::Vt::builder()
                 .size(COLS.into(), ROWS.into())
-                .scrollback_limit(500)
+                .scrollback_limit(2000)
                 .build(),
             pending: Vec::new(),
         }
@@ -141,17 +141,7 @@ impl Screen {
     pub fn snapshot(&self) -> Vec<u8> {
         // avt dumps the visible buffers and the state of its escape parser.
         // Push earlier lines into the fresh client's history before drawing.
-        let mut out = String::new();
-        let rows = self.vt.size().1;
-        let history = self.vt.lines().count().saturating_sub(rows);
-        for line in self.vt.lines().take(history) {
-            out.push_str(line.text().trim_end());
-            out.push_str("\r\n");
-        }
-        if history > 0 {
-            out.push_str(&"\n".repeat(rows - 1));
-            out.push_str("\x1b[H");
-        }
+        let mut out = super::history::replay(&self.vt);
         // Restore before the dump, which can end inside an escape sequence.
         for mode in [
             self.modes.mouse,

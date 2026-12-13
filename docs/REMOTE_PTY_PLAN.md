@@ -239,9 +239,11 @@ viewer receives ongoing status and resume state before the screen bytes.
 - The owner uses avt for screen state and vte for bracketed paste, mouse
   tracking, mouse encoding and focus reports across reconnects. The comparison covers visible text and selected
   cell attributes, modes and cursor coordinates. It ignores trailing spaces.
-  History is plain text from the active buffer, with a 500-line scrollback
-  setting. Styled history, wrapped lines, history behind the alternate screen,
-  and additional terminal queries need more work.
+  Reconnect restores up to 2,000 rows of active-buffer history, keeping the
+  newest complete rows within 512 KiB of encoded history. It preserves SGR
+  styles and soft wraps. History behind the alternate screen and OSC 8 link
+  targets still need work. The SSH check forces five more transport drops
+  after the output flood and checks the shell PID after each reconnect.
 - Keep tmux as the default pending macOS logout tests, a signed-in
   agent run and the remaining screen fidelity checks. Container SSH disconnects
   do not test hosts that terminate user processes on logout.

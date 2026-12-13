@@ -1,4 +1,5 @@
 //! Persistent terminals shared by SSH viewers and the host phone server.
+mod history;
 mod owner;
 mod protocol;
 mod registry;

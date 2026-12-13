@@ -80,6 +80,9 @@ const logger = createLogger('PtyService');
 const STARTUP_TIMEOUT_MS = 300;
 // Characters of recent output kept per terminal for renderer snapshots (getBuffer).
 const OUTPUT_BUFFER_LIMIT = 50000;
+// Native SSH reconnects can deliver 512 KiB of styled history plus the current screen
+// before the renderer requests its first buffer. Match the owner's viewer queue.
+const NATIVE_OUTPUT_BUFFER_LIMIT = 1024 * 1024;
 /** How long `komla send` waits after pasting before it presses Enter. */
 const SUBMIT_AFTER_PASTE_MS = 100;
 // node-pty delivers every read on its own event-loop turn, so a flood arrives as tens of
@@ -738,7 +741,10 @@ class PtyService {
     if (!native) this.holdUntilSized(processInfo, starting.holds, sized);
 
     this.processes.set(terminalId, processInfo);
-    this.outputBuffers.set(terminalId, new TerminalReplayTail(OUTPUT_BUFFER_LIMIT));
+    this.outputBuffers.set(
+      terminalId,
+      new TerminalReplayTail(native ? NATIVE_OUTPUT_BUFFER_LIMIT : OUTPUT_BUFFER_LIMIT)
+    );
     this.terminalPresentations.get(terminalId)?.dispose();
     this.terminalPresentations.delete(terminalId);
     const generation = (this.terminalGenerations.get(terminalId) ?? 0) + 1;
@@ -1640,7 +1646,7 @@ class PtyService {
   async readText(terminalId: string, history: number): Promise<TerminalText | undefined> {
     const process = this.processes.get(terminalId);
     if (!process) return undefined;
-    const output = this.outputBuffers.get(terminalId)?.toString() ?? '';
+    const output = this.outputBuffers.get(terminalId)?.toString(OUTPUT_BUFFER_LIMIT) ?? '';
     return terminalText(output, this.screenSize(terminalId, process), history);
   }
 
@@ -1658,20 +1664,17 @@ class PtyService {
 
   getBuffer(terminalId: string, maxChars?: number): PtyBufferSnapshot {
     const process = this.processes.get(terminalId);
-    const hostname = process?.lastHostname;
+    const hostInfo = this.getHostInfo(terminalId);
     return {
       buffer: this.outputBuffers.get(terminalId)?.toString(maxChars) ?? '',
       seq: process?.seq ?? this.terminalLastSeq.get(terminalId) ?? 0,
-      ...(hostname
-        ? {
-            hostInfo: { hostname, isLocal: isLocalHost(hostname) },
-          }
-        : {}),
+      ...(hostInfo ? { hostInfo } : {}),
     };
   }
 
   getHostInfo(terminalId: string): TerminalHostInfo | undefined {
-    return this.getBuffer(terminalId).hostInfo;
+    const hostname = this.processes.get(terminalId)?.lastHostname;
+    return hostname ? { hostname, isLocal: isLocalHost(hostname) } : undefined;
   }
 
   getPresentationSnapshot(

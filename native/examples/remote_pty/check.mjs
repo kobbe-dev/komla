@@ -30,15 +30,23 @@ function state(term) {
         ]);
       }
     }
-    lines.push({ text, cells });
+    lines.push({ text, cells, wrapped: line.isWrapped });
   }
   return { type: b.type, x: b.cursorX, y: b.cursorY, modes: term.modes, lines };
 }
 
 async function compare(name, before, after) {
-  const reference = new headless.Terminal({ allowProposedApi: true });
-  const restored = new headless.Terminal({ allowProposedApi: true });
-  const snapshot = execFileSync(binary, ['__remote-pty', 'snapshot'], { input: before });
+  const reference = new headless.Terminal({
+    allowProposedApi: true,
+    scrollback: 5000,
+  });
+  const restored = new headless.Terminal({
+    allowProposedApi: true,
+    scrollback: 5000,
+  });
+  const snapshot = execFileSync(binary, ['__remote-pty', 'snapshot'], {
+    input: before,
+  });
   assert(!snapshot.includes('SECRET'));
   await write(reference, Buffer.from(before));
   await write(restored, snapshot);
@@ -55,6 +63,23 @@ await compare('styles and cursor', 'abcdef界\x1b[1;31mred\x1b[3;4H', 'updated')
 await compare('split UTF-8', Buffer.from([0xe7, 0x95]), Buffer.from([0x8c]));
 await compare('partial CSI', 'progress\x1b[32', 'mOK');
 await compare('history', 'hello\r\n'.repeat(50), 'next');
+await compare(
+  'styled and wrapped history',
+  '\x1b[1;4;38;2;40;80;120;48;5;123m' +
+    '界'.repeat(65) +
+    '\x1b[0m\r\n' +
+    'x'.repeat(80) +
+    '\r\n' +
+    'next\r\n'.repeat(650),
+  'more'
+);
+await compare('wrap across viewport', 'w'.repeat(80 * 25 + 3), 'more');
+await compare('blank continuation', 'a'.repeat(80) + ' \r\n' + 'x\r\n'.repeat(26), 'more');
+await compare(
+  'decorated history',
+  '\x1b[4m' + 'hi\r\n'.repeat(50) + '\x1b[0m' + 'clean\r\n'.repeat(25),
+  'more'
+);
 await compare('alternate screen', 'shell$ \x1b[?1049h\x1b[H\x1b[2Jnew\x1b[?1h', '\x1b[?1049lmore');
 await compare(
   'full-screen mouse and focus',
@@ -69,7 +94,10 @@ await compare('paste disabled', '\x1b[?2004hprompt\x1b[?2004l', ' input');
 // killing this process really drops the transport.
 const launcher = process.argv[3] ?? binary;
 const run = (...args) =>
-  execFileSync(launcher, ['__remote-pty', ...args], { encoding: 'utf8', timeout: 10000 }).trim();
+  execFileSync(launcher, ['__remote-pty', ...args], {
+    encoding: 'utf8',
+    timeout: 10000,
+  }).trim();
 const id = randomUUID();
 const { run: runId } = JSON.parse(run('start', id, 'bash', '--noprofile', '--norc'));
 
@@ -114,13 +142,20 @@ try {
   await session.wait(new RegExp('ready=' + pid));
   session.send('stty size; echo same=$$\n');
   await session.wait(new RegExp('30 100[\\s\\S]*same=' + pid));
+  for (let i = 0; i < 5; i++) {
+    session.child.kill('SIGKILL');
+    await once(session.child, 'close');
+    session = attach('100', '30');
+    session.send('echo reconnect' + i + '=$$\n');
+    await session.wait(new RegExp('reconnect' + i + '=' + pid));
+  }
   session.send('echo sleeping=$$; sleep 60\n');
   await session.wait(new RegExp('sleeping=' + pid));
   session.send('\x03');
   await delay(100);
   session.send('echo awake=$$\n');
   await session.wait(new RegExp('awake=' + pid));
-  console.log('passed disconnect, background output, resize, input and interrupt');
+  console.log('passed repeated disconnects, background output, resize, input and interrupt');
 } finally {
   run('stop', id, runId);
   session?.child.kill();

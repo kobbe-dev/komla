@@ -903,34 +903,45 @@ export class TerminalRendererRuntime {
       // Skipped output is done with, as if parsed.
       (chars) => this.reportOutput(entry, chars, false)
     );
-    // Output newer than the snapshot, queued while it was fetched, is new.
-    const writeSnapshot = (snapshot: string, newer: string): void => {
-      if (snapshot) {
-        replaying++;
-        try {
-          writeTerminalDataFollowingScroll(
-            terminal,
-            scrollFollow,
-            graphics.translate(snapshot),
-            () => {
-              replaying--;
-              this.reportOutput(entry, snapshot.length, false);
-            }
-          );
-        } catch (error) {
-          replaying--;
-          throw error;
-        }
-      }
-      if (newer) writeTerminalData(newer);
-    };
-    const dedup = new PtyStreamDedup(writeSnapshot, (data) => liveWriter.write(data));
-    const dataCleanup = subscribePtyData(request.terminalId, (data, seq) => {
-      // A hidden window parses rarely, and a terminal this far behind may skip what arrives, so
-      // waiting for xterm there would slow the program down.
+    // Report only after deduplication. The snapshot already accounts for
+    // earlier broadcasts, including ones received by a hidden window.
+    const reportIfBehind = (data: string): void => {
       if (document.visibilityState === 'hidden' || liveWriter.backlogged()) {
         this.reportOutput(entry, data.length, true);
       }
+    };
+    const writeSnapshot = (snapshot: string, newer: string): void => {
+      if (snapshot) {
+        // attachRenderer already reset outstanding output at this boundary.
+        // Only acknowledge live writes, and let xterm yield between pieces.
+        for (let start = 0; start < snapshot.length; start += MAX_FRAME_WRITE_CHARS) {
+          replaying++;
+          try {
+            const piece = snapshot.slice(start, start + MAX_FRAME_WRITE_CHARS);
+            writeTerminalDataFollowingScroll(
+              terminal,
+              scrollFollow,
+              graphics.translate(piece),
+              () => {
+                replaying--;
+              }
+            );
+          } catch (error) {
+            replaying--;
+            throw error;
+          }
+        }
+      }
+      if (newer) {
+        reportIfBehind(newer);
+        writeTerminalData(newer);
+      }
+    };
+    const dedup = new PtyStreamDedup(writeSnapshot, (data) => {
+      reportIfBehind(data);
+      liveWriter.write(data);
+    });
+    const dataCleanup = subscribePtyData(request.terminalId, (data, seq) => {
       dedup.handleLive(data, seq);
     });
     const entry: TerminalRendererEntry = {

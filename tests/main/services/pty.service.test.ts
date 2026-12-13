@@ -1667,6 +1667,33 @@ describe('PtyService', () => {
       expect(aliveWindow.webContents.send).toHaveBeenCalledWith('pty:data', 'term-1', 'hello', 1);
     });
 
+    it('keeps native SSH history when the renderer opens after a large snapshot', async () => {
+      const { EventEmitter } = await import('node:events');
+      const { PassThrough } = await import('node:stream');
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stdin: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(),
+      });
+      const id = 'npty_abcdefghijkl';
+      ptyService.spawn(id, '/home/user', {
+        hostId: 'host',
+        open: vi.fn().mockResolvedValue(child),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const history = 'first row\r\n' + 'x'.repeat(100_000);
+      const frame = Buffer.alloc(17 + history.length);
+      frame.writeUInt32BE(frame.length - 4);
+      frame[4] = 17;
+      frame.writeUInt16BE(80, 13);
+      frame.writeUInt16BE(24, 15);
+      frame.write(history, 17);
+      child.stdout.emit('data', frame);
+      expect(ptyService.getBuffer(id).buffer.startsWith('\x1bcfirst row')).toBe(true);
+    });
+
     it('should limit output buffer to 2000 characters', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
 

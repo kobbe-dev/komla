@@ -648,6 +648,18 @@ describe('TerminalRendererRuntime', () => {
     runtime.dispose('term-backlog');
   });
 
+  it('splits a large snapshot without acknowledging it as live output', async () => {
+    api.getPtyBuffer.mockResolvedValue({ buffer: 'x'.repeat(150_000), seq: 1 });
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'term-large', makeHost());
+    const terminal = xtermState.terminals[0];
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(terminal.write.mock.calls.map(([text]) => text.length)).toEqual([65536, 65536, 18928]);
+    expect(api.ackPtyOutput).not.toHaveBeenCalled();
+    runtime.dispose('term-large');
+  });
+
   it('reports output to the main process in batches once xterm has parsed it', async () => {
     const runtime = new TerminalRendererRuntime();
     attach(runtime, 'term-ack', makeHost());
