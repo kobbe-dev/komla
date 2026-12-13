@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.9.0]
+
+### New
+
+- **Native SSH terminals by default.** New SSH terminals stay running when you disconnect without requiring tmux. Existing tabs reconnect the same way as before, and you can still choose tmux for each host.
+- **Automation presets.** Change the agent preset or launch mode directly in the Automations list. You can also switch eligible automations to a new preset in one go.
+- **SSH terminal access.** Join a running native terminal from another SSH session and search its history on the host.
+
+### Improvements
+
+- SSH host setup, phone access, automations and offline workspace creation now work without tmux.
+- Native SSH terminals reconnect faster and stay responsive during bursts of output. They restore more scrollback, including line wrapping, colors, links and Codex image previews.
+- Workspace menus in the sidebar and dashboard put common actions first. Find secondary actions such as Copy, Stop and Refresh Git Status under More.
+
+### Fixes
+
+- Scrolling in a full-screen SSH app no longer cycles through earlier prompts when the app doesn’t handle mouse scrolling.
+- Copying from apps such as Claude Code in a focused native SSH terminal now updates your local clipboard.
+- Closing an SSH viewer leaves the shell running, and programs can keep checking terminal settings while the desktop is disconnected.
+- Workspace titles no longer flicker back to generated names during sidebar refreshes.
+
 ## [1.8.0]
 
 ### New
