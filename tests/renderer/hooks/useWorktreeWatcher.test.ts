@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mock window.store before any store imports (useWorkspacesStore depends on it)
 vi.mock('../../../src/renderer/stores/window.store', () => ({
@@ -14,12 +14,12 @@ vi.mock('../../../src/renderer/lib/terminal-renderer-runtime', () => ({
   getTerminalRendererDimensions: vi.fn(() => undefined),
 }));
 
+import { useWorktreeWatcher } from '../../../src/renderer/hooks/useWorktreeWatcher';
 import { useFileListStore } from '../../../src/renderer/stores/file-list.store';
 import { useGitStatusStore } from '../../../src/renderer/stores/git-status.store';
-import { useWorktreeEventsStore } from '../../../src/renderer/stores/worktree-events.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
+import { useWorktreeEventsStore } from '../../../src/renderer/stores/worktree-events.store';
 import { createWorkspace } from '../../factories';
-import { useWorktreeWatcher } from '../../../src/renderer/hooks/useWorktreeWatcher';
 
 function createApiMock() {
   return {
@@ -81,70 +81,17 @@ function makeDiffEntry(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/**
- * Simulate the exact logic from useWorktreeWatcher's onWorktreeChanged callback.
- * This avoids needing React rendering while testing the same invalidation logic.
- */
-async function simulateWorktreeChange(
-  workspaceId: string,
-  changeTypes: string[],
-  activityAt?: number,
-  pushedFileStatus?: {
-    files: Array<{
-      path: string;
-      status: string;
-      staged: boolean;
-      additions: number;
-      deletions: number;
-    }>;
-    summary: { additions: number; deletions: number; filesChanged: number };
-  }
-) {
-  const workspacesStore = useWorkspacesStore.getState();
-  const workspace = workspacesStore.workspaces.find((w) => w.id === workspaceId);
-  if (!workspace?.workingDirectory) return;
-  const isGitWorkspace = workspace.isWorktree;
-  useWorktreeEventsStore.getState().recordEvent(workspaceId);
+type WatcherCallback = Parameters<typeof window.api.onWorktreeChanged>[0];
 
-  const fileListStore = useFileListStore.getState();
-  const hasFileChange = changeTypes.includes('file');
-  const hasGitHeadChange = changeTypes.includes('git-head');
-  const hasGitBranchChange = changeTypes.includes('git-branch');
-
-  if (activityAt !== undefined) {
-    workspacesStore.updateWorkspace(workspaceId, { lastActivityAt: activityAt });
-  }
-
-  const needsFileStatusRefresh = hasFileChange || hasGitHeadChange || hasGitBranchChange;
-  if (needsFileStatusRefresh) {
-    fileListStore.invalidateFileDiffs(workspace.workingDirectory);
-    fileListStore.invalidateBranchComparisonDiffs(workspace.workingDirectory);
-
-    if (pushedFileStatus) {
-      fileListStore.applyPushedFileStatus(workspace.workingDirectory, pushedFileStatus as never);
-    } else if (hasFileChange || hasGitBranchChange) {
-      fileListStore.fetchFileStatuses(workspace.workingDirectory).catch(() => {});
-    }
-
-    if (fileListStore.getFileList(workspace.workingDirectory)) {
-      fileListStore.fetchFileList(workspace.workingDirectory).catch(() => {});
-    }
-  }
-
-  if (!isGitWorkspace) return;
-
-  const needsBranchRefresh = hasGitHeadChange || hasGitBranchChange;
-  if (needsBranchRefresh) {
-    const { fetchStatus } = useGitStatusStore.getState();
-    const status = await fetchStatus(workspaceId, workspace.workingDirectory, workspace.projectId);
-
-    if (status?.currentBranch && status.currentBranch !== workspace.branchName) {
-      useWorkspacesStore
-        .getState()
-        .updateWorkspace(workspaceId, { branchName: status.currentBranch });
-      window.api.updateWorkspace(workspaceId, { branchName: status.currentBranch });
-    }
-  }
+async function simulateWorktreeChange(...args: Parameters<WatcherCallback>) {
+  let listener!: WatcherCallback;
+  vi.mocked(window.api.onWorktreeChanged).mockImplementation((callback) => {
+    listener = callback;
+    return vi.fn();
+  });
+  const { unmount } = renderHook(useWorktreeWatcher);
+  await listener(...args);
+  unmount();
 }
 
 describe('useWorktreeWatcher invalidation logic', () => {

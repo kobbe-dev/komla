@@ -10,6 +10,22 @@ export interface RemoteWorkingTreeChange {
   changedPaths?: readonly string[];
 }
 
+export interface LocalFileEvent {
+  path: string;
+  type: 'create' | 'update' | 'delete';
+}
+
+/** Absent when the watcher cannot bound the change to these files or comparisons. */
+export type LocalWorktreeChange =
+  | { kind: 'files'; events: readonly LocalFileEvent[] }
+  | { kind: 'branch' };
+
+export interface LocalWorktreeNotification {
+  untrackedExpansionLimited?: boolean;
+  observed: boolean;
+  change?: LocalWorktreeChange;
+}
+
 export interface BranchStatus {
   currentBranch: string;
   targetBranch: string;
@@ -40,6 +56,7 @@ export type WorkspaceObservationConfirmation =
     };
 
 export interface WorkspaceObservationProjection {
+  localChange?: LocalWorktreeChange;
   workspaceId: string;
   revision: number;
   repositoryRevision: number;

@@ -253,6 +253,23 @@ describe('InlineFileTreePanel', () => {
     );
   });
 
+  it('requests a full HEAD diff only when the pushed summary reached the expansion cap', async () => {
+    render(
+      <InlineFileTreePanel workspaceId="ws-1" workingDirectory="/repo" isGitWorkspace isActive />
+    );
+    await screen.findByRole('button', { name: 'toggle comparison' });
+    const report = vi.mocked(window.api.onWorktreeChanged).mock.calls.at(-1)![0];
+    const notify = (untrackedExpansionLimited: boolean) =>
+      report('ws-1', ['file'], undefined, undefined, undefined, undefined, {
+        observed: true,
+        untrackedExpansionLimited,
+      });
+    act(() => notify(false));
+    expect(window.api.getWorkspaceDiff).not.toHaveBeenCalled();
+    await act(async () => notify(true));
+    expect(window.api.getWorkspaceDiff).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the last SSH diff when a refresh fails, and leaves it to the next one', async () => {
     const unhandled = recordUnhandledRejections();
     vi.spyOn(console, 'error').mockImplementation(() => {});

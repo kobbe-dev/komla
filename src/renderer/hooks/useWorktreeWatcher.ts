@@ -1,12 +1,11 @@
 import { useEffect } from 'react';
 
-import { getGitTargetStatusScope } from '@/lib/git-target-status-scope';
+import { applyBranchStatus, applyLocalTree, targetScope } from '@/lib/apply-workspace-status';
 import { useFileListStore } from '@/stores/file-list.store';
-import { localProjectIdOf, useGitStatusStore } from '@/stores/git-status.store';
-import { useProjectsStore } from '@/stores/projects.store';
+import { useGitStatusStore } from '@/stores/git-status.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { useWorktreeEventsStore } from '@/stores/worktree-events.store';
-import { isSshWorkspace, resolveWorkspaceTargetBranch } from '@/types';
+import { isSshWorkspace } from '@/types';
 
 import type { RemoteWorkingTreeChange } from '@/types';
 
@@ -32,11 +31,8 @@ function refreshCachedFileList(
 }
 
 /**
- * Hook that subscribes to worktree file change events and triggers git status updates.
- * Uses change type classification for targeted cache invalidation to reduce unnecessary IPC traffic.
- * The main process pushes pre-computed file status data with the notification when available,
- * eliminating the need for the renderer to make a separate IPC round-trip.
- * Should be called once in the app root to set up the global subscription.
+ * Record every event and refresh file lists when membership may have changed.
+ * Revisioned observations own status delivery, with local IPC data as a fallback.
  */
 export function useWorktreeWatcher(): void {
   useEffect(() => {
@@ -47,7 +43,8 @@ export function useWorktreeWatcher(): void {
         activityAt,
         pushedFileStatus,
         pushedGitStatus,
-        remoteChange
+        remoteChange,
+        local
       ) => {
         // Get workspace directly from store to avoid stale closure
         const workspacesStore = useWorkspacesStore.getState();
@@ -55,15 +52,6 @@ export function useWorktreeWatcher(): void {
         if (!workspace?.workingDirectory) return;
         const isGitWorkspace = workspace.isWorktree;
         const isRemoteWorkspace = isSshWorkspace(workspace);
-        const project = workspace.projectId
-          ? useProjectsStore
-              .getState()
-              .projects.find((project) => project.id === workspace.projectId)
-          : undefined;
-        const targetStatusScope = getGitTargetStatusScope(
-          workspace,
-          resolveWorkspaceTargetBranch(workspace, project?.baseBranch)
-        );
         useWorktreeEventsStore.getState().recordEvent(workspaceId);
 
         const fileListStore = useFileListStore.getState();
@@ -73,65 +61,43 @@ export function useWorktreeWatcher(): void {
 
         // Main process is the source of truth for activity updates.
         if (activityAt !== undefined) {
-          workspacesStore.updateWorkspace(workspaceId, { lastActivityAt: activityAt });
+          workspacesStore.updateWorkspace(workspaceId, {
+            lastActivityAt: activityAt,
+          });
         }
 
-        // File changes or git commit/branch changes need status/diff refresh.
-        // git-branch is included because refs/heads/<branch> updates AFTER a commit completes,
-        // so it serves as a reliable post-commit signal that the diff against HEAD has changed.
-        const needsFileStatusRefresh = hasFileChange || hasGitHeadChange || hasGitBranchChange;
-        if (needsFileStatusRefresh) {
-          // Clear per-file diff content: only that of the changed files when the Remote
-          // Companion names them.
-          fileListStore.invalidateFileDiffs(
-            workspace.workingDirectory,
-            workspaceId,
-            isRemoteWorkspace ? remoteChange?.changedPaths : undefined
-          );
-          // Clear branch comparison diffs (e.g. "diff against main") which are not updated
-          // by applyPushedFileStatus (it only updates the base HEAD-vs-working-tree diff).
-          fileListStore.invalidateBranchComparisonDiffs(workspace.workingDirectory, workspaceId);
-
-          // Apply pushed file status data if available (avoids IPC round-trip)
-          if (pushedFileStatus) {
-            fileListStore.applyPushedFileStatus(
+        if (hasFileChange || hasGitHeadChange || hasGitBranchChange) {
+          const change = hasGitHeadChange ? undefined : local?.change;
+          if (
+            !change ||
+            (change.kind === 'files' && change.events.some((event) => event.type !== 'update'))
+          ) {
+            refreshCachedFileList(
+              workspaceId,
               workspace.workingDirectory,
-              pushedFileStatus,
-              workspaceId
+              remoteChange,
+              isRemoteWorkspace
             );
-          } else if (!isRemoteWorkspace && (hasFileChange || hasGitBranchChange)) {
-            // Fallback: fetch via IPC for file/branch changes (not pure HEAD changes)
+          }
+          // An accepted observation owns both status caches and their invalidations.
+          if (local?.observed) return;
+          if (isRemoteWorkspace) {
+            fileListStore.invalidateFileDiffs(
+              workspace.workingDirectory,
+              workspaceId,
+              remoteChange?.changedPaths
+            );
+            return;
+          }
+          applyLocalTree(workspace.workingDirectory, workspaceId, pushedFileStatus, change);
+          if (!pushedFileStatus && (hasFileChange || hasGitBranchChange)) {
             fileListStore.fetchFileStatuses(workspace.workingDirectory).catch(() => {});
           }
-
-          // Re-fetch file list if previously cached (handles new/deleted files).
-          refreshCachedFileList(
-            workspaceId,
-            workspace.workingDirectory,
-            remoteChange,
-            isRemoteWorkspace
-          );
         }
 
         if (!isGitWorkspace) return;
-
         if (pushedGitStatus) {
-          useGitStatusStore
-            .getState()
-            .applyPushedStatus(
-              workspaceId,
-              pushedGitStatus,
-              localProjectIdOf(workspace),
-              targetStatusScope
-            );
-          if (
-            pushedGitStatus.currentBranch &&
-            pushedGitStatus.currentBranch !== workspace.branchName
-          ) {
-            useWorkspacesStore
-              .getState()
-              .updateWorkspace(workspaceId, { branchName: pushedGitStatus.currentBranch });
-          }
+          applyBranchStatus(workspace, pushedGitStatus);
           return;
         }
 
@@ -143,7 +109,7 @@ export function useWorktreeWatcher(): void {
             workspaceId,
             workspace.workingDirectory,
             workspace.projectId,
-            targetStatusScope
+            targetScope(workspace)
           );
 
           // Update workspace branch name if it changed

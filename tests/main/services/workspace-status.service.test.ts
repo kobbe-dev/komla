@@ -952,6 +952,7 @@ describe('WorkspaceStatusService', () => {
       summary: { additions: 1, deletions: 0, filesChanged: 1 },
     };
 
+    const edit = { type: 'update' as const, path: 'src/original.ts' };
     await service.change({
       kind: 'snapshot-observed',
       snapshot: {
@@ -963,6 +964,7 @@ describe('WorkspaceStatusService', () => {
         },
         workspaceId: workspace.id,
         observedAt: 1_700_000_000_001,
+        localChange: { kind: 'files', events: [edit] },
         workingTree,
         branch: {
           currentBranch: 'feature/local',
@@ -981,9 +983,15 @@ describe('WorkspaceStatusService', () => {
       },
     });
 
+    edit.path = 'src/caller-mutated.ts';
     workingTree.files[0]!.path = 'src/caller-mutated.ts';
     const published = service.read(workspace.id)!;
 
+    expect(published.localChange).toEqual({
+      kind: 'files',
+      events: [{ type: 'update', path: 'src/original.ts' }],
+    });
+    expect(Object.isFrozen(published.localChange)).toBe(true);
     expect(published.workingTree.files[0]?.path).toBe('src/original.ts');
     expect(Object.isFrozen(published)).toBe(true);
     expect(Object.isFrozen(published.workingTree)).toBe(true);

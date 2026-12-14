@@ -271,7 +271,7 @@ describe('useFileWatcherSync', () => {
       });
 
       expect(readWorkspaceFile).not.toHaveBeenCalled();
-      expect(diff.refresh).toHaveBeenCalledWith(['README.md']);
+      expect(diff.refresh).toHaveBeenCalledWith('watcher');
     });
 
     it.each([

@@ -131,7 +131,7 @@ interface FileListState {
   invalidateFileDiffs: (
     dirPath: string,
     workspaceId?: string,
-    changedPaths?: readonly string[]
+    changedPaths?: readonly string[] | 'comparisons'
   ) => void;
   /** Invalidate only branch comparison diffs (e.g. "diff against main"), not the base HEAD-vs-working-tree diff. */
   invalidateBranchComparisonDiffs: (dirPath: string, workspaceId?: string) => void;
@@ -895,15 +895,27 @@ export const useFileListStore = create<FileListState>((set, get) => ({
     set((state) => {
       let newFileDiffCache: typeof state.fileDiffCache | null = null;
       const prefixes = workspaceId ? [`${dirPath}:`, `workspace:${workspaceId}:`] : [`${dirPath}:`];
+      // Git can precompose names or retain the indexed casing when a local watcher
+      // reports a different spelling. SSH paths follow the remote filesystem.
+      const fold =
+        !dirPath.startsWith('ssh://') &&
+        (window.api.platform === 'darwin' || window.api.platform === 'win32');
+      // Lowercase unifies both forms of sharp S. Uppercase then unifies final and medial sigma.
+      const pathKey = (path: string) =>
+        fold ? path.normalize('NFC').toLowerCase().toUpperCase() : path;
+      const branchMarker = pathKey(':branch:');
+      const paths = changedPaths === 'comparisons' ? changedPaths : changedPaths?.map(pathKey);
       // Keys continue with the file's path, then `:branch:…` for a branch comparison.
       const isInvalidated = (key: string): boolean =>
         prefixes.some((prefix) => {
           if (!key.startsWith(prefix)) return false;
-          if (!changedPaths) return true;
-          const rest = key.slice(prefix.length);
+          if (!paths) return true;
+          const suffix = key.slice(prefix.length);
+          if (paths === 'comparisons') return suffix.includes(':branch:');
+          const rest = pathKey(suffix);
           return (
-            isSameOrInside(rest, changedPaths) ||
-            changedPaths.some((path) => rest.startsWith(`${path}:branch:`))
+            isSameOrInside(rest, paths) ||
+            paths.some((path) => rest.startsWith(path + branchMarker))
           );
         });
 

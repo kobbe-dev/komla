@@ -681,6 +681,29 @@ describe('file-list.store', () => {
     expect(useFileListStore.getState().fileDiffCache).toBe(before);
   });
 
+  it.each(['darwin', 'win32'])(
+    'matches local watcher aliases on %s without folding SSH paths',
+    (platform) => {
+      Object.assign(window.api, { platform });
+      const keys = [
+        'workspace:local:Café.ts',
+        'workspace:local:Café.ts:branch:main',
+        'workspace:local:ΟΣ:branch:main',
+        'workspace:local:straße',
+        'workspace:remote:Café.ts',
+      ];
+      useFileListStore.setState({
+        fileDiffCache: new Map(keys.map((key) => [key, { isLoading: false }])),
+      });
+      const paths = ['CAFE\u0301.ts', 'ΟΣ', 'STRAẞE'];
+      useFileListStore.getState().invalidateFileDiffs('/repo', 'local', paths);
+      useFileListStore.getState().invalidateFileDiffs('ssh://dev/repo', 'remote', paths);
+      expect(
+        keys.filter((key) => useFileListStore.getState().fileDiffCache.get(key)?.isStale)
+      ).toEqual(keys.slice(0, 4));
+    }
+  );
+
   it('marks stale only the file diffs of the changed paths it is given', () => {
     const content = {
       path: '',

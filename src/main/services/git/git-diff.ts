@@ -38,6 +38,7 @@ export interface FileChange {
 }
 
 export interface WorktreeDiff {
+  untrackedExpansionLimited?: boolean;
   files: FileChange[];
   summary: { additions: number; deletions: number; filesChanged: number };
 }
@@ -279,10 +280,11 @@ class GitDiffService {
   private async expandUntrackedDir(
     worktreePath: string,
     dirRelPath: string,
-    remaining?: { count: number }
+    remaining?: { count: number; limited: boolean }
   ): Promise<FileChange[]> {
     // Cap reached — report as collapsed directory entry
     if (remaining && remaining.count <= 0) {
+      remaining.limited = true;
       return [
         {
           path: dirRelPath,
@@ -298,6 +300,10 @@ class GitDiffService {
     try {
       const entries = await readdir(join(worktreePath, dirRelPath), { withFileTypes: true });
       for (const entry of entries) {
+        if (remaining && remaining.count <= 0) {
+          remaining.limited = true;
+          break;
+        }
         const childPath = dirRelPath + '/' + entry.name;
         if (entry.isDirectory()) {
           results.push(...(await this.expandUntrackedDir(worktreePath, childPath, remaining)));
@@ -311,8 +317,6 @@ class GitDiffService {
           });
           if (remaining) remaining.count--;
         }
-        // Stop expanding once cap is reached
-        if (remaining && remaining.count <= 0) break;
       }
     } catch {
       // If we can't read the directory, fall back to reporting it as a directory entry
@@ -930,7 +934,7 @@ class GitDiffService {
       this.readHeadNumstat(worktreePath),
     ]);
 
-    const remaining = { count: this.MAX_UNTRACKED_EXPANSION };
+    const remaining = { count: this.MAX_UNTRACKED_EXPANSION, limited: false };
     const files = await this.parsePorcelainStatus(worktreePath, statusOutput, remaining);
     const perFileStats = await this.headLineStats(worktreePath, numstatRaw, files);
 
@@ -968,6 +972,7 @@ class GitDiffService {
 
     return {
       files: normalizedFiles,
+      ...(remaining.limited ? { untrackedExpansionLimited: true } : {}),
       summary: { additions, deletions, filesChanged: normalizedFiles.length },
     };
   }
@@ -975,7 +980,7 @@ class GitDiffService {
   private async parsePorcelainStatus(
     worktreePath: string,
     output: string,
-    remaining?: { count: number }
+    remaining?: { count: number; limited: boolean }
   ): Promise<FileChange[]> {
     const files: FileChange[] = [];
 

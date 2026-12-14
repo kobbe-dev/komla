@@ -512,8 +512,8 @@ export interface DiffViewerState {
   setSelectedFile: (path: string) => void;
   selectFileByPath: (path: string) => Promise<void>;
   selectFileByPathDeferred: (path: string) => void;
-  /** Re-fetches the diff, and the per-file diffs of `changedPaths` or, without them, of all files. */
-  refresh: (changedPaths?: readonly string[]) => Promise<void>;
+  /** Watcher notifications already invalidate the affected file diffs globally. */
+  refresh: (source?: 'watcher') => Promise<void>;
   retryFile: () => void;
   loadLargeFile: () => void;
   setHideUnchangedRegions: (hide: boolean) => void;
@@ -871,7 +871,7 @@ export function useDiffViewerState(
   }, [workingDirectory, workspaceId, comparisonBranch, useMergeBase, cancelDeferredSelection]);
 
   const loadDiff = useCallback(
-    async (options?: { force?: boolean; changedPaths?: readonly string[] }) => {
+    async (options?: { force?: boolean; source?: 'watcher' }) => {
       setError(null);
       try {
         loadedDiffContextRef.current = {
@@ -882,7 +882,7 @@ export function useDiffViewerState(
         let data: WorktreeDiff | undefined;
         if (options?.force) {
           // Force re-fetch: clear stale per-file diffs, then unconditionally fetch
-          invalidateFileDiffs(dirRef.current, workspaceId, options.changedPaths);
+          if (options.source !== 'watcher') invalidateFileDiffs(dirRef.current, workspaceId);
           data = await fetchDiff(
             dirRef.current,
             comparisonBranchRef.current,
@@ -983,8 +983,8 @@ export function useDiffViewerState(
   }, [workspaceId]);
 
   const refresh = useCallback(
-    async (changedPaths?: readonly string[]) => {
-      await loadDiff({ force: true, changedPaths });
+    async (source?: 'watcher') => {
+      await loadDiff({ force: true, source });
     },
     [loadDiff]
   );

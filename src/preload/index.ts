@@ -8,6 +8,7 @@ import type {
   WorkspaceCreateResult,
   WorkspaceCreateBatchResult,
   WorkspaceObservationProjection,
+  LocalWorktreeNotification,
   RemoteWorkingTreeChange,
   RestartTerminalOptions,
   AddAgentTabOptions,
@@ -1838,7 +1839,8 @@ const api = {
         summary: { additions: number; deletions: number; filesChanged: number };
       },
       pushedGitStatus?: GitBranchQuickStatus,
-      remoteChange?: RemoteWorkingTreeChange
+      remoteChange?: RemoteWorkingTreeChange,
+      local?: LocalWorktreeNotification
     ) => void
   ): (() => void) => {
     const handler = (
@@ -1851,7 +1853,8 @@ const api = {
         summary: { additions: number; deletions: number; filesChanged: number };
       },
       pushedGitStatus?: GitBranchQuickStatus,
-      remoteChange?: RemoteWorkingTreeChange
+      remoteChange?: RemoteWorkingTreeChange,
+      local?: LocalWorktreeNotification
     ): void => {
       callback(
         sessionId,
@@ -1859,7 +1862,8 @@ const api = {
         activityAt,
         pushedFileStatus,
         pushedGitStatus,
-        remoteChange
+        remoteChange,
+        local
       );
     };
     ipcRenderer.on(IPC.GIT_STATUS_WORKTREE_CHANGED, handler);

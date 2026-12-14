@@ -1,9 +1,7 @@
 import { useEffect } from 'react';
 
-import { getGitTargetStatusScope } from '@/lib/git-target-status-scope';
+import { applyBranchStatus, applyLocalTree } from '@/lib/apply-workspace-status';
 import { useFileListStore } from '@/stores/file-list.store';
-import { localProjectIdOf, useGitStatusStore } from '@/stores/git-status.store';
-import { useProjectsStore } from '@/stores/projects.store';
 import { useWorkspaceObservationStore } from '@/stores/workspace-observation.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isSshWorkspace } from '@/types';
@@ -14,43 +12,35 @@ import type { WorkspaceObservationProjection } from '@/types';
 
 function applyProjection(
   projection: WorkspaceObservationProjection,
-  revisions: Map<string, number>
+  revisions: Map<string, number>,
+  live = false
 ): void {
   if ((revisions.get(projection.workspaceId) ?? 0) >= projection.revision) return;
   const workspacesStore = useWorkspacesStore.getState();
   const workspace = workspacesStore.workspaces.find(({ id }) => id === projection.workspaceId);
   if (!workspace) return;
   revisions.set(projection.workspaceId, projection.revision);
-  const project = workspace.projectId
-    ? useProjectsStore.getState().projects.find(({ id }) => id === workspace.projectId)
-    : undefined;
-  const targetStatusScope = getGitTargetStatusScope(
-    workspace,
-    workspace.baseBranch || project?.baseBranch
-  );
   const branchStatus = toGitBranchQuickStatus(
     projection.branch,
     workspace.backend?.kind === 'ssh' ? workspace.backend.defaultBranch : undefined
   );
 
-  const fileListStore = useFileListStore.getState();
-  // Each SSH projection that changes files comes with a worktree change, on which
-  // useWorktreeWatcher marks stale only the diffs of the files the Remote Companion names.
-  if (!isSshWorkspace(workspace)) {
-    fileListStore.invalidateFileDiffs(workspace.workingDirectory, workspace.id);
+  if (isSshWorkspace(workspace)) {
+    // The companion's separate event names the affected file diffs.
+    const store = useFileListStore.getState();
+    store.invalidateBranchComparisonDiffs(workspace.workingDirectory, workspace.id);
+    store.applyPushedFileStatus(workspace.workingDirectory, projection.workingTree, workspace.id);
+  } else {
+    // Startup and delayed hydration need the complete state, even if the latest
+    // notification happened to describe just a comparison branch moving.
+    applyLocalTree(
+      workspace.workingDirectory,
+      workspace.id,
+      projection.workingTree,
+      live ? projection.localChange : undefined
+    );
   }
-  fileListStore.invalidateBranchComparisonDiffs(workspace.workingDirectory, workspace.id);
-  fileListStore.applyPushedFileStatus(
-    workspace.workingDirectory,
-    projection.workingTree,
-    workspace.id
-  );
-  useGitStatusStore
-    .getState()
-    .applyPushedStatus(workspace.id, branchStatus, localProjectIdOf(workspace), targetStatusScope);
-  if (branchStatus.currentBranch && branchStatus.currentBranch !== workspace.branchName) {
-    workspacesStore.updateWorkspace(workspace.id, { branchName: branchStatus.currentBranch });
-  }
+  applyBranchStatus(workspace, branchStatus);
 }
 
 /** Keeps renderer caches converged with the revisioned main-process projection. */
@@ -61,7 +51,7 @@ export function useWorkspaceObservations(): void {
     const unsubscribe = window.api.onWorkspaceObservation((projection) => {
       if (disposed) return;
       useWorkspaceObservationStore.getState().applyProjection(projection);
-      applyProjection(projection, revisions);
+      applyProjection(projection, revisions, true);
     });
     const unsubscribeWorkspaces = useWorkspacesStore.subscribe(() => {
       for (const projection of useWorkspaceObservationStore.getState().projections.values()) {

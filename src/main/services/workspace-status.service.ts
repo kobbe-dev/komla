@@ -10,6 +10,7 @@ import type { GitBranchQuickStatus } from './git.service';
 import type { SshWorkspaceGitSnapshot } from './workspace-git/ssh-git';
 import type {
   BranchStatus,
+  LocalWorktreeChange,
   RemoteWorkingTreeChange,
   SshWorkspaceBackend,
   Workspace,
@@ -38,6 +39,7 @@ export interface RemoteCompanionWorkspaceStatusSnapshot {
 }
 
 export interface LocalWorkspaceStatusSnapshot {
+  localChange?: LocalWorktreeChange;
   source: {
     kind: 'local-watcher';
     instanceId: string;
@@ -181,6 +183,12 @@ function reportsWorkingTreeChange(
   snapshot: RemoteCompanionWorkspaceStatusSnapshot | LocalWorkspaceStatusSnapshot
 ): boolean {
   return !('workingTreeChanged' in snapshot) || snapshot.workingTreeChanged !== false;
+}
+
+function immutableLocalChange(change: LocalWorktreeChange): LocalWorktreeChange {
+  if (change.kind === 'branch') return Object.freeze({ ...change });
+  const events = change.events.map((event) => Object.freeze({ ...event }));
+  return Object.freeze({ kind: change.kind, events: Object.freeze(events) });
 }
 
 function createImmutableProjection(
@@ -486,6 +494,9 @@ export class WorkspaceStatusService {
       repositoryRevision: (previousProjection?.repositoryRevision ?? 0) + 1,
       workingTree,
       branch: normalized.branch,
+      ...(!isRemoteCompanionSnapshot(snapshot) && snapshot.localChange
+        ? { localChange: immutableLocalChange(snapshot.localChange) }
+        : {}),
       confirmation: snapshotConfirmation(
         snapshotComplete,
         snapshot.observedAt,

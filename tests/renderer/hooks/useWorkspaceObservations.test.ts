@@ -14,12 +14,14 @@ vi.mock('../../../src/renderer/lib/terminal-renderer-runtime', () => ({
 }));
 
 import { useWorkspaceObservations } from '../../../src/renderer/hooks/useWorkspaceObservations';
+import { useWorktreeWatcher } from '../../../src/renderer/hooks/useWorktreeWatcher';
 import { useFileListStore } from '../../../src/renderer/stores/file-list.store';
 import { useGitStatusStore } from '../../../src/renderer/stores/git-status.store';
 import { useProjectSyncStatusStore } from '../../../src/renderer/stores/project-sync-status.store';
 import { useProjectsStore } from '../../../src/renderer/stores/projects.store';
 import { useWorkspaceObservationStore } from '../../../src/renderer/stores/workspace-observation.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
+import { useWorktreeEventsStore } from '../../../src/renderer/stores/worktree-events.store';
 import { createWorkspace } from '../../factories';
 
 import type { WorkspaceObservationProjection } from '../../../src/shared/types';
@@ -95,6 +97,108 @@ describe('useWorkspaceObservations', () => {
         onWorkspaceObservation: vi.fn(() => vi.fn()),
       },
     });
+  });
+
+  it('applies each local revision once and keeps event activity and targeted caches', async () => {
+    const workspace = createWorkspace({
+      id: 'local',
+      workingDirectory: '/repo',
+      branchName: 'feature/remote',
+      isWorktree: true,
+    });
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    window.api.getWorkspaceObservations = vi.fn(async () => []);
+    window.api.onWorktreeChanged = vi.fn(() => vi.fn());
+    window.api.listWorkspaceFiles = vi.fn().mockResolvedValue({
+      files: ['a', 'b'],
+      emptyDirs: [],
+      gitIgnoredFiles: [],
+    });
+    const store = useFileListStore.getState();
+    await store.fetchFileList('/repo', false, 'local');
+    vi.mocked(window.api.listWorkspaceFiles).mockClear();
+    const apply = vi.fn(store.applyPushedFileStatus);
+    const invalidate = vi.fn(store.invalidateFileDiffs);
+    const comparisons = vi.fn(store.invalidateBranchComparisonDiffs);
+    const branch = vi.fn(useGitStatusStore.getState().applyPushedStatus);
+    useGitStatusStore.setState({ applyPushedStatus: branch });
+    useFileListStore.setState({
+      applyPushedFileStatus: apply,
+      invalidateFileDiffs: invalidate,
+      invalidateBranchComparisonDiffs: comparisons,
+      fileDiffCache: new Map(
+        ['a', 'b', 'b:branch:main'].map((key) => [
+          'workspace:local:' + key,
+          {
+            isLoading: false,
+            content: {
+              path: key,
+              oldContent: 'old',
+              newContent: 'new',
+              status: 'modified' as const,
+              isBinary: false,
+            },
+          },
+        ])
+      ),
+    });
+    const { unmount } = renderHook(() => {
+      useWorktreeWatcher();
+      useWorkspaceObservations();
+    });
+    const project = vi.mocked(window.api.onWorkspaceObservation).mock.calls[0][0];
+    const event = vi.mocked(window.api.onWorktreeChanged).mock.calls[0][0];
+    const edit = {
+      kind: 'files',
+      events: [{ path: 'a', type: 'update' }],
+    } as const;
+    const projection = {
+      ...persistedProjection,
+      workspaceId: 'local',
+      revision: 2,
+      localChange: edit,
+    };
+    project(projection);
+    project(projection);
+    await event('local', ['file'], 123, undefined, undefined, undefined, {
+      observed: true,
+      change: edit,
+    });
+    expect(useWorkspacesStore.getState().workspaces[0].lastActivityAt).toBe(123);
+    expect(useWorktreeEventsStore.getState().lastEventByWorkspace.local).toBeDefined();
+    for (const action of [apply, branch, invalidate, comparisons])
+      expect(action).toHaveBeenCalledTimes(1);
+    const stale = (path: string) =>
+      useFileListStore.getState().fileDiffCache.get('workspace:local:' + path)?.isStale;
+    expect(stale('a')).toBe(true);
+    expect(stale('b')).toBeFalsy();
+    expect(stale('b:branch:main')).toBeFalsy();
+
+    project({ ...projection, revision: 3, localChange: { kind: 'branch' } });
+    await event('local', ['git-branch'], undefined, undefined, undefined, undefined, {
+      observed: true,
+      change: { kind: 'branch' },
+    });
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(branch).toHaveBeenCalledTimes(2);
+    expect(comparisons).toHaveBeenCalledTimes(2);
+    expect(stale('b')).toBeFalsy();
+    expect(stale('b:branch:main')).toBe(true);
+    expect(window.api.listWorkspaceFiles).not.toHaveBeenCalled();
+
+    for (const type of ['create', 'delete'] as const) {
+      await event('local', ['file'], undefined, projection.workingTree, undefined, undefined, {
+        observed: false,
+        change: { kind: 'files', events: [{ type, path: 'b' }] },
+      });
+    }
+    await event('local', ['git-head'], undefined, undefined, undefined, undefined, {
+      observed: true,
+    });
+    expect(window.api.listWorkspaceFiles).toHaveBeenCalledTimes(3);
+    expect(apply).toHaveBeenCalledTimes(3);
+    expect(stale('b')).toBe(true);
+    unmount();
   });
 
   it('projects the stale startup snapshot into the renderer status adapters', async () => {

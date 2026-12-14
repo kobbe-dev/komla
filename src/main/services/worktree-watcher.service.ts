@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join, resolve, relative } from 'path';
+import { lstat, readFile } from 'fs/promises';
+import { isAbsolute, join, resolve, relative, sep } from 'path';
 
 import * as watcher from '@parcel/watcher';
 import { BrowserWindow } from 'electron';
@@ -16,7 +16,11 @@ import { localBranchesReadByBranchStatus } from './git/branch-status-refs';
 import { gitService } from './git.service';
 
 import type { FileChange, GitBranchQuickStatus, WorktreeDiff } from './git.service';
-import type { LocalWorkspaceStatusSnapshot } from './workspace-status.service';
+import type {
+  LocalWorkspaceStatusSnapshot,
+  WorkspaceStatusReceipt,
+} from './workspace-status.service';
+import type { LocalFileEvent, LocalWorktreeChange } from '../../shared/types';
 
 const logger = createLogger('WorktreeWatcher');
 
@@ -61,11 +65,19 @@ const MAX_GIT_IGNORED_DIRECTORIES = 500;
 function classifyGitChange(
   gitDir: string,
   eventPath: string
-): { type: ChangeType; fileName: string; localBranch?: string } | null {
+): {
+  type: ChangeType;
+  fileName: string;
+  localBranch?: string;
+  remote?: boolean;
+} | null {
   const parts = relative(gitDir, eventPath).split(/[/\\]/);
   if (IGNORED_GIT_SUBDIRS.includes(parts[0])) return null;
   const fileName = eventPath.split(/[/\\]/).pop();
   if (!fileName) return null;
+  if (parts[0] === 'refs' && parts[1] === 'remotes' && parts.length >= 4) {
+    return { type: 'git-branch', fileName, remote: true };
+  }
   if (GIT_HEAD_FILES.has(fileName)) return { type: 'git-head', fileName };
   if (parts.length > 2 && parts[0] === 'refs' && parts[1] === 'heads') {
     // Git writes a ref through `<ref>.lock` and renames it into place.
@@ -99,6 +111,47 @@ function branchKey(branch: string): string {
   return isCaseInsensitiveFileSystem() ? composed.toLowerCase() : composed;
 }
 
+// Bound both the pending batch and the IPC payload. null means a full refresh, and
+// dominates any more precise events received while a scan was running.
+type FileEvents = Map<string, LocalFileEvent> | null;
+const MAX_FILE_EVENTS = 512;
+
+function addEvents(batch: FileEvents, events: Iterable<LocalFileEvent> | null): FileEvents {
+  if (!batch || !events) return null;
+  for (const event of events) {
+    batch.set(event.type + ':' + event.path, event);
+    if (batch.size > MAX_FILE_EVENTS) return null;
+  }
+  return batch;
+}
+
+// A write through a hard link can change a second tracked path without an event
+// for it. Directory updates and paths lost before inspection are ambiguous too.
+async function preciseFileChange(
+  root: string,
+  change?: LocalWorktreeChange
+): Promise<LocalWorktreeChange | undefined> {
+  if (change?.kind !== 'files') return change;
+  try {
+    const precise = await Promise.all(
+      change.events.map(async ({ path, type }) => {
+        if (type === 'delete') return true;
+        const info = await lstat(join(root, path));
+        return info.isFile() && info.nlink === 1;
+      })
+    );
+    return precise.every(Boolean) ? change : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface ScanResult {
+  tree: WorktreeDiff;
+  branch?: GitBranchQuickStatus;
+  change?: LocalWorktreeChange;
+}
+
 interface WatcherEntry {
   subscription: watcher.AsyncSubscription | null;
   gitSubscription: watcher.AsyncSubscription | null;
@@ -109,6 +162,8 @@ interface WatcherEntry {
   ignoreFilter: Ignore;
   pendingChangeTypes: Set<ChangeType>;
   pendingActivity: boolean;
+  pendingFiles: FileEvents;
+  lastTree?: WorktreeDiff;
   scanning: boolean;
   rescan: boolean;
   retries: number;
@@ -166,7 +221,11 @@ class WorktreeWatcherService {
 
   /** Called when file activity is detected for a workspace (sessionId = workspaceId) */
   onActivity: ((workspaceId: string, activityAt: number) => void) | null = null;
-  onObservation: ((snapshot: LocalWorkspaceStatusSnapshot) => Promise<unknown>) | null = null;
+  onObservation:
+    | ((
+        snapshot: LocalWorkspaceStatusSnapshot
+      ) => Promise<Pick<WorkspaceStatusReceipt, 'disposition'> | void>)
+    | null = null;
   /** Called when origin's remote-tracking refs may have moved in the workspaces' repository. */
   onOriginRefsMoved: ((workspaceIds: string[]) => void) | null = null;
 
@@ -207,6 +266,7 @@ class WorktreeWatcherService {
       ignoreFilter,
       pendingChangeTypes: new Set(initialChanges),
       pendingActivity: false,
+      pendingFiles: initialChanges.length ? null : new Map(),
       scanning: true,
       rescan: false,
       retries: 0,
@@ -312,10 +372,12 @@ class WorktreeWatcherService {
           });
           entry.pendingChangeTypes.add('file');
           entry.pendingChangeTypes.add('git-head');
+          entry.pendingFiles = null;
           this.debouncedNotify(sessionId);
           return;
         }
 
+        let changed = false;
         for (const event of events) {
           // Skip .git directory
           if (event.path.includes('/.git/') || event.path.includes('\\.git\\')) {
@@ -329,6 +391,17 @@ class WorktreeWatcherService {
             continue;
           }
 
+          if (
+            !isAbsolute(event.path) ||
+            isAbsolute(relativePath) ||
+            relativePath === '..' ||
+            relativePath.startsWith('..' + sep)
+          ) {
+            entry.pendingFiles = null;
+            changed = true;
+            continue;
+          }
+
           // If .gitignore changed, resubscribe with updated OS-level ignore patterns
           if (relativePath === '.gitignore') {
             this.resubscribeFileWatcher(sessionId).catch((err) => {
@@ -337,24 +410,30 @@ class WorktreeWatcherService {
                 error: err,
               });
             });
-            // Notify to cover any events missed during resubscription
-            entry.pendingChangeTypes.add('file');
-            entry.pendingActivity = true;
-            this.debouncedNotify(sessionId);
+            entry.pendingFiles = null;
+            changed = true;
             break;
           }
 
-          // Userspace gitignore filter as safety net (handles negation patterns)
-          const currentEntry = this.watchers.get(sessionId);
-          const currentFilter = currentEntry?.ignoreFilter ?? entry.ignoreFilter;
-          if (currentFilter.ignores(relativePath)) {
-            continue;
+          if (entry.ignoreFilter.ignores(relativePath)) continue;
+          changed = true;
+          const path = relativePath.split(sep).join('/');
+          if (
+            path.endsWith('/.gitignore') ||
+            path === '.gitattributes' ||
+            path.endsWith('/.gitattributes') ||
+            path === '.git' ||
+            !['update', 'create', 'delete'].includes(event.type)
+          ) {
+            entry.pendingFiles = null;
+          } else {
+            entry.pendingFiles = addEvents(entry.pendingFiles, [{ path, type: event.type }]);
           }
-
+        }
+        if (changed) {
           entry.pendingChangeTypes.add('file');
           entry.pendingActivity = true;
           this.debouncedNotify(sessionId);
-          break;
         }
       },
       { ignore: ignoreGlobs }
@@ -553,19 +632,36 @@ class WorktreeWatcherService {
           this.onOriginRefsMoved?.(targets);
         }
         for (const event of events) {
+          // Staging can change a rename or replacement without touching any files.
+          // Invalidate reuse for the next refresh, without scheduling one for index writes.
+          if (!isShared && relative(dir, event.path) === 'index' && owner) {
+            owner.lastTree = undefined;
+            owner.pendingFiles = null;
+            continue;
+          }
           const classified = classifyGitChange(dir, event.path);
           if (!classified) continue;
           // A shared commondir's HEAD files are the main checkout's: each worktree keeps its own
           // in its git dir. A fetch or commit there would otherwise refresh every worktree.
           if (isShared && classified.type === 'git-head') continue;
-          if (isShared && classified.localBranch !== undefined) {
+          if (classified.localBranch !== undefined) {
             movedBranches.add(branchKey(classified.localBranch));
             continue;
           }
-          this.applyGitChange(dir, classified.type, classified.fileName, targets, throttled);
+          this.applyGitChange(
+            dir,
+            classified.type,
+            classified.fileName,
+            targets,
+            throttled,
+            classified.remote ? 'branch' : 'tree'
+          );
           refreshedAll = true;
         }
-        if (movedBranches.size > 0 && !refreshedAll) {
+        if (movedBranches.size && (!isShared || refreshedAll)) {
+          // A remote update in the same delivery must not hide a local commit.
+          this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled, movedBranches);
+        } else if (movedBranches.size) {
           void this.applyBranchMoves(dir, movedBranches, targets, throttled);
         }
       },
@@ -601,35 +697,35 @@ class WorktreeWatcherService {
       : [null, null];
     const concerned = await Promise.all(
       sessionIds.map((sessionId) =>
-        this.isConcernedByBranches(sessionId, branches, upstreams, defaultBranch)
+        this.branchImpact(sessionId, branches, upstreams, defaultBranch)
       )
     );
     // A workspace stopped meanwhile has nothing left to refresh.
-    const targets = sessionIds.filter(
-      (id, i) => concerned[i] && this.watchers.get(id) === entries[i]
-    );
-    if (targets.length > 0) this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled);
+    for (const impact of ['tree', 'branch'] as const) {
+      const targets = sessionIds.filter(
+        (id, i) => concerned[i] === impact && this.watchers.get(id) === entries[i]
+      );
+      if (targets.length) {
+        this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled, impact);
+      }
+    }
   }
 
-  /**
-   * Whether a worktree's branch status reads one of `branches`, judged by its branches as they
-   * are now. True when they can't be read, so the worktree is refreshed anyway. `branches` and
-   * `upstreams`' keys are `branchKey`s.
-   */
-  private async isConcernedByBranches(
+  /** Read HEAD live. If we cannot identify a comparison-only move, scan the tree. */
+  private async branchImpact(
     sessionId: string,
     branches: Set<string>,
     upstreams: Map<string, string> | null,
     defaultBranch: string | null
-  ): Promise<boolean> {
+  ): Promise<'tree' | 'branch' | false> {
     const entry = this.watchers.get(sessionId);
-    if (!entry?.gitDir || !upstreams || !defaultBranch) return true;
+    if (!entry?.gitDir || !upstreams || !defaultBranch) return 'tree';
     let head: string;
     try {
       // Read unabbreviated, so a tag sharing the branch's name can't turn it into `heads/<b>`.
       head = (await readFile(join(entry.gitDir, 'HEAD'), 'utf-8')).trim();
     } catch {
-      return true;
+      return 'tree';
     }
     const checkedOutBranch = head.startsWith('ref: refs/heads/')
       ? head.slice('ref: refs/heads/'.length)
@@ -640,7 +736,11 @@ class WorktreeWatcherService {
       targetBranch: gitService.getRegisteredTargetBranch(entry.path) ?? defaultBranch,
       defaultBranch,
     });
-    return reads.some((branch) => branches.has(branchKey(branch)));
+    if (checkedOutBranch && branches.has(branchKey(checkedOutBranch))) return 'tree';
+    if (!reads.some((branch) => branches.has(branchKey(branch)))) return false;
+    return checkedOutBranch && checkedOutBranch === entry.lastBranchStatus?.currentBranch
+      ? 'branch'
+      : 'tree';
   }
 
   private resolveGitTargets(dir: string, sessionIds: string[] | null): string[] {
@@ -657,6 +757,7 @@ class WorktreeWatcherService {
     for (const sid of targets) {
       const e = this.watchers.get(sid);
       if (!e) continue;
+      e.pendingFiles = null;
       e.pendingChangeTypes.add('git-head');
       e.pendingChangeTypes.add('git-branch');
       this.debouncedNotify(sid);
@@ -668,13 +769,26 @@ class WorktreeWatcherService {
     changeType: ChangeType,
     fileName: string,
     targets: string[],
-    throttled: boolean
+    throttled: boolean,
+    impact: 'tree' | 'branch' | Set<string>
   ): void {
     logger.debug('Git change detected', { dir, changeType, file: fileName });
     for (const sid of targets) {
       const e = this.watchers.get(sid);
       if (!e) continue;
       e.pendingChangeTypes.add(changeType);
+      const current = e.lastBranchStatus?.currentBranch;
+      // A ref name from rev-parse may be disambiguated when a tag has the same name.
+      if (
+        impact === 'tree' ||
+        !current ||
+        current === 'HEAD' ||
+        current.startsWith('heads/') ||
+        e.lastBranchStatus?.rebaseInProgress ||
+        (impact instanceof Set && impact.has(branchKey(current)))
+      ) {
+        e.pendingFiles = null;
+      }
       if (changeType === 'git-head') {
         e.pendingActivity = true;
       }
@@ -1032,68 +1146,121 @@ class WorktreeWatcherService {
     const changeTypes = Array.from(entry.pendingChangeTypes);
     const shouldMarkActivity = entry.pendingActivity;
     const observationSequence = ++entry.observationSequence;
+    const files = entry.pendingFiles;
+    entry.pendingFiles = new Map();
     entry.pendingChangeTypes.clear();
     entry.pendingActivity = false;
 
     const restoreBatch = () => {
       for (const type of changeTypes) entry.pendingChangeTypes.add(type);
       entry.pendingActivity ||= shouldMarkActivity;
+      entry.pendingFiles = addEvents(entry.pendingFiles, files?.values() ?? null);
     };
     const headChanged = changeTypes.includes('git-head');
     if (headChanged) gitService.invalidateBranchCache(entry.path);
 
+    const fileChange: LocalWorktreeChange | undefined =
+      files?.size && changeTypes.length === 1 && changeTypes[0] === 'file'
+        ? { kind: 'files', events: [...files.values()] }
+        : undefined;
     if (!entry.isGitRepo) {
+      const change = await preciseFileChange(entry.path, fileChange);
+      if (this.watchers.get(sessionId) !== entry) return;
+      if (entry.rescan) return restoreBatch();
       return this.publishScan(
         sessionId,
         entry,
         observationSequence,
         changeTypes,
-        shouldMarkActivity
+        shouldMarkActivity,
+        change
       );
     }
 
-    let pushedFileStatus: WorktreeDiff;
+    let result: ScanResult | undefined;
     try {
-      pushedFileStatus = await gitService.getChangedFilesWithSummary(entry.path, { fresh: true });
+      result = await this.readSnapshot(
+        sessionId,
+        entry,
+        changeTypes,
+        fileChange,
+        !initial && files !== null
+      );
     } catch (error) {
       if (this.watchers.get(sessionId) !== entry) return;
       logger.debug('Failed to scan worktree', { sessionId, error });
       restoreBatch();
-      if (initial && !changeTypes.length) entry.pendingChangeTypes.add('file');
+      if (initial && !changeTypes.length) {
+        entry.pendingChangeTypes.add('file');
+        entry.pendingFiles = null;
+      }
       this.scheduleRetry(sessionId, entry);
       return;
     }
     if (this.watchers.get(sessionId) !== entry) return;
     entry.retries = 0;
-    if (
-      entry.lastActivityFingerprint === null ||
-      (Date.now() <= entry.ignoreActivityUntil && !entry.rescan)
-    ) {
-      entry.lastActivityFingerprint = this.buildActivityFingerprint(pushedFileStatus.files);
-    }
-    let pushedGitStatus: GitBranchQuickStatus | undefined;
-    if (!entry.rescan) {
-      pushedGitStatus = await this.readBranchStatus(
-        entry,
-        headChanged || changeTypes.includes('git-branch')
-      );
-      if (this.watchers.get(sessionId) !== entry) return;
-      entry.lastBranchStatus = pushedGitStatus ?? null;
-    }
-    if (entry.rescan) {
+    if (!result || entry.rescan) {
       restoreBatch();
       return;
     }
-
+    entry.lastTree = result.tree;
+    entry.lastBranchStatus = result.branch ?? null;
     await this.publishScan(
       sessionId,
       entry,
       observationSequence,
       changeTypes,
       shouldMarkActivity,
-      pushedFileStatus,
-      pushedGitStatus
+      result.change,
+      result.tree,
+      result.branch
     );
+  }
+
+  private async readSnapshot(
+    sessionId: string,
+    entry: WatcherEntry,
+    changeTypes: ChangeType[],
+    fileChange: LocalWorktreeChange | undefined,
+    canReuseTree: boolean
+  ): Promise<ScanResult | undefined> {
+    let branch: GitBranchQuickStatus | undefined;
+    const comparisonOnly =
+      canReuseTree &&
+      changeTypes.length === 1 &&
+      changeTypes[0] === 'git-branch' &&
+      !!entry.lastTree &&
+      !!entry.lastBranchStatus?.currentBranch;
+    if (comparisonOnly) {
+      branch = await this.readBranchStatus(entry, true);
+      if (this.watchers.get(sessionId) !== entry || entry.rescan) return;
+      if (
+        branch &&
+        branch.currentBranch === entry.lastBranchStatus?.currentBranch &&
+        entry.lastTree
+      ) {
+        return { tree: entry.lastTree, branch, change: { kind: 'branch' } };
+      }
+    }
+
+    // A failed or superseded read must not leave the old tree eligible for reuse.
+    entry.lastTree = undefined;
+    const tree = await gitService.getChangedFilesWithSummary(entry.path, { fresh: true });
+    if (this.watchers.get(sessionId) !== entry) return;
+    if (
+      entry.lastActivityFingerprint === null ||
+      (Date.now() <= entry.ignoreActivityUntil && !entry.rescan)
+    ) {
+      entry.lastActivityFingerprint = this.buildActivityFingerprint(tree.files);
+    }
+    if (!entry.rescan && !comparisonOnly) {
+      branch = await this.readBranchStatus(
+        entry,
+        changeTypes.includes('git-head') || changeTypes.includes('git-branch')
+      );
+    }
+    if (entry.rescan || this.watchers.get(sessionId) !== entry) return;
+    return { tree, branch, change: await preciseFileChange(entry.path, fileChange) };
   }
 
   private async readBranchStatus(
@@ -1120,6 +1287,7 @@ class WorktreeWatcherService {
     observationSequence: number,
     changeTypes: ChangeType[],
     shouldMarkActivity: boolean,
+    localChange?: LocalWorktreeChange,
     pushedFileStatus?: WorktreeDiff,
     pushedGitStatus?: GitBranchQuickStatus
   ): Promise<void> {
@@ -1140,12 +1308,14 @@ class WorktreeWatcherService {
       }
     }
 
+    let observed = false;
     if (pushedFileStatus && pushedGitStatus) {
-      await this.publishObservation(
+      observed = await this.publishObservation(
         sessionId,
         entry,
         pushedFileStatus,
         pushedGitStatus,
+        localChange,
         observationSequence
       );
     }
@@ -1160,24 +1330,22 @@ class WorktreeWatcherService {
     });
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        if (pushedGitStatus) {
-          window.webContents.send(
-            IPC.GIT_STATUS_WORKTREE_CHANGED,
-            sessionId,
-            changeTypes,
-            activityAt,
-            pushedFileStatus,
-            pushedGitStatus
-          );
-        } else {
-          window.webContents.send(
-            IPC.GIT_STATUS_WORKTREE_CHANGED,
-            sessionId,
-            changeTypes,
-            activityAt,
-            pushedFileStatus
-          );
-        }
+        window.webContents.send(
+          IPC.GIT_STATUS_WORKTREE_CHANGED,
+          sessionId,
+          changeTypes,
+          activityAt,
+          observed ? undefined : pushedFileStatus,
+          observed ? undefined : pushedGitStatus,
+          undefined,
+          {
+            observed,
+            change: localChange,
+            ...(pushedFileStatus?.untrackedExpansionLimited
+              ? { untrackedExpansionLimited: true }
+              : {}),
+          }
+        );
       }
     }
   }
@@ -1201,11 +1369,13 @@ class WorktreeWatcherService {
     entry: WatcherEntry,
     workingTree: WorktreeDiff,
     branch: GitBranchQuickStatus,
+    localChange: LocalWorktreeChange | undefined,
     observationSequence: number
-  ): Promise<void> {
+  ): Promise<boolean> {
     const observedAt = Date.now();
     try {
-      await this.onObservation?.({
+      const receipt = await this.onObservation?.({
+        localChange,
         workspaceId: sessionId,
         source: {
           kind: 'local-watcher',
@@ -1217,8 +1387,13 @@ class WorktreeWatcherService {
         workingTree,
         branch,
       });
+      return receipt?.disposition === 'accepted';
     } catch (error) {
-      logger.warn('Could not publish workspace observation', { sessionId, error });
+      logger.warn('Could not publish workspace observation', {
+        sessionId,
+        error,
+      });
+      return false;
     }
   }
 

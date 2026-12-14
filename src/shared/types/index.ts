@@ -77,6 +77,9 @@ export {
 
 export type {
   BranchStatus,
+  LocalFileEvent,
+  LocalWorktreeChange,
+  LocalWorktreeNotification,
   RemoteWorkingTreeChange,
   RepositorySnapshotObservation,
   WorkingTreeSnapshot,

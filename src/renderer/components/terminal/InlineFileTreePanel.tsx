@@ -179,33 +179,23 @@ export function InlineFileTreePanel({
   // Auto-refresh on worktree changes
   const fetchDiffRef = useRef(useFileListStore.getState().fetchDiff);
   fetchDiffRef.current = useFileListStore.getState().fetchDiff;
-  const fetchFileListRef = useRef(useFileListStore.getState().fetchFileList);
-  fetchFileListRef.current = useFileListStore.getState().fetchFileList;
-  const fetchFileStatusesRef = useRef(useFileListStore.getState().fetchFileStatuses);
-  fetchFileStatusesRef.current = useFileListStore.getState().fetchFileStatuses;
   const comparisonBranchRef = useRef(comparisonBranch);
   comparisonBranchRef.current = comparisonBranch;
   const useMergeBaseRef = useRef(useMergeBase);
   useMergeBaseRef.current = useMergeBase;
-  const applyPushedFileStatusRef = useRef(useFileListStore.getState().applyPushedFileStatus);
-  applyPushedFileStatusRef.current = useFileListStore.getState().applyPushedFileStatus;
   useEffect(() => {
     if (!isDataActive) return;
     const unsubscribe = window.api.onWorktreeChanged(
-      (changedWorkspaceId, _changeTypes, _activityAt, pushedFileStatus) => {
-        if (changedWorkspaceId === workspaceId) {
-          // Keep the browse tree fresh. SidebarFileTree re-lists a remote tree once
-          // useWorktreeWatcher marks its list stale, which a report does when files come or go.
-          if (!isRemoteWorkspace) {
-            void fetchFileListRef.current(workingDirectory, false, workspaceId);
-          }
-          if (!isGitWorkspace) return;
-          // Use pushed data if available, otherwise fetch via IPC
-          if (pushedFileStatus) {
-            applyPushedFileStatusRef.current(workingDirectory, pushedFileStatus, workspaceId);
-          } else if (!isRemoteWorkspace) {
-            void fetchFileStatusesRef.current(workingDirectory);
-          }
+      (changedWorkspaceId, _types, _activity, pushedFiles, _git, _remote, local) => {
+        if (changedWorkspaceId === workspaceId && isGitWorkspace) {
+          // The global hooks maintain the list and the HEAD summary this panel uses.
+          // Comparisons and capped untracked directory listings need a full diff.
+          if (
+            (local?.observed || pushedFiles) &&
+            !comparisonBranchRef.current &&
+            (!local?.untrackedExpansionLimited || local.change?.kind === 'branch')
+          )
+            return;
           // Force re-fetch (preserves existing data during loading, unlike invalidateDiffs which
           // clears it). One that fails keeps the last diff, and the next change fetches it again.
           fetchDiffRef
@@ -220,7 +210,7 @@ export function InlineFileTreePanel({
       }
     );
     return unsubscribe;
-  }, [isDataActive, isGitWorkspace, isRemoteWorkspace, workspaceId, workingDirectory]);
+  }, [isDataActive, isGitWorkspace, workspaceId, workingDirectory]);
 
   // Compute changed file items for diff mode tree (preserves isDirectory hint)
   const changedFiles = useMemo(() => {

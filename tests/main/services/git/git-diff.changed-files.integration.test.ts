@@ -80,6 +80,20 @@ describe('gitDiffService changed files', () => {
     getChangedFilesWithSummary: async () => (await gitDiff()).getChangedFilesWithSummary(repoPath),
     getWorkingTreeDiff: async () => (await gitDiff()).getWorkingTreeDiff(repoPath),
   };
+  it('flags only summaries that omit untracked entries beyond the expansion budget', async () => {
+    const dir = join(repoPath, 'images');
+    mkdirSync(dir);
+    for (let i = 0; i < 500; i++) writeFileSync(join(dir, i + '.png'), '');
+    const service = await gitDiff();
+    const complete = await service.getChangedFilesWithSummary(repoPath);
+    expect(complete.files).toHaveLength(500);
+    expect(complete.untrackedExpansionLimited).toBeUndefined();
+    writeFileSync(join(dir, 'extra.png'), '');
+    const limited = await service.getChangedFilesWithSummary(repoPath);
+    expect(limited.files).toHaveLength(500);
+    expect(limited.untrackedExpansionLimited).toBe(true);
+  });
+
   it.each(Object.keys(workingTreeListings))(
     'counts staged and unstaged contents before the first commit in %s',
     async (listing) => {

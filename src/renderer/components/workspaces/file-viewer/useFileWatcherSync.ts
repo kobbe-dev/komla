@@ -89,18 +89,30 @@ export function useFileWatcherSync(params: {
   const { open, workspaceId, workingDirectory, isRemoteWorkspace, diff, editor } = params;
 
   // Refs for watcher effect to avoid stale closures and unnecessary resubscribes
-  const diffRefreshRef = useRef(diff?.refresh);
-  diffRefreshRef.current = diff?.refresh;
+  const diffRef = useRef(diff);
+  diffRef.current = diff;
   const editorStateRef = useRef(editor);
   editorStateRef.current = editor;
 
   useEffect(() => {
     if (!open) return;
     const unsubscribe = window.api.onWorktreeChanged(
-      async (changedWorkspaceId, _changeTypes, _activityAt, _fileStatus, _gitStatus, change) => {
+      async (
+        changedWorkspaceId,
+        _changeTypes,
+        _activityAt,
+        _fileStatus,
+        _gitStatus,
+        change,
+        local
+      ) => {
         if (changedWorkspaceId !== workspaceId) return;
 
-        void diffRefreshRef.current?.(isRemoteWorkspace ? change?.changedPaths : undefined);
+        const branchOnly = local?.change?.kind === 'branch';
+        if (!branchOnly || diffRef.current?.comparisonBranch) {
+          void diffRef.current?.refresh('watcher');
+        }
+        if (branchOnly) return;
 
         const editorState = editorStateRef.current;
         if (!editorState.filePath) return;

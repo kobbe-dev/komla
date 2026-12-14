@@ -2,8 +2,8 @@ import { join, resolve as resolvePath } from 'path';
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { createDeferred } from '../../setup';
 import { createMockBrowserWindow, mockElectron } from '../../mocks/electron';
+import { createDeferred } from '../../setup';
 
 const electronMock = mockElectron();
 vi.mock('electron', () => electronMock);
@@ -80,7 +80,9 @@ const mockFs = {
   statSync: vi.fn(),
 };
 vi.mock('fs', () => mockFs);
+const mockLstat = vi.fn();
 vi.mock('fs/promises', () => ({
+  lstat: mockLstat,
   readFile: vi.fn(async (path: string) => mockFs.readFileSync(path)),
 }));
 
@@ -143,6 +145,7 @@ describe('WorktreeWatcherService', () => {
     vi.resetModules();
     vi.useFakeTimers();
     subscriptions.length = 0;
+    mockLstat.mockResolvedValue({ nlink: 1, isFile: () => true });
     (
       electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
     ).getAllWindows.mockReturnValue([]);
@@ -198,6 +201,21 @@ describe('WorktreeWatcherService', () => {
     expect(mockSubscribe).toHaveBeenCalledTimes(1);
     expect(subscriptions[0].dir).toBe(nativePath('/not-git'));
     expect(worktreeWatcherService.isWatching('ws-1')).toBe(true);
+    const window = createMockBrowserWindow();
+    vi.mocked(electronMock.BrowserWindow.getAllWindows).mockReturnValue([window]);
+    mockLstat.mockResolvedValueOnce({ isFile: () => false, nlink: 1 });
+    subscriptions[0].callback(null, [{ type: 'update', path: nativePath('/not-git/dir') }]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(window.webContents.send).toHaveBeenCalledWith(
+      'git-status:worktree-changed',
+      'ws-1',
+      ['file'],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
+    );
   });
 
   it('publishes an authoritative repository observation when a watcher starts', async () => {
@@ -277,8 +295,187 @@ describe('WorktreeWatcherService', () => {
       ['file'],
       undefined,
       expect.anything(),
-      branch
+      branch,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
+  });
+
+  it('reuses the tree only for remote and comparison ref moves', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'feature' });
+    const observe = vi.fn(async () => ({ disposition: 'accepted' as const }));
+    watcher.onObservation = observe;
+    await watcher.startWatching('ws', REPO);
+    const move = async (...refs: string[]) => {
+      subscriptions[1].callback(
+        null,
+        refs.map((ref) => ({ type: 'update', path: join(REPO, '.git', ref) }))
+      );
+      await vi.advanceTimersByTimeAsync(500);
+    };
+    await move('refs/remotes/origin/main');
+    await move('refs/heads/main');
+    expect(mockGetBranchQuickStatus).toHaveBeenCalledTimes(3);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(1);
+    expect(observe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ localChange: { kind: 'branch' } })
+    );
+    await move('refs/heads/feature.lock');
+    await move('refs/remotes/origin/main', 'refs/heads/feature');
+    await move('packed-refs');
+    await move('HEAD');
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(5);
+    mockGetBranchQuickStatus.mockRejectedValueOnce(new Error('uncertain'));
+    await move('refs/remotes/origin/main');
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(6);
+    await move('HEAD');
+    await move('index');
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(7);
+    await move('refs/remotes/origin/main');
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(8);
+  });
+
+  it('refreshes broadly when one event may affect other file diffs', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'feature' });
+    const observe = vi.fn(async () => ({ disposition: 'accepted' as const }));
+    watcher.onObservation = observe;
+    await watcher.startWatching('ws', REPO);
+    mockLstat
+      .mockResolvedValueOnce({ nlink: 2, isFile: () => true })
+      .mockRejectedValueOnce(new Error('gone'));
+    for (const path of ['hard-link', 'vanished', 'src/.gitattributes']) {
+      observe.mockClear();
+      subscriptions[0].callback(null, [{ type: 'update', path: join(REPO, path) }]);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(observe).toHaveBeenCalledWith(expect.objectContaining({ localChange: undefined }));
+    }
+  });
+
+  it('unions debounced events across a superseded scan and publishes status only once', async () => {
+    const window = createMockBrowserWindow();
+    (
+      electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
+    ).getAllWindows.mockReturnValue([window]);
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'feature' });
+    const observe = vi.fn(async () => ({ disposition: 'accepted' as const }));
+    watcher.onObservation = observe;
+    await watcher.startWatching('ws', REPO);
+    const held = createDeferred<Awaited<ReturnType<typeof mockGetChangedFilesWithSummary>>>();
+    mockGetChangedFilesWithSummary.mockReturnValueOnce(held.promise);
+    const update = { type: 'update', path: join(REPO, 'src', 'a') };
+    subscriptions[0].callback(null, [update, { type: 'delete', path: join(REPO, 'old') }]);
+    subscriptions[0].callback(null, [update]);
+    await vi.advanceTimersByTimeAsync(500);
+    subscriptions[0].callback(null, [{ type: 'create', path: join(REPO, 'new') }]);
+    await vi.advanceTimersByTimeAsync(500);
+    held.resolve({
+      files: [],
+      summary: { filesChanged: 0, additions: 0, deletions: 0 },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // Only the trailing scan inspects the two surviving paths.
+    expect(mockLstat).toHaveBeenCalledTimes(2);
+    const change = {
+      kind: 'files',
+      events: expect.arrayContaining([
+        { type: 'update', path: 'src/a' },
+        { type: 'delete', path: 'old' },
+        { type: 'create', path: 'new' },
+      ]),
+    };
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ localChange: change }));
+    expect(window.webContents.send).toHaveBeenCalledTimes(1);
+    expect(window.webContents.send).toHaveBeenCalledWith(
+      'git-status:worktree-changed',
+      'ws',
+      ['file'],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { observed: true, change }
+    );
+  });
+
+  it('retains the changed paths on a failed scan and falls back when publication fails', async () => {
+    const window = createMockBrowserWindow();
+    (
+      electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
+    ).getAllWindows.mockReturnValue([window]);
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    const branch = { currentBranch: 'feature' };
+    mockGetBranchQuickStatus.mockResolvedValue(branch);
+    watcher.onObservation = vi.fn(async () => {
+      throw new Error('unavailable');
+    });
+    await watcher.startWatching('ws', REPO);
+    mockGetChangedFilesWithSummary.mockRejectedValueOnce(new Error('busy'));
+    subscriptions[0].callback(null, [{ type: 'update', path: join(REPO, 'a') }]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(window.webContents.send).not.toHaveBeenCalled();
+    subscriptions[0].callback(null, [{ type: 'update', path: join(REPO, 'b') }]);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(window.webContents.send).toHaveBeenCalledTimes(1);
+    expect(window.webContents.send).toHaveBeenCalledWith(
+      'git-status:worktree-changed',
+      'ws',
+      ['file'],
+      undefined,
+      expect.anything(),
+      branch,
+      undefined,
+      {
+        observed: false,
+        change: {
+          kind: 'files',
+          events: [
+            { type: 'update', path: 'a' },
+            { type: 'update', path: 'b' },
+          ],
+        },
+      }
+    );
+  });
+
+  it('keeps broad invalidation after dropped, ambiguous or overflowing file batches', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'feature' });
+    const observe = vi.fn(async () => ({ disposition: 'accepted' as const }));
+    watcher.onObservation = observe;
+    await watcher.startWatching('ws', REPO);
+    const file = subscriptions[0];
+    const update = { type: 'update', path: join(REPO, 'a') };
+    for (const events of [
+      null,
+      [{ ...update, path: join(REPO, '..', 'outside') }],
+      Array.from({ length: 600 }, (_, i) => ({
+        ...update,
+        path: join(REPO, String(i)),
+      })),
+    ]) {
+      file.callback(events ? null : new Error('dropped'), events ?? []);
+      file.callback(null, [update]);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ localChange: undefined }));
+    }
+    expect(observe).toHaveBeenCalledTimes(4);
   });
 
   it('orders overlapping observations by scan start instead of scan completion', async () => {
@@ -347,7 +544,9 @@ describe('WorktreeWatcherService', () => {
     async (phase) => {
       setupRegularRepo(REPO);
       const window = createMockBrowserWindow();
-      vi.mocked(electronMock.BrowserWindow.getAllWindows).mockReturnValue([window]);
+      (
+        electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
+      ).getAllWindows.mockReturnValue([window]);
       const { gitDiffService } = await import('../../../src/main/services/git/git-diff');
       const { gitExec } = await import('../../../src/main/services/git/git-exec');
       const { worktreeWatcherService: watcher } =
@@ -394,7 +593,9 @@ describe('WorktreeWatcherService', () => {
         expect.objectContaining({
           summary: { additions: 2, deletions: 1, filesChanged: 1 },
         }),
-        expect.anything()
+        expect.anything(),
+        undefined,
+        { observed: false, change: undefined }
       );
       expect(watcher.onActivity).toHaveBeenCalledTimes(phase === 'refresh' ? 1 : 0);
       expect(watcher.onObservation).toHaveBeenLastCalledWith(
@@ -412,7 +613,9 @@ describe('WorktreeWatcherService', () => {
     const { worktreeWatcherService: watcher } =
       await import('../../../src/main/services/worktree-watcher.service');
     const window = createMockBrowserWindow();
-    vi.mocked(electronMock.BrowserWindow.getAllWindows).mockReturnValue([window]);
+    (
+      electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
+    ).getAllWindows.mockReturnValue([window]);
     mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'main' });
     mockGetChangedFilesWithSummary
       .mockResolvedValueOnce({
@@ -509,7 +712,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       expect.any(Number),
-      changedResult
+      changedResult,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
     expect(destroyedWindow.webContents.send).not.toHaveBeenCalled();
     expect(onActivity).toHaveBeenCalledWith('ws-1', expect.any(Number));
@@ -745,7 +954,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-head', 'git-branch'],
       undefined,
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
     expect(onActivity).not.toHaveBeenCalled();
 
@@ -800,7 +1012,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-branch'],
       undefined,
-      expect.objectContaining({ files: [], summary: expect.any(Object) })
+      expect.objectContaining({ files: [], summary: expect.any(Object) }),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
     vi.clearAllMocks();
 
@@ -812,7 +1027,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-head'],
       undefined,
-      expect.objectContaining({ files: [], summary: expect.any(Object) })
+      expect.objectContaining({ files: [], summary: expect.any(Object) }),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
     vi.clearAllMocks();
 
@@ -824,7 +1042,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-head'],
       undefined,
-      expect.objectContaining({ files: [], summary: expect.any(Object) })
+      expect.objectContaining({ files: [], summary: expect.any(Object) }),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
     vi.clearAllMocks();
 
@@ -836,7 +1057,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-branch'],
       undefined,
-      expect.objectContaining({ files: [], summary: expect.any(Object) })
+      expect.objectContaining({ files: [], summary: expect.any(Object) }),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
   });
 
@@ -885,7 +1109,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['git-branch'],
       undefined,
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
   });
 
@@ -972,7 +1199,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       undefined,
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
   });
 
@@ -1011,7 +1244,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       undefined,
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
   });
 
@@ -1061,6 +1300,29 @@ describe('WorktreeWatcherService', () => {
       };
       return Object.assign(refreshedBy, { worktreeWatcherService });
     }
+
+    it('scans only the checkout on the moved ref while updating both comparisons', async () => {
+      const { worktreeWatcherService } =
+        await import('../../../src/main/services/worktree-watcher.service');
+      worktreeWatcherService.onObservation = vi.fn(async () => ({
+        disposition: 'accepted' as const,
+      }));
+      mockGetBranchQuickStatus.mockImplementation(async (path: string) => ({
+        currentBranch: path === nativePath('/wt/one') ? 'main' : 'feature',
+      }));
+      const refreshedBy = await startWorktrees({
+        one: 'ref: refs/heads/main\n',
+        two: 'ref: refs/heads/feature\n',
+      });
+      mockGetChangedFilesWithSummary.mockClear();
+      mockGetBranchQuickStatus.mockClear();
+      expect(await refreshedBy(['refs/heads/main'])).toEqual(['ws-one', 'ws-two']);
+      expect(mockGetBranchQuickStatus).toHaveBeenCalledTimes(2);
+      expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(1);
+      expect(mockGetChangedFilesWithSummary).toHaveBeenCalledWith(nativePath('/wt/one'), {
+        fresh: true,
+      });
+    });
 
     it('refreshes the worktrees on it or comparing against it', async () => {
       const refreshedBy = await startWorktrees({
@@ -1258,7 +1520,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       undefined,
-      unchangedResult
+      unchangedResult,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
     expect(onActivity).not.toHaveBeenCalled();
   });
@@ -1306,7 +1574,13 @@ describe('WorktreeWatcherService', () => {
           { path: 'src/index.ts', status: 'modified', staged: false, additions: 4, deletions: 2 },
         ],
         summary: { additions: 4, deletions: 2, filesChanged: 1 },
-      }
+      },
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
     expect(onActivity).toHaveBeenCalledWith('ws-1', expect.any(Number));
   });
@@ -1336,7 +1610,10 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       expect.arrayContaining(['file', 'git-head', 'git-branch']),
       undefined,
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      { observed: false, change: undefined }
     );
   });
 
@@ -1480,7 +1757,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       expect.any(Number),
-      expect.objectContaining({ summary: expect.any(Object) })
+      expect.objectContaining({ summary: expect.any(Object) }),
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
   });
 
@@ -1524,7 +1807,13 @@ describe('WorktreeWatcherService', () => {
       'ws-1',
       ['file'],
       expect.any(Number),
-      expect.anything()
+      expect.anything(),
+      undefined,
+      undefined,
+      expect.objectContaining({
+        observed: false,
+        change: expect.objectContaining({ kind: 'files' }),
+      })
     );
   });
 
