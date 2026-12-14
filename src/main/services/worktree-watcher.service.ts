@@ -99,10 +99,14 @@ function classifyGitChange(
 }
 
 /** Whether a git-dir change may have moved one of origin's remote-tracking refs. */
-function movesOriginRef(gitDir: string, eventPath: string): boolean {
-  const parts = relative(gitDir, eventPath).split(/[/\\]/);
+function movesOriginRef(gitDir: string, event: watcher.Event): boolean {
+  const parts = relative(gitDir, event.path).split(/[/\\]/);
   return (
-    (parts[0] === 'refs' && parts[1] === 'remotes' && parts[2] === 'origin') ||
+    // On the first fetch, inotify can report only the new parent directory
+    // because Git populated it before Parcel installed the child watches.
+    (parts[0] === 'refs' &&
+      parts[1] === 'remotes' &&
+      ((parts.length === 2 && event.type !== 'update') || parts[2] === 'origin')) ||
     (parts.length === 1 && parts[0] === 'packed-refs')
   );
 }
@@ -618,7 +622,7 @@ class WorktreeWatcherService {
             const throttled = isShared && targets.length > 1;
             const movedBranches = new Set<string>();
             let refreshedAll = false;
-            if (targets.length > 0 && events.some((event) => movesOriginRef(dir, event.path))) {
+            if (targets.length > 0 && events.some((event) => movesOriginRef(dir, event))) {
               this.onOriginRefsMoved?.(targets);
             }
             for (const event of events) {
