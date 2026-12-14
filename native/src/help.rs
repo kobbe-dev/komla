@@ -490,14 +490,16 @@ const COMMANDS: &[Command] = &[
     Command {
         group: Group::Settings,
         name: "settings",
-        index: "<get|apply>",
+        index: "<get|preview|apply>",
         usages: &[
             "get <resource> [--scope <scope>] [--project <name-or-id>]",
+            "preview workspace-setup [--project <name-or-id>] [--file <path>]",
             "apply <resource> [--scope <scope>] [--project <name-or-id>] [--file <path>]",
         ],
         summary: "Read settings, or change them once confirmed",
         description: &[
             "Reads or replaces Quick Commands (actions), Workspace Setup (workspace-setup), automations, the theme (appearance), status bar items (status-items), sidebar panels (sidebar-panels), hooks, which plugins run (plugins), keyboard shortcuts (shortcuts), terminal settings (terminal), or agent presets' arguments and level pickers (agents).",
+            "preview checks a proposed Workspace Setup from JSON and lists local and SSH steps without running or saving them.",
             "apply takes JSON on stdin or from --file and waits while Komla shows the change and the user applies or cancels it.",
         ],
         options: &[
@@ -509,7 +511,7 @@ const COMMANDS: &[Command] = &[
                 "--project <name-or-id>",
                 "For actions, automations or workspace-setup: target that project instead of the current one, by id or name from `komla projects`.",
             ),
-            ("--file <path>", "For apply: the JSON to apply, in place of stdin."),
+            ("--file <path>", "Read JSON for preview or apply from this file instead of stdin."),
         ],
         examples: &[
             "komla settings get actions --scope current-project",

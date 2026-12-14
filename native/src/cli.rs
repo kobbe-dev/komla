@@ -211,7 +211,7 @@ const UNKNOWN_COMMAND: &str = "komla has no such command; `komla --help` lists t
 const NOTIFY_USAGE: &str =
     "usage: komla notify <title> [--body <text>] [--kind <kind>] [--color <color>] [--badge <text>] \
 [--icon <file|svg>] [--icon-color <color>]\n       komla notify [<title>] -- <command> [arguments]";
-const SETTINGS_USAGE: &str = "usage: komla settings <get|apply> \
+const SETTINGS_USAGE: &str = "usage: komla settings <get|preview|apply> \
 <actions|workspace-setup|automations|appearance|status-items|sidebar-panels|hooks|plugins|shortcuts|terminal|agents> \
 [--scope <scope>] [--project <name-or-id>] [--file <path>]";
 const SETTINGS_SCHEMA_USAGE: &str =
@@ -1565,7 +1565,12 @@ fn settings_command(
             if scope.is_some() {
                 usage!("{resource} does not accept --scope");
             }
-            "/settings/workspace-setup".to_owned()
+            // A distinct path prevents an older desktop from treating a preview as an apply.
+            if operation == "preview" {
+                "/settings/workspace-setup/preview".to_owned()
+            } else {
+                "/settings/workspace-setup".to_owned()
+            }
         }
         "appearance" | "status-items" | "sidebar-panels" | "hooks" | "plugins" | "shortcuts"
         | "terminal" | "agents" => {
@@ -1599,7 +1604,11 @@ fn settings_command(
             let body = read_json_input(file.as_deref(), input)?;
             ("PUT", body, true)
         }
-        _ => usage!("settings operation must be get, apply or schema"),
+        "preview" if resource == "workspace-setup" => {
+            ("PUT", read_json_input(file.as_deref(), input)?, false)
+        }
+        "preview" => usage!("settings preview only supports workspace-setup"),
+        _ => usage!("settings operation must be get, preview, apply or schema"),
     };
     let response = api.request(method, &path, &body, allow_long_running)?;
     // Komla answers NOT_FOUND to a path it doesn't have, as one from before Scratch or all automations.
@@ -4695,7 +4704,7 @@ fn read_json_input(file: Option<&str>, input: &mut dyn Read) -> anyhow::Result<V
         None => read_bounded(input, MAX_CLI_RESPONSE_BYTES, "settings input")?,
     };
     if body.is_empty() {
-        usage!("settings apply requires a JSON document on stdin or through --file");
+        usage!("this settings command requires a JSON document on stdin or through --file");
     }
     serde_json::from_slice::<Value>(&body).context("settings input must be valid JSON")?;
     Ok(body)
@@ -5657,6 +5666,25 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
                 allow_long_running: false,
             }]
         );
+    }
+
+    #[test]
+    fn previews_setup_without_requesting_an_apply() {
+        let mut api = FakeApi::responding(json!({"local": []}));
+        run_with(
+            &mut api,
+            &["settings", "preview", "workspace-setup", "--project", "app"],
+            "{}",
+        )
+        .unwrap();
+        assert_eq!(api.requests[0].method, "PUT");
+        assert_eq!(
+            api.requests[0].path,
+            "/settings/workspace-setup/preview?project=app"
+        );
+        assert!(!api.requests[0].allow_long_running);
+        assert!(run_with(&mut api, &["settings", "preview", "hooks"], "{}").is_err());
+        assert_eq!(api.requests.len(), 1);
     }
 
     #[test]

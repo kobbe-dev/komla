@@ -5,6 +5,8 @@ import {
   setupStepUrlsSchema,
 } from '../../../../shared/ipc/schemas/config-ipc.schemas';
 import { BRANCH_NAME_PATTERN } from '../../../../shared/ipc/schemas/primitives';
+import { setupStepPane } from '../../../../shared/lib/setup-panes';
+import { setupDestination } from '../../../../shared/lib/setup-target';
 import {
   ACTION_SSH_EXECUTION_LOCATIONS,
   SETTINGS_FILE_RESOURCES,
@@ -71,9 +73,35 @@ const settingsSetupStepSchema = z
     urls: setupStepUrlsSchema.optional(),
     file: setupStepFileSchema.optional(),
     destination: z.enum(SETUP_DESTINATIONS).optional(),
+    scope: z.enum(['all', 'local', 'ssh']).optional(),
+    runOn: z.enum(['workspace', 'this-computer']).optional(),
     trigger: z.enum(SETUP_TRIGGERS).optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ scope, runOn, ...step }, ctx) => {
+    if (scope === undefined && runOn === undefined) return step;
+    if (setupStepPane(step)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Browser and note steps do not accept scope or runOn.',
+      });
+      return z.NEVER;
+    }
+    if (!scope || !runOn || step.destination !== undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Give both scope and runOn, or destination alone.' });
+      return z.NEVER;
+    }
+    // Match the explicit destination's key order for approval comparisons.
+    const { trigger, ...rest } = step;
+    return {
+      ...rest,
+      destination: setupDestination({
+        scope,
+        target: runOn === 'this-computer' ? 'desktop' : 'workspace',
+      }),
+      ...(trigger && { trigger }),
+    };
+  });
 
 // appearanceProblems checks customPalette's fields and colors.
 const settingsAppearancePayloadSchema = z
@@ -318,7 +346,13 @@ export function handleSettingsManagementRequest(
       return;
     }
     const isActions = pathname === '/settings/actions';
-    const namedRoute = SETTINGS_ROUTES.get(pathname);
+    const preview = pathname === '/settings/workspace-setup/preview';
+    if (preview && req.method !== 'PUT') {
+      res.setHeader('Allow', 'PUT');
+      writeSettingsError(res, 405, 'METHOD_NOT_ALLOWED', 'Preview requires a proposed setup.');
+      return;
+    }
+    const namedRoute = SETTINGS_ROUTES.get(preview ? '/settings/workspace-setup' : pathname);
     if (!isActions && !namedRoute) {
       writeSettingsError(res, 404, 'NOT_FOUND', 'Not found.');
       return;
@@ -433,20 +467,17 @@ export function handleSettingsManagementRequest(
       res.on('close', () => {
         if (!res.writableEnded) controller.abort();
       });
-      const parsed = route.payload!.safeParse(raw);
-      if (!parsed.success) {
-        writeSettingsError(
-          res,
-          400,
-          'INVALID_REQUEST',
-          'Invalid request body.',
-          parsed.error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          }))
-        );
+      if (preview) {
+        const parsed = settingsWorkspaceSetupPayloadSchema.safeParse(raw);
+        if (!parsed.success) return invalidPayload(res, parsed.error);
+        const plan = service.previewWorkspaceSetup(context, parsed.data);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(plan));
+        logSettingsOutcome(service, route, context, 'read');
         return;
       }
+      const parsed = route.payload!.safeParse(raw);
+      if (!parsed.success) return invalidPayload(res, parsed.error);
       const result = await route.propose!(service, context, parsed.data, controller.signal);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
@@ -499,6 +530,16 @@ function writeSettingsSchema(
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(getSettingsManagementService().readSettingsFileSchema(fileResource)));
+}
+
+function invalidPayload(res: http.ServerResponse, error: z.ZodError): void {
+  writeSettingsError(
+    res,
+    400,
+    'INVALID_REQUEST',
+    'Invalid request body.',
+    error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message }))
+  );
 }
 
 function writeSettingsError(

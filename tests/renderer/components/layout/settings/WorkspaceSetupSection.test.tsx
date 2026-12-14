@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,11 +29,17 @@ const sshHost: SshHost = {
   hostname: 'dev.example.com',
 };
 
+function renderEditor(...args: Parameters<typeof render>) {
+  const view = render(...args);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit setup' }));
+  return view;
+}
+
 function renderSection(steps: SetupStep[] = [], hasSshHosts = true, actions: Action[] = []) {
   const onStepsChange = vi.fn();
   useSshHostsStore.setState({ hasLoaded: true, hosts: hasSshHosts ? [sshHost] : [] });
 
-  render(
+  renderEditor(
     <WorkspaceSetupSection
       steps={steps}
       agentPlacement="tab"
@@ -224,9 +230,12 @@ describe('WorkspaceSetupSection', () => {
     });
 
     it('lists the names its saved contents set, never a value, with no placement to pick', () => {
-      render(<SecretFileSection status={{ names: ['API_KEY', 'DB_URL'], storage: 'keychain' }} />, {
-        wrapper: TooltipProvider,
-      });
+      renderEditor(
+        <SecretFileSection status={{ names: ['API_KEY', 'DB_URL'], storage: 'keychain' }} />,
+        {
+          wrapper: TooltipProvider,
+        }
+      );
 
       expect(screen.getByText('Sets API_KEY, DB_URL')).toBeInTheDocument();
       expect(screen.getByText(/^Encrypted by this computer’s keychain/)).toBeInTheDocument();
@@ -237,14 +246,14 @@ describe('WorkspaceSetupSection', () => {
     });
 
     it('says the keychain encrypts them before any are saved, on a computer that has one', () => {
-      render(<SecretFileSection />, { wrapper: TooltipProvider });
+      renderEditor(<SecretFileSection />, { wrapper: TooltipProvider });
 
       expect(screen.getByText(/^Encrypted by this computer’s keychain/)).toBeInTheDocument();
       expect(screen.queryByText(/where it has one/)).toBeNull();
     });
 
     it('says a computer without a keychain keeps them unencrypted', () => {
-      render(<SecretFileSection status={{ names: [], storage: 'file' }} keychain={false} />, {
+      renderEditor(<SecretFileSection status={{ names: [], storage: 'file' }} keychain={false} />, {
         wrapper: TooltipProvider,
       });
 
@@ -253,7 +262,7 @@ describe('WorkspaceSetupSection', () => {
     });
 
     it('says contents saved before there was a keychain stay unencrypted until the step runs', () => {
-      render(<SecretFileSection status={{ names: ['A'], storage: 'file' }} />, {
+      renderEditor(<SecretFileSection status={{ names: ['A'], storage: 'file' }} />, {
         wrapper: TooltipProvider,
       });
 
@@ -261,7 +270,7 @@ describe('WorkspaceSetupSection', () => {
     });
 
     it('warns that the step can’t decrypt them while the keychain that encrypted them is away', () => {
-      render(
+      renderEditor(
         <SecretFileSection status={{ names: ['A'], storage: 'keychain' }} keychain={false} />,
         {
           wrapper: TooltipProvider,
@@ -274,14 +283,14 @@ describe('WorkspaceSetupSection', () => {
     });
 
     it('says nothing of encryption until it knows whether there is a keychain', () => {
-      render(<SecretFileSection keychain={null} />, { wrapper: TooltipProvider });
+      renderEditor(<SecretFileSection keychain={null} />, { wrapper: TooltipProvider });
 
       expect(screen.queryByText(/keychain/)).toBeNull();
     });
 
     it('takes new contents into the draft, and emptying them while typing keeps what is saved', async () => {
       const user = userEvent.setup();
-      render(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
+      renderEditor(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
         wrapper: TooltipProvider,
       });
 
@@ -300,7 +309,7 @@ describe('WorkspaceSetupSection', () => {
 
     it('closes the editor once new contents save, showing what they set', async () => {
       const user = userEvent.setup();
-      const view = render(<SecretFileSection />, { wrapper: TooltipProvider });
+      const view = renderEditor(<SecretFileSection />, { wrapper: TooltipProvider });
 
       await user.click(screen.getByRole('button', { name: 'Add contents' }));
       await user.type(screen.getByRole('textbox', { name: 'Contents for Secret .env' }), 'KEY=1');
@@ -313,9 +322,12 @@ describe('WorkspaceSetupSection', () => {
 
     it('keeps the editor open when the same status comes again', async () => {
       const user = userEvent.setup();
-      const view = render(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
-        wrapper: TooltipProvider,
-      });
+      const view = renderEditor(
+        <SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />,
+        {
+          wrapper: TooltipProvider,
+        }
+      );
 
       await user.click(screen.getByRole('button', { name: 'Replace' }));
       // The page reads it again after any change to the project, as a new object.
@@ -327,7 +339,7 @@ describe('WorkspaceSetupSection', () => {
     it('asks before removing the saved contents, and removes them only when confirmed', async () => {
       const user = userEvent.setup();
       const onSave = vi.fn();
-      render(
+      renderEditor(
         <SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} onSave={onSave} />,
         { wrapper: TooltipProvider }
       );
@@ -347,7 +359,7 @@ describe('WorkspaceSetupSection', () => {
 
     it('asks before removing a step whose contents are saved, since that removes them too', async () => {
       const user = userEvent.setup();
-      render(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
+      renderEditor(<SecretFileSection status={{ names: ['OLD'], storage: 'keychain' }} />, {
         wrapper: TooltipProvider,
       });
 
@@ -362,7 +374,9 @@ describe('WorkspaceSetupSection', () => {
 
     it('warns of contents too long to save, rather than cutting them short', async () => {
       const long = `A=${'x'.repeat(64 * 1024)}`;
-      render(<SecretFileSection initialPending={{ secret: long }} />, { wrapper: TooltipProvider });
+      renderEditor(<SecretFileSection initialPending={{ secret: long }} />, {
+        wrapper: TooltipProvider,
+      });
 
       expect(screen.getByRole('textbox', { name: 'Contents for Secret .env' })).toHaveValue(long);
       expect(screen.getByText(/at most 64 KB/)).toBeInTheDocument();
@@ -370,7 +384,7 @@ describe('WorkspaceSetupSection', () => {
 
     it('warns of a file it can’t write', async () => {
       const user = userEvent.setup();
-      render(<SecretFileSection />, { wrapper: TooltipProvider });
+      renderEditor(<SecretFileSection />, { wrapper: TooltipProvider });
 
       expect(screen.getByText('None yet. Until there are, this step fails.')).toBeInTheDocument();
       const file = screen.getByRole('textbox', { name: 'File for Secret .env' });
@@ -382,7 +396,7 @@ describe('WorkspaceSetupSection', () => {
 
     it('drops the file when switched to a terminal, and starts from .env when switched back', async () => {
       const user = userEvent.setup();
-      render(<SecretFileSection />, { wrapper: TooltipProvider });
+      renderEditor(<SecretFileSection />, { wrapper: TooltipProvider });
 
       await user.selectOptions(
         screen.getByRole('combobox', { name: 'Kind for Secret .env' }),
@@ -678,6 +692,20 @@ describe('WorkspaceSetupSection', () => {
     ]);
   });
 
+  it('opens on the plan with commands collapsed, and edits the chosen step', async () => {
+    render(<StatefulSection />, { wrapper: TooltipProvider });
+    expect(screen.queryByText('Quick add')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit setup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'npm install' }));
+    await userEvent.click(screen.getByRole('button', { name: 'View plan' }));
+    const local = within(screen.getByRole('list', { name: 'Local workspace' }));
+    expect(local.getByText('npm install')).not.toBeVisible();
+    await userEvent.click(local.getByText('Install dependencies'));
+    expect(local.getByText('npm install')).toBeVisible();
+    await userEvent.click(local.getByRole('button', { name: 'Edit step' }));
+    expect(screen.getByDisplayValue('Install dependencies')).toHaveFocus();
+  });
+
   it('previews the same desktop step locally and on an SSH host, respecting scope and phase', async () => {
     renderSection([
       {
@@ -696,16 +724,15 @@ describe('WorkspaceSetupSection', () => {
         trigger: 'workspace-creation',
       },
     ]);
-    await userEvent.click(screen.getByText('Preview setup'));
-    const preview = within(screen.getByRole('list'));
-    expect(preview.queryByText('Remote install')).toBeNull();
-    expect(preview.getAllByText('This computer')).toHaveLength(2);
-    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
-    expect(preview.getByText('Remote install')).toBeInTheDocument();
-    expect(preview.getByText('This computer · Local copy')).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Preview when'), 'start');
-    expect(preview.queryByText('Remote install')).toBeNull();
-    expect(preview.getByText('Dev server')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('View plan'));
+    const local = within(screen.getByRole('list', { name: 'Local workspace' }));
+    const ssh = within(screen.getByRole('list', { name: 'SSH workspace' }));
+    expect(local.queryByText('Remote install')).toBeNull();
+    expect(local.getAllByText('This computer')).toHaveLength(2);
+    expect(ssh.getByText('Remote install')).toBeInTheDocument();
+    expect(ssh.getByText('This computer · Local copy')).toBeInTheDocument();
+    expect(ssh.getByText('On creation only')).toBeInTheDocument();
+    expect(ssh.getAllByText('Every start')).toHaveLength(2);
   });
 
   it('previews saved commands outside project scope without offering them for selection', async () => {
@@ -732,10 +759,11 @@ describe('WorkspaceSetupSection', () => {
       ]
     );
     expect(screen.getByRole('option', { name: 'Start server (outside project)' })).toBeDisabled();
-    await userEvent.click(screen.getByText('Preview setup'));
-    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
+    await userEvent.click(screen.getByText('View plan'));
     expect(
-      within(screen.getByRole('list')).getByText('This computer · Local copy')
+      within(screen.getByRole('list', { name: 'SSH workspace' })).getByText(
+        'This computer · Local copy'
+      )
     ).toBeInTheDocument();
   });
 
@@ -751,12 +779,11 @@ describe('WorkspaceSetupSection', () => {
       },
       { id: 'path', name: 'Install', command: 'cd {{projectPath}}', placement: 'background' },
     ]);
-    await userEvent.click(screen.getByText('Preview setup'));
-    const preview = within(screen.getByRole('list'));
+    await userEvent.click(screen.getByText('View plan'));
+    const preview = within(screen.getByRole('list', { name: 'Local workspace' }));
     expect(preview.getByText('Requires workspace machine')).toBeInTheDocument();
     expect(preview.queryByText('Desktop path unavailable on SSH')).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
-    expect(preview.getByText('Desktop path unavailable on SSH')).toBeInTheDocument();
+    expect(screen.getByText('Desktop path unavailable on SSH')).toBeInTheDocument();
   });
 
   it('hides SSH destinations when no SSH host is configured', () => {
@@ -797,6 +824,29 @@ describe('WorkspaceSetupSection', () => {
     expect(
       screen.queryByRole('combobox', { name: 'Run on for Copy .env' })
     ).not.toBeInTheDocument();
+  });
+
+  it('warns about pending secret contents without showing them in the plan', () => {
+    renderEditor(<SecretFileSection initialPending={{ secret: 'PRIVATE=example' }} />, {
+      wrapper: TooltipProvider,
+    });
+    fireEvent.click(screen.getByText('View plan'));
+    const plan = within(screen.getByRole('list', { name: 'Local workspace' }));
+    expect(plan.getByText('Secret contents pending save')).toBeInTheDocument();
+    expect(plan.queryByText(/PRIVATE/)).not.toBeInTheDocument();
+  });
+
+  it('warns when the keychain cannot decrypt a secret in the plan', () => {
+    renderEditor(
+      <SecretFileSection status={{ storage: 'keychain', names: [] }} keychain={false} />,
+      { wrapper: TooltipProvider }
+    );
+    fireEvent.click(screen.getByText('View plan'));
+    expect(
+      within(screen.getByRole('list', { name: 'Local workspace' })).getByText(
+        'Keychain unavailable'
+      )
+    ).toBeInTheDocument();
   });
 
   it('can select this computer before widening a local secret to SSH workspaces', async () => {
@@ -1093,7 +1143,7 @@ describe('WorkspaceSetupSection', () => {
   });
 
   it('allows the same quick action to be added multiple times', async () => {
-    render(<StatefulSection />, { wrapper: TooltipProvider });
+    renderEditor(<StatefulSection />, { wrapper: TooltipProvider });
 
     await userEvent.click(screen.getByRole('button', { name: 'npm run dev' }));
     await userEvent.click(screen.getByRole('button', { name: 'npm run dev' }));
@@ -1105,7 +1155,7 @@ describe('WorkspaceSetupSection', () => {
   });
 
   it('allows multiple agents to be quick-added', async () => {
-    render(<StatefulSection />, { wrapper: TooltipProvider });
+    renderEditor(<StatefulSection />, { wrapper: TooltipProvider });
 
     await userEvent.click(screen.getByRole('button', { name: 'Add agent' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add agent' }));

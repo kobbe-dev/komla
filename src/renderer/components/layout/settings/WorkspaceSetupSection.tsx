@@ -28,7 +28,7 @@ import {
 } from '../../../../shared/lib/setup-target';
 import { SETUP_STEP_KINDS } from '../../../../shared/types/project';
 
-import { settingsCardId } from './settings-search';
+import { SETTINGS_SEARCH_TARGET_EVENT, settingsCardId } from './settings-search';
 import { SettingsCard } from './SettingsCard';
 import { SetupPreview } from './SetupPreview';
 
@@ -251,6 +251,27 @@ export function WorkspaceSetupSection({
   onSecretFileChange = () => {},
   onSaveSecretFile = () => {},
 }: WorkspaceSetupSectionProps) {
+  const [editing, setEditing] = React.useState(false);
+  const quickAdd = React.useRef<HTMLDivElement>(null);
+  const editor = React.useRef<HTMLElement>(null);
+  const selected = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    const target = quickAdd.current;
+    const open = () => setEditing(true);
+    target?.addEventListener(SETTINGS_SEARCH_TARGET_EVENT, open);
+    return () => target?.removeEventListener(SETTINGS_SEARCH_TARGET_EVENT, open);
+  }, []);
+  React.useLayoutEffect(() => {
+    if (!editing) return;
+    if (quickAdd.current?.hasAttribute('data-search-target')) {
+      quickAdd.current.scrollIntoView?.({ block: 'center' });
+    }
+    if (selected.current === null) return;
+    const row = editor.current?.querySelectorAll('article')[selected.current];
+    row?.scrollIntoView?.({ block: 'center' });
+    row?.querySelector('input')?.focus({ preventScroll: true });
+    selected.current = null;
+  }, [editing]);
   const { confirm, confirmDialog } = useConfirmDialog();
   // Steps save as they change, and a Secret file step's contents go with it: ask first.
   const confirmDropsSecretFile = async (step: SetupStep | undefined, action: string) =>
@@ -262,7 +283,7 @@ export function WorkspaceSetupSection({
       confirmLabel: action,
     });
   const sshDestinationsAvailable = useSshHostsStore(
-    (state) => !state.hasLoaded || state.hosts.length > 0
+    (state) => !state.hasLoaded || state.hosts.some((host) => !host.setupPending)
   );
   // Setup can't prepare a Local copy on Windows yet, so its steps would always end unsupported.
   const localCopyAvailable = window.api.platform !== 'win32';
@@ -395,23 +416,68 @@ export function WorkspaceSetupSection({
     <div className="space-y-6">
       {/* Setup steps */}
       <section
+        ref={editor}
         id={settingsCardId('Setup steps')}
         className="scroll-mt-6 rounded-xl ring-offset-4 ring-offset-background transition-shadow duration-300 data-[search-target]:ring-2 data-[search-target]:ring-primary/40"
       >
         <div className="mb-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-foreground">Setup steps</h3>
-            {action}
+            <div className="flex items-center gap-2">
+              {!editing && steps.length > 0 && action}
+              <Button
+                size="sm"
+                variant="outline"
+                aria-expanded={editing}
+                onClick={() => setEditing(!editing)}
+              >
+                {editing ? 'View plan' : 'Edit setup'}
+              </Button>
+            </div>
           </div>
-          <p className="mt-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
-            Steps run in this order each time a workspace starts, without holding it up.
-            Creation-only steps run once, when the workspace is first created.
-            {steps.length > 0 && ' A split joins the pane before it; a new tab starts a new group.'}
-          </p>
+          {editing ? (
+            <p className="mt-1 text-[13px] leading-relaxed text-pretty text-muted-foreground">
+              Steps run in this order each time a workspace starts, without holding it up.
+              Creation-only steps run once, when the workspace is first created.
+              {steps.length > 0 &&
+                ' A split joins the pane before it; a new tab starts a new group.'}
+            </p>
+          ) : (
+            steps.length > 0 && (
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                Steps start in order without waiting for earlier steps to finish.
+              </p>
+            )
+          )}
         </div>
-        {steps.length > 0 ? (
+        {!editing &&
+          (steps.length ? (
+            <SetupPreview
+              steps={steps}
+              agentLayoutOrder={agentLayoutOrder}
+              actions={actionsById}
+              secretFiles={secretFiles}
+              keychain={keychain}
+              pendingSecrets={
+                new Set(Object.keys(pendingSecretFiles).filter((id) => pendingSecretFiles[id]))
+              }
+              onEdit={(index) => {
+                selected.current = index;
+                setEditing(true);
+              }}
+            />
+          ) : (
+            <EmptyState
+              size="sm"
+              className="rounded-xl border border-dashed border-border/60 bg-card/40"
+              icon={<Robot weight="duotone" />}
+              title="No setup steps yet"
+              description="Ask an agent to inspect this project and suggest setup steps and Quick Commands. You review the changes before Komla saves them."
+              action={action}
+            />
+          ))}
+        {!editing ? null : steps.length > 0 ? (
           <>
-            <SetupPreview steps={steps} agentLayoutOrder={agentLayoutOrder} actions={actionsById} />
             <div className="space-y-1.5">
               {(() => {
                 const items: React.ReactNode[] = [];
@@ -835,56 +901,64 @@ export function WorkspaceSetupSection({
             action={<AddStepButtons onAdd={addStep} />}
           />
         )}
-        {steps.length > 0 && (
+        {editing && steps.length > 0 && (
           <div className="mt-2">
             <AddStepButtons onAdd={addStep} dashed />
           </div>
         )}
       </section>
 
-      {/* Quick Add */}
-      <SettingsCard
-        title="Quick add"
-        description="Common steps, added to the end of the setup order."
+      <div
+        ref={quickAdd}
+        id={settingsCardId('Quick add')}
+        className="scroll-mt-6 rounded-xl ring-offset-4 ring-offset-background transition-shadow duration-300 data-[search-target]:ring-2 data-[search-target]:ring-primary/40"
       >
-        <div className="space-y-4">
-          {PRESET_CATEGORIES.map(({ label, presets }) => (
-            <div key={label}>
-              <span className="mb-2 block text-xs font-medium text-foreground/80">{label}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {presets.map((preset) =>
-                  (localCopyAvailable || preset.destination !== 'ssh-local-copy') &&
-                  (sshDestinationsAvailable ||
-                    (preset.destination !== 'ssh-workspace-repository' &&
-                      preset.destination !== 'ssh-local-copy')) ? (
-                    <Button
-                      key={preset.label}
-                      variant="outline"
-                      size="sm"
-                      className="h-7 gap-1 pl-2 text-xs"
-                      onClick={() => addPresetStep(preset)}
-                    >
-                      <Plus className="size-3 text-muted-foreground" />
-                      {preset.label}
-                    </Button>
-                  ) : null
-                )}
-                {label === 'Agents and Quick Commands' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-1 pl-2 text-xs"
-                    onClick={addActionStep}
-                  >
-                    <Plus className="size-3 text-muted-foreground" />
-                    Run quick command
-                  </Button>
-                )}
-              </div>
+        {editing && (
+          <SettingsCard
+            id="setup-presets"
+            title="Quick add"
+            description="Common steps, added to the end of the setup order."
+          >
+            <div className="space-y-4">
+              {PRESET_CATEGORIES.map(({ label, presets }) => (
+                <div key={label}>
+                  <span className="mb-2 block text-xs font-medium text-foreground/80">{label}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.map((preset) =>
+                      (localCopyAvailable || preset.destination !== 'ssh-local-copy') &&
+                      (sshDestinationsAvailable ||
+                        (preset.destination !== 'ssh-workspace-repository' &&
+                          preset.destination !== 'ssh-local-copy')) ? (
+                        <Button
+                          key={preset.label}
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1 pl-2 text-xs"
+                          onClick={() => addPresetStep(preset)}
+                        >
+                          <Plus className="size-3 text-muted-foreground" />
+                          {preset.label}
+                        </Button>
+                      ) : null
+                    )}
+                    {label === 'Agents and Quick Commands' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1 pl-2 text-xs"
+                        onClick={addActionStep}
+                      >
+                        <Plus className="size-3 text-muted-foreground" />
+                        Run quick command
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </SettingsCard>
+          </SettingsCard>
+        )}
+      </div>
       {confirmDialog}
     </div>
   );

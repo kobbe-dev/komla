@@ -613,7 +613,12 @@ export function ProjectSettingsPage({ project, section = 'general' }: ProjectSet
               onSaveSecretFile={(stepId) => void save([stepId])}
               onAgentPlacementChange={(agentPlacement) => update({ agentPlacement })}
               onAgentLayoutOrderChange={(agentLayoutOrder) => update({ agentLayoutOrder })}
-              action={<ProjectSetupSkillButton />}
+              action={
+                <ProjectSetupSkillButton
+                  projectId={project.id}
+                  primary={!draft.setupSteps.length}
+                />
+              }
             />
 
             <TrashCleanupCard

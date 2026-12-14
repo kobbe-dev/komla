@@ -45,6 +45,10 @@ test.describe('Secret files', () => {
     await appWindow.evaluate(() =>
       window.dispatchEvent(new CustomEvent('open-workspace-setup', { detail: 'e2e-project' }))
     );
+    const plan = appWindow.getByRole('list', { name: 'Local workspace' });
+    await plan.getByText('Secret .env', { exact: true }).click();
+    await expect(plan.getByText('.env', { exact: true })).toBeVisible();
+    await plan.getByRole('button', { name: 'Edit step' }).click();
     await appWindow.getByRole('button', { name: 'Add contents' }).click();
     await appWindow.getByRole('textbox', { name: 'Contents for Secret .env' }).fill(CONTENTS);
     await expect(appWindow.getByText('Sets API_KEY, DATABASE_URL')).toBeVisible();
@@ -57,6 +61,10 @@ test.describe('Secret files', () => {
         .getByRole('article', { name: 'Setup step Secret .env' })
         .screenshot({ path: path.join(SCREENSHOT_DIR, 'secret-file-step.png') });
     }
+    await appWindow.getByRole('button', { name: 'View plan' }).click();
+    await expect(plan).toBeVisible();
+    await expect(plan).not.toContainText('sk-e2e-secret');
+    await expect(plan).not.toContainText('Secret file needs contents');
     const settings = fs.readdirSync(path.join(SANDBOX_DIR, 'settings'));
     for (const name of settings.filter((entry) => entry.endsWith('.json'))) {
       const text = fs.readFileSync(path.join(SANDBOX_DIR, 'settings', name), 'utf8');

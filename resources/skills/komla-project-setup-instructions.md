@@ -1,7 +1,5 @@
 # Komla Project Setup
 
-Propose a compact Komla setup.
-
 ## 1. Inspect the project
 
 Build a runnable component inventory:
@@ -35,9 +33,6 @@ useful options** or **Also detected**.
 Automatic web servers require checked-in dynamic-port behavior, collision fallback, or an explicit
 port option. Prefer a worktree-safe project command or wrapper that discovers a free port;
 port selection belongs to the project, not Komla. Do not recommend a port number. Otherwise keep it manual.
-
-Inspection is done when every manifest found is a recorded component or noted as not runnable,
-with its useful commands inventoried.
 
 ## 2. Read Komla settings
 
@@ -189,8 +184,9 @@ Workspace Setup:
 - Omit response-only `project` and `setupCapabilities`; send `setupSteps`, `agentPlacement`,
   `agentLayoutOrder`, and `trashCleanupScript`.
 - Preserve existing step IDs; omit IDs on new steps.
-- Give every new step `placement`, `destination`, and `trigger`. Use returned values for existing
-  steps; common defaults are `background`, `workspace-repository`, and `workspace-creation`.
+- Give new terminal steps `placement`, `trigger`, `scope` (all/local/ssh) and `runOn` (workspace/this-computer).
+  Preserve existing `destination` instead of sending both formats. Agents and Saved Prompts require
+  `workspace`. SSH automations skip Workspace Setup.
 - Reference an automatic Quick Command's generated ID from its visible setup step.
 - `"kind": "browser"` opens tabs at `urls`, or with none the server a step prints or starts; offer
   one beside the agent when a web server starts automatically. For a page under a path, the
@@ -226,8 +222,8 @@ then read them with `komla settings get automations`.
 
 ## 5. Apply after confirmation
 
-Send the complete body to the matching CLI resource in a quoted heredoc, so the JSON reaches Komla
-unchanged.
+Before applying Workspace Setup, pipe its JSON to `komla settings preview workspace-setup`.
+Check local and SSH locations, timing and warnings. Resolve problems before applying the same JSON.
 
 ```bash
 komla settings apply actions --scope current-project <<'JSON'

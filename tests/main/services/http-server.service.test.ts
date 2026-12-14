@@ -777,6 +777,64 @@ describe('HttpServerService', () => {
       });
     });
 
+    it('previews a proposed setup in launch order without applying or returning commands', async () => {
+      const project = createProject({ id: 'project-1' });
+      mockWorkspaceService.findWorkspaceByTerminalId.mockReturnValue(
+        createWorktreeWorkspace({ projectId: project.id })
+      );
+      mockProjectService.get.mockReturnValue(project);
+      mockSshHostService.list.mockReturnValue([{ id: 'ssh-1' }]);
+      httpServerService.start();
+      const request = (target: object) =>
+        sendRequest(
+          'PUT',
+          '/terminals/terminal-1/settings/workspace-setup/preview',
+          JSON.stringify({
+            setupSteps: [
+              {
+                name: 'Install',
+                command: 'npm ci',
+                placement: 'background',
+                trigger: 'workspace-creation',
+                ...target,
+              },
+            ],
+            agentLayoutOrder: 1,
+            agentPlacement: 'tab',
+            trashCleanupScript: '',
+          }),
+          { 'content-type': 'application/json' }
+        );
+      const { res } = await request({ scope: 'all', runOn: 'this-computer' });
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      const body = parseJsonResponse(res);
+      expect(body).toMatchObject({
+        local: [
+          { stepIndex: 0, location: 'local', when: 'creation' },
+          { name: 'Agent', location: 'local' },
+        ],
+        ssh: [
+          { stepIndex: 0, location: 'local-copy' },
+          { name: 'Agent', location: 'ssh' },
+        ],
+      });
+      expect(JSON.stringify(body)).not.toContain('npm ci');
+      for (const target of [
+        { destination: 'unknown' },
+        { kind: 'browser', scope: 'local', runOn: 'this-computer' },
+        { kind: 'note', scope: 'ssh', runOn: 'workspace' },
+        { scope: 'all' },
+        { runOn: 'workspace' },
+        { scope: 'ssh', runOn: 'workspace', destination: 'desktop' },
+      ]) {
+        expect((await request(target)).res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
+      }
+      expect(
+        (await request({ agent: {}, scope: 'all', runOn: 'this-computer' })).res.writeHead
+      ).toHaveBeenCalledWith(422, expect.any(Object));
+      expect(mockProjectService.replaceWorkspaceSetup).not.toHaveBeenCalled();
+    });
+
     it('exposes configured environments and agent-rule preferences with Workspace Setup', async () => {
       const project = createProject({ id: 'project-1' });
       const workspace = createWorktreeWorkspace({

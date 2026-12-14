@@ -129,6 +129,7 @@ test.describe('Workspace Setup panes', () => {
       .click({ button: 'right' });
     await appWindow.getByRole('menuitem', { name: 'Workspace Setup' }).click();
 
+    await appWindow.getByRole('button', { name: 'Edit setup' }).click();
     const app = appWindow.getByRole('article', { name: 'Setup step App' });
     await expect(app.getByPlaceholder('http://localhost:3000')).toBeVisible({ timeout: 10_000 });
     await expect(appWindow.getByRole('article', { name: 'Setup step Note' })).toContainText(

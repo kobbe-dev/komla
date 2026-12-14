@@ -16,6 +16,8 @@ import { skipsPermissionPrompts } from '../../shared/lib/launch-mode-permissions
 import { levelPickerOf, shownReasoningLevels } from '../../shared/lib/level-picker';
 import { secretFileProblem } from '../../shared/lib/secret-file';
 import { setupStepPane } from '../../shared/lib/setup-panes';
+import { setupPlan } from '../../shared/lib/setup-plan';
+import { setupRule } from '../../shared/lib/setup-target';
 import {
   resolveSshWorkspaceMode,
   type SshWorkspaceMode,
@@ -707,6 +709,30 @@ export class SettingsManagementService {
         workspace?.projectId === project.id ? workspace : undefined,
         project
       ),
+    };
+  }
+
+  previewWorkspaceSetup(context: SettingsRequestContext, desired: WorkspaceSetupInput) {
+    const { project, workspace } = this.resolveProject(context);
+    this.requireWorkspaceSetupSupported(project);
+    const setup = this.normalizeSetup(project, desired);
+    this.validateSetup(setup, project);
+    const capabilities = this.setupCapabilities(
+      context,
+      workspace?.projectId === project.id ? workspace : undefined,
+      project
+    );
+    const plan = {
+      steps: setup.setupSteps,
+      agentLayoutOrder: setup.agentLayoutOrder,
+      actions: new Map(this.deps.actions.list().map((action) => [action.id, action])),
+      localCopySupported: capabilities.ssh.localCopySupported,
+    };
+    return {
+      project: { id: project.id, name: project.name },
+      setupCapabilities: capabilities,
+      local: setupPlan({ ...plan, ssh: false }),
+      ssh: capabilities.ssh.configured ? setupPlan({ ...plan, ssh: true }) : null,
     };
   }
 
@@ -1981,6 +2007,16 @@ export class SettingsManagementService {
             422
           );
         }
+      }
+      if (
+        setupRule(step.destination).target === 'desktop' &&
+        (step.agent || (step.actionId && actions.get(step.actionId)?.type !== 'command'))
+      ) {
+        throw new SettingsManagementError(
+          'INVALID_SETUP_STEP',
+          'Agents and Saved Prompts must run on the workspace machine.',
+          422
+        );
       }
       this.validatePresetSelection(step.agent?.presetId, step.agent?.launchModeId, presets);
       if (setupStepPane(step) && (step.agent || step.actionId !== undefined)) {

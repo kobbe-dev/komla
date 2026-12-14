@@ -664,6 +664,7 @@ komla settings get|apply actions --scope current-project
 komla settings get|apply actions --project <name-or-id>
 komla settings get actions --scope all
 komla settings get|apply workspace-setup [--project <name-or-id>]
+komla settings preview workspace-setup [--project <name-or-id>] [--file <path>]
 komla settings get|apply automations [--scope scratch | --project <name-or-id>]
 komla settings get automations --scope all
 komla settings get|apply appearance
@@ -721,6 +722,19 @@ confirmation is open, the window previews the proposed appearance without saving
 user applies it. With Match system appearance on, GET reports the theme showing, and PUT replaces
 the light theme for a light theme and the dark theme otherwise; its result reports the theme it
 replaced.
+
+`komla settings preview workspace-setup` accepts the same complete JSON as apply on stdin or
+from `--file`. It validates the proposal without asking for approval, running commands or saving
+changes. The `local` and `ssh` arrays list steps in launch order, with timing, execution location
+and any detected warnings. The primary agent has a null `stepIndex`. Other indices are zero-based.
+With no SSH hosts, `ssh` is null. SSH automations skip setup. Preview does not test commands,
+check secret contents or connect to a host.
+
+For preview and apply, a step can specify `scope` (`all`, `local` or `ssh`) together with `runOn`
+(`workspace` or `this-computer`) in place of `destination`. For example,
+`"scope": "all", "runOn": "this-computer"` uses the local workspace or an SSH workspace's Local
+copy. GET continues to return `destination`. Use only one format per step. Omit
+`scope` and `runOn` for browser and note steps. Agents and Saved Prompts require `workspace`.
 
 Workspace Setup GET responses include read-only `setupCapabilities`: the current execution
 environment and SSH availability. Whether new workspaces start on an SSH host is marked separately

@@ -6,22 +6,31 @@ import { openNewWorkspaceDialog } from '@/stores/dialogs.store';
 
 import { buildProjectSetupPrompt } from '../../../../shared/constants/project-setup-prompt';
 
-export function ProjectSetupSkillButton() {
+export function ProjectSetupSkillButton({
+  projectId,
+  primary,
+}: {
+  projectId?: string;
+  primary?: boolean;
+}) {
   const handleLaunch = () => {
-    openNewWorkspaceDialog({ prompt: buildProjectSetupPrompt() });
+    openNewWorkspaceDialog({
+      prompt: buildProjectSetupPrompt(),
+      prefill: projectId ? { projectId } : undefined,
+    });
   };
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant="ghost"
+          variant={primary ? 'default' : 'ghost'}
           size="sm"
-          className="text-muted-foreground hover:text-foreground"
+          className={primary ? undefined : 'text-muted-foreground hover:text-foreground'}
           onClick={handleLaunch}
         >
           <Wrench className="mr-2 size-4" />
-          Run setup skill
+          {projectId ? 'Set up with agent' : 'Run setup skill'}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-xs text-xs">
