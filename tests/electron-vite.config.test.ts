@@ -12,9 +12,9 @@ describe('electron-vite renderer configuration', () => {
     expect(config.renderer?.optimizeDeps?.include).toEqual(
       expect.arrayContaining([
         'monaco-editor',
-        'monaco-editor/esm/vs/language/json/monaco.contribution.js',
-        'monaco-editor/esm/vs/language/json/jsonMode.js',
-        'monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
+        'monaco-editor/languages/features/json/register.js',
+        'monaco-editor/languages/features/json/jsonMode.js',
+        'monaco-editor/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
         'shiki',
         '@shikijs/monaco',
         'monaco-vim',
@@ -30,6 +30,17 @@ describe('electron-vite renderer configuration', () => {
 
   it('pre-bundles dependencies of the lazily loaded Settings dialog', () => {
     expect(config.renderer?.optimizeDeps?.include).toEqual(expect.arrayContaining(['qrcode']));
+  });
+
+  it('maps @ to src/renderer and rewrites legacy monaco-editor/esm/vs imports', () => {
+    const aliases = config.renderer?.resolve?.alias;
+    expect(Array.isArray(aliases)).toBe(true);
+    expect(aliases).toEqual(
+      expect.arrayContaining([
+        { find: '@', replacement: resolve('src/renderer') },
+        { find: /^monaco-editor\/esm\/vs\/(.+)$/, replacement: 'monaco-editor/$1' },
+      ])
+    );
   });
 
   it('writes license notices for the packages every bundle includes', () => {

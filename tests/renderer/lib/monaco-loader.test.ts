@@ -73,45 +73,44 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('monaco-editor', () => fake.api);
-vi.mock('monaco-editor/esm/vs/editor/common/languages.js', () => ({
+vi.mock('monaco-editor/editor/common/languages.js', () => ({
   TokenizationRegistry: {
     get: (id: string) => (fake.state.monarchTokenizers.has(id) ? {} : null),
     getOrCreate: (id: string) => fake.state.factories.get(id)?.create() ?? Promise.resolve(null),
   },
 }));
 vi.mock('@monaco-editor/react', () => ({ loader: { config: () => {} } }));
-vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({ default: class {} }));
-vi.mock('monaco-editor/esm/vs/language/css/css.worker?worker', () => ({ default: class {} }));
-vi.mock('monaco-editor/esm/vs/language/html/html.worker?worker', () => ({ default: class {} }));
-vi.mock('monaco-editor/esm/vs/language/json/json.worker?worker', () => ({ default: class {} }));
-vi.mock('monaco-editor/esm/vs/language/typescript/ts.worker?worker', () => ({
+vi.mock('monaco-editor/editor/editor.worker?worker', () => ({ default: class {} }));
+vi.mock('monaco-editor/languages/features/css/css.worker?worker', () => ({ default: class {} }));
+vi.mock('monaco-editor/languages/features/html/html.worker?worker', () => ({ default: class {} }));
+vi.mock('monaco-editor/languages/features/json/json.worker?worker', () => ({ default: class {} }));
+vi.mock('monaco-editor/languages/features/typescript/ts.worker?worker', () => ({
   default: class {},
 }));
-vi.mock(
-  'monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
-  () => ({ OverviewRulerFeature: { ONE_OVERVIEW_WIDTH: 15, ENTIRE_DIFF_OVERVIEW_WIDTH: 30 } })
-);
-vi.mock('monaco-editor/esm/vs/editor/browser/widget/diffEditor/utils/editorGutter.js', () => ({
+vi.mock('monaco-editor/editor/browser/widget/diffEditor/features/overviewRulerFeature.js', () => ({
+  OverviewRulerFeature: { ONE_OVERVIEW_WIDTH: 15, ENTIRE_DIFF_OVERVIEW_WIDTH: 30 },
+}));
+vi.mock('monaco-editor/editor/browser/widget/diffEditor/utils/editorGutter.js', () => ({
   EditorGutter: class FakeEditorGutter {
     render() {}
   },
 }));
-vi.mock('monaco-editor/esm/vs/language/json/jsonMode.js', () => ({
+vi.mock('monaco-editor/languages/features/json/jsonMode.js', () => ({
   setupMode: (defaults: unknown) => fake.state.setupJsonMode?.(defaults),
 }));
-vi.mock('monaco-editor/esm/vs/basic-languages/typescript/typescript.js', () => ({
+vi.mock('monaco-editor/languages/definitions/typescript/typescript.js', () => ({
   conf: { comments: { lineComment: '//' } },
   language: {},
 }));
-vi.mock('monaco-editor/esm/vs/basic-languages/hcl/hcl.js', () => ({
+vi.mock('monaco-editor/languages/definitions/hcl/hcl.js', () => ({
   conf: { comments: { lineComment: '#' } },
   language: {},
 }));
-vi.mock('monaco-editor/esm/vs/basic-languages/scss/scss.js', () => ({
+vi.mock('monaco-editor/languages/definitions/scss/scss.js', () => ({
   conf: { comments: { blockComment: ['/*', '*/'] } },
   language: {},
 }));
-vi.mock('monaco-editor/esm/vs/basic-languages/markdown/markdown.js', () => ({
+vi.mock('monaco-editor/languages/definitions/markdown/markdown.js', () => ({
   conf: { comments: { blockComment: ['<!--', '-->'] } },
   language: {},
 }));

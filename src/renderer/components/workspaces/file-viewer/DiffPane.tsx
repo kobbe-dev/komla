@@ -39,7 +39,6 @@ import { MediaPane } from './MediaPane';
 
 import type { ViewMode } from './types';
 import type { FileDiffContent } from '@/types';
-import type { Monaco } from '@monaco-editor/react';
 import type { editor as monacoEditor } from 'monaco-editor';
 
 interface DiffPaneProps {
@@ -513,7 +512,7 @@ export function DiffPane({
   const lastDimensionRef = useRef<monacoEditor.IDimension | undefined>(undefined);
 
   const handleEditorMount = useCallback(
-    (editor: monacoEditor.IStandaloneDiffEditor, monaco: Monaco) => {
+    (editor: monacoEditor.IStandaloneDiffEditor, monaco: typeof import('monaco-editor')) => {
       const shown = modelsRef.current;
       const container = diffContainerRef.current;
       if (shown?.dimension && container) {

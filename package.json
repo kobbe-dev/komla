@@ -145,7 +145,7 @@
     "eslint-plugin-sonarjs": "^4.0.3",
     "jsdom": "^29.0.1",
     "marked": "14.1.4",
-    "monaco-editor": "^0.55.1",
+    "monaco-editor": "^0.58.0",
     "monaco-vim": "^0.4.4",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.61.0",

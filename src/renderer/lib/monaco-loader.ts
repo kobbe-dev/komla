@@ -474,13 +474,13 @@ type LanguageConfigurationModule = Promise<{ conf: monacoLanguages.LanguageConfi
 
 const BORROWED_LANGUAGE_CONFIGURATIONS: Record<string, () => LanguageConfigurationModule> = {
   // @ts-expect-error — internal Monaco module, no public types
-  tsx: () => import('monaco-editor/esm/vs/basic-languages/typescript/typescript.js'),
+  tsx: () => import('monaco-editor/languages/definitions/typescript/typescript.js'),
   // @ts-expect-error — internal Monaco module, no public types
-  terraform: () => import('monaco-editor/esm/vs/basic-languages/hcl/hcl.js'),
+  terraform: () => import('monaco-editor/languages/definitions/hcl/hcl.js'),
   // @ts-expect-error — internal Monaco module, no public types
-  sass: () => import('monaco-editor/esm/vs/basic-languages/scss/scss.js'),
+  sass: () => import('monaco-editor/languages/definitions/scss/scss.js'),
   // @ts-expect-error — internal Monaco module, no public types
-  mdx: () => import('monaco-editor/esm/vs/basic-languages/markdown/markdown.js'),
+  mdx: () => import('monaco-editor/languages/definitions/markdown/markdown.js'),
 };
 
 async function ensureJsoncLanguageSupport(monaco: typeof import('monaco-editor')): Promise<void> {
@@ -490,7 +490,7 @@ async function ensureJsoncLanguageSupport(monaco: typeof import('monaco-editor')
   }
 
   // @ts-expect-error — internal Monaco module, no public types
-  const { setupMode } = await import('monaco-editor/esm/vs/language/json/jsonMode.js');
+  const { setupMode } = await import('monaco-editor/languages/features/json/jsonMode.js');
   const { jsonDefaults } = monaco.json;
 
   monaco.languages.register({
@@ -614,17 +614,17 @@ export function ensureMonacoInitialized(): Promise<void> {
       languagesModule,
     ] = await Promise.all([
       import('monaco-editor'),
-      import('monaco-editor/esm/vs/editor/editor.worker?worker'),
-      import('monaco-editor/esm/vs/language/css/css.worker?worker'),
-      import('monaco-editor/esm/vs/language/html/html.worker?worker'),
-      import('monaco-editor/esm/vs/language/json/json.worker?worker'),
-      import('monaco-editor/esm/vs/language/typescript/ts.worker?worker'),
+      import('monaco-editor/editor/editor.worker?worker'),
+      import('monaco-editor/languages/features/css/css.worker?worker'),
+      import('monaco-editor/languages/features/html/html.worker?worker'),
+      import('monaco-editor/languages/features/json/json.worker?worker'),
+      import('monaco-editor/languages/features/typescript/ts.worker?worker'),
       // @ts-expect-error — internal Monaco module, no public types
-      import('monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js'),
+      import('monaco-editor/editor/browser/widget/diffEditor/features/overviewRulerFeature.js'),
       // @ts-expect-error — internal Monaco module, no public types
-      import('monaco-editor/esm/vs/editor/browser/widget/diffEditor/utils/editorGutter.js'),
+      import('monaco-editor/editor/browser/widget/diffEditor/utils/editorGutter.js'),
       // @ts-expect-error — internal Monaco module, no public types
-      import('monaco-editor/esm/vs/editor/common/languages.js'),
+      import('monaco-editor/editor/common/languages.js'),
     ]);
 
     // Narrow the diff overview ruler from Monaco's hardcoded 30px (two 15px

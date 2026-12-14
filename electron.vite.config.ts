@@ -92,9 +92,13 @@ export default defineConfig({
     // dev server is serving.
     cacheDir: resolve('.cache/vite/renderer'),
     resolve: {
-      alias: {
-        '@': resolve('src/renderer'),
-      },
+      alias: [
+        { find: '@', replacement: resolve('src/renderer') },
+        // monaco-editor >=0.56 added a package.json exports map that strips the
+        // `esm/vs/` prefix (`"./*": "./esm/vs/*.js"`), which breaks third-party
+        // packages like monaco-vim that still import `monaco-editor/esm/vs/...`.
+        { find: /^monaco-editor\/esm\/vs\/(.+)$/, replacement: 'monaco-editor/$1' },
+      ],
     },
     plugins: [react(), tailwindcss(), thirdPartyLicenses()],
     build: {
@@ -130,9 +134,9 @@ export default defineConfig({
         '@pierre/trees/react',
         '@pierre/theming/color',
         'monaco-editor',
-        'monaco-editor/esm/vs/language/json/monaco.contribution.js',
-        'monaco-editor/esm/vs/language/json/jsonMode.js',
-        'monaco-editor/esm/vs/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
+        'monaco-editor/languages/features/json/register.js',
+        'monaco-editor/languages/features/json/jsonMode.js',
+        'monaco-editor/editor/browser/widget/diffEditor/features/overviewRulerFeature.js',
         'shiki',
         '@shikijs/monaco',
         'monaco-vim',
