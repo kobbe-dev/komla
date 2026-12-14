@@ -1,5 +1,6 @@
 import { create, type StateCreator, type StoreApi } from 'zustand';
 
+import { carriedAgent, presetCarriedExecutable } from '../../shared/lib/carried-agent';
 import { sameWorkspaceMarkers, withoutWorkspaceMarker } from '../../shared/lib/workspace-markers';
 import { hasWorkspaceFiles, isProvisioning } from '../../shared/lib/workspace-provision-state';
 import {
@@ -14,6 +15,7 @@ import { ipcErrorMessage } from '../lib/ipc-error-message';
 import {
   addSetupPaneSurfaces,
   confirmDiscardingUnsavedFiles,
+  confirmMoveWithoutSession,
   getUnsavedFileNames,
   handOffWorkspacePaneSurfaces,
   reclaimWorkspacePaneSurfaces,
@@ -50,6 +52,7 @@ import {
 } from '../types';
 import { isOpenCodeHoldsWorktreeError, stripErrorPrefix } from '../utils/workspace-error';
 
+import { useAgentPresetsStore } from './agent-presets.store';
 import { nudgeAgentSetup } from './agent-setup-nudge.store';
 import { useConfigStore } from './config.store';
 import { useDevServerPreviewStore } from './dev-server-preview.store';
@@ -593,6 +596,23 @@ const trashFailed = ({ name, reason }: WorkspaceFailure) =>
 function askToDiscardUnsaved(workspaceIds: string[]): Promise<boolean> | undefined {
   const unsaved = getUnsavedFileNames(workspaceIds);
   return unsaved.length > 0 ? confirmDiscardingUnsavedFiles(unsaved) : undefined;
+}
+
+/**
+ * The display name of a workspace's agent when Komla can't carry its conversation across
+ * machines, or undefined when the session will move (or no agent is configured).
+ */
+function uncarriedAgentName(workspace: Workspace): string | undefined {
+  if (workspace.agentCommand?.length && !workspace.presetId) {
+    return workspace.agentCommand[0]?.trim() || 'this agent';
+  }
+  const { presets, activePresets, activePreset } = useAgentPresetsStore.getState();
+  const preset =
+    (workspace.presetId ? presets.find((p) => p.id === workspace.presetId) : undefined) ??
+    (activePresets[0] ? presets.find((p) => p.id === activePresets[0].presetId) : undefined) ??
+    activePreset;
+  if (!preset) return undefined;
+  return carriedAgent(presetCarriedExecutable(preset)) ? undefined : preset.name;
 }
 
 /**
@@ -2906,6 +2926,19 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     // Files open in an editor go only as far as they were saved.
     const asking = askToDiscardUnsaved([workspaceId]);
     if (asking && !(await asking)) return;
+    const workspace = get().workspaces.find((w) => w.id === workspaceId);
+    const agentName = workspace ? uncarriedAgentName(workspace) : undefined;
+    if (workspace && agentName) {
+      const host =
+        environment.kind === 'ssh'
+          ? useSshHostsStore.getState().hosts.find((h) => h.id === environment.hostId)
+          : undefined;
+      const targetName =
+        environment.kind === 'local'
+          ? 'this computer'
+          : host?.name || host?.hostname || 'the SSH host';
+      if (!(await confirmMoveWithoutSession(agentName, targetName, !!workspace.scratch))) return;
+    }
     // A move that fails says why in its progress, so the rejection needs no toast of its own.
     await window.api.moveWorkspace(workspaceId, environment).catch((error: unknown) => {
       console.warn('Moving the workspace failed', error);

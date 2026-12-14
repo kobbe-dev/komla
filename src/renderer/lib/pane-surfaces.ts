@@ -559,6 +559,25 @@ export async function confirmStoppingWorkspace(workspaceId: string): Promise<boo
 }
 
 /**
+ * Warns before moving a workspace whose agent's session won't move with it. Resolves whether to
+ * go ahead.
+ */
+export async function confirmMoveWithoutSession(
+  agentName: string,
+  targetName: string,
+  scratch: boolean
+): Promise<boolean> {
+  if (!paneCloseConfirm) return true;
+  const carried = scratch ? 'Your files' : 'Your branch and uncommitted changes';
+  return paneCloseConfirm({
+    title: 'Move Without Agent Session?',
+    description: `Komla can carry conversations only for Claude Code, Codex, and Antigravity CLI, so ${agentName} will start a new session on ${targetName}. ${carried} will still move.`,
+    confirmLabel: 'Move Anyway',
+    confirmVariant: 'default',
+  });
+}
+
+/**
  * The names of the files with unsaved edits in file panes or the file panel, of the given
  * workspaces or of all this window shows.
  */

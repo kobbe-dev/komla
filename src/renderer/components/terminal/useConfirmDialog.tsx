@@ -14,7 +14,9 @@ export interface ConfirmRequest {
   title: string;
   description: React.ReactNode;
   confirmLabel: string;
-  /** Focus the destructive button instead of Cancel, for actions that can be undone. */
+  /** Button style for the confirm action; defaults to destructive. */
+  confirmVariant?: 'destructive' | 'default';
+  /** Focus the confirm button instead of Cancel, for actions that can be undone. */
   focusConfirm?: boolean;
 }
 
@@ -82,7 +84,11 @@ export function useConfirmDialog(): {
           <Button ref={cancelRef} variant="outline" onClick={() => settle(false)}>
             Cancel
           </Button>
-          <Button ref={confirmRef} variant="destructive" onClick={() => settle(true)}>
+          <Button
+            ref={confirmRef}
+            variant={request?.confirmVariant ?? 'destructive'}
+            onClick={() => settle(true)}
+          >
             {request?.confirmLabel}
           </Button>
         </DialogFooter>
