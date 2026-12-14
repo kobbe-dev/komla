@@ -251,6 +251,20 @@ describe('carrying conversations between machines', () => {
     expect(await latestSessionId(collected, 'antigravity')).toBeUndefined();
   });
 
+  it('keeps every Antigravity session when the helper prints Windows line endings', async () => {
+    const ids = [ANTIGRAVITY_SESSION, OLDER_ANTIGRAVITY_SESSION];
+    write(join(root, 'conversation_summaries.db'), '');
+    const files = ids.map((id) => `conversations/${id}.db`);
+    for (const file of files) write(join(root, file), 'session');
+    const transport = shellTransport();
+    const machine = sshMachine('box', {
+      ...transport,
+      run: (command, timeout) =>
+        transport.run(`python3() { printf '%s\\r\\n' ${ids.join(' ')}; }\n${command}`, timeout),
+    });
+    expect(await machine.findAntigravitySessions(root, '/app')).toEqual(files);
+  });
+
   it('brings Antigravity CLI sessions to the new folder and rewrites their workspace URI', async () => {
     const from = host('laptop');
     const to = host('server');

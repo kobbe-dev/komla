@@ -596,7 +596,8 @@ for (const row of db.prepare("SELECT conversation_id, workspace_uris FROM conver
     'if [ "$ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then',
     `  ids=$(sqlite3 -readonly -cmd '.timeout 5000' -separator '	' conversation_summaries.db "SELECT conversation_id, workspace_uris FROM conversation_summaries" 2>/dev/null | grep -F ${grepFlags} | cut -f1)`,
     'fi',
-    'printf "%s\\n" "$ids" | while IFS= read -r id; do',
+    // Windows helpers can emit CRLF. A trailing CR makes the file checks miss the session.
+    'printf "%s\\n" "$ids" | tr -d "\\r" | while IFS= read -r id; do',
     '  [ -n "$id" ] || continue',
     '  [ -f "conversations/$id.db" ] && [ ! -L "conversations/$id.db" ] || continue',
     '  printf "%s\\n" "conversations/$id.db"',
