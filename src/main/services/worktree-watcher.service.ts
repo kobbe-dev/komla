@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
 import { lstat, readFile } from 'fs/promises';
-import { isAbsolute, join, resolve, relative, sep } from 'path';
+import { basename, dirname, isAbsolute, join, resolve, relative, sep } from 'path';
 
 import * as watcher from '@parcel/watcher';
 import { BrowserWindow } from 'electron';
@@ -14,6 +14,11 @@ import { isCaseInsensitiveFileSystem } from '../lib/same-path';
 
 import { localBranchesReadByBranchStatus } from './git/branch-status-refs';
 import { gitService } from './git.service';
+import {
+  nextWatcherRetryMs,
+  WorktreeSubscription,
+  type SubscriptionGuard,
+} from './worktree-subscription';
 
 import type { FileChange, GitBranchQuickStatus, WorktreeDiff } from './git.service';
 import type {
@@ -153,13 +158,14 @@ interface ScanResult {
 }
 
 interface WatcherEntry {
-  subscription: watcher.AsyncSubscription | null;
-  gitSubscription: watcher.AsyncSubscription | null;
+  subscription: WorktreeSubscription | null;
+  gitSubscription: WorktreeSubscription | null;
   sharedGitDir: string | null; // commondir path if using a shared subscription
   /** The worktree's own git dir, which holds its HEAD. */
   gitDir: string | null;
   path: string;
-  ignoreFilter: Ignore;
+  ignoreRules?: string;
+  discoveryTimer?: NodeJS.Timeout;
   pendingChangeTypes: Set<ChangeType>;
   pendingActivity: boolean;
   pendingFiles: FileEvents;
@@ -175,19 +181,21 @@ interface WatcherEntry {
   ignoreActivityUntil: number;
   observationEpoch: string;
   observationSequence: number;
-  /** Counts resubscribes after .gitignore changes; only the newest keeps its subscription. */
-  resubscriptions: number;
 }
 
 const LOCAL_OBSERVER_INSTANCE_ID = randomUUID();
 
 interface SharedGitWatcher {
   // Pending while it is created, so worktrees that start at once share it.
-  subscription: Promise<watcher.AsyncSubscription>;
+  subscription: WorktreeSubscription;
+  ready: Promise<void>;
   sessionIds: Set<string>;
 }
 
 class WorktreeWatcherService {
+  private readonly fileRoots = new Set<string>();
+  private readonly subscriptionStats = { failures: 0, retries: 0, recoveries: 0, droppedEvents: 0 };
+  private readonly scans = { active: 0, peak: 0, count: 0, totalMs: 0, maxMs: 0 };
   private watchers: Map<string, WatcherEntry> = new Map();
   private sharedGitWatchers: Map<string, SharedGitWatcher> = new Map();
   private debounceTimers: Map<string, NodeJS.Timeout> = new Map();
@@ -252,9 +260,6 @@ class WorktreeWatcherService {
     const gitPath = join(dirPath, '.git');
     const isGitRepo = existsSync(gitPath);
 
-    // Load .gitignore patterns
-    const ignoreFilter = this.loadGitignore(dirPath);
-
     // Store placeholder entry BEFORE subscribing to avoid race condition
     // where events fire before the entry exists in the map
     const entry: WatcherEntry = {
@@ -263,7 +268,6 @@ class WorktreeWatcherService {
       sharedGitDir: null,
       gitDir: null,
       path: dirPath,
-      ignoreFilter,
       pendingChangeTypes: new Set(initialChanges),
       pendingActivity: false,
       pendingFiles: initialChanges.length ? null : new Map(),
@@ -277,7 +281,6 @@ class WorktreeWatcherService {
       ignoreActivityUntil: Date.now() + this.STARTUP_ACTIVITY_SUPPRESS_MS,
       observationEpoch: randomUUID(),
       observationSequence: 0,
-      resubscriptions: 0,
     };
     this.watchers.set(sessionId, entry);
 
@@ -287,7 +290,22 @@ class WorktreeWatcherService {
       await stopping;
       if (superseded()) return;
       // Watch the directory with gitignore-based OS-level filtering
-      entry.subscription = await this.subscribeToFiles(sessionId, dirPath, entry);
+      entry.subscription = new WorktreeSubscription(
+        this.subscriptionStats,
+        (guard, active) => this.subscribeToFiles(sessionId, dirPath, entry, guard, active),
+        (reason) => {
+          entry.pendingChangeTypes.add('file');
+          // A dropped batch may include the .gitignore update itself. Preserve
+          // the live stream when its rules still match the file on disk.
+          if (reason === 'dropped' && this.readIgnoreRules(entry.path) !== entry.ignoreRules) {
+            void entry.subscription?.connect();
+          }
+          if (reason !== 'swap' && entry.isGitRepo) entry.pendingChangeTypes.add('git-head');
+          entry.pendingFiles = null;
+          this.debouncedNotify(sessionId);
+        }
+      );
+      await entry.subscription.connect();
       if (superseded()) {
         await this.releaseSubscriptions(sessionId, entry).catch(() => {});
         return;
@@ -300,11 +318,7 @@ class WorktreeWatcherService {
         return;
       }
 
-      // Resolve the actual git directory (handles worktrees where .git is a file)
-      const actualGitDir = this.resolveGitDir(gitPath, dirPath);
-
-      // Watch git internal files for commit/staging detection
-      await this.setupGitWatchers(sessionId, actualGitDir, entry);
+      await this.setupGitWatchers(sessionId, entry);
       if (superseded()) {
         await this.releaseSubscriptions(sessionId, entry).catch(() => {});
         return;
@@ -329,12 +343,41 @@ class WorktreeWatcherService {
     entry.gitSubscription = null;
     entry.sharedGitDir = null;
     const results = await Promise.allSettled([
-      subscription?.unsubscribe(),
-      gitSubscription?.unsubscribe(),
+      subscription?.stop(),
+      gitSubscription?.stop(),
       sharedGitDir ? this.removeFromSharedGitWatcher(sharedGitDir, sessionId) : undefined,
     ]);
     const failure = results.find((result) => result.status === 'rejected');
     if (failure) throw failure.reason;
+  }
+
+  // Parcel's inotify backend caches the directory tree by root path alone,
+  // even when a replacement has different ignore rules. Give overlapping
+  // subscriptions distinct paths to the same tree so previously ignored
+  // directories receive watches. Reserve the path until unsubscribe settles.
+  private async watchFileRoot(
+    root: string,
+    subscribe: (path: string) => Promise<watcher.AsyncSubscription>
+  ): Promise<watcher.AsyncSubscription> {
+    if (process.platform !== 'linux' || !existsSync('/proc/self/root')) return subscribe(root);
+    let path = root;
+    while (this.fileRoots.has(path)) path = '/proc/self/root' + path;
+    this.fileRoots.add(path);
+    try {
+      const handle = await subscribe(path);
+      return {
+        unsubscribe: async () => {
+          try {
+            await handle.unsubscribe();
+          } finally {
+            this.fileRoots.delete(path);
+          }
+        },
+      };
+    } catch (error) {
+      this.fileRoots.delete(path);
+      throw error;
+    }
   }
 
   /**
@@ -344,129 +387,98 @@ class WorktreeWatcherService {
   private async subscribeToFiles(
     sessionId: string,
     dirPath: string,
-    entry: WatcherEntry
-  ): Promise<watcher.AsyncSubscription> {
+    entry: WatcherEntry,
+    guard: SubscriptionGuard,
+    active: boolean
+  ): Promise<watcher.AsyncSubscription & { fallback?: boolean }> {
+    const rules = this.readIgnoreRules(dirPath);
+    if (rules === undefined && active) throw new Error('Unable to read .gitignore');
+    const ignoreFilter = ignore().add(rules ?? '');
+    entry.ignoreRules = rules;
     // Resolve symlinks so relative() produces clean paths when the OS returns
     // real paths in file-change events (e.g. /tmp -> /private/tmp on macOS).
     const realDirPath = realpathSync(dirPath);
     const globbed = ignore();
     const ignoreGlobs = [
-      ...this.gitignoreToWatcherGlobs(dirPath, globbed),
+      ...this.gitignoreToWatcherGlobs(rules ?? '', globbed),
       ...(entry.isGitRepo
         ? await this.nestedIgnoredDirectories(dirPath, globbed)
         : NON_GIT_IGNORED_GLOBS),
     ];
 
-    return watcher.subscribe(
-      realDirPath,
-      (err, events) => {
-        if (this.watchers.get(sessionId) !== entry) return;
-        if (err) {
-          // FSEvents "Events were dropped" errors are non-destructive: the
-          // @parcel/watcher subscription remains active and will continue
-          // delivering future events. No need to tear down and recreate the
-          // watcher — just notify the renderer to re-scan for missed changes.
-          logger.debug('File watcher error (subscription still active)', {
-            sessionId,
-            error: err,
-          });
-          entry.pendingChangeTypes.add('file');
-          entry.pendingChangeTypes.add('git-head');
-          entry.pendingFiles = null;
-          this.debouncedNotify(sessionId);
-          return;
-        }
+    // Listing ignored directories may outlive the workspace. The subscription
+    // has already been stopped, so its pending attempt will ignore this rejection.
+    if (this.watchers.get(sessionId) !== entry) throw new Error('Watcher stopped');
 
-        let changed = false;
-        for (const event of events) {
-          // Skip .git directory
-          if (event.path.includes('/.git/') || event.path.includes('\\.git\\')) {
-            continue;
-          }
+    const handle = await this.watchFileRoot(realDirPath, (root) =>
+      watcher.subscribe(
+        root,
+        guard((events) => {
+          let changed = false;
+          for (const event of events) {
+            // Skip .git directory
+            if (event.path.includes('/.git/') || event.path.includes('\\.git\\')) {
+              continue;
+            }
 
-          const relativePath = relative(realDirPath, event.path);
+            const relativePath = relative(root, event.path);
 
-          // Ignore root directory change events which can fire on startup
-          if (!relativePath) {
-            continue;
-          }
+            // Ignore root directory change events which can fire on startup
+            if (!relativePath) {
+              continue;
+            }
 
-          if (
-            !isAbsolute(event.path) ||
-            isAbsolute(relativePath) ||
-            relativePath === '..' ||
-            relativePath.startsWith('..' + sep)
-          ) {
-            entry.pendingFiles = null;
+            if (
+              !isAbsolute(event.path) ||
+              isAbsolute(relativePath) ||
+              relativePath === '..' ||
+              relativePath.startsWith('..' + sep)
+            ) {
+              entry.pendingFiles = null;
+              changed = true;
+              continue;
+            }
+
+            // If .gitignore changed, resubscribe with updated OS-level ignore patterns
+            if (relativePath === '.gitignore') {
+              void entry.subscription?.connect();
+              entry.pendingFiles = null;
+              changed = true;
+              break;
+            }
+
+            if (ignoreFilter.ignores(relativePath)) continue;
             changed = true;
-            continue;
+            const path = relativePath.split(sep).join('/');
+            if (
+              path.endsWith('/.gitignore') ||
+              path === '.gitattributes' ||
+              path.endsWith('/.gitattributes') ||
+              path === '.git' ||
+              !['update', 'create', 'delete'].includes(event.type)
+            ) {
+              entry.pendingFiles = null;
+            } else {
+              entry.pendingFiles = addEvents(entry.pendingFiles, [{ path, type: event.type }]);
+            }
           }
-
-          // If .gitignore changed, resubscribe with updated OS-level ignore patterns
-          if (relativePath === '.gitignore') {
-            this.resubscribeFileWatcher(sessionId).catch((err) => {
-              logger.error('Failed to resubscribe after gitignore change', {
-                sessionId,
-                error: err,
-              });
-            });
-            entry.pendingFiles = null;
-            changed = true;
-            break;
+          if (changed) {
+            entry.pendingChangeTypes.add('file');
+            entry.pendingActivity = true;
+            this.debouncedNotify(sessionId);
           }
-
-          if (entry.ignoreFilter.ignores(relativePath)) continue;
-          changed = true;
-          const path = relativePath.split(sep).join('/');
-          if (
-            path.endsWith('/.gitignore') ||
-            path === '.gitattributes' ||
-            path.endsWith('/.gitattributes') ||
-            path === '.git' ||
-            !['update', 'create', 'delete'].includes(event.type)
-          ) {
-            entry.pendingFiles = null;
-          } else {
-            entry.pendingFiles = addEvents(entry.pendingFiles, [{ path, type: event.type }]);
-          }
-        }
-        if (changed) {
-          entry.pendingChangeTypes.add('file');
-          entry.pendingActivity = true;
-          this.debouncedNotify(sessionId);
-        }
-      },
-      { ignore: ignoreGlobs }
+        }),
+        { ignore: ignoreGlobs }
+      )
     );
-  }
-
-  /**
-   * Resubscribe the file watcher with updated .gitignore patterns.
-   */
-  private async resubscribeFileWatcher(sessionId: string): Promise<void> {
-    const entry = this.watchers.get(sessionId);
-    if (!entry) return;
-
-    // Reload userspace ignore filter
-    entry.ignoreFilter = this.loadGitignore(entry.path);
-
-    // Unsubscribe old file watcher
-    const previous = entry.subscription;
-    entry.subscription = null;
-    const resubscription = ++entry.resubscriptions;
-    await previous?.unsubscribe().catch((error: unknown) => {
-      logger.debug('Failed to unsubscribe file watcher before resubscribing', { sessionId, error });
-    });
-
-    // Subscribe with new OS-level ignore patterns
-    const subscription = await this.subscribeToFiles(sessionId, entry.path, entry);
-    if (this.watchers.get(sessionId) !== entry || entry.resubscriptions !== resubscription) {
-      // Stopped meanwhile, or a newer .gitignore change resubscribes in its place.
-      await subscription.unsubscribe();
-      return;
+    if (rules === undefined) return { fallback: true, unsubscribe: () => handle.unsubscribe() };
+    // No stream may have been listening while Git listed ignored directories
+    // and Parcel installed watches. Never declare stale globs healthy.
+    if (this.readIgnoreRules(dirPath) !== rules) {
+      await handle.unsubscribe();
+      throw new Error('.gitignore changed while subscribing');
     }
-    entry.subscription = subscription;
-    logger.debug('Resubscribed file watcher after gitignore change', { sessionId });
+    return handle;
   }
 
   /**
@@ -492,68 +504,58 @@ class WorktreeWatcherService {
    * For worktrees, .git is a file containing "gitdir: /path/to/actual/git/dir"
    */
   private resolveGitDir(gitPath: string, workingDir: string): string {
-    try {
-      const stat = statSync(gitPath);
-
-      if (stat.isDirectory()) {
-        // Regular repo - .git is a directory
-        return gitPath;
-      }
-
-      if (stat.isFile()) {
-        // Worktree - .git is a file with "gitdir: <path>"
-        const content = readFileSync(gitPath, 'utf-8').trim();
-        const match = content.match(/^gitdir:\s*(.+)$/);
-        if (match) {
-          const gitdir = match[1];
-          // Path could be relative or absolute
-          if (gitdir.startsWith('/')) {
-            return gitdir;
-          }
-          return resolve(workingDir, gitdir);
-        }
-      }
-    } catch (error) {
-      logger.debug('Failed to resolve git dir', { error });
-    }
-
-    // Fallback to original path
-    return gitPath;
+    if (statSync(gitPath).isDirectory()) return gitPath;
+    const match = readFileSync(gitPath, 'utf-8')
+      .trim()
+      .match(/^gitdir:\s*(.+)$/);
+    if (!match) throw new Error('Invalid gitdir pointer');
+    return resolve(workingDir, match[1]);
   }
 
-  /**
-   * Set up git watchers for a workspace.
-   * The per-worktree git dir gets its own subscription.
-   * The commondir (shared across worktrees of the same repo) uses a shared subscription.
-   */
-  private async setupGitWatchers(
-    sessionId: string,
-    gitDir: string,
-    entry: WatcherEntry
-  ): Promise<void> {
-    entry.gitDir = gitDir;
-    // Always create a per-session watcher for the worktree's own git dir
-    try {
-      entry.gitSubscription = await this.createGitSubscription(gitDir, [sessionId]);
-      logger.debug('Created git watcher', { sessionId, dir: gitDir });
-    } catch (error) {
-      logger.debug('Failed to create git watcher', { sessionId, dir: gitDir, error });
-    }
+  private commonGitDir(gitDir: string): string | undefined {
+    const pointer = join(gitDir, 'commondir');
+    // A linked worktree's private directory requires this pointer. For a
+    // standalone repository or submodule its absence is normal.
+    const linked = basename(dirname(gitDir)) === 'worktrees' && basename(gitDir) !== '.git';
+    if (!linked && !existsSync(pointer)) return;
+    const common = readFileSync(pointer, 'utf-8').trim();
+    if (!common) throw new Error('Empty commondir pointer');
+    return resolve(gitDir, common);
+  }
 
-    if (this.watchers.get(sessionId) !== entry) return;
-    // For worktrees, share a single subscription on the commondir
-    const commondirPath = join(gitDir, 'commondir');
-    if (existsSync(commondirPath)) {
-      try {
-        const commondir = readFileSync(commondirPath, 'utf-8').trim();
-        const mainGitDir = resolve(gitDir, commondir);
-        if (existsSync(mainGitDir) && mainGitDir !== gitDir) {
-          entry.sharedGitDir = mainGitDir;
-          await this.addToSharedGitWatcher(mainGitDir, sessionId);
-        }
-      } catch (error) {
-        logger.debug('Failed to set up shared commondir watcher', { error });
+  // Discovery can fail before a subscription exists. Retry just the missing
+  // step so a commondir read failure never replaces a healthy private watcher.
+  private async setupGitWatchers(sessionId: string, entry: WatcherEntry, delay = 0): Promise<void> {
+    try {
+      if (!entry.gitDir) {
+        entry.gitDir = this.resolveGitDir(join(entry.path, '.git'), entry.path);
+        entry.gitSubscription = this.createGitSubscription(entry.gitDir, sessionId);
+        await entry.gitSubscription.connect();
+        if (this.watchers.get(sessionId) !== entry) return;
       }
+
+      const dir = this.commonGitDir(entry.gitDir);
+      if (dir && dir !== entry.gitDir) {
+        entry.sharedGitDir = dir;
+        await this.addToSharedGitWatcher(dir, sessionId);
+      }
+    } catch (error) {
+      if (this.watchers.get(sessionId) !== entry) return;
+      this.subscriptionStats.failures++;
+      const next = nextWatcherRetryMs(delay);
+      logger.debug('Failed to discover Git watcher paths', { sessionId, error, next });
+      entry.discoveryTimer = setTimeout(() => {
+        if (this.watchers.get(sessionId) !== entry) return;
+        entry.discoveryTimer = undefined;
+        this.subscriptionStats.retries++;
+        void this.setupGitWatchers(sessionId, entry, next);
+      }, next);
+      return;
+    }
+    if (delay && this.watchers.get(sessionId) === entry) {
+      this.subscriptionStats.recoveries++;
+      this.reconcileGit([sessionId]);
+      this.onOriginRefsMoved?.([sessionId]);
     }
   }
 
@@ -569,21 +571,16 @@ class WorktreeWatcherService {
         dir,
         subscribers: existing.sessionIds.size,
       });
-      await existing.subscription;
+      await existing.ready;
       return;
     }
 
-    const shared: SharedGitWatcher = {
-      subscription: this.createGitSubscription(dir, null),
-      sessionIds: new Set([sessionId]),
-    };
-    this.sharedGitWatchers.set(dir, shared);
-    try {
-      await shared.subscription;
-    } catch (error) {
-      if (this.sharedGitWatchers.get(dir) === shared) this.sharedGitWatchers.delete(dir);
-      throw error;
-    }
+    const sessionIds = new Set([sessionId]);
+    const subscription = this.createGitSubscription(dir, sessionIds);
+    // Register membership before even a synchronous native callback can run.
+    const ready = Promise.resolve().then(() => subscription.connect());
+    this.sharedGitWatchers.set(dir, { subscription, sessionIds, ready });
+    await ready;
     logger.debug('Created shared git watcher', { sessionId, dir });
   }
 
@@ -597,76 +594,87 @@ class WorktreeWatcherService {
     shared.sessionIds.delete(sessionId);
     if (shared.sessionIds.size === 0) {
       this.sharedGitWatchers.delete(dir);
-      const subscription = await shared.subscription.catch(() => null);
-      await subscription?.unsubscribe();
+      await shared.subscription.stop();
       logger.debug('Removed shared git watcher (last subscriber)', { dir });
     }
   }
 
-  /**
-   * Create a @parcel/watcher subscription for a git directory.
-   * If sessionIds is provided, only those sessions are notified.
-   * If null, looks up subscribers from the shared watcher map (for shared commondirs).
-   */
-  private async createGitSubscription(
+  private createGitSubscription(
     dir: string,
-    sessionIds: string[] | null
-  ): Promise<watcher.AsyncSubscription> {
-    const isShared = sessionIds === null;
-    const owner = sessionIds && this.watchers.get(sessionIds[0]);
-    return watcher.subscribe(
-      dir,
-      (err, events) => {
-        if (sessionIds && this.watchers.get(sessionIds[0]) !== owner) return;
-        const targets = this.resolveGitTargets(dir, sessionIds);
-        if (err) {
-          this.handleGitWatcherError(dir, err, targets);
-          return;
-        }
-        // Whether the repository's worktrees share this watcher decides the refresh's pace,
-        // however few of them a change concerns.
-        const throttled = isShared && targets.length > 1;
-        const movedBranches = new Set<string>();
-        let refreshedAll = false;
-        if (targets.length > 0 && events.some((event) => movesOriginRef(dir, event.path))) {
-          this.onOriginRefsMoved?.(targets);
-        }
-        for (const event of events) {
-          // Staging can change a rename or replacement without touching any files.
-          // Invalidate reuse for the next refresh, without scheduling one for index writes.
-          if (!isShared && relative(dir, event.path) === 'index' && owner) {
-            owner.lastTree = undefined;
-            owner.pendingFiles = null;
-            continue;
-          }
-          const classified = classifyGitChange(dir, event.path);
-          if (!classified) continue;
-          // A shared commondir's HEAD files are the main checkout's: each worktree keeps its own
-          // in its git dir. A fetch or commit there would otherwise refresh every worktree.
-          if (isShared && classified.type === 'git-head') continue;
-          if (classified.localBranch !== undefined) {
-            movedBranches.add(branchKey(classified.localBranch));
-            continue;
-          }
-          this.applyGitChange(
-            dir,
-            classified.type,
-            classified.fileName,
-            targets,
-            throttled,
-            classified.remote ? 'branch' : 'tree'
-          );
-          refreshedAll = true;
-        }
-        if (movedBranches.size && (!isShared || refreshedAll)) {
-          // A remote update in the same delivery must not hide a local commit.
-          this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled, movedBranches);
-        } else if (movedBranches.size) {
-          void this.applyBranchMoves(dir, movedBranches, targets, throttled);
-        }
-      },
-      { ignore: IGNORED_GIT_SUBDIRS }
+    subscribers: string | Set<string>
+  ): WorktreeSubscription {
+    const isShared = typeof subscribers !== 'string';
+    const owner = isShared ? undefined : this.watchers.get(subscribers);
+    const members = () => (isShared ? Array.from(subscribers) : [subscribers]);
+    return new WorktreeSubscription(
+      this.subscriptionStats,
+      (guard) =>
+        watcher.subscribe(
+          dir,
+          guard((events) => {
+            const targets = members();
+            // Whether the repository's worktrees share this watcher decides the refresh's pace,
+            // however few of them a change concerns.
+            const throttled = isShared && targets.length > 1;
+            const movedBranches = new Set<string>();
+            let refreshedAll = false;
+            if (targets.length > 0 && events.some((event) => movesOriginRef(dir, event.path))) {
+              this.onOriginRefsMoved?.(targets);
+            }
+            for (const event of events) {
+              // Staging can change a rename or replacement without touching any files.
+              // Invalidate reuse for the next refresh, without scheduling one for index writes.
+              if (!isShared && relative(dir, event.path) === 'index' && owner) {
+                owner.lastTree = undefined;
+                owner.pendingFiles = null;
+                continue;
+              }
+              const classified = classifyGitChange(dir, event.path);
+              if (!classified) continue;
+              // A shared commondir's HEAD files are the main checkout's: each worktree keeps its own
+              // in its git dir. A fetch or commit there would otherwise refresh every worktree.
+              if (isShared && classified.type === 'git-head') continue;
+              if (classified.localBranch !== undefined) {
+                movedBranches.add(branchKey(classified.localBranch));
+                continue;
+              }
+              this.applyGitChange(
+                dir,
+                classified.type,
+                classified.fileName,
+                targets,
+                throttled,
+                classified.remote ? 'branch' : 'tree'
+              );
+              refreshedAll = true;
+            }
+            if (movedBranches.size && (!isShared || refreshedAll)) {
+              // A remote update in the same delivery must not hide a local commit.
+              this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled, movedBranches);
+            } else if (movedBranches.size) {
+              void this.applyBranchMoves(dir, movedBranches, targets, throttled);
+            }
+          }),
+          { ignore: IGNORED_GIT_SUBDIRS }
+        ),
+      () => {
+        const targets = members();
+        this.reconcileGit(targets, isShared ? dir : undefined);
+        if (isShared || !owner?.sharedGitDir) this.onOriginRefsMoved?.(targets);
+      }
     );
+  }
+
+  private reconcileGit(targets: string[], sharedDir?: string): void {
+    for (const sid of targets) {
+      const entry = this.watchers.get(sid);
+      if (!entry) continue;
+      entry.pendingFiles = null;
+      entry.pendingChangeTypes.add('git-head');
+      entry.pendingChangeTypes.add('git-branch');
+    }
+    if (sharedDir && targets.length > 1) this.debouncedSharedNotify(sharedDir, targets);
+    else for (const sid of targets) this.debouncedNotify(sid);
   }
 
   /**
@@ -743,27 +751,6 @@ class WorktreeWatcherService {
       : 'tree';
   }
 
-  private resolveGitTargets(dir: string, sessionIds: string[] | null): string[] {
-    if (sessionIds) return sessionIds;
-    return Array.from(this.sharedGitWatchers.get(dir)?.sessionIds ?? []);
-  }
-
-  /**
-   * Handle a non-destructive git watcher error (e.g. FSEvents "events dropped").
-   * The subscription remains active; we notify affected sessions to re-scan.
-   */
-  private handleGitWatcherError(dir: string, err: Error, targets: string[]): void {
-    logger.debug('Git watcher error (subscription still active)', { dir, error: err });
-    for (const sid of targets) {
-      const e = this.watchers.get(sid);
-      if (!e) continue;
-      e.pendingFiles = null;
-      e.pendingChangeTypes.add('git-head');
-      e.pendingChangeTypes.add('git-branch');
-      this.debouncedNotify(sid);
-    }
-  }
-
   private applyGitChange(
     dir: string,
     changeType: ChangeType,
@@ -811,6 +798,11 @@ class WorktreeWatcherService {
    */
   async restartWatching(sessionId: string, dirPath: string): Promise<void> {
     logger.info('Restarting watcher', { sessionId, dirPath });
+    // Only peers can keep an exhausted shared subscription alive across a
+    // restart. A newly created watcher must keep its own failure budget.
+    const dir = this.watchers.get(sessionId)?.sharedGitDir;
+    const shared = dir ? this.sharedGitWatchers.get(dir) : undefined;
+    if (shared && shared.sessionIds.size > 1) void shared.subscription.retryIfExhausted();
     // Push the initial scan itself so a restart can't race a second status read.
     await this.startWatching(sessionId, dirPath, ['file', 'git-head', 'git-branch']);
     if (!this.watchers.has(sessionId)) {
@@ -854,6 +846,7 @@ class WorktreeWatcherService {
     if (entry) {
       // Removed first, so a start still subscribing knows to release what it makes.
       this.watchers.delete(sessionId);
+      clearTimeout(entry.discoveryTimer);
       clearTimeout(entry.retryTimer);
     }
 
@@ -897,23 +890,14 @@ class WorktreeWatcherService {
     await Promise.all(stopPromises);
   }
 
-  /**
-   * Load .gitignore patterns from a directory.
-   */
-  private loadGitignore(dirPath: string): Ignore {
-    const ig = ignore();
-
+  private readIgnoreRules(dirPath: string): string | undefined {
     try {
-      const gitignorePath = join(dirPath, '.gitignore');
-      if (existsSync(gitignorePath)) {
-        const content = readFileSync(gitignorePath, 'utf-8');
-        ig.add(content);
-      }
+      const path = join(dirPath, '.gitignore');
+      return existsSync(path) ? readFileSync(path, 'utf-8') : '';
     } catch (error) {
       logger.debug('Failed to load .gitignore', { error });
+      return undefined;
     }
-
-    return ig;
   }
 
   /**
@@ -922,14 +906,10 @@ class WorktreeWatcherService {
    * since @parcel/watcher can't represent negation — those are handled by the userspace filter.
    * Adds each pattern it converts to `globbed`.
    */
-  private gitignoreToWatcherGlobs(dirPath: string, globbed: Ignore): string[] {
+  private gitignoreToWatcherGlobs(content: string, globbed: Ignore): string[] {
     const globs: string[] = ['**/.git/**'];
 
     try {
-      const gitignorePath = join(dirPath, '.gitignore');
-      if (!existsSync(gitignorePath)) return globs;
-
-      const content = readFileSync(gitignorePath, 'utf-8');
       const lines = content.split('\n');
       const negatedBases = new Set<string>();
       const positivePatterns: string[] = [];
@@ -1120,7 +1100,17 @@ class WorktreeWatcherService {
       do {
         entry.rescan = false;
         clearTimeout(entry.retryTimer);
-        await this.scan(sessionId, entry, initial);
+        const started = performance.now();
+        this.scans.peak = Math.max(this.scans.peak, ++this.scans.active);
+        try {
+          await this.scan(sessionId, entry, initial);
+        } finally {
+          const elapsed = performance.now() - started;
+          this.scans.active--;
+          this.scans.count++;
+          this.scans.totalMs += elapsed;
+          this.scans.maxMs = Math.max(this.scans.maxMs, elapsed);
+        }
         initial = false;
       } while (entry.rescan && this.watchers.get(sessionId) === entry);
     } finally {
@@ -1405,19 +1395,32 @@ class WorktreeWatcherService {
       .join('\n');
   }
 
-  getDiagnostics(): {
-    watcherCount: number;
-    sharedGitWatcherCount: number;
-    sharedGitSubscriberCount: number;
-    debounceTimerCount: number;
-    sharedDebounceTimerCount: number;
-  } {
+  getDiagnostics() {
+    const health = { healthy: 0, degraded: 0, retryTimers: 0, exhausted: 0 };
+    const count = (subscription: WorktreeSubscription | null) => {
+      if (!subscription) return;
+      if (subscription.healthy) health.healthy++;
+      else health.degraded++;
+      if (subscription.exhausted) health.exhausted++;
+      if (subscription.retryScheduled) health.retryTimers++;
+    };
+    for (const entry of this.watchers.values()) {
+      count(entry.subscription);
+      count(entry.gitSubscription);
+      if (entry.discoveryTimer) {
+        health.degraded++;
+        health.retryTimers++;
+      }
+    }
     let sharedGitSubscriberCount = 0;
     for (const shared of this.sharedGitWatchers.values()) {
+      count(shared.subscription);
       sharedGitSubscriberCount += shared.sessionIds.size;
     }
 
     return {
+      subscriptions: { ...health, ...this.subscriptionStats },
+      scans: { ...this.scans },
       watcherCount: this.watchers.size,
       sharedGitWatcherCount: this.sharedGitWatchers.size,
       sharedGitSubscriberCount,

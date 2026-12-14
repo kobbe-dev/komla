@@ -845,6 +845,536 @@ describe('WorktreeWatcherService', () => {
     expect(shared[0].unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it('backs off initial file failures independently, caps the delay and reconciles on recovery', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockSubscribe.mockRejectedValueOnce(new Error('EMFILE'));
+    await watcher.startWatching('ws', REPO);
+    expect(subscriptions.map((s) => s.dir)).toEqual([join(REPO, '.git')]);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledOnce();
+    for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+      const before = mockSubscribe.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(mockSubscribe).toHaveBeenCalledTimes(before);
+      mockSubscribe.mockRejectedValueOnce(new Error('EMFILE'));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mockSubscribe).toHaveBeenCalledTimes(before + 1);
+    }
+    await vi.advanceTimersByTimeAsync(30500);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({
+      healthy: 2,
+      degraded: 0,
+      failures: 8,
+      retries: 8,
+      recoveries: 1,
+      retryTimers: 0,
+    });
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(2);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenLastCalledWith(REPO, { fresh: true });
+    await vi.advanceTimersByTimeAsync(30000);
+    const recovered = subscriptions[1];
+    recovered.callback(new Error('watcher closed'), []);
+    recovered.callback(new Error('watcher closed'), []);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(recovered.unsubscribe).toHaveBeenCalledOnce();
+    expect(subscriptions).toHaveLength(3);
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('backs off streams that repeatedly disconnect and resets after stable uptime', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+      const current = subscriptions.at(-1)!;
+      current.callback(new Error('closed'), []);
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(subscriptions.at(-1)).toBe(current);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(subscriptions.at(-1)).not.toBe(current);
+      expect(current.unsubscribe).toHaveBeenCalledOnce();
+    }
+    await vi.advanceTimersByTimeAsync(30000);
+    const stable = subscriptions.at(-1)!;
+    stable.callback(new Error('closed'), []);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(subscriptions.at(-1)).not.toBe(stable);
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('watches edits with unreadable ignore rules and replaces the fallback once readable', async () => {
+    setupRegularRepo(REPO);
+    const exists = mockFs.existsSync.getMockImplementation()!;
+    const path = join(REPO, '.gitignore');
+    mockFs.existsSync.mockImplementation((p: string) => p === path || exists(p));
+    let readable = false;
+    mockFs.readFileSync.mockImplementation((p: string) => {
+      if (p !== path) return '';
+      if (!readable) throw new Error('EACCES');
+      return 'generated/\n';
+    });
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const fallback = subscriptions[0];
+    expect(fallback.dir).toBe(REPO);
+    fallback.callback(null, [{ type: 'update', path: join(REPO, 'src.ts') }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(2);
+    expect(fallback.unsubscribe).not.toHaveBeenCalled();
+    expect(subscriptions).toHaveLength(2);
+    readable = true;
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(subscriptions[2].options?.ignore).toContain('**/generated/**');
+    expect(fallback.unsubscribe).toHaveBeenCalledOnce();
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ healthy: 2, retryTimers: 0 });
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds partially installed inotify watches until a manual restart', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementation(async (...args) => {
+      if (args[0] === REPO) throw new Error("inotify_add_watch on '/repo' failed: No space left");
+      return subscribe(...args);
+    });
+    await watcher.startWatching('ws', REPO);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({
+      exhausted: 1,
+      degraded: 1,
+      failures: 4,
+      retries: 3,
+      retryTimers: 0,
+    });
+    mockSubscribe.mockImplementation(subscribe);
+    await watcher.restartWatching('ws', REPO);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ healthy: 2, exhausted: 0 });
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds native failures during bursts of overlapping ignore changes', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const file = subscriptions[0];
+    const held = createDeferred<void>();
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementation(async () => {
+      await held.promise;
+      throw new Error('inotify_add_watch failed');
+    });
+    const edit = () => file.callback(null, [{ type: 'update', path: join(REPO, '.gitignore') }]);
+    edit();
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 10; i++) edit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockSubscribe).toHaveBeenCalledTimes(3);
+    held.resolve();
+    await vi.advanceTimersByTimeAsync(60000);
+    edit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockSubscribe).toHaveBeenCalledTimes(6);
+    expect(watcher.getDiagnostics().subscriptions.exhausted).toBe(1);
+    expect(file.unsubscribe).not.toHaveBeenCalled();
+    mockSubscribe.mockImplementation(subscribe);
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not renew the retry budget of a new commondir during a slow restart scan', async () => {
+    const common = nativePath('/common');
+    setupWorktreeWithSharedCommonDir(REPO, join(common, 'worktrees', 'one'), common);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('one', REPO);
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementation(async (...args) => {
+      if (args[0] === common) throw new Error('inotify_add_watch failed');
+      return subscribe(...args);
+    });
+    const held = createDeferred<Awaited<ReturnType<typeof mockGetChangedFilesWithSummary>>>();
+    mockGetChangedFilesWithSummary.mockReturnValueOnce(held.promise);
+    const restart = watcher.restartWatching('one', REPO);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(watcher.getDiagnostics().subscriptions.exhausted).toBe(1);
+    held.resolve({ files: [], summary: { filesChanged: 0, additions: 0, deletions: 0 } });
+    await restart;
+    mockSubscribe.mockImplementation(subscribe);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({
+      exhausted: 1,
+      failures: 4,
+      retryTimers: 0,
+    });
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('manually retries an exhausted commondir while a peer keeps it alive', async () => {
+    const common = nativePath('/common');
+    setupWorktreeWithSharedCommonDir(REPO, join(common, 'worktrees', 'one'), common);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementation(async (...args) => {
+      if (args[0] === common) throw new Error('inotify_add_watch failed');
+      return subscribe(...args);
+    });
+    await watcher.startWatching('one', REPO);
+    await watcher.startWatching('two', REPO);
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(watcher.getDiagnostics().subscriptions.exhausted).toBe(1);
+    mockSubscribe.mockImplementation(subscribe);
+    await watcher.restartWatching('one', REPO);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(subscriptions.filter((s) => s.dir === common)).toHaveLength(1);
+    expect(watcher.getDiagnostics()).toMatchObject({
+      subscriptions: { healthy: 5, exhausted: 0 },
+      sharedGitSubscriberCount: 2,
+    });
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects stale ignore rules when a change falls inside the reconnect gap', async () => {
+    setupRegularRepo(REPO);
+    const exists = mockFs.existsSync.getMockImplementation()!;
+    const path = join(REPO, '.gitignore');
+    mockFs.existsSync.mockImplementation((p: string) => p === path || exists(p));
+    let rules = 'generated/\n';
+    mockFs.readFileSync.mockImplementation((p: string) => (p === path ? rules : ''));
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    subscriptions[0].callback(new Error('closed'), []);
+    const held = createDeferred<string[]>();
+    mockListIgnoredDirectories.mockReturnValueOnce(held.promise);
+    await vi.advanceTimersByTimeAsync(1000);
+    rules = '';
+    held.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subscriptions[2].unsubscribe).toHaveBeenCalledOnce();
+    expect(watcher.getDiagnostics().subscriptions.retryTimers).toBe(1);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(subscriptions[3].options?.ignore).not.toContain('**/generated/**');
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ healthy: 2, retryTimers: 0 });
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rechecks ignore rules after dropped batches without replacing an unchanged stream', async () => {
+    setupRegularRepo(REPO);
+    const exists = mockFs.existsSync.getMockImplementation()!;
+    const path = join(REPO, '.gitignore');
+    mockFs.existsSync.mockImplementation((p: string) => p === path || exists(p));
+    let rules = 'generated/\n';
+    mockFs.readFileSync.mockImplementation((p: string) => (p === path ? rules : ''));
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const file = subscriptions[0];
+    expect(file.options?.ignore).toContain('**/generated/**');
+    const dropped = new Error('Events were dropped by the kernel. File system must be re-scanned.');
+    file.callback(dropped, []);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mockSubscribe).toHaveBeenCalledTimes(2);
+    rules = '';
+    file.callback(dropped, []);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(file.unsubscribe).toHaveBeenCalledOnce();
+    const replacement = subscriptions[2];
+    expect(replacement.options?.ignore).not.toContain('**/generated/**');
+    mockGetChangedFilesWithSummary.mockClear();
+    replacement.callback(null, [{ type: 'update', path: join(REPO, 'generated', 'new.ts') }]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledOnce();
+    await watcher.stopAll();
+  });
+
+  it.runIf(process.platform === 'linux')(
+    'isolates overlapping Parcel directory caches and releases each root',
+    async () => {
+      setupRegularRepo(REPO);
+      const exists = mockFs.existsSync.getMockImplementation()!;
+      mockFs.existsSync.mockImplementation((p: string) => p === '/proc/self/root' || exists(p));
+      const { worktreeWatcherService: watcher } =
+        await import('../../../src/main/services/worktree-watcher.service');
+      await watcher.startWatching('ws', REPO);
+      for (const root of [REPO, '/proc/self/root' + REPO]) {
+        const file = subscriptions.find((s) => s.dir === root)!;
+        file.callback(null, [{ type: 'update', path: join(root, '.gitignore') }]);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(file.unsubscribe).toHaveBeenCalledOnce();
+        expect(subscriptions.at(-1)!.dir).not.toBe(root);
+      }
+      expect(subscriptions.at(-1)!.dir).toBe(REPO);
+      await watcher.stopAll();
+      await watcher.startWatching('ws', REPO);
+      expect(subscriptions.at(-2)!.dir).toBe(REPO);
+      await watcher.stopAll();
+    }
+  );
+
+  it('retries Git pointer reads, preserves private subscriptions and joins an existing group', async () => {
+    const common = nativePath('/common');
+    const privateDir = join(common, 'worktrees', 'one');
+    setupWorktreeWithSharedCommonDir(REPO, privateDir, common);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('peer', REPO);
+    const read = mockFs.readFileSync.getMockImplementation()!;
+    const failures = new Set([join(REPO, '.git'), join(privateDir, 'commondir')]);
+    mockFs.readFileSync.mockImplementation((path: string) => {
+      if (failures.delete(path)) throw new Error('EIO');
+      return read(path);
+    });
+    await watcher.startWatching('ws', REPO);
+    expect(subscriptions.slice(3).map((s) => s.dir)).toEqual([REPO]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(subscriptions.slice(3).map((s) => s.dir)).toEqual([REPO, privateDir]);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(watcher.getDiagnostics()).toMatchObject({
+      sharedGitSubscriberCount: 1,
+      subscriptions: { retryTimers: 1, failures: 2 },
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    expect(watcher.getDiagnostics()).toMatchObject({
+      sharedGitSubscriberCount: 2,
+      subscriptions: { retryTimers: 0, recoveries: 1, retries: 2 },
+    });
+    expect(subscriptions).toHaveLength(5);
+    expect(mockInvalidateBranchCache).toHaveBeenCalledOnce();
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(3);
+    await watcher.stopAll();
+    for (const sub of subscriptions) expect(sub.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('cancels pending Git discovery on restart', async () => {
+    setupRegularRepo(REPO);
+    mockFs.statSync.mockImplementationOnce(() => {
+      throw new Error('EIO');
+    });
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    expect(watcher.getDiagnostics().subscriptions.retryTimers).toBe(1);
+    await watcher.restartWatching('ws', REPO);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(subscriptions.filter((s) => s.dir === join(REPO, '.git'))).toHaveLength(1);
+    expect(watcher.getDiagnostics().subscriptions.retries).toBe(0);
+    await watcher.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the previous file stream usable through a failed ignore swap and retires it only on success', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    mockGetBranchQuickStatus.mockResolvedValue({ currentBranch: 'main' });
+    const observe = vi.fn(async () => ({ disposition: 'accepted' as const }));
+    watcher.onObservation = observe;
+    await watcher.startWatching('ws', REPO);
+    const file = subscriptions[0];
+    mockSubscribe.mockRejectedValueOnce(new Error('offline'));
+    file.callback(null, [{ type: 'update', path: join(REPO, '.gitignore') }]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(file.unsubscribe).not.toHaveBeenCalled();
+    const update = { type: 'update', path: join(REPO, 'src.ts') };
+    file.callback(null, [update]);
+    watcher.flushPendingNotification('ws');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(observe).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        localChange: { kind: 'files', events: [{ type: 'update', path: 'src.ts' }] },
+      })
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(file.unsubscribe).toHaveBeenCalledOnce();
+    expect(observe).toHaveBeenLastCalledWith(expect.objectContaining({ localChange: undefined }));
+    expect(mockGetBranchQuickStatus).toHaveBeenCalledOnce();
+    file.callback(null, [update]);
+    file.callback(new Error('closed'), []);
+    expect(vi.getTimerCount()).toBe(0);
+    await watcher.stopAll();
+  });
+
+  it('retries private Git and shared commondir independently and retains subscribers during backoff', async () => {
+    const common = nativePath('/common');
+    const gitDir = join(common, 'worktrees', 'one');
+    setupWorktreeWithSharedCommonDir(REPO, gitDir, common);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe
+      .mockImplementationOnce(subscribe)
+      .mockRejectedValueOnce(new Error('private'))
+      .mockRejectedValueOnce(new Error('shared'));
+    await watcher.startWatching('one', REPO);
+    await watcher.startWatching('two', REPO);
+    expect(watcher.getDiagnostics()).toMatchObject({
+      sharedGitSubscriberCount: 2,
+      subscriptions: { degraded: 2, retryTimers: 2 },
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(mockInvalidateBranchCache).toHaveBeenCalledTimes(2);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(4);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ healthy: 5, recoveries: 2 });
+    const shared = subscriptions.filter((s) => s.dir === common);
+    expect(shared).toHaveLength(1);
+    shared[0].callback(
+      new Error('Events were dropped by the kernel. File system must be re-scanned.'),
+      []
+    );
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(shared[0].unsubscribe).not.toHaveBeenCalled();
+    expect(watcher.getDiagnostics().subscriptions.droppedEvents).toBe(1);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(6);
+    shared[0].callback(new Error('closed'), []);
+    await watcher.stopWatching('one');
+    // The shared watcher failed again before its connection stabilized.
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(subscriptions.filter((s) => s.dir === common)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(501);
+    expect(subscriptions.filter((s) => s.dir === common)).toHaveLength(2);
+    expect(mockGetChangedFilesWithSummary).toHaveBeenCalledTimes(8);
+    subscriptions.at(-1)!.callback(new Error('closed'), []);
+    await watcher.stopAll();
+    expect(watcher.getDiagnostics().sharedGitWatcherCount).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('discards a failed candidate even when its error precedes the subscription handle', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementationOnce(async (...args) => {
+      args[1](new Error('connection dropped'), []);
+      return subscribe(...args);
+    });
+    const first = subscriptions[0];
+    first.callback(null, [{ type: 'update', path: join(REPO, '.gitignore') }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subscriptions[2].unsubscribe).toHaveBeenCalledOnce();
+    expect(first.unsubscribe).not.toHaveBeenCalled();
+    expect(watcher.getDiagnostics().subscriptions.retryTimers).toBe(1);
+    // A newer change supersedes the pending retry and installs its own candidate.
+    first.callback(null, [{ type: 'update', path: join(REPO, '.gitignore') }]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(first.unsubscribe).toHaveBeenCalledOnce();
+    expect(subscriptions).toHaveLength(4);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ retries: 0, healthy: 2 });
+    await watcher.stopAll();
+  });
+
+  it('isolates a pending shared retry from a new group watching the same commondir', async () => {
+    const common = nativePath('/common');
+    setupWorktreeWithSharedCommonDir(REPO, join(common, 'worktrees', 'one'), common);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const held = createDeferred<void>();
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementationOnce(async (...args) => {
+      const result = await subscribe(...args);
+      await held.promise;
+      return result;
+    });
+    subscriptions[2].callback(new Error('closed'), []);
+    await vi.advanceTimersByTimeAsync(1000);
+    const retry = subscriptions[3];
+    await watcher.stopAll();
+    await watcher.startWatching('ws', REPO);
+    const current = subscriptions[6];
+    held.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(retry.unsubscribe).toHaveBeenCalledOnce();
+    retry.callback(new Error('closed'), []);
+    retry.callback(null, [{ type: 'update', path: join(common, 'packed-refs') }]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(current.unsubscribe).not.toHaveBeenCalled();
+    expect(watcher.getDiagnostics().sharedGitSubscriberCount).toBe(1);
+    await watcher.stopAll();
+    expect(current.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a file retry stopped while reading ignore rules', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const held = createDeferred<string[]>();
+    mockListIgnoredDirectories.mockReturnValueOnce(held.promise);
+    subscriptions[0].callback(new Error('closed'), []);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mockListIgnoredDirectories).toHaveBeenCalledTimes(2);
+    await watcher.stopAll();
+    held.resolve([]);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(mockSubscribe).toHaveBeenCalledTimes(2);
+    expect(watcher.isWatching('ws')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('discards a late Git retry after restart without affecting the new owner', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    await watcher.startWatching('ws', REPO);
+    const held = createDeferred<void>();
+    const subscribe = mockSubscribe.getMockImplementation()!;
+    mockSubscribe.mockImplementationOnce(async (...args) => {
+      await held.promise;
+      return subscribe(...args);
+    });
+    subscriptions[1].callback(new Error('closed'), []);
+    await vi.advanceTimersByTimeAsync(1000);
+    await watcher.restartWatching('ws', REPO);
+    held.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    const obsolete = subscriptions.at(-1)!;
+    expect(obsolete.unsubscribe).toHaveBeenCalledOnce();
+    obsolete.callback(new Error('closed'), []);
+    obsolete.callback(null, [{ path: join(REPO, '.git', 'HEAD'), type: 'update' }]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(watcher.getDiagnostics().subscriptions).toMatchObject({ healthy: 2, recoveries: 0 });
+    await watcher.stopAll();
+  });
+
+  it('measures simultaneous scans and releases their gauges even when stopped mid-read', async () => {
+    setupRegularRepo(REPO);
+    const { worktreeWatcherService: watcher } =
+      await import('../../../src/main/services/worktree-watcher.service');
+    const held = createDeferred<Awaited<ReturnType<typeof mockGetChangedFilesWithSummary>>>();
+    mockGetChangedFilesWithSummary
+      .mockReturnValueOnce(held.promise)
+      .mockReturnValueOnce(held.promise);
+    const starting = Promise.all(['one', 'two'].map((id) => watcher.startWatching(id, REPO)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watcher.getDiagnostics().scans.active).toBe(2);
+    await vi.advanceTimersByTimeAsync(75);
+    await watcher.stopAll();
+    held.resolve({ files: [], summary: { filesChanged: 0, additions: 0, deletions: 0 } });
+    await starting;
+    expect(watcher.getDiagnostics().scans).toMatchObject({
+      active: 0,
+      peak: 2,
+      count: 2,
+      totalMs: 150,
+      maxMs: 75,
+    });
+  });
+
   it('resubscribes file watcher when .gitignore changes', async () => {
     setupRegularRepo(REPO);
     const { worktreeWatcherService } =
@@ -872,11 +1402,14 @@ describe('WorktreeWatcherService', () => {
     const firstFileSub = subscriptions.find((s) => s.dir === REPO);
     firstFileSub?.callback(null, [{ type: 'update', path: nativePath('/repo/.gitignore') }]);
     firstFileSub?.callback(null, [{ type: 'update', path: nativePath('/repo/.gitignore') }]);
-    await vi.waitFor(() => expect(listings).toHaveLength(2));
-    listings[1]([]);
-    await vi.waitFor(() => expect(subscriptions.filter((s) => s.dir === REPO)).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listings).toHaveLength(1);
     listings[0]([]);
-    await vi.waitFor(() => expect(subscriptions.filter((s) => s.dir === REPO)).toHaveLength(3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listings).toHaveLength(2);
+    listings[1]([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subscriptions.filter((s) => s.dir === REPO)).toHaveLength(3);
 
     const resubscribed = subscriptions.filter((s) => s.dir === REPO).slice(1);
     await vi.waitFor(() =>
@@ -1821,7 +2354,9 @@ describe('WorktreeWatcherService', () => {
     const { worktreeWatcherService } =
       await import('../../../src/main/services/worktree-watcher.service');
     const { createLogger } = await import('../../../src/main/lib/logger');
-    const mockLogger = (createLogger as ReturnType<typeof vi.fn>).mock.results[0]?.value;
+    const loggers = vi.mocked(createLogger).mock;
+    const mockLogger =
+      loggers.results[loggers.calls.findIndex(([name]) => name === 'WorktreeWatcher')].value;
 
     // Start and then manually remove the entry to simulate the edge case
     setupRegularRepo(REPO);
