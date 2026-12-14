@@ -59,6 +59,8 @@ const api = {
   copyToClipboard: (text: string): void => {
     void ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text);
   },
+  copyImageToClipboard: (pngBase64: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_IMAGE, pngBase64),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_EXTERNAL, url),
   openPath: (filePath: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_PATH, filePath),
   showItemInFolder: (filePath: string): void => {

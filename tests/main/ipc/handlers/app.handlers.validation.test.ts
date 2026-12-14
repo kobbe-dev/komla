@@ -201,6 +201,9 @@ describe('app IPC validation', () => {
     ['clipboard:write-text', []],
     ['clipboard:write-text', [42]],
     ['clipboard:write-text', [{ text: 'hello' }]],
+    ['clipboard:write-image', []],
+    ['clipboard:write-image', ['']],
+    ['clipboard:write-image', [42]],
   ])('%s rejects %j', async (channel, args) => {
     const { registerAppHandlers } = await import('../../../../src/main/ipc/handlers/app.handlers');
     const { ipcMain } = (await import('electron')) as unknown as {
@@ -210,6 +213,23 @@ describe('app IPC validation', () => {
     registerAppHandlers();
 
     await expect(ipcMain._invoke(channel, ...args)).rejects.toMatchObject({
+      code: 'IPC_VALIDATION_ERROR',
+    });
+  });
+
+  it('clipboard:write-image rejects payloads exceeding the size cap', async () => {
+    const { MAX_CLIPBOARD_IMAGE_BASE64_LENGTH } =
+      await import('../../../../src/shared/ipc/schemas/app-ipc.schemas');
+    const { registerAppHandlers } = await import('../../../../src/main/ipc/handlers/app.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerAppHandlers();
+
+    await expect(
+      ipcMain._invoke('clipboard:write-image', 'A'.repeat(MAX_CLIPBOARD_IMAGE_BASE64_LENGTH + 1))
+    ).rejects.toMatchObject({
       code: 'IPC_VALIDATION_ERROR',
     });
   });

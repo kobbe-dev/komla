@@ -270,6 +270,7 @@ export function mockClipboard(): MockClipboard {
     writeText: vi.fn(() => Promise.resolve()),
     readText: vi.fn(() => Promise.resolve('')),
     read: vi.fn(() => Promise.resolve([])),
+    write: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -277,6 +278,18 @@ export interface MockClipboard {
   writeText: ReturnType<typeof vi.fn>;
   readText: ReturnType<typeof vi.fn>;
   read: ReturnType<typeof vi.fn>;
+  write: ReturnType<typeof vi.fn>;
+}
+
+export class MockClipboardItem {
+  readonly types: string[];
+  constructor(private readonly items: Record<string, Blob | string | Promise<Blob | string>>) {
+    this.types = Object.keys(items);
+  }
+  async getType(type: string): Promise<Blob | string> {
+    if (!(type in this.items)) throw new Error(`Type not found: ${type}`);
+    return await this.items[type];
+  }
 }
 
 /**
@@ -362,6 +375,7 @@ export function mockElectron(overrides: Partial<MockElectronModule> = {}): MockE
     BrowserWindow: BrowserWindowMock,
     shell: mockShell(),
     clipboard: mockClipboard(),
+    ClipboardItem: MockClipboardItem,
     nativeImage: mockNativeImage(),
     protocol: mockProtocol(),
     dialog: mockDialog(),
@@ -398,6 +412,7 @@ export interface MockElectronModule {
   BrowserWindow: ReturnType<typeof vi.fn>;
   shell: MockShell;
   clipboard: MockClipboard;
+  ClipboardItem: typeof MockClipboardItem;
   nativeImage: MockNativeImage;
   protocol: MockProtocol;
   dialog: MockDialog;

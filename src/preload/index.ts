@@ -3005,6 +3005,8 @@ const api = {
   copyToClipboard: (text: string): void => {
     void ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text);
   },
+  copyImageToClipboard: (pngBase64: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_IMAGE, pngBase64),
   readFromClipboard: (): Promise<string> => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT),
   /** Cuts, copies or pastes at what has focus, as the keyboard shortcut would. */
   runClipboardCommand: (command: 'cut' | 'copy' | 'paste'): Promise<void> =>

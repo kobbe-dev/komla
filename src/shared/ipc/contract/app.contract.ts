@@ -4,6 +4,7 @@ import {
   agentUsageRefreshArgsSchema,
   announcementsDismissArgsSchema,
   clipboardWriteTextArgsSchema,
+  clipboardWriteImageArgsSchema,
   clipboardImportImageArgsSchema,
   clipboardRunCommandArgsSchema,
 } from '../schemas/app-ipc.schemas';
@@ -47,6 +48,7 @@ export const appContract = {
   [IPC.DATA_CLEAR_LOGS]: invoke().returns<void>(),
   [IPC.DATA_RESET_APP]: invoke().returns<void>(),
   [IPC.CLIPBOARD_WRITE_TEXT]: invoke(clipboardWriteTextArgsSchema).returns<void>(),
+  [IPC.CLIPBOARD_WRITE_IMAGE]: invoke(clipboardWriteImageArgsSchema).returns<void>(),
   [IPC.CLIPBOARD_READ_TEXT]: invoke().returns<string>(),
   [IPC.CLIPBOARD_RUN_COMMAND]: invoke(clipboardRunCommandArgsSchema).returns<void>(),
   [IPC.CLIPBOARD_IMPORT_IMAGE]: invoke(clipboardImportImageArgsSchema).returns<string | null>(),

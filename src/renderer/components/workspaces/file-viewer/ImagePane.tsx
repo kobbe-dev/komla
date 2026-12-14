@@ -30,23 +30,18 @@ export function ImagePane({ data, mimeType, fileName }: ImagePaneProps) {
 
   const copyImage = useCallback(async () => {
     try {
-      const img = imgRef.current;
-      if (!img) return;
-      // Draw image to canvas to get a Blob for the clipboard
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) return;
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      const pngBase64 =
+        mimeType === 'image/png' ? data : imageElementToPngBase64(imgRef.current, mimeType);
+      if (!pngBase64) throw new Error('Image data is empty');
+      // Route through Electron's main-process clipboard rather than
+      // navigator.clipboard.write: the session denies browser clipboard
+      // permissions and focus/user-activation can be lost as the menu closes.
+      await window.api.copyImageToClipboard(pngBase64);
       useToastStore.getState().addToast('Copied image to clipboard', 'success');
     } catch {
       useToastStore.getState().addToast('Failed to copy image', 'error');
     }
-  }, []);
+  }, [data, mimeType]);
 
   const fileSize = Math.ceil((data.length * 3) / 4); // approximate decoded size from base64
 
@@ -66,7 +61,7 @@ export function ImagePane({ data, mimeType, fileName }: ImagePaneProps) {
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem onClick={() => void copyImage()}>Copy Image</ContextMenuItem>
+          <ContextMenuItem onSelect={() => void copyImage()}>Copy Image</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       <div className="flex items-center gap-3 border-t border-border bg-background px-3 py-1.5 text-xs text-muted-foreground">
@@ -80,6 +75,33 @@ export function ImagePane({ data, mimeType, fileName }: ImagePaneProps) {
       </div>
     </div>
   );
+}
+
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+const MAX_CLIPBOARD_CANVAS_DIMENSION = 4096;
+
+function imageElementToPngBase64(img: HTMLImageElement | null, mimeType: string): string {
+  if (!img || !img.complete) throw new Error('Image not loaded');
+  const allowClientFallback = mimeType === 'image/svg+xml';
+  const rawWidth = img.naturalWidth || (allowClientFallback ? img.clientWidth : 0);
+  const rawHeight = img.naturalHeight || (allowClientFallback ? img.clientHeight : 0);
+  if (rawWidth === 0 || rawHeight === 0) throw new Error('Image has no dimensions');
+  const scale = Math.min(1, MAX_CLIPBOARD_CANVAS_DIMENSION / Math.max(rawWidth, rawHeight));
+  const width = Math.max(1, Math.round(rawWidth * scale));
+  const height = Math.max(1, Math.round(rawHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas context unavailable');
+  ctx.drawImage(img, 0, 0, width, height);
+  const dataUrl = canvas.toDataURL('image/png');
+  if (!dataUrl.startsWith(PNG_DATA_URL_PREFIX)) {
+    throw new Error('Failed to encode image as PNG');
+  }
+  const base64 = dataUrl.slice(PNG_DATA_URL_PREFIX.length);
+  if (!base64) throw new Error('Failed to encode image as PNG');
+  return base64;
 }
 
 function formatFileSize(bytes: number): string {

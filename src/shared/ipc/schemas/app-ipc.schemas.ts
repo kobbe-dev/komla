@@ -37,3 +37,11 @@ export const announcementsDismissArgsSchema = z.tuple([idSchema]);
 
 // Copied exactly as given, including whitespace, or nothing at all.
 export const clipboardWriteTextArgsSchema = z.tuple([z.string()]);
+
+// ~33 MiB decoded PNG cap: accommodates canvas-re-encoded images while bounding main-process allocation.
+export const MAX_CLIPBOARD_IMAGE_BASE64_LENGTH = 44 * 1024 * 1024;
+
+// Base64-encoded PNG bytes to place on the system clipboard.
+export const clipboardWriteImageArgsSchema = z.tuple([
+  z.string().min(1).max(MAX_CLIPBOARD_IMAGE_BASE64_LENGTH),
+]);

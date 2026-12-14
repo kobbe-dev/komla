@@ -3,7 +3,7 @@ import { writeFileSync, rmSync, mkdirSync } from 'fs';
 import { cpus, totalmem } from 'os';
 import { join } from 'path';
 
-import { app, clipboard, nativeImage, type NativeImage } from 'electron';
+import { app, clipboard, ClipboardItem, nativeImage, type NativeImage } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { removePathSync } from '../../lib/remove-path';
@@ -112,6 +112,21 @@ export async function importClipboardImage(
   }
 }
 
+export async function writeClipboardImage(pngBase64: string): Promise<void> {
+  const bytes = Buffer.from(pngBase64, 'base64');
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) {
+    throw new Error('Invalid PNG image data');
+  }
+  const png = image.toPNG();
+  if (png.length === 0) {
+    throw new Error('Invalid PNG image data');
+  }
+  await clipboard.write([
+    new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) }),
+  ]);
+}
+
 export function registerAppHandlers(): void {
   handleIpc(IPC.APP_GET_SYSTEM_METRICS, async (): Promise<SystemMetrics> => {
     return getSystemMetrics();
@@ -218,6 +233,10 @@ export function registerAppHandlers(): void {
   // Clipboard handlers
   handleIpc(IPC.CLIPBOARD_WRITE_TEXT, async (_, [text]): Promise<void> => {
     await clipboard.writeText(text);
+  });
+
+  handleIpc(IPC.CLIPBOARD_WRITE_IMAGE, async (_, [pngBase64]): Promise<void> => {
+    await writeClipboardImage(pngBase64);
   });
 
   handleIpc(IPC.CLIPBOARD_READ_TEXT, async (): Promise<string> => {

@@ -358,6 +358,67 @@ describe('app IPC behavior', () => {
     expect(mockWriteFileSync).not.toHaveBeenCalled();
   });
 
+  it('clipboard:write-image writes canonical PNG bytes from nativeImage.toPNG() to the clipboard', async () => {
+    const canonicalPng = Buffer.from('reencoded-png-bytes');
+    electronMock.nativeImage.createFromBuffer.mockReturnValueOnce({
+      isEmpty: () => false,
+      toPNG: () => canonicalPng,
+    });
+    const { registerAppHandlers } = await import('../../../../src/main/ipc/handlers/app.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerAppHandlers();
+
+    const rawInput = Buffer.from('raw-input-bytes');
+    await ipcMain._invoke('clipboard:write-image', rawInput.toString('base64'));
+
+    expect(electronMock.nativeImage.createFromBuffer).toHaveBeenCalledWith(rawInput);
+    expect(electronMock.clipboard.write).toHaveBeenCalledOnce();
+    const [items] = electronMock.clipboard.write.mock.calls[0];
+    expect(items).toHaveLength(1);
+    expect(items[0].types).toEqual(['image/png']);
+    const blob = (await items[0].getType('image/png')) as Blob;
+    expect(Buffer.from(await blob.arrayBuffer())).toEqual(canonicalPng);
+  });
+
+  it('clipboard:write-image rejects invalid image data', async () => {
+    electronMock.nativeImage.createFromBuffer.mockReturnValueOnce({
+      isEmpty: () => true,
+      toPNG: () => Buffer.alloc(0),
+    });
+    const { registerAppHandlers } = await import('../../../../src/main/ipc/handlers/app.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerAppHandlers();
+
+    await expect(ipcMain._invoke('clipboard:write-image', 'bm90LWEtcG5n')).rejects.toThrow(
+      'Invalid PNG image data'
+    );
+    expect(electronMock.clipboard.write).not.toHaveBeenCalled();
+  });
+
+  it('clipboard:write-image rejects when nativeImage.toPNG() returns empty bytes', async () => {
+    electronMock.nativeImage.createFromBuffer.mockReturnValueOnce({
+      isEmpty: () => false,
+      toPNG: () => Buffer.alloc(0),
+    });
+    const { registerAppHandlers } = await import('../../../../src/main/ipc/handlers/app.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+
+    registerAppHandlers();
+
+    await expect(ipcMain._invoke('clipboard:write-image', 'YWJj')).rejects.toThrow(
+      'Invalid PNG image data'
+    );
+    expect(electronMock.clipboard.write).not.toHaveBeenCalled();
+  });
+
   it('feedback:select-screenshots returns screenshot paths', async () => {
     const paths = ['/tmp/screenshot1.png', '/tmp/screenshot2.png'];
     mockFeedbackService.selectScreenshots.mockResolvedValue(paths);
