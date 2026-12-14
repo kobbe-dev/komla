@@ -21,10 +21,12 @@ interface CachedFileList {
 interface CachedFileStatuses {
   statuses: Map<string, FileChange['status']>;
   isLoading: boolean;
+  isStale?: boolean;
 }
 
 // Cached diff data (keyed by dirPath or dirPath:branch for branch comparisons)
 interface CachedDiff {
+  isPlaceholder?: boolean;
   data: WorktreeDiff;
   isLoading: boolean;
   hasFullDiff: boolean; // false when populated by lightweight endpoint (no diff text)
@@ -456,20 +458,15 @@ export const useFileListStore = create<FileListState>((set, get) => ({
     const existingEntry = get().statusCache.get(dirPath);
     if (existingEntry?.isLoading) return existingEntry.statuses;
 
-    // Mark as loading, preserve existing data if available
-    set((state) => {
-      const newCache = new Map(state.statusCache);
-      const existing = newCache.get(dirPath);
-      newCache.set(dirPath, {
-        statuses: existing?.statuses ?? new Map(),
-        isLoading: true,
-      });
-      return { statusCache: newCache };
-    });
+    const loading = { statuses: existingEntry?.statuses ?? new Map(), isLoading: true };
+    set((state) => ({ statusCache: new Map(state.statusCache).set(dirPath, loading) }));
 
     try {
       // Use lightweight endpoint: only file list + summary counts, no full diff text
       const result = await window.api.getChangedFilesWithSummary(dirPath);
+      // A newer watcher push or invalidation takes precedence over this fallback.
+      const current = get().statusCache.get(dirPath);
+      if (current !== loading) return current?.statuses ?? new Map();
       const statuses = new Map<string, FileChange['status']>();
       for (const f of result.files) {
         statuses.set(f.path, f.status);
@@ -507,14 +504,13 @@ export const useFileListStore = create<FileListState>((set, get) => ({
     } catch (error) {
       console.error('Failed to fetch file statuses:', error);
       set((state) => {
-        const newCache = new Map(state.statusCache);
-        const existing = newCache.get(dirPath);
-        if (existing) {
-          newCache.set(dirPath, { ...existing, isLoading: false });
-        }
-        return { statusCache: newCache };
+        if (state.statusCache.get(dirPath) !== loading) return state;
+        const statusCache = new Map(state.statusCache);
+        if (existingEntry) statusCache.set(dirPath, { ...existingEntry, isStale: true });
+        else statusCache.delete(dirPath);
+        return { statusCache };
       });
-      return new Map();
+      return get().statusCache.get(dirPath)?.statuses ?? new Map();
     }
   },
 
@@ -522,9 +518,8 @@ export const useFileListStore = create<FileListState>((set, get) => ({
     const state = get();
     const cached = state.statusCache.get(dirPath);
 
-    // Skip if already loading or has been fetched (will be invalidated by file watcher when needed)
-    // Note: empty statuses map is valid (no changes), so we check if cached exists
-    if (cached?.isLoading || cached) {
+    // A successful empty map is a clean tree. Retry failed reads on the next request.
+    if (cached && !cached.isStale) {
       return;
     }
 
@@ -549,6 +544,7 @@ export const useFileListStore = create<FileListState>((set, get) => ({
       } else {
         newCache.set(cacheKey, {
           data: { files: [], summary: { additions: 0, deletions: 0, filesChanged: 0 } },
+          isPlaceholder: true,
           isLoading: true,
           hasFullDiff: false,
         });
@@ -569,6 +565,7 @@ export const useFileListStore = create<FileListState>((set, get) => ({
       const data = await request;
 
       set((state) => {
+        if (diffRequests.get(cacheKey) !== request) return state;
         const newCache = new Map(state.diffCache);
         const refreshedEntry = { data, isLoading: false, hasFullDiff: true };
         newCache.set(cacheKey, refreshedEntry);
@@ -586,11 +583,13 @@ export const useFileListStore = create<FileListState>((set, get) => ({
       set((state) => {
         const newCache = new Map(state.diffCache);
         const existing = newCache.get(cacheKey);
-        if (existing) {
+        if (superseded || !existing?.isLoading) return state;
+        if (existing.isPlaceholder) newCache.delete(cacheKey);
+        else {
           newCache.set(cacheKey, {
             ...existing,
             isLoading: false,
-            hasFullDiff: superseded && existing.hasFullDiff,
+            hasFullDiff: false,
           });
         }
         return { diffCache: newCache };
@@ -966,12 +965,15 @@ export const useFileListStore = create<FileListState>((set, get) => ({
       const newDiffCache = new Map(state.diffCache);
       const cacheKeys = workspaceId ? [dirPath, `workspace:${workspaceId}`] : [dirPath];
       for (const cacheKey of cacheKeys) {
+        // A full diff requested before this push may still describe the old tree.
+        diffRequests.delete(cacheKey);
         const existingDiff = newDiffCache.get(cacheKey);
         if (existingDiff?.hasFullDiff) {
           // Update file list and summary stats, but mark full diff text as stale
           // so the diff viewer re-fetches it on next open.
           newDiffCache.set(cacheKey, {
             ...existingDiff,
+            isLoading: false,
             data: { ...existingDiff.data, files: data.files, summary: data.summary },
             hasFullDiff: false,
           });

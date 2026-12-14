@@ -81,6 +81,56 @@ describe('file-list.store', () => {
     };
   });
 
+  it('retries a failed first status read and keeps the last good statuses on later failures', async () => {
+    const store = useFileListStore.getState();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dirty = {
+      files: [
+        {
+          path: 'a',
+          status: 'modified',
+          staged: false,
+          additions: 2,
+          deletions: 1,
+        },
+      ],
+      summary: { additions: 2, deletions: 1, filesChanged: 1 },
+    };
+    window.api.getChangedFilesWithSummary
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockResolvedValueOnce(dirty)
+      .mockRejectedValueOnce(new Error('busy'));
+    await store.fetchFileStatusesIfNeeded('/repo');
+    expect(store.getFileStatuses('/repo')).toBeUndefined();
+    await store.fetchFileStatusesIfNeeded('/repo');
+    expect((await store.fetchFileStatuses('/repo')).get('a')).toBe('modified');
+    expect(store.getDiff('/repo')?.data).toEqual(dirty);
+    await store.fetchFileStatusesIfNeeded('/repo');
+    expect(store.getFileStatuses('/repo')?.statuses.size).toBe(0);
+  });
+
+  it('keeps watcher data when older fallback reads finish', async () => {
+    const store = useFileListStore.getState();
+    const status = store.fetchFileStatuses('/repo');
+    const diff = store.fetchDiff('/repo');
+    const dirty = {
+      files: [
+        {
+          path: 'a',
+          status: 'modified' as const,
+          staged: false,
+          additions: 2,
+          deletions: 1,
+        },
+      ],
+      summary: { additions: 2, deletions: 1, filesChanged: 1 },
+    };
+    store.applyPushedFileStatus('/repo', dirty);
+    await Promise.all([status, diff]);
+    expect(store.getFileStatuses('/repo')?.statuses.get('a')).toBe('modified');
+    expect(store.getDiff('/repo')?.data).toEqual(dirty);
+  });
+
   it('tracks async fetchFileList loading transitions and keeps cache stable on failure', async () => {
     const deferred = createDeferred<{ files: string[]; gitIgnoredFiles: string[] }>();
     const api = createApiMock({ listFiles: vi.fn().mockReturnValue(deferred.promise) });
@@ -486,6 +536,17 @@ describe('file-list.store', () => {
 
     await expect(waiting).resolves.toBeUndefined();
     await expect(running).rejects.toThrow('host offline');
+  });
+
+  it('drops the loading placeholder when overlapping first diff reads both fail', async () => {
+    const store = useFileListStore.getState();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.api.getDiff
+      .mockRejectedValueOnce(new Error('busy'))
+      .mockRejectedValueOnce(new Error('busy'));
+    const reads = [store.fetchDiff('/repo'), store.fetchDiff('/repo')];
+    await Promise.all(reads.map((read) => expect(read).rejects.toThrow('busy')));
+    expect(store.getDiff('/repo')).toBeUndefined();
   });
 
   it('keeps the last diff when a refresh fails, and fetches it again the next time', async () => {

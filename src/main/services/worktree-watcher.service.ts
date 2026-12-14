@@ -15,7 +15,7 @@ import { isCaseInsensitiveFileSystem } from '../lib/same-path';
 import { localBranchesReadByBranchStatus } from './git/branch-status-refs';
 import { gitService } from './git.service';
 
-import type { FileChange, GitBranchQuickStatus } from './git.service';
+import type { FileChange, GitBranchQuickStatus, WorktreeDiff } from './git.service';
 import type { LocalWorkspaceStatusSnapshot } from './workspace-status.service';
 
 const logger = createLogger('WorktreeWatcher');
@@ -109,6 +109,10 @@ interface WatcherEntry {
   ignoreFilter: Ignore;
   pendingChangeTypes: Set<ChangeType>;
   pendingActivity: boolean;
+  scanning: boolean;
+  rescan: boolean;
+  retries: number;
+  retryTimer?: NodeJS.Timeout;
   isGitRepo: boolean;
   lastActivityFingerprint: string | null;
   lastBranchStatus: GitBranchQuickStatus | null;
@@ -170,7 +174,11 @@ class WorktreeWatcherService {
    * Start watching a directory for file changes.
    * For git repos, also watches git internals for head/branch events.
    */
-  async startWatching(sessionId: string, dirPath: string): Promise<void> {
+  async startWatching(
+    sessionId: string,
+    dirPath: string,
+    initialChanges: ChangeType[] = []
+  ): Promise<void> {
     logger.debug('Starting watcher', { sessionId, dirPath });
 
     // Bail early if the directory no longer exists (e.g. worktree was deleted)
@@ -180,7 +188,7 @@ class WorktreeWatcherService {
     }
 
     // Stop existing watcher if any
-    await this.stopWatching(sessionId);
+    const stopping = this.stopWatching(sessionId);
 
     const gitPath = join(dirPath, '.git');
     const isGitRepo = existsSync(gitPath);
@@ -197,8 +205,11 @@ class WorktreeWatcherService {
       gitDir: null,
       path: dirPath,
       ignoreFilter,
-      pendingChangeTypes: new Set(),
+      pendingChangeTypes: new Set(initialChanges),
       pendingActivity: false,
+      scanning: true,
+      rescan: false,
+      retries: 0,
       isGitRepo,
       lastActivityFingerprint: null,
       lastBranchStatus: null,
@@ -213,6 +224,8 @@ class WorktreeWatcherService {
     // A stop or restart while this start awaits replaces the entry; then release what it made.
     const superseded = (): boolean => this.watchers.get(sessionId) !== entry;
     try {
+      await stopping;
+      if (superseded()) return;
       // Watch the directory with gitignore-based OS-level filtering
       entry.subscription = await this.subscribeToFiles(sessionId, dirPath, entry);
       if (superseded()) {
@@ -221,6 +234,8 @@ class WorktreeWatcherService {
       }
 
       if (!isGitRepo) {
+        entry.scanning = false;
+        if (entry.rescan || initialChanges.length) await this.notifyRenderer(sessionId);
         logger.debug('Started non-git file watcher', { sessionId, dirPath });
         return;
       }
@@ -234,11 +249,12 @@ class WorktreeWatcherService {
         await this.releaseSubscriptions(sessionId, entry).catch(() => {});
         return;
       }
-      await this.publishInitialObservation(sessionId, entry);
+      entry.scanning = false;
+      await this.notifyRenderer(sessionId, true);
     } catch (error) {
       // Clean up any subscriptions created before the failure to prevent leaks
-      await this.releaseSubscriptions(sessionId, entry).catch(() => {});
-      if (this.watchers.get(sessionId) === entry) this.watchers.delete(sessionId);
+      if (!superseded()) await this.stopWatching(sessionId).catch(() => {});
+      else await this.releaseSubscriptions(sessionId, entry).catch(() => {});
       throw error;
     }
   }
@@ -284,6 +300,7 @@ class WorktreeWatcherService {
     return watcher.subscribe(
       realDirPath,
       (err, events) => {
+        if (this.watchers.get(sessionId) !== entry) return;
         if (err) {
           // FSEvents "Events were dropped" errors are non-destructive: the
           // @parcel/watcher subscription remains active and will continue
@@ -444,6 +461,7 @@ class WorktreeWatcherService {
       logger.debug('Failed to create git watcher', { sessionId, dir: gitDir, error });
     }
 
+    if (this.watchers.get(sessionId) !== entry) return;
     // For worktrees, share a single subscription on the commondir
     const commondirPath = join(gitDir, 'commondir');
     if (existsSync(commondirPath)) {
@@ -516,9 +534,11 @@ class WorktreeWatcherService {
     sessionIds: string[] | null
   ): Promise<watcher.AsyncSubscription> {
     const isShared = sessionIds === null;
+    const owner = sessionIds && this.watchers.get(sessionIds[0]);
     return watcher.subscribe(
       dir,
       (err, events) => {
+        if (sessionIds && this.watchers.get(sessionIds[0]) !== owner) return;
         const targets = this.resolveGitTargets(dir, sessionIds);
         if (err) {
           this.handleGitWatcherError(dir, err, targets);
@@ -566,7 +586,8 @@ class WorktreeWatcherService {
   ): Promise<void> {
     // Upstreams and the default branch are the repository's: read them once, in a worktree,
     // since git may refuse to run in a bare common dir.
-    const worktreePath = this.watchers.get(sessionIds[0])?.path;
+    const entries = sessionIds.map((id) => this.watchers.get(id));
+    const worktreePath = entries[0]?.path;
     const [upstreams, defaultBranch] = worktreePath
       ? await Promise.all([
           gitService
@@ -584,7 +605,9 @@ class WorktreeWatcherService {
       )
     );
     // A workspace stopped meanwhile has nothing left to refresh.
-    const targets = sessionIds.filter((id, i) => concerned[i] && this.watchers.has(id));
+    const targets = sessionIds.filter(
+      (id, i) => concerned[i] && this.watchers.get(id) === entries[i]
+    );
     if (targets.length > 0) this.applyGitChange(dir, 'git-branch', 'refs', targets, throttled);
   }
 
@@ -674,16 +697,9 @@ class WorktreeWatcherService {
    */
   async restartWatching(sessionId: string, dirPath: string): Promise<void> {
     logger.info('Restarting watcher', { sessionId, dirPath });
-    await this.startWatching(sessionId, dirPath);
-
-    // Force an immediate notification with all change types
-    const entry = this.watchers.get(sessionId);
-    if (entry) {
-      entry.pendingChangeTypes.add('file');
-      entry.pendingChangeTypes.add('git-head');
-      entry.pendingChangeTypes.add('git-branch');
-      await this.notifyRenderer(sessionId, false);
-    } else {
+    // Push the initial scan itself so a restart can't race a second status read.
+    await this.startWatching(sessionId, dirPath, ['file', 'git-head', 'git-branch']);
+    if (!this.watchers.has(sessionId)) {
       logger.warn('Watcher entry missing after startWatching', { sessionId });
     }
   }
@@ -724,7 +740,7 @@ class WorktreeWatcherService {
     if (entry) {
       // Removed first, so a start still subscribing knows to release what it makes.
       this.watchers.delete(sessionId);
-      await this.releaseSubscriptions(sessionId, entry);
+      clearTimeout(entry.retryTimer);
     }
 
     // Clear any pending timers
@@ -740,8 +756,12 @@ class WorktreeWatcherService {
       pending.delete(sessionId);
       if (pending.size === 0) {
         this.pendingSharedNotifies.delete(dir);
+        clearTimeout(this.sharedDebounceTimers.get(dir));
+        this.sharedDebounceTimers.delete(dir);
+        this.debounceStartTimes.delete(`shared:${dir}`);
       }
     }
+    if (entry) await this.releaseSubscriptions(sessionId, entry);
   }
 
   /**
@@ -753,6 +773,7 @@ class WorktreeWatcherService {
       clearTimeout(timer);
     }
     this.sharedDebounceTimers.clear();
+    this.debounceStartTimes.clear();
     this.pendingSharedNotifies.clear();
 
     const stopPromises: Promise<void>[] = [];
@@ -971,42 +992,143 @@ class WorktreeWatcherService {
     void this.notifyRenderer(sessionId);
   }
 
-  /**
-   * Send IPC event to renderer with change types and pre-computed file status data.
-   * By computing file status here we eliminate the renderer's round-trip IPC call
-   * and the duplicate `git status` subprocess that it would trigger.
-   */
-  private async notifyRenderer(sessionId: string, publishObservation = true): Promise<void> {
+  // Debounces that expire during a scan request one trailing pass. Leave their
+  // types and activity pending until the current Git promise has settled.
+  private async notifyRenderer(sessionId: string, initial = false): Promise<void> {
     const entry = this.watchers.get(sessionId);
-    if (!entry || entry.pendingChangeTypes.size === 0) {
+    if (!entry || (!initial && !entry.pendingChangeTypes.size)) return;
+    if (entry.scanning) {
+      entry.rescan = true;
       return;
     }
+    entry.scanning = true;
+    try {
+      do {
+        entry.rescan = false;
+        clearTimeout(entry.retryTimer);
+        await this.scan(sessionId, entry, initial);
+        initial = false;
+      } while (entry.rescan && this.watchers.get(sessionId) === entry);
+    } finally {
+      entry.scanning = false;
+    }
+  }
+
+  private scheduleRetry(sessionId: string, entry: WatcherEntry): void {
+    if (entry.rescan) return;
+    if (entry.retries >= 3) {
+      // Leave the failed batch pending for the next real event.
+      entry.retries = 0;
+      return;
+    }
+    const delay = 1000 * 2 ** entry.retries;
+    entry.retries++;
+    entry.retryTimer = setTimeout(() => {
+      if (this.watchers.get(sessionId) === entry) void this.notifyRenderer(sessionId);
+    }, delay);
+  }
+
+  private async scan(sessionId: string, entry: WatcherEntry, initial: boolean): Promise<void> {
     const changeTypes = Array.from(entry.pendingChangeTypes);
     const shouldMarkActivity = entry.pendingActivity;
-    const observationSequence = publishObservation ? ++entry.observationSequence : undefined;
-
-    // Clear pending types after notification
+    const observationSequence = ++entry.observationSequence;
     entry.pendingChangeTypes.clear();
     entry.pendingActivity = false;
 
-    // Invalidate the cached branch name when HEAD changes (e.g. external git checkout/switch)
-    // so the renderer's subsequent fetchStatus() gets the fresh branch.
-    if (changeTypes.includes('git-head')) {
-      gitService.invalidateBranchCache(entry.path);
+    const restoreBatch = () => {
+      for (const type of changeTypes) entry.pendingChangeTypes.add(type);
+      entry.pendingActivity ||= shouldMarkActivity;
+    };
+    const headChanged = changeTypes.includes('git-head');
+    if (headChanged) gitService.invalidateBranchCache(entry.path);
+
+    if (!entry.isGitRepo) {
+      return this.publishScan(
+        sessionId,
+        entry,
+        observationSequence,
+        changeTypes,
+        shouldMarkActivity
+      );
     }
 
-    const { pushedFileStatus, pushedGitStatus, activityAt } =
-      await this.resolveFileStatusAndActivity(entry, changeTypes, shouldMarkActivity);
-    if (this.watchers.get(sessionId) !== entry) return;
-    if (observationSequence !== undefined && observationSequence !== entry.observationSequence) {
+    let pushedFileStatus: WorktreeDiff;
+    try {
+      pushedFileStatus = await gitService.getChangedFilesWithSummary(entry.path, { fresh: true });
+    } catch (error) {
+      if (this.watchers.get(sessionId) !== entry) return;
+      logger.debug('Failed to scan worktree', { sessionId, error });
+      restoreBatch();
+      if (initial && !changeTypes.length) entry.pendingChangeTypes.add('file');
+      this.scheduleRetry(sessionId, entry);
       return;
     }
+    if (this.watchers.get(sessionId) !== entry) return;
+    entry.retries = 0;
     if (
-      pushedGitStatus &&
-      (changeTypes.includes('git-head') || changeTypes.includes('git-branch'))
+      entry.lastActivityFingerprint === null ||
+      (Date.now() <= entry.ignoreActivityUntil && !entry.rescan)
     ) {
-      entry.lastBranchStatus = pushedGitStatus;
+      entry.lastActivityFingerprint = this.buildActivityFingerprint(pushedFileStatus.files);
     }
+    let pushedGitStatus: GitBranchQuickStatus | undefined;
+    if (!entry.rescan) {
+      pushedGitStatus = await this.readBranchStatus(
+        entry,
+        headChanged || changeTypes.includes('git-branch')
+      );
+      if (this.watchers.get(sessionId) !== entry) return;
+      entry.lastBranchStatus = pushedGitStatus ?? null;
+    }
+    if (entry.rescan) {
+      restoreBatch();
+      return;
+    }
+
+    await this.publishScan(
+      sessionId,
+      entry,
+      observationSequence,
+      changeTypes,
+      shouldMarkActivity,
+      pushedFileStatus,
+      pushedGitStatus
+    );
+  }
+
+  private async readBranchStatus(
+    entry: WatcherEntry,
+    changed: boolean
+  ): Promise<GitBranchQuickStatus | undefined> {
+    if (!changed && (entry.lastBranchStatus || !this.onObservation)) {
+      return entry.lastBranchStatus ?? undefined;
+    }
+    try {
+      return await gitService.getBranchQuickStatus(entry.path);
+    } catch (error) {
+      logger.debug('Could not include branch status in watcher projection', {
+        path: entry.path,
+        error,
+      });
+      return undefined;
+    }
+  }
+
+  private async publishScan(
+    sessionId: string,
+    entry: WatcherEntry,
+    observationSequence: number,
+    changeTypes: ChangeType[],
+    shouldMarkActivity: boolean,
+    pushedFileStatus?: WorktreeDiff,
+    pushedGitStatus?: GitBranchQuickStatus
+  ): Promise<void> {
+    const activityAt =
+      shouldMarkActivity && Date.now() > entry.ignoreActivityUntil
+        ? pushedFileStatus
+          ? this.deriveActivityTimestamp(entry, pushedFileStatus.files)
+          : Date.now()
+        : undefined;
     if (activityAt !== undefined) {
       // Isolate the callback so a throw can't abort the IPC send below. The
       // pre-refactor code happened to swallow throws from this callsite via a
@@ -1018,16 +1140,17 @@ class WorktreeWatcherService {
       }
     }
 
-    if (publishObservation && pushedFileStatus && pushedGitStatus) {
+    if (pushedFileStatus && pushedGitStatus) {
       await this.publishObservation(
         sessionId,
         entry,
         pushedFileStatus,
         pushedGitStatus,
-        observationSequence!
+        observationSequence
       );
     }
 
+    if (!changeTypes.length || this.watchers.get(sessionId) !== entry) return;
     publishWorkingTreeEvents(sessionId, changeTypes);
     const windows = BrowserWindow.getAllWindows();
     logger.debug('Notifying renderer of worktree change', {
@@ -1060,83 +1183,12 @@ class WorktreeWatcherService {
   }
 
   /**
-   * Pre-compute file status for git repos when file-relevant changes occurred and
-   * resolve the corresponding activity timestamp. The file-status result replaces
-   * the renderer's separate IPC call to getChangedFilesWithSummary and avoids a
-   * second `git status --porcelain` subprocess for the activity fingerprint.
-   */
-  private async resolveFileStatusAndActivity(
-    entry: WatcherEntry,
-    changeTypes: ChangeType[],
-    shouldMarkActivity: boolean
-  ): Promise<{
-    pushedFileStatus?: {
-      files: FileChange[];
-      summary: { additions: number; deletions: number; filesChanged: number };
-    };
-    pushedGitStatus?: GitBranchQuickStatus;
-    activityAt?: number;
-  }> {
-    const needsFileStatus =
-      entry.isGitRepo &&
-      (changeTypes.includes('file') ||
-        changeTypes.includes('git-head') ||
-        changeTypes.includes('git-branch'));
-
-    if (needsFileStatus) {
-      try {
-        const pushedFileStatus = await gitService.getChangedFilesWithSummary(entry.path);
-        const branchChanged =
-          changeTypes.includes('git-head') || changeTypes.includes('git-branch');
-        let pushedGitStatus = entry.lastBranchStatus ?? undefined;
-        if (branchChanged) {
-          try {
-            pushedGitStatus = await gitService.getBranchQuickStatus(entry.path);
-          } catch (error) {
-            pushedGitStatus = undefined;
-            logger.debug('Could not include branch status in watcher projection', {
-              path: entry.path,
-              error,
-            });
-          }
-        }
-        // Evaluate the suppression gate AFTER the await so a long-running git
-        // status that straddles `ignoreActivityUntil` still emits activity, as
-        // the original code did.
-        const activityAt = this.canEmitActivity(entry, shouldMarkActivity)
-          ? this.deriveActivityTimestamp(entry, pushedFileStatus.files)
-          : undefined;
-        return { pushedFileStatus, pushedGitStatus, activityAt };
-      } catch {
-        // Non-fatal: renderer will fall back to its own IPC call
-        const activityAt = this.canEmitActivity(entry, shouldMarkActivity)
-          ? this.getActivityTimestampFallback(entry)
-          : undefined;
-        return { activityAt };
-      }
-    }
-
-    if (this.canEmitActivity(entry, shouldMarkActivity)) {
-      return { activityAt: await this.getActivityTimestamp(entry) };
-    }
-    return {};
-  }
-
-  private canEmitActivity(entry: WatcherEntry, shouldMarkActivity: boolean): boolean {
-    return shouldMarkActivity && Date.now() > entry.ignoreActivityUntil;
-  }
-
-  /**
    * Derive activity fingerprint from pre-computed file status data.
    * Avoids a separate `git status --porcelain` subprocess.
    */
   private deriveActivityTimestamp(entry: WatcherEntry, files: FileChange[]): number | undefined {
     const fingerprint = this.buildActivityFingerprint(files);
 
-    if (entry.lastActivityFingerprint === null) {
-      entry.lastActivityFingerprint = fingerprint;
-      return undefined;
-    }
     if (fingerprint !== entry.lastActivityFingerprint) {
       entry.lastActivityFingerprint = fingerprint;
       return Date.now();
@@ -1144,58 +1196,10 @@ class WorktreeWatcherService {
     return undefined;
   }
 
-  /**
-   * Fallback activity timestamp when file status computation fails.
-   */
-  private getActivityTimestampFallback(entry: WatcherEntry): number | undefined {
-    if (!entry.isGitRepo) return Date.now();
-    // Can't determine if activity changed, assume it did
-    return Date.now();
-  }
-
-  private async publishInitialObservation(sessionId: string, entry: WatcherEntry): Promise<void> {
-    if (!entry.isGitRepo) return;
-    const observationSequence = ++entry.observationSequence;
-    let workingTree: {
-      files: FileChange[];
-      summary: { additions: number; deletions: number; filesChanged: number };
-    };
-    try {
-      workingTree = await gitService.getChangedFilesWithSummary(entry.path);
-      if (this.watchers.get(sessionId) !== entry) return;
-      entry.lastActivityFingerprint = this.buildActivityFingerprint(workingTree.files);
-    } catch (error) {
-      logger.debug('Failed to initialize workspace observation', {
-        sessionId,
-        path: entry.path,
-        error,
-      });
-      entry.lastActivityFingerprint = null;
-      return;
-    }
-    if (!this.onObservation) return;
-    try {
-      const branch = await gitService.getBranchQuickStatus(entry.path);
-      if (this.watchers.get(sessionId) !== entry) return;
-      if (observationSequence !== entry.observationSequence) return;
-      entry.lastBranchStatus = branch;
-      await this.publishObservation(sessionId, entry, workingTree, branch, observationSequence);
-    } catch (error) {
-      logger.debug('Failed to publish initial workspace observation', {
-        sessionId,
-        path: entry.path,
-        error,
-      });
-    }
-  }
-
   private async publishObservation(
     sessionId: string,
     entry: WatcherEntry,
-    workingTree: {
-      files: FileChange[];
-      summary: { additions: number; deletions: number; filesChanged: number };
-    },
+    workingTree: WorktreeDiff,
     branch: GitBranchQuickStatus,
     observationSequence: number
   ): Promise<void> {
@@ -1215,28 +1219,6 @@ class WorktreeWatcherService {
       });
     } catch (error) {
       logger.warn('Could not publish workspace observation', { sessionId, error });
-    }
-  }
-
-  private async getActivityTimestamp(entry: WatcherEntry): Promise<number | undefined> {
-    if (!entry.isGitRepo) {
-      return Date.now();
-    }
-
-    try {
-      const currentFingerprint = await gitService.getActivityFingerprint(entry.path);
-      if (entry.lastActivityFingerprint === null) {
-        entry.lastActivityFingerprint = currentFingerprint;
-        return undefined;
-      }
-      if (currentFingerprint !== entry.lastActivityFingerprint) {
-        entry.lastActivityFingerprint = currentFingerprint;
-        return Date.now();
-      }
-      return undefined;
-    } catch (error) {
-      logger.debug('Failed to evaluate activity fingerprint', { path: entry.path, error });
-      return Date.now();
     }
   }
 

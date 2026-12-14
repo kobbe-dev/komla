@@ -80,6 +80,23 @@ describe('gitDiffService changed files', () => {
     getChangedFilesWithSummary: async () => (await gitDiff()).getChangedFilesWithSummary(repoPath),
     getWorkingTreeDiff: async () => (await gitDiff()).getWorkingTreeDiff(repoPath),
   };
+  it.each(Object.keys(workingTreeListings))(
+    'counts staged and unstaged contents before the first commit in %s',
+    async (listing) => {
+      const read = workingTreeListings[listing as keyof typeof workingTreeListings];
+      expect((await read()).files).toEqual([]);
+      writeFileSync(join(repoPath, 'new.txt'), 'one\n');
+      await git('add', 'new.txt');
+      writeFileSync(join(repoPath, 'new.txt'), 'one\ntwo\n');
+      writeFileSync(join(repoPath, 'other.txt'), 'three\n');
+      expect((await read()).summary).toEqual({
+        additions: 3,
+        deletions: 0,
+        filesChanged: 2,
+      });
+    }
+  );
+
   const listings = {
     ...workingTreeListings,
     getWorkingTreeDiffAgainstBranch: async () =>

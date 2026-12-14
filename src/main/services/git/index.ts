@@ -207,11 +207,11 @@ class GitService {
       useMergeBase
     );
   }
-  getChangedFilesWithSummary(worktreePath: string): Promise<{
-    files: FileChange[];
-    summary: { additions: number; deletions: number; filesChanged: number };
-  }> {
-    return gitDiffService.getChangedFilesWithSummary(worktreePath);
+  getChangedFilesWithSummary(
+    worktreePath: string,
+    options?: { fresh: boolean }
+  ): Promise<WorktreeDiff> {
+    return gitDiffService.getChangedFilesWithSummary(worktreePath, options);
   }
   getActivityFingerprint(worktreePath: string): Promise<string> {
     return gitDiffService.getActivityFingerprint(worktreePath);

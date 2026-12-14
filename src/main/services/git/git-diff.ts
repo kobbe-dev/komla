@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { existsSync, lstatSync } from 'fs';
 import { readFile, readdir, stat } from 'fs/promises';
 import { join } from 'path';
@@ -795,7 +796,7 @@ class GitDiffService {
     }
     if (unpairedPaths.length > 0) {
       const unpaired = parseNumstatZ(
-        await execOrEmpty(worktreePath, [
+        await gitExec.execGitAsync(worktreePath, [
           'diff',
           'HEAD',
           '--numstat',
@@ -820,13 +821,39 @@ class GitDiffService {
     return stats;
   }
 
+  private async readHeadNumstat(worktreePath: string): Promise<string> {
+    const flags = ['--numstat', '-M', '-z'];
+    try {
+      return await gitExec.execGitAsync(worktreePath, ['diff', 'HEAD', ...flags]);
+    } catch (error) {
+      // Only a positively identified unborn branch has no HEAD to compare against.
+      const status = await gitExec.execGitAsync(worktreePath, [
+        'status',
+        '--porcelain=v2',
+        '--branch',
+        '-uno',
+        '--no-ahead-behind',
+      ]);
+      if (!status.startsWith('# branch.oid (initial)\n')) throw error;
+      // Compare staged files with their current contents, including edits since git add.
+      const format = await gitExec.execGitAsync(worktreePath, [
+        'rev-parse',
+        '--show-object-format',
+      ]);
+      const emptyTree = createHash(format === 'sha256' ? 'sha256' : 'sha1')
+        .update('tree 0\0')
+        .digest('hex');
+      return gitExec.execGitAsync(worktreePath, ['diff', emptyTree, ...flags]);
+    }
+  }
+
   private async getWorkingTreeStats(
     worktreePath: string,
     files: FileChange[]
   ): Promise<WorkingTreeStats> {
     const perFileStats = await this.headLineStats(
       worktreePath,
-      await execOrEmpty(worktreePath, ['diff', 'HEAD', '--numstat', '-M', '-z']),
+      await this.readHeadNumstat(worktreePath),
       files
     );
 
@@ -846,9 +873,12 @@ class GitDiffService {
     worktreePath: string,
     perFileStats: Map<string, { additions: number; deletions: number }>
   ): Promise<void> {
-    const untrackedOutput = await gitExec
-      .execGitAsyncRaw(worktreePath, ['ls-files', '--others', '--exclude-standard', '-z'])
-      .catch(() => '');
+    const untrackedOutput = await gitExec.execGitAsyncRaw(worktreePath, [
+      'ls-files',
+      '--others',
+      '--exclude-standard',
+      '-z',
+    ]);
 
     const untrackedFiles: FileChange[] = untrackedOutput
       .split('\0')
@@ -866,28 +896,26 @@ class GitDiffService {
    * full diff text or reading untracked file contents into memory.
    * Request-coalesced per worktree path.
    */
-  private inFlightFileStats = new Map<
-    string,
-    Promise<{
-      files: FileChange[];
-      summary: { additions: number; deletions: number; filesChanged: number };
-    }>
-  >();
+  private inFlightFileStats = new Map<string, Promise<WorktreeDiff>>();
 
-  async getChangedFilesWithSummary(worktreePath: string): Promise<{
-    files: FileChange[];
-    summary: { additions: number; deletions: number; filesChanged: number };
-  }> {
+  async getChangedFilesWithSummary(
+    worktreePath: string,
+    options?: { fresh: boolean }
+  ): Promise<WorktreeDiff> {
     const existing = this.inFlightFileStats.get(worktreePath);
-    if (existing) return existing;
-
-    const promise = this._getChangedFilesWithSummary(worktreePath);
-    this.inFlightFileStats.set(worktreePath, promise);
-    try {
-      return await promise;
-    } finally {
-      this.inFlightFileStats.delete(worktreePath);
+    if (existing) {
+      if (!options?.fresh) return existing;
+      // A watcher event may postdate an IPC read or a previous watcher's scan.
+      // Wait it out, then share any scan started after this request.
+      await existing.catch(() => {});
+      return this.getChangedFilesWithSummary(worktreePath);
     }
+
+    const promise = this._getChangedFilesWithSummary(worktreePath).finally(() => {
+      this.inFlightFileStats.delete(worktreePath);
+    });
+    this.inFlightFileStats.set(worktreePath, promise);
+    return promise;
   }
 
   /** Max files to expand from untracked directories on the hot path */
@@ -895,20 +923,11 @@ class GitDiffService {
   /** Max concurrent in-process file reads for untracked line counting */
   private readonly LINE_COUNT_CONCURRENCY = 20;
 
-  private async _getChangedFilesWithSummary(worktreePath: string): Promise<{
-    files: FileChange[];
-    summary: { additions: number; deletions: number; filesChanged: number };
-  }> {
-    if (!existsSync(worktreePath)) {
-      return { files: [], summary: { additions: 0, deletions: 0, filesChanged: 0 } };
-    }
-
+  private async _getChangedFilesWithSummary(worktreePath: string): Promise<WorktreeDiff> {
     // Start status and numstat together when the repo lock permits it.
     const [statusOutput, numstatRaw] = await Promise.all([
-      gitExec
-        .execGitAsyncRaw(worktreePath, ['status', '--porcelain', '-unormal', '-z'])
-        .catch(() => ''),
-      gitExec.execGitAsync(worktreePath, ['diff', 'HEAD', '--numstat', '-M', '-z']).catch(() => ''),
+      gitExec.execGitAsyncRaw(worktreePath, ['status', '--porcelain', '-unormal', '-z']),
+      this.readHeadNumstat(worktreePath),
     ]);
 
     const remaining = { count: this.MAX_UNTRACKED_EXPANSION };

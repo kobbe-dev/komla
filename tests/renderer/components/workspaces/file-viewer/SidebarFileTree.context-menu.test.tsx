@@ -328,6 +328,7 @@ describe('SidebarFileTree context menu actions', () => {
 
     window.api = {
       ...(window.api ?? {}),
+      getChangedFilesWithSummary: vi.fn().mockReturnValue(new Promise(() => {})),
       showItemInFolder: vi.fn(),
       openPath: vi.fn().mockResolvedValue(''),
       listWorkspaceFiles: vi.fn().mockResolvedValue({
@@ -927,7 +928,6 @@ describe('SidebarFileTree context menu actions', () => {
           statusCache: new Map([['/repo', { statuses: new Map(statuses), isLoading: false }]]),
         });
       });
-    window.api.getChangedFilesWithSummary = vi.fn().mockReturnValue(new Promise(() => {}));
     render(
       <SidebarFileTree
         workspaceId="workspace-1"

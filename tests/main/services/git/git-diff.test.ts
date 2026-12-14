@@ -2,6 +2,8 @@ import { join } from 'path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createDeferred } from '../../../setup';
+
 vi.mock('child_process', () => ({
   execFile: vi.fn(),
   spawn: vi.fn(),
@@ -495,6 +497,52 @@ describe('GitDiffService', () => {
       ]);
       expect(result.summary).toEqual({ additions: 2, deletions: 1, filesChanged: 1 });
     });
+  });
+
+  it.each(['status', 'numstat'])(
+    'rejects a failed %s scan and reads fresh stats on recovery',
+    async (failure) => {
+      const { gitDiffService, execRawSpy, execSpy } = await setup();
+      execRawSpy.mockResolvedValue(' M a.ts\0');
+      execSpy.mockResolvedValue('3\t1\ta.ts\0');
+      if (failure === 'status') execRawSpy.mockRejectedValueOnce(new Error('busy'));
+      else
+        execSpy
+          .mockRejectedValueOnce(new Error('busy'))
+          .mockResolvedValueOnce('# branch.oid abc\n# branch.head main');
+      await expect(gitDiffService.getChangedFilesWithSummary('/repo')).rejects.toThrow('busy');
+      expect((await gitDiffService.getChangedFilesWithSummary('/repo')).summary).toEqual({
+        additions: 3,
+        deletions: 1,
+        filesChanged: 1,
+      });
+    }
+  );
+
+  it('shares one fresh scan after an older IPC read, even when that read fails', async () => {
+    const { gitDiffService, execRawSpy, execSpy } = await setup();
+    const held = createDeferred<string>();
+    execRawSpy.mockReturnValueOnce(held.promise).mockResolvedValue(' M a.ts\0');
+    execSpy.mockResolvedValue('2\t1\ta.ts\0');
+    const old = gitDiffService.getChangedFilesWithSummary('/repo');
+    const fresh = () => gitDiffService.getChangedFilesWithSummary('/repo', { fresh: true });
+    const waiting = Promise.all([fresh(), fresh()]);
+    expect(execRawSpy).toHaveBeenCalledOnce();
+    held.reject(new Error('busy'));
+    await expect(old).rejects.toThrow('busy');
+    const [first, second] = await waiting;
+    expect(first).toBe(second);
+    expect(first.summary.additions).toBe(2);
+    expect(execRawSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a full working tree diff with incomplete Git statistics', async () => {
+    const { gitDiffService, execRawSpy, execSpy } = await setup();
+    execRawSpy.mockResolvedValue(' M a.ts\0');
+    execSpy
+      .mockRejectedValueOnce(new Error('diff failed'))
+      .mockResolvedValueOnce('# branch.oid abc');
+    await expect(gitDiffService.getWorkingTreeDiff('/repo')).rejects.toThrow('diff failed');
   });
 
   describe('getDiffSummary', () => {
