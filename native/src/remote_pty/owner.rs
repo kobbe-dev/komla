@@ -2,16 +2,27 @@ use super::{protocol::*, registry, DesktopRoute, Session};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use super::screen::{Screen, COLS, ROWS};
 
-fn spawn(args: &[String], agent_link: Option<&std::path::Path>) -> io::Result<(File, Child)> {
+struct AgentLinks {
+    terminal: std::path::PathBuf,
+    shared: std::path::PathBuf,
+}
+
+fn spawn(
+    args: &[String],
+    agent_links: Option<&AgentLinks>,
+    wait_for_agent: bool,
+) -> io::Result<(File, Child)> {
     let (mut master, mut slave) = (-1, -1);
     let mut size = libc::winsize {
         ws_row: ROWS,
@@ -42,30 +53,43 @@ fn spawn(args: &[String], agent_link: Option<&std::path::Path>) -> io::Result<(F
         return Err(io::Error::last_os_error());
     }
     // The creation SSH connection closes as soon as the owner replies. When
-    // forwarding, wait for the viewer's live socket before running login files
-    // or a command such as git fetch. Never interpolate a command into the gate.
-    let mut cmd = if let Some(link) = agent_link {
-        let mut shell = Command::new("/bin/sh");
-        shell
-            .env("SSH_AUTH_SOCK", link)
-            .args([
-                "-c",
-                r#"
+    // forwarding from a Desktop start, wait for the viewer's live socket before
+    // running login files or a command such as git fetch. Never interpolate a
+    // command into the gate. Offline-started workspaces skip the gate so they
+    // start immediately and pick up the shared link as soon as a Desktop attaches.
+    let mut cmd = match (agent_links, wait_for_agent) {
+        (Some(links), true) => {
+            let mut shell = Command::new("/bin/sh");
+            shell
+                .env("SSH_AUTH_SOCK", &links.shared)
+                .args([
+                    "-c",
+                    r#"
+          wait_sock=$1
+          shift
           i=0
-          while [ ! -S "$SSH_AUTH_SOCK" ] && [ "$i" -lt 200 ]; do
+          while [ ! -S "$wait_sock" ] && [ "$i" -lt 200 ]; do
             sleep 0.05
             i=$((i + 1))
           done
           exec "$@"
         "#,
-                "komla",
-            ])
-            .args(args);
-        shell
-    } else {
-        let mut program = Command::new(&args[0]);
-        program.args(&args[1..]);
-        program
+                    "komla",
+                ])
+                .arg(&links.terminal)
+                .args(args);
+            shell
+        }
+        (Some(links), false) => {
+            let mut program = Command::new(&args[0]);
+            program.env("SSH_AUTH_SOCK", &links.shared).args(&args[1..]);
+            program
+        }
+        (None, _) => {
+            let mut program = Command::new(&args[0]);
+            program.args(&args[1..]);
+            program
+        }
     };
     cmd.env_remove("KOMLA_FORWARD_AGENT")
         .env_remove("KOMLA_WAIT_FOR_VIEWER")
@@ -193,7 +217,7 @@ struct Terminal {
     key: Vec<u8>,
     hello: Vec<u8>,
     session: Session,
-    agent_link: Option<std::path::PathBuf>,
+    agent_links: Option<AgentLinks>,
 }
 
 impl Terminal {
@@ -275,13 +299,63 @@ impl Terminal {
         if self.session.route.as_ref() == Some(route) {
             return Ok(());
         }
-        if let Some(link) = &self.agent_link {
-            point_agent(link, route.agent.as_deref())?;
+        let previous_agent = self
+            .session
+            .route
+            .as_ref()
+            .and_then(|r| r.agent.as_deref())
+            .map(str::to_owned);
+        if let Some(links) = &self.agent_links {
+            let _lock = lock_shared_agent(&links.shared);
+            if let Some(socket) = route.agent.as_deref() {
+                // Update the shared link first so a shell waiting on
+                // `links.terminal` never wakes before `SSH_AUTH_SOCK` is ready.
+                point_agent(&links.shared, Some(socket))?;
+                point_agent(&links.terminal, Some(socket))?;
+            } else {
+                point_agent(&links.terminal, None)?;
+                refresh_shared_agent_locked(&links.shared, previous_agent.as_deref());
+            }
         }
         self.session.installation.clone_from(&route.installation);
         self.session.route = Some(route.clone());
         self.hello = response(HELLO, 0, &serde_json::to_vec(&self.session)?);
         Ok(())
+    }
+
+    fn on_active_viewer_disconnected(&mut self) {
+        if self
+            .clients
+            .iter()
+            .any(|c| c.size.is_some() && c.route == self.session.route)
+        {
+            return;
+        }
+        if let Some(next) = self
+            .clients
+            .iter()
+            .rposition(|c| c.size.is_some() && c.route.as_ref().is_some_and(|r| r.agent.is_some()))
+        {
+            let _ = self.activate(next);
+            return;
+        }
+        let previous_agent = self
+            .session
+            .route
+            .as_ref()
+            .and_then(|r| r.agent.as_deref())
+            .map(str::to_owned);
+        if let Some(route) = &mut self.session.route {
+            route.agent = None;
+            if let Ok(info) = serde_json::to_vec(&self.session) {
+                self.hello = response(HELLO, 0, &info);
+            }
+        }
+        if let Some(links) = &self.agent_links {
+            let _lock = lock_shared_agent(&links.shared);
+            let _ = point_agent(&links.terminal, None);
+            refresh_shared_agent_locked(&links.shared, previous_agent.as_deref());
+        }
     }
 
     fn handle(&mut self, i: usize, frame: &[u8]) -> Action {
@@ -309,24 +383,23 @@ impl Terminal {
             let Some((size, route)) = payload.split_at_checked(4) else {
                 return Action::Close;
             };
-            if !route.is_empty() {
+            let desktop_route = if !route.is_empty() {
                 let Ok(mut desktop) = serde_json::from_slice::<DesktopRoute>(route) else {
                     return Action::Close;
                 };
                 if kind != ATTACH_RECOVERABLE {
                     return Action::Close;
                 }
-                // A nested viewer may inherit our stable link. Remember the
-                // actual socket now, before another viewer takes over.
-                if let Some(link) = &self.agent_link {
-                    if desktop.agent.as_deref().map(std::path::Path::new) == Some(link) {
-                        desktop.agent = std::fs::read_link(link)
-                            .ok()
-                            .and_then(|path| path.into_os_string().into_string().ok());
-                    }
+                // A nested viewer may inherit our stable link or another
+                // terminal's link. Resolve it to the underlying socket now,
+                // before another viewer takes over.
+                if let Some(links) = &self.agent_links {
+                    desktop.agent = resolve_viewer_agent(desktop.agent.take(), links);
                 }
-                self.clients[i].route = Some(desktop);
-            }
+                Some(desktop)
+            } else {
+                None
+            };
             let Some(size) = Size::from_bytes(size) else {
                 return Action::Close;
             };
@@ -341,6 +414,7 @@ impl Terminal {
             let Some(frame) = self.snapshot(SNAPSHOT, false) else {
                 return Action::Close;
             };
+            self.clients[i].route = desktop_route;
             if self.activate(i).is_err() {
                 return Action::Close;
             }
@@ -478,7 +552,20 @@ impl Terminal {
                 wait_for_viewer = false;
             }
             self.recover_viewers(false);
-            self.clients.retain(|c| !c.closed);
+            let mut lost_active_route = false;
+            self.clients.retain(|c| {
+                if c.closed
+                    && c.size.is_some()
+                    && c.route.is_some()
+                    && c.route == self.session.route
+                {
+                    lost_active_route = true;
+                }
+                !c.closed
+            });
+            if lost_active_route {
+                self.on_active_viewer_disconnected();
+            }
             if fds[0].revents != 0 {
                 if let Ok((socket, _)) = listener.accept() {
                     if self.clients.len() < MAX_CLIENTS
@@ -502,36 +589,212 @@ enum Action {
     Stop,
 }
 
-pub(super) fn point_agent(link: &std::path::Path, socket: Option<&str>) -> io::Result<()> {
+fn lock_shared_agent(shared: &Path) -> Option<File> {
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(shared.with_file_name(".ssh-agent.lock"))
+        .ok()?;
+    loop {
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Some(lock);
+        }
+        if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return None;
+        }
+    }
+}
+
+fn path_in_dir(path: &Path, dir: &Path) -> bool {
+    if path.starts_with(dir) {
+        return true;
+    }
+    path.parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok())
+        .is_some_and(|parent| parent == dir || parent.starts_with(dir))
+}
+
+fn resolve_viewer_agent(raw: Option<String>, links: &AgentLinks) -> Option<String> {
+    let mut path = PathBuf::from(raw?);
+    if !path.is_absolute() {
+        return None;
+    }
+    let pty_dir = links.shared.parent()?;
+    for _ in 0..8 {
+        if !path_in_dir(&path, pty_dir) {
+            return path.into_os_string().into_string().ok();
+        }
+        let target = std::fs::read_link(&path).ok()?;
+        path = if target.is_absolute() {
+            target
+        } else {
+            path.parent()?.join(target)
+        };
+    }
+    None
+}
+
+pub(super) fn point_agent(link: &Path, socket: Option<&str>) -> io::Result<()> {
+    match link.symlink_metadata() {
+        Ok(meta) if !meta.file_type().is_symlink() => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "refusing to overwrite non-symlink agent path",
+            ));
+        }
+        _ => {}
+    }
     if let Some(socket) = socket {
-        if std::path::Path::new(socket) == link {
+        let target = Path::new(socket);
+        if !target.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "agent socket path must be absolute",
+            ));
+        }
+        if target == link {
             return Ok(());
         }
         let staging = link.with_extension(std::process::id().to_string());
+        if let Err(e) = std::fs::remove_file(&staging) {
+            if e.kind() != io::ErrorKind::NotFound {
+                return Err(e);
+            }
+        }
         std::os::unix::fs::symlink(socket, &staging)?;
         std::fs::rename(&staging, link).inspect_err(|_| {
             let _ = std::fs::remove_file(&staging);
         })?;
-    } else if link.is_symlink() {
-        std::fs::remove_file(link)?;
+    } else if let Err(e) = std::fs::remove_file(link) {
+        if e.kind() != io::ErrorKind::NotFound {
+            return Err(e);
+        }
     }
     Ok(())
+}
+
+fn is_live_agent_socket(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.file_type().is_socket() || meta.uid() != unsafe { libc::geteuid() } {
+        return false;
+    }
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.is_empty() || bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return false;
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (dst, &src) in addr.sun_path.iter_mut().zip(bytes.iter()) {
+        *dst = src as libc::c_char;
+    }
+    let raw_fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    if raw_fd < 0 {
+        return false;
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+    unsafe {
+        let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFD);
+        if flags >= 0 {
+            libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, flags | libc::FD_CLOEXEC);
+        }
+        let status = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
+        if status < 0 || libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, status | libc::O_NONBLOCK) < 0 {
+            return false;
+        }
+    }
+    let len = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    let rc = unsafe {
+        libc::connect(
+            fd.as_raw_fd(),
+            (&raw const addr).cast::<libc::sockaddr>(),
+            len,
+        )
+    };
+    if rc == 0 {
+        let stream = UnixStream::from(fd);
+        return registry::same_user(&stream);
+    }
+    matches!(
+        io::Error::last_os_error().raw_os_error(),
+        Some(libc::EINPROGRESS | libc::EAGAIN)
+    )
+}
+
+/// Keeps the host-wide shared agent link pointing at a live forwarded agent
+/// socket from any remaining terminal, or removes it when none remain.
+/// Caller must hold `lock_shared_agent(shared)`.
+fn refresh_shared_agent_locked(shared: &Path, stale_target: Option<&str>) {
+    let stale = stale_target.map(Path::new);
+    if let Ok(current) = std::fs::read_link(shared) {
+        if Some(current.as_path()) != stale && is_live_agent_socket(&current) {
+            return;
+        }
+    }
+    let Some(dir) = shared.parent() else {
+        return;
+    };
+    let mut best: Option<(std::time::SystemTime, String)> = None;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("agent") {
+                continue;
+            }
+            let Ok(target) = std::fs::read_link(&path) else {
+                continue;
+            };
+            if !is_live_agent_socket(&target) {
+                continue;
+            }
+            let Some(target_str) = target.to_str() else {
+                continue;
+            };
+            let mtime = path
+                .symlink_metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            if best
+                .as_ref()
+                .is_none_or(|(best_time, _)| mtime >= *best_time)
+            {
+                best = Some((mtime, target_str.to_owned()));
+            }
+        }
+    }
+    let _ = point_agent(shared, best.as_ref().map(|(_, s)| s.as_str()));
 }
 
 pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
     let registration = registry::bind(id)?;
     // Keep this path short even when the workspace lives under a long home path.
     // The containing directory is private and the owner lock excludes other runs.
-    let agent_link = if std::env::var_os("KOMLA_FORWARD_AGENT").is_some()
-        && std::env::var_os("SSH_AUTH_SOCK").is_some_and(|s| !s.is_empty())
-    {
-        let link = registry::path(id)?.with_extension("agent");
-        point_agent(&link, None)?;
-        Some(link)
-    } else {
-        None
+    let (agent_links, wait_for_agent) = match std::env::var("KOMLA_FORWARD_AGENT").ok().as_deref() {
+        Some("deferred") => {
+            let terminal = registry::path(id)?.with_extension("agent");
+            point_agent(&terminal, None)?;
+            let shared = registry::shared_agent_path()?;
+            (Some(AgentLinks { terminal, shared }), false)
+        }
+        Some(value)
+            if !value.is_empty()
+                && std::env::var_os("SSH_AUTH_SOCK").is_some_and(|s| !s.is_empty()) =>
+        {
+            let terminal = registry::path(id)?.with_extension("agent");
+            point_agent(&terminal, None)?;
+            let shared = registry::shared_agent_path()?;
+            (Some(AgentLinks { terminal, shared }), true)
+        }
+        _ => (None, false),
     };
-    let (master, mut child) = spawn(args, agent_link.as_deref())?;
+    let (master, mut child) = spawn(args, agent_links.as_ref(), wait_for_agent)?;
     let session = Session::new(id, child.id())?;
     let info = serde_json::to_vec(&session)?;
     // A caller can lose SSH before reading this. It can inspect the stable
@@ -552,7 +815,7 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         key: session.key(),
         hello: response(HELLO, 0, &info),
         session,
-        agent_link,
+        agent_links,
     };
     let result = terminal.relay(&registration.listener, &mut child);
     if !matches!(result, Ok(None)) && child.try_wait()?.is_none() {
@@ -578,10 +841,17 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
     let code = status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
-    let stop = result?;
-    if let Some(link) = &terminal.agent_link {
-        let _ = point_agent(link, None);
+    if let Some(links) = &terminal.agent_links {
+        let previous = terminal
+            .session
+            .route
+            .as_ref()
+            .and_then(|r| r.agent.as_deref());
+        let _lock = lock_shared_agent(&links.shared);
+        let _ = point_agent(&links.terminal, None);
+        refresh_shared_agent_locked(&links.shared, previous);
     }
+    let stop = result?;
     drop(registration);
     let exit = response(EXIT, terminal.seq + 1, &code.to_be_bytes());
     let mut clients: Vec<_> = terminal

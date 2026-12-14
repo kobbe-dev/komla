@@ -171,12 +171,25 @@ pub(crate) fn start_workspace_owner(
     let mut command = Command::new(std::env::current_exe()?);
     command.env_clear();
     for key in [
-        "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TMPDIR",
+        "KOMLA_PTY_DIR",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
     }
+    // Workspaces created offline (phone / CLI / MCP) have no Desktop SSH
+    // connection yet; wire the shared agent link without blocking startup so
+    // any live or later-attaching forwarding Desktop provides SSH keys.
+    command.env("KOMLA_FORWARD_AGENT", "deferred");
     start_owner(command, id, program, installation)
 }
 

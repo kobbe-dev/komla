@@ -9,9 +9,22 @@ use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context, Result};
 
-fn directory() -> Result<PathBuf> {
+pub(super) fn directory() -> Result<PathBuf> {
     let uid = unsafe { libc::geteuid() };
-    let path = PathBuf::from(format!("/tmp/komla-pty-{uid}"));
+    let path = match std::env::var_os("KOMLA_PTY_DIR").filter(|value| !value.is_empty()) {
+        Some(dir) => {
+            let custom = PathBuf::from(dir);
+            ensure!(
+                custom.is_absolute()
+                    && !custom
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir)),
+                "invalid KOMLA_PTY_DIR"
+            );
+            custom
+        }
+        None => PathBuf::from(format!("/tmp/komla-pty-{uid}")),
+    };
     if let Err(e) = DirBuilder::new().mode(0o700).create(&path) {
         if e.kind() != io::ErrorKind::AlreadyExists {
             return Err(e.into());
@@ -22,7 +35,11 @@ fn directory() -> Result<PathBuf> {
         meta.is_dir() && meta.uid() == uid && meta.mode() & 0o077 == 0,
         "unsafe PTY directory"
     );
-    Ok(path)
+    Ok(fs::canonicalize(&path)?)
+}
+
+pub fn shared_agent_path() -> Result<PathBuf> {
+    Ok(directory()?.join("ssh-agent"))
 }
 
 pub fn path(id: &str) -> Result<PathBuf> {

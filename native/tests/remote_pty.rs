@@ -20,6 +20,7 @@ fn id() -> String {
 struct Run {
     id: String,
     run: String,
+    pty_dir: Option<std::path::PathBuf>,
 }
 impl Run {
     fn start(id: String, script: &str) -> Self {
@@ -33,14 +34,15 @@ impl Run {
         Self {
             id,
             run: info["run"].as_str().unwrap().to_owned(),
+            pty_dir: None,
         }
     }
     fn stop(&self) -> bool {
-        command(&["stop", &self.id, &self.run])
-            .output()
-            .unwrap()
-            .status
-            .success()
+        let mut cmd = command(&["stop", &self.id, &self.run]);
+        if let Some(dir) = &self.pty_dir {
+            cmd.env("KOMLA_PTY_DIR", dir);
+        }
+        cmd.output().unwrap().status.success()
     }
     fn stream(&self) -> Child {
         command(&["stream", &self.id, &self.run])
@@ -411,14 +413,12 @@ fn read_only_search_finds_primary_history_and_active_text() {
 #[test]
 fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let pty_dir = dir.path().join("pty");
     let id = format!("npty_{}", &id()[5..17]);
     let first_agent = dir.path().join("first");
     let _listener = std::os::unix::net::UnixListener::bind(&first_agent).unwrap();
-    let link = std::path::PathBuf::from(format!(
-        "/tmp/komla-pty-{}/{}.agent",
-        unsafe { libc::geteuid() },
-        id
-    ));
+    let link = pty_dir.join(format!("{id}.agent"));
+    let shared_link = pty_dir.join("ssh-agent");
     let out = command(&[
         "start",
         &id,
@@ -428,6 +428,7 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
         "sh",
         dir.path().join("startup").to_str().unwrap(),
     ])
+    .env("KOMLA_PTY_DIR", &pty_dir)
     .env("KOMLA_FORWARD_AGENT", "1")
     .env("SSH_AUTH_SOCK", "/initial")
     .output()
@@ -437,10 +438,12 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
     let run = Run {
         id,
         run: info["run"].as_str().unwrap().to_owned(),
+        pty_dir: Some(pty_dir.clone()),
     };
     assert!(!dir.path().join("startup").exists());
     let attach = |port: &str, agent: &str| {
         let child = command(&["follow", &run.id, "current"])
+            .env("KOMLA_PTY_DIR", &pty_dir)
             .env("KOMLA_VIEWER_PORT", port)
             .env("KOMLA_VIEWER_INSTALLATION", format!("desktop-{port}"))
             .env("KOMLA_VIEWER_INBOX", format!("/inbox/{port}"))
@@ -454,7 +457,10 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
         viewer
     };
     let check = |port: u16, agent: Option<&str>| {
-        let out = command(&["inspect", &run.id]).output().unwrap();
+        let out = command(&["inspect", &run.id])
+            .env("KOMLA_PTY_DIR", &pty_dir)
+            .output()
+            .unwrap();
         let info: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(info["installation"], format!("desktop-{port}"));
         assert_eq!(info["route"]["port"], port);
@@ -463,10 +469,14 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
             std::fs::read_link(&link).ok().as_deref(),
             agent.map(std::path::Path::new)
         );
+        assert_eq!(
+            std::fs::read_link(&shared_link).ok().as_deref(),
+            agent.map(std::path::Path::new)
+        );
     };
     let _first = attach("61001", first_agent.to_str().unwrap());
     for _ in 0..100 {
-        if std::fs::read_to_string(dir.path().join("startup")).is_ok_and(|s| !s.is_empty()) {
+        if std::fs::read_to_string(dir.path().join("startup")).is_ok_and(|s| s.ends_with('\n')) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -478,7 +488,7 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
         first_agent.to_str().unwrap()
     );
     check(61001, first_agent.to_str());
-    let mut same_link = attach("61001", link.to_str().unwrap());
+    let mut same_link = attach("61001", shared_link.to_str().unwrap());
     check(61001, first_agent.to_str());
     let _second = attach("61002", "/second");
     check(61002, Some("/second"));
@@ -487,6 +497,266 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
     check(61001, first_agent.to_str());
     let _third = attach("61003", "");
     check(61003, None);
+}
+
+#[test]
+fn deferred_offline_terminal_starts_immediately_and_picks_up_desktop_agent() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let pty_dir = dir.path().join("pty");
+    let id = format!("npty_{}", &id()[5..17]);
+    let agent_sock = dir.path().join("desktop-agent");
+    let _listener = std::os::unix::net::UnixListener::bind(&agent_sock).unwrap();
+    let shared_link = pty_dir.join("ssh-agent");
+    let env_file = dir.path().join("env-sock");
+    let out = command(&[
+        "start",
+        &id,
+        "sh",
+        "-c",
+        "printf '%s\\n' \"$SSH_AUTH_SOCK\" > \"$1\"; exec cat",
+        "sh",
+        env_file.to_str().unwrap(),
+    ])
+    .env("KOMLA_PTY_DIR", &pty_dir)
+    .env("KOMLA_FORWARD_AGENT", "deferred")
+    .env_remove("SSH_AUTH_SOCK")
+    .output()
+    .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let run = Run {
+        id,
+        run: info["run"].as_str().unwrap().to_owned(),
+        pty_dir: Some(pty_dir.clone()),
+    };
+    // Must start immediately without waiting for a viewer to attach.
+    for _ in 0..100 {
+        if std::fs::read_to_string(&env_file).is_ok_and(|s| s.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let expected_shared = std::fs::canonicalize(&pty_dir).unwrap().join("ssh-agent");
+    assert_eq!(
+        std::fs::read_to_string(&env_file).unwrap().trim_end(),
+        expected_shared.to_str().unwrap()
+    );
+    assert!(!shared_link.is_symlink());
+
+    // Once Desktop attaches with a forwarded agent, the shared link points at it.
+    let child = command(&["follow", &run.id, "current"])
+        .env("KOMLA_PTY_DIR", &pty_dir)
+        .env("KOMLA_VIEWER_PORT", "61011")
+        .env("KOMLA_VIEWER_INSTALLATION", "desktop-61011")
+        .env("KOMLA_VIEWER_INBOX", "/inbox/61011")
+        .env("SSH_AUTH_SOCK", agent_sock.to_str().unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut viewer = Viewer::read_stream(child, 32);
+    viewer.read(17);
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent_sock.as_path())
+    );
+}
+
+#[test]
+fn shared_agent_link_fails_over_when_a_terminal_exits_or_disconnects() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let pty_dir = dir.path().join("pty");
+    let id1 = format!("npty_{}", &id()[5..17]);
+    let id2 = format!("npty_{}", &id()[5..17]);
+    let agent1 = dir.path().join("agent-1");
+    let agent2 = dir.path().join("agent-2");
+    let _l1 = std::os::unix::net::UnixListener::bind(&agent1).unwrap();
+    let _l2 = std::os::unix::net::UnixListener::bind(&agent2).unwrap();
+    let shared_link = pty_dir.join("ssh-agent");
+
+    let start_fwd = |tid: &str| {
+        let out = command(&["start", tid, "cat"])
+            .env("KOMLA_PTY_DIR", &pty_dir)
+            .env("KOMLA_FORWARD_AGENT", "1")
+            .env("SSH_AUTH_SOCK", "/initial")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+        Run {
+            id: tid.to_owned(),
+            run: info["run"].as_str().unwrap().to_owned(),
+            pty_dir: Some(pty_dir.clone()),
+        }
+    };
+    let attach = |tid: &str, port: &str, sock: &std::path::Path| {
+        let child = command(&["follow", tid, "current"])
+            .env("KOMLA_PTY_DIR", &pty_dir)
+            .env("KOMLA_VIEWER_PORT", port)
+            .env("KOMLA_VIEWER_INSTALLATION", format!("desktop-{port}"))
+            .env("KOMLA_VIEWER_INBOX", format!("/inbox/{port}"))
+            .env("SSH_AUTH_SOCK", sock.to_str().unwrap())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut viewer = Viewer::read_stream(child, 32);
+        viewer.read(17);
+        viewer
+    };
+
+    let run1 = start_fwd(&id1);
+    let _v1 = attach(&run1.id, "61021", &agent1);
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+
+    let run2 = start_fwd(&id2);
+    let mut v2 = attach(&run2.id, "61022", &agent2);
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent2.as_path())
+    );
+
+    // When terminal 2's viewer disconnects, the shared link fails over to terminal 1's live agent.
+    drop(v2.child.stdin.take());
+    let _ = v2.child.wait();
+    for _ in 0..100 {
+        if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    assert!(!pty_dir.join(format!("{id2}.agent")).is_symlink());
+
+    // Stop terminal 2 and terminal 1; once no forwarding terminals remain, shared link is removed.
+    assert!(run2.stop());
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    assert!(run1.stop());
+    assert!(!shared_link.is_symlink());
+}
+
+#[test]
+fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_socket() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let pty_dir = dir.path().join("pty");
+    let id1 = format!("npty_{}", &id()[5..17]);
+    let id2 = format!("npty_{}", &id()[5..17]);
+    let agent1 = dir.path().join("agent-1");
+    let agent2 = dir.path().join("agent-2");
+    let _l1 = std::os::unix::net::UnixListener::bind(&agent1).unwrap();
+    let _l2 = std::os::unix::net::UnixListener::bind(&agent2).unwrap();
+    let shared_link = pty_dir.join("ssh-agent");
+
+    let start_fwd = |tid: &str| {
+        let out = command(&["start", tid, "cat"])
+            .env("KOMLA_PTY_DIR", &pty_dir)
+            .env("KOMLA_FORWARD_AGENT", "1")
+            .env("SSH_AUTH_SOCK", "/initial")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+        Run {
+            id: tid.to_owned(),
+            run: info["run"].as_str().unwrap().to_owned(),
+            pty_dir: Some(pty_dir.clone()),
+        }
+    };
+    let attach = |tid: &str, port: &str, sock: Option<&std::path::Path>| {
+        let mut cmd = command(&["follow", tid, "current"]);
+        cmd.env("KOMLA_PTY_DIR", &pty_dir)
+            .env("KOMLA_VIEWER_PORT", port)
+            .env("KOMLA_VIEWER_INSTALLATION", format!("desktop-{port}"))
+            .env("KOMLA_VIEWER_INBOX", format!("/inbox/{port}"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(sock) = sock {
+            cmd.env("SSH_AUTH_SOCK", sock.to_str().unwrap());
+        } else {
+            cmd.env_remove("SSH_AUTH_SOCK");
+        }
+        let child = cmd.spawn().unwrap();
+        let mut viewer = Viewer::read_stream(child, 32);
+        viewer.read(17);
+        viewer
+    };
+
+    // 1. Two forwarding viewers on the same terminal: disconnecting the active
+    //    viewer fails over to the remaining viewer and updates inspect output.
+    let run1 = start_fwd(&id1);
+    let _v1a = attach(&run1.id, "61031", Some(&agent1));
+    let mut v1b = attach(&run1.id, "61032", Some(&agent2));
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent2.as_path())
+    );
+    drop(v1b.child.stdin.take());
+    let _ = v1b.child.wait();
+    for _ in 0..100 {
+        if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    let out = command(&["inspect", &run1.id])
+        .env("KOMLA_PTY_DIR", &pty_dir)
+        .output()
+        .unwrap();
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["route"]["agent"], agent1.to_str().unwrap());
+
+    // 2. Two terminals sharing the exact same live SSH_AUTH_SOCK path: stopping
+    //    terminal 2 must keep the shared link pointing at that live socket.
+    let run2 = start_fwd(&id2);
+    let _v2 = attach(&run2.id, "61033", Some(&agent1));
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    // Attaching a non-forwarding viewer to terminal 2 clears terminal 2's own
+    // link but preserves the shared link from terminal 1.
+    let _v2_no_agent = attach(&run2.id, "61034", None);
+    assert!(!pty_dir.join(format!("{id2}.agent")).is_symlink());
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    // Re-attach terminal 2 with the same live agent1, then stop terminal 2.
+    let _v2_same = attach(&run2.id, "61035", Some(&agent1));
+    assert!(run2.stop());
+    assert_eq!(
+        std::fs::read_link(&shared_link).ok().as_deref(),
+        Some(agent1.as_path())
+    );
+    assert!(run1.stop());
+    assert!(!shared_link.is_symlink());
+}
+
+#[test]
+fn rejects_relative_or_parent_traversal_pty_dir() {
+    let out = command(&["list"])
+        .env("KOMLA_PTY_DIR", "relative/pty")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let out = command(&["list"])
+        .env("KOMLA_PTY_DIR", "/tmp/../tmp/komla-pty-test")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
 }
 
 #[test]
@@ -501,6 +771,7 @@ fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
     let run = Run {
         id,
         run: info["run"].as_str().unwrap().to_owned(),
+        pty_dir: None,
     };
     std::thread::sleep(Duration::from_millis(300));
     let mut viewer = Viewer::desktop(&run);
