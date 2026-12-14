@@ -19,10 +19,18 @@ import {
   secretFileProblem,
 } from '../../../../shared/lib/secret-file';
 import { setupStepPane } from '../../../../shared/lib/setup-panes';
+import {
+  desktopPathVariableIn,
+  setupRule,
+  setupDestination,
+  type WorkspaceScope,
+  type ExecutionTarget,
+} from '../../../../shared/lib/setup-target';
 import { SETUP_STEP_KINDS } from '../../../../shared/types/project';
 
 import { settingsCardId } from './settings-search';
 import { SettingsCard } from './SettingsCard';
+import { SetupPreview } from './SetupPreview';
 
 import type {
   Action,
@@ -193,13 +201,12 @@ const PRESET_CATEGORIES = [
 const LONG_RUNNING_COMMAND =
   /(?<![\w/.-])(?:dev|watch|serve|server|start|up)(?![\w/.-])|--watch\b/i;
 
-// Paths on this computer, which an SSH workspace's commands can't read.
-const DESKTOP_PATH_VARIABLES = ['localProjectPath', 'projectPath'];
-
 const DESTINATION_EXAMPLES: Record<SetupDestination, string> = {
   'workspace-repository': '/home/alex/.komla/worktrees/acme/feature-login',
   'local-workspace-repository': '/Users/alex/.komla/worktrees/acme/feature-login',
   'ssh-workspace-repository': '/home/alex/.komla/worktrees/acme/feature-login',
+  'local-desktop': '/Users/alex/.komla/worktrees/acme/feature-login',
+  desktop: '/Users/alex/.komla/local-copies/acme/feature-login',
   'ssh-local-copy': '/Users/alex/.komla/local-copies/acme/feature-login',
 };
 
@@ -208,6 +215,7 @@ interface WorkspaceSetupSectionProps {
   agentPlacement: AgentPlacement;
   agentLayoutOrder: number;
   actions: Action[];
+  projectId?: string;
   presets: AgentPreset[];
   onStepsChange: (steps: SetupStep[]) => void;
   onAgentPlacementChange: (placement: AgentPlacement) => void;
@@ -230,7 +238,8 @@ export function WorkspaceSetupSection({
   steps,
   agentPlacement,
   agentLayoutOrder,
-  actions,
+  actions: allActions,
+  projectId,
   presets,
   onStepsChange,
   onAgentPlacementChange,
@@ -261,9 +270,13 @@ export function WorkspaceSetupSection({
     () => new Map(presets.map((preset) => [preset.id, preset])),
     [presets]
   );
+  // Saved references resolve globally, but only offer this project's commands for new selections.
+  const actions = allActions.filter(
+    (a) => !projectId || !a.projectIds?.length || a.projectIds.includes(projectId)
+  );
   const actionsById = React.useMemo(
-    () => new Map(actions.map((action) => [action.id, action])),
-    [actions]
+    () => new Map(allActions.map((action) => [action.id, action])),
+    [allActions]
   );
 
   const addPresetStep = (preset: SetupPreset) => {
@@ -398,6 +411,7 @@ export function WorkspaceSetupSection({
         </div>
         {steps.length > 0 ? (
           <>
+            <SetupPreview steps={steps} agentLayoutOrder={agentLayoutOrder} actions={actionsById} />
             <div className="space-y-1.5">
               {(() => {
                 const items: React.ReactNode[] = [];
@@ -463,18 +477,15 @@ export function WorkspaceSetupSection({
                       : undefined;
                     const selectedAction = s.actionId ? actionsById.get(s.actionId) : undefined;
                     const destination = s.destination ?? 'workspace-repository';
-                    const allowsDesktopSshDestinations =
-                      destination === 'ssh-local-copy' ||
+                    const { scope, target } = setupRule(destination);
+                    const allowsDesktop =
+                      target === 'desktop' ||
                       (localCopyAvailable &&
                         !stepAgent &&
                         (!s.actionId || selectedAction?.type === 'command'));
-                    // Without SSH hosts every workspace is local, so local-only is the default.
-                    // A browser or note opens in Komla, so it has nowhere to run.
                     const showDestination =
                       !stepPane &&
-                      (sshDestinationsAvailable ||
-                        (destination !== 'workspace-repository' &&
-                          destination !== 'local-workspace-repository'));
+                      (sshDestinationsAvailable || scope === 'ssh' || target === 'desktop');
                     const trigger = s.trigger ?? 'every-workspace-start';
                     const runsInBackground = !stepPane && s.placement === 'background';
                     const stepCommand = s.actionId
@@ -482,14 +493,9 @@ export function WorkspaceSetupSection({
                         ? selectedAction.content
                         : ''
                       : s.command;
-                    const canRunOverSsh =
-                      destination === 'ssh-workspace-repository' ||
-                      (destination === 'workspace-repository' && sshDestinationsAvailable);
-                    const desktopPathVariable = canRunOverSsh
-                      ? DESKTOP_PATH_VARIABLES.find((variable) =>
-                          stepCommand.includes(`{{${variable}}}`)
-                        )
-                      : undefined;
+                    const runsOn = setupStepRunsOn(destination, sshDestinationsAvailable);
+                    const desktopPathVariable =
+                      runsOn !== 'this-computer' ? desktopPathVariableIn(stepCommand) : undefined;
                     items.push(
                       <article
                         key={s.id}
@@ -555,39 +561,60 @@ export function WorkspaceSetupSection({
                         {showDestination && (
                           <div className="order-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                             <label
-                              htmlFor={`setup-destination-${s.id}`}
+                              htmlFor={`setup-scope-${s.id}`}
                               className="text-xs font-medium text-muted-foreground"
                             >
-                              Run in
+                              Applies to
                             </label>
-                            <div>
-                              <Select
-                                compact
-                                id={`setup-destination-${s.id}`}
-                                aria-label={`Run in for ${s.name || 'setup step'}`}
-                                value={destination}
-                                onChange={(e) =>
-                                  updateStep(currentStepId, {
-                                    destination: e.target.value as SetupDestination,
-                                  })
-                                }
-                              >
-                                <option value="workspace-repository">
-                                  Workspace repository (local or SSH)
-                                </option>
-                                <option value="local-workspace-repository">
-                                  Local workspace repository only
-                                </option>
-                                <option value="ssh-workspace-repository">
-                                  SSH workspace repository only
-                                </option>
-                                {allowsDesktopSshDestinations && (
-                                  <option value="ssh-local-copy">
-                                    Local copy of SSH workspace
-                                  </option>
-                                )}
-                              </Select>
-                            </div>
+                            <Select
+                              compact
+                              id={`setup-scope-${s.id}`}
+                              aria-label={`Applies to for ${s.name || 'setup step'}`}
+                              value={scope}
+                              onChange={(e) =>
+                                updateStep(currentStepId, {
+                                  destination: setupDestination({
+                                    scope: e.target.value as WorkspaceScope,
+                                    target,
+                                  }),
+                                })
+                              }
+                            >
+                              <option value="all">All workspaces</option>
+                              <option value="local">Local workspaces only</option>
+                              <option value="ssh">SSH workspaces only</option>
+                            </Select>
+                            <label
+                              htmlFor={`setup-target-${s.id}`}
+                              className="text-xs font-medium text-muted-foreground"
+                            >
+                              Run on
+                            </label>
+                            <Select
+                              compact
+                              id={`setup-target-${s.id}`}
+                              aria-label={`Run on for ${s.name || 'setup step'}`}
+                              value={target}
+                              disabled={!allowsDesktop}
+                              onChange={(e) =>
+                                updateStep(currentStepId, {
+                                  destination: setupDestination({
+                                    scope,
+                                    target: e.target.value as ExecutionTarget,
+                                  }),
+                                })
+                              }
+                            >
+                              <option value="workspace">Workspace machine</option>
+                              {allowsDesktop && <option value="desktop">This computer</option>}
+                            </Select>
+                            {target === 'desktop' && (
+                              <p className="col-start-2 text-ui text-muted-foreground">
+                                {localCopyAvailable
+                                  ? 'For SSH workspaces, Komla prepares a Local copy on this computer.'
+                                  : 'Local copy is unavailable on Windows. This step cannot run for SSH workspaces.'}
+                              </p>
+                            )}
                           </div>
                         )}
                         {!stepPane && (
@@ -596,12 +623,12 @@ export function WorkspaceSetupSection({
                               htmlFor={`setup-trigger-${s.id}`}
                               className="text-xs font-medium text-muted-foreground"
                             >
-                              Run on
+                              When
                             </label>
                             <Select
                               compact
                               id={`setup-trigger-${s.id}`}
-                              aria-label={`Run on for ${s.name || 'setup step'}`}
+                              aria-label={`When for ${s.name || 'setup step'}`}
                               value={trigger}
                               onChange={(e) => {
                                 const next = e.target.value as SetupTrigger;
@@ -703,15 +730,27 @@ export function WorkspaceSetupSection({
                                 const selectedAction = actions.find((a) => a.id === e.target.value);
                                 updateStep(currentStepId, {
                                   actionId: e.target.value || '',
+                                  command: '',
                                   name: selectedAction?.title || s.name,
-                                  ...(selectedAction?.type !== 'command' &&
-                                  s.destination === 'ssh-local-copy'
-                                    ? { destination: 'workspace-repository' as const }
+                                  ...(selectedAction &&
+                                  selectedAction.type !== 'command' &&
+                                  target === 'desktop'
+                                    ? {
+                                        destination: setupDestination({
+                                          scope,
+                                          target: 'workspace',
+                                        }),
+                                      }
                                     : {}),
                                 });
                               }}
                             >
                               <option value="">Select a quick command...</option>
+                              {selectedAction && !actions.includes(selectedAction) && (
+                                <option disabled value={selectedAction.id}>
+                                  {selectedAction.title} (outside project)
+                                </option>
+                              )}
                               {actions.filter((a) => a.type !== 'command').length > 0 && (
                                 <optgroup label="Saved Prompts">
                                   {actions
@@ -753,10 +792,7 @@ export function WorkspaceSetupSection({
                           !secretFile &&
                           !stepAgent &&
                           (!('actionId' in s) || selectedAction?.type === 'command') && (
-                            <CommandShellNote
-                              runsOn={setupStepRunsOn(destination, sshDestinationsAvailable)}
-                              className="order-1 ml-[72px]"
-                            />
+                            <CommandShellNote runsOn={runsOn} className="order-1 ml-[72px]" />
                           )}
                         {'actionId' in s && !s.actionId && (
                           <StepWarning>
@@ -1219,9 +1255,10 @@ function setupStepRunsOn(
   destination: SetupDestination,
   sshDestinationsAvailable: boolean
 ): CommandRunsOn {
-  if (destination === 'ssh-workspace-repository') return 'ssh-host';
-  if (destination === 'workspace-repository' && sshDestinationsAvailable) return 'either';
-  return 'this-computer';
+  const { scope, target } = setupRule(destination);
+  if (target === 'desktop' || scope === 'local') return 'this-computer';
+  if (scope === 'ssh') return 'ssh-host';
+  return sshDestinationsAvailable ? 'either' : 'this-computer';
 }
 
 function StepWarning({ children }: { children: React.ReactNode }) {
@@ -1240,16 +1277,13 @@ function SetupVariableExamples({
   destination: SetupDestination;
   command: string;
 }) {
-  const destinationDiffersFromWorkspace = destination === 'ssh-local-copy';
+  const { scope, target } = setupRule(destination);
+  const destinationDiffersFromWorkspace = scope !== 'local' && target === 'desktop';
   // Still filled in for the steps that use it, but no longer offered: the folder a project was
   // added from may be another tool's, or gone, and a Secret file covers what it was for.
   const showLocalProjectPath =
-    (destination === 'local-workspace-repository' || destination === 'ssh-local-copy') &&
-    command.includes('{{localProjectPath}}');
-  const appliesToSsh =
-    destination === 'workspace-repository' ||
-    destination === 'ssh-workspace-repository' ||
-    destination === 'ssh-local-copy';
+    (scope === 'local' || target === 'desktop') && command.includes('{{localProjectPath}}');
+  const appliesToSsh = scope !== 'local';
   return (
     <details className="text-2xs text-muted-foreground">
       <summary className="cursor-pointer select-none">

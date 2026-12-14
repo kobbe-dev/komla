@@ -205,11 +205,11 @@ or processes Komla should recreate on each start. Komla runs nothing when a work
 prefer a service that runs in the foreground of a visible step to one that detaches, such as
 `docker compose up -d`, which outlives the workspace.
 
-Prefer `workspace-repository`: it means the local worktree for
-a local Workspace and the authoritative remote worktree for SSH. Use
-`local-workspace-repository`, `ssh-workspace-repository`, or the disposable desktop
-`ssh-local-copy` only for location-specific work. A destination selects the cwd and
-machine; it does not transfer files. If an SSH workflow needs a desktop
+Prefer `workspace-repository` for the workspace’s own worktree, local or remote.
+Use `desktop` for the local worktree or an SSH workspace’s Local copy on this computer.
+Reserve `local-workspace-repository`, `local-desktop` (local-only `desktop`), `ssh-workspace-repository` and `ssh-local-copy`
+for location-specific steps. A destination selects the cwd and machine without transferring files.
+If an SSH workflow needs a desktop
 file, ask for its exact desktop source path before creating a copy command; never infer the path or
 expose secret values. Use `{{destinationPath}}` when a command needs its resolved working directory.
 

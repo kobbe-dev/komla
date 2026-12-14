@@ -306,6 +306,10 @@ function setupDestinationLabel(destination: SetupStep['destination']): string {
       return 'Local workspace repository';
     case 'ssh-workspace-repository':
       return 'SSH workspace repository';
+    case 'local-desktop':
+      return 'This computer (local workspaces only)';
+    case 'desktop':
+      return 'This computer (Local copy for SSH)';
     case 'ssh-local-copy':
       return 'SSH Local copy';
     default:

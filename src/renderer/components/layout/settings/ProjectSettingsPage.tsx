@@ -594,9 +594,8 @@ export function ProjectSettingsPage({ project, section = 'general' }: ProjectSet
               steps={draft.setupSteps}
               agentPlacement={draft.agentPlacement}
               agentLayoutOrder={draft.agentLayoutOrder}
-              actions={actions.filter(
-                (a) => !a.projectIds?.length || a.projectIds.includes(project.id)
-              )}
+              actions={actions}
+              projectId={project.id}
               presets={presets}
               onStepsChange={(setupSteps) => update({ setupSteps })}
               secretFiles={secretFiles?.steps}

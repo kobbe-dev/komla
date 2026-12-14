@@ -563,6 +563,40 @@ describe('ProjectService', () => {
     expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('every-env');
   });
 
+  it('keeps desktop secrets separate from the SSH repository', async () => {
+    vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
+    const project = {
+      id: 'project-1',
+      name: 'Secrets',
+      repositoryPath: '/repo/secrets',
+      defaultBranchPrefix: '',
+      createdAt: 1234567890,
+      order: 0,
+      managed: false,
+      setupSteps: [
+        {
+          id: 'desktop',
+          name: 'Secret file',
+          command: '',
+          placement: 'background',
+          kind: 'secret-file',
+          file: '.env',
+          destination: 'desktop',
+        },
+      ],
+    };
+    vfs.mock.writeFileSync(
+      '/mock/home/.komla/settings/projects.json',
+      JSON.stringify({ _version: 1, projects: [project] })
+    );
+    const { projectService } = await import('../../../src/main/services/project.service');
+    expect(projectService.secretFileStepFor('project-1', '.env', false)?.id).toBe('desktop');
+    expect(projectService.secretFileStepFor('project-1', '.env', true)).toBeUndefined();
+    await projectService.addSecretFileStep('project-1', '.env', true, 'remote');
+    expect(projectService.secretFileStepFor('project-1', '.env', true)?.id).toBe('remote');
+    expect(projectService.secretFileStepFor('project-1', '.env', false)?.id).toBe('desktop');
+  });
+
   it('clears deleted agent preset references from setup steps', async () => {
     vfs.mock.mkdirSync('/mock/home/.komla/settings', { recursive: true });
     const project = {

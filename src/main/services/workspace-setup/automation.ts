@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 
 import { createPaneSurfaceId } from '../../../shared/lib/pane-surface-id';
 import { setupPanePlacement, setupStepPane } from '../../../shared/lib/setup-panes';
+import { shouldRunSetupStep } from '../../../shared/lib/setup-target';
 
 import { SetupStepResolver } from './step-resolution';
 
@@ -59,12 +60,6 @@ type SetupPaneStep = SetupStep & {
 };
 
 type SetupLaunchItem = ResolvedSetupStep | SetupPaneStep | 'primary-agent';
-
-// A browser or note opens as the workspace is created; after that it comes back with the
-// workspace's saved layout, as it was when the workspace stopped, unless it was closed.
-function shouldRunSetupStep(step: SetupStep, phase: 'create' | 'start'): boolean {
-  return phase === 'create' || (!setupStepPane(step) && step.trigger !== 'workspace-creation');
-}
 
 function isPaneStep(item: SetupLaunchItem): item is SetupPaneStep {
   return item !== 'primary-agent' && 'pane' in item && !!item.pane;

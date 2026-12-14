@@ -3,6 +3,7 @@ import {
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
 import { secretFileProblem } from '../../../shared/lib/secret-file';
+import { desktopPathVariableIn, setupLocation, setupRule } from '../../../shared/lib/setup-target';
 import { isSshWorkspace } from '../../../shared/types/workspace';
 import { localCopyUnsupported } from '../../lib/local-copy-support';
 import { createLogger } from '../../lib/logger';
@@ -101,16 +102,12 @@ export class SetupStepResolver {
     if (!resolved) return null;
 
     const launchesAgent = Boolean(step.agent || (action && action.type !== 'command'));
-    const runsOnDesktopForSsh = destinationResolution.destination === 'ssh-local-copy';
-    if (launchesAgent && runsOnDesktopForSsh) {
+    const runsOnDesktopForSsh = destinationResolution.executionLocation === 'local-copy';
+    if (launchesAgent && setupRule(step.destination).target === 'desktop') {
       return reject('Agents and Saved Prompts must run in the Workspace repository');
     }
     const filled = launchedAction !== undefined;
-    const desktopPathVariable = filled
-      ? undefined
-      : ['projectPath', 'localProjectPath'].find((variable) =>
-          resolved.command.includes(`{{${variable}}}`)
-        );
+    const desktopPathVariable = filled ? undefined : desktopPathVariableIn(resolved.command);
     if (destinationResolution.shellFamily === 'posix' && desktopPathVariable) {
       const message = `desktop-only {{${desktopPathVariable}}} cannot be used in an SSH command; use {{workspacePath}} or {{destinationPath}}`;
       if (strict) throw new Error(message);
@@ -151,14 +148,8 @@ export class SetupStepResolver {
   ): SetupDestinationResolution | null {
     const destination = getSetupDestination(step);
     const ssh = isSshWorkspace(workspace);
-    if (destination === 'local-workspace-repository' && ssh) return null;
-    if (
-      destination !== 'workspace-repository' &&
-      destination !== 'local-workspace-repository' &&
-      !ssh
-    ) {
-      return null;
-    }
+    const location = setupLocation(destination, ssh);
+    if (!location) return null;
     if (!ssh) {
       return {
         destination,
@@ -167,7 +158,7 @@ export class SetupStepResolver {
         shellFamily: 'desktop',
       };
     }
-    if (destination === 'workspace-repository' || destination === 'ssh-workspace-repository') {
+    if (location === 'workspace') {
       return {
         destination,
         cwd: workspace.backend.remoteDirectory,
@@ -175,24 +166,21 @@ export class SetupStepResolver {
         shellFamily: 'posix',
       };
     }
-    if (destination === 'ssh-local-copy') {
-      const unsupported = localCopyUnsupported(
-        this.dependencies.hosts.get(workspace.backend.hostId)?.capabilities?.localCopy
-      );
-      const unsupportedReason = 'SSH Local copy requires rsync on this computer and the SSH host';
-      return {
-        destination,
-        cwd: this.dependencies.locations.resolve(workspace, 'local-copy').workingDirectory(),
-        executionLocation: 'local-copy',
-        shellFamily: 'desktop',
-        prepare: unsupported
-          ? () => Promise.reject(new Error(unsupportedReason))
-          : () => this.dependencies.prepareLocalCopy(workspace.id).then(() => undefined),
-        ...(unsupported ? { unsupportedReason } : {}),
-      };
-    }
-    logger.warn(`Unknown Setup destination: ${String(destination)}`);
-    return null;
+
+    const unsupported = localCopyUnsupported(
+      this.dependencies.hosts.get(workspace.backend.hostId)?.capabilities?.localCopy
+    );
+    const unsupportedReason = 'SSH Local copy requires rsync on this computer and the SSH host';
+    return {
+      destination,
+      cwd: this.dependencies.locations.resolve(workspace, 'local-copy').workingDirectory(),
+      executionLocation: 'local-copy',
+      shellFamily: 'desktop',
+      prepare: unsupported
+        ? () => Promise.reject(new Error(unsupportedReason))
+        : () => this.dependencies.prepareLocalCopy(workspace.id).then(() => undefined),
+      ...(unsupported ? { unsupportedReason } : {}),
+    };
   }
 
   private getSetupVariables(

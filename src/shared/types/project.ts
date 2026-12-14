@@ -11,6 +11,8 @@ export const SETUP_DESTINATIONS = [
   'local-workspace-repository',
   'ssh-workspace-repository',
   'ssh-local-copy',
+  'desktop',
+  'local-desktop',
 ] as const;
 export const SETUP_TRIGGERS = ['workspace-creation', 'every-workspace-start'] as const;
 /**

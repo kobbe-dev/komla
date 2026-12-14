@@ -377,6 +377,19 @@ describe('Workspace Setup Automation', () => {
       }
     );
 
+    it('prepares a Local copy only for the SSH run of a desktop step', () => {
+      const project = { setupSteps: [createBackgroundStep({ destination: 'desktop' })] };
+      const local = harness(project);
+      local.setup.start(local.workspace, 'claude', 'create');
+      expect(local.dependencies.prepareLocalCopy).not.toHaveBeenCalled();
+      expect(local.workspace.setupActivities![0].executionLocation).toBe('workspace');
+      const ssh = harness(project, { backend: sshBackend });
+      ssh.dependencies.prepareLocalCopy.mockReturnValue(createDeferred<string>().promise);
+      ssh.setup.start(ssh.workspace, 'claude', 'create');
+      expect(ssh.dependencies.prepareLocalCopy).toHaveBeenCalledWith(ssh.workspace.id);
+      expect(ssh.workspace.setupActivities![0].executionLocation).toBe('local-copy');
+    });
+
     it('records where each background step runs', () => {
       const h = harness(
         {

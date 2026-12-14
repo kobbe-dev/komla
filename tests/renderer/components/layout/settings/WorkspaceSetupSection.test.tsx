@@ -11,6 +11,7 @@ import { TooltipProvider } from '../../../../../src/renderer/components/ui/toolt
 import { useSshHostsStore } from '../../../../../src/renderer/stores/ssh-hosts.store';
 
 import type {
+  Action,
   CommandShell,
   SecretFileStatus,
   SetupStep,
@@ -28,7 +29,7 @@ const sshHost: SshHost = {
   hostname: 'dev.example.com',
 };
 
-function renderSection(steps: SetupStep[] = [], hasSshHosts = true) {
+function renderSection(steps: SetupStep[] = [], hasSshHosts = true, actions: Action[] = []) {
   const onStepsChange = vi.fn();
   useSshHostsStore.setState({ hasLoaded: true, hosts: hasSshHosts ? [sshHost] : [] });
 
@@ -37,7 +38,8 @@ function renderSection(steps: SetupStep[] = [], hasSshHosts = true) {
       steps={steps}
       agentPlacement="tab"
       agentLayoutOrder={0}
-      actions={[]}
+      actions={actions}
+      projectId="current"
       presets={[
         {
           id: 'codex',
@@ -231,7 +233,7 @@ describe('WorkspaceSetupSection', () => {
       expect(screen.getByText(/Agents in the workspace can read the file/)).toBeInTheDocument();
       expect(screen.queryByRole('combobox', { name: 'Show in for Secret .env' })).toBeNull();
       expect(screen.queryByText('Variables available for this destination')).toBeNull();
-      expect(screen.getByRole('combobox', { name: 'Run in for Secret .env' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Run on for Secret .env' })).toBeInTheDocument();
     });
 
     it('says the keychain encrypts them before any are saved, on a computer that has one', () => {
@@ -501,11 +503,9 @@ describe('WorkspaceSetupSection', () => {
         )
       ).not.toBeInTheDocument();
       // It opens each start, with what it showed when the workspace stopped.
+      expect(screen.queryByRole('combobox', { name: `When for ${name}` })).not.toBeInTheDocument();
       expect(
         screen.queryByRole('combobox', { name: `Run on for ${name}` })
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('combobox', { name: `Run in for ${name}` })
       ).not.toBeInTheDocument();
     }
     expect(screen.getByText(/A blank note/)).toBeInTheDocument();
@@ -659,23 +659,104 @@ describe('WorkspaceSetupSection', () => {
     ]);
 
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Run in for Install' }),
-      'ssh-local-copy'
+      screen.getByRole('combobox', { name: 'Run on for Install' }),
+      'desktop'
     );
     expect(onStepsChange).toHaveBeenLastCalledWith([
-      expect.objectContaining({ destination: 'ssh-local-copy' }),
+      expect.objectContaining({ destination: 'desktop' }),
     ]);
 
     expect(screen.getByRole('article', { name: 'Setup step Install' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Local copy of SSH workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'This computer' })).toBeInTheDocument();
 
     await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Run on for Install' }),
+      screen.getByRole('combobox', { name: 'When for Install' }),
       'workspace-creation'
     );
     expect(onStepsChange).toHaveBeenLastCalledWith([
       expect.objectContaining({ trigger: 'workspace-creation' }),
     ]);
+  });
+
+  it('previews the same desktop step locally and on an SSH host, respecting scope and phase', async () => {
+    renderSection([
+      {
+        id: 'dev',
+        name: 'Dev server',
+        command: 'npm start',
+        placement: 'tab',
+        destination: 'desktop',
+      },
+      {
+        id: 'once',
+        name: 'Remote install',
+        command: 'npm ci',
+        placement: 'background',
+        destination: 'ssh-workspace-repository',
+        trigger: 'workspace-creation',
+      },
+    ]);
+    await userEvent.click(screen.getByText('Preview setup'));
+    const preview = within(screen.getByRole('list'));
+    expect(preview.queryByText('Remote install')).toBeNull();
+    expect(preview.getAllByText('This computer')).toHaveLength(2);
+    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
+    expect(preview.getByText('Remote install')).toBeInTheDocument();
+    expect(preview.getByText('This computer · Local copy')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Preview when'), 'start');
+    expect(preview.queryByText('Remote install')).toBeNull();
+    expect(preview.getByText('Dev server')).toBeInTheDocument();
+  });
+
+  it('previews saved commands outside project scope without offering them for selection', async () => {
+    renderSection(
+      [
+        {
+          id: 'dev',
+          name: 'Dev server',
+          command: '',
+          actionId: 'cmd',
+          placement: 'tab',
+          destination: 'desktop',
+        },
+      ],
+      true,
+      [
+        {
+          id: 'cmd',
+          title: 'Start server',
+          type: 'command',
+          content: 'npm start',
+          projectIds: ['other'],
+        },
+      ]
+    );
+    expect(screen.getByRole('option', { name: 'Start server (outside project)' })).toBeDisabled();
+    await userEvent.click(screen.getByText('Preview setup'));
+    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
+    expect(
+      within(screen.getByRole('list')).getByText('This computer · Local copy')
+    ).toBeInTheDocument();
+  });
+
+  it('flags steps the launcher cannot run on the selected machine', async () => {
+    renderSection([
+      {
+        id: 'agent',
+        name: 'Helper',
+        command: '',
+        placement: 'tab',
+        agent: {},
+        destination: 'desktop',
+      },
+      { id: 'path', name: 'Install', command: 'cd {{projectPath}}', placement: 'background' },
+    ]);
+    await userEvent.click(screen.getByText('Preview setup'));
+    const preview = within(screen.getByRole('list'));
+    expect(preview.getByText('Requires workspace machine')).toBeInTheDocument();
+    expect(preview.queryByText('Desktop path unavailable on SSH')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Preview workspace'), sshHost.id);
+    expect(preview.getByText('Desktop path unavailable on SSH')).toBeInTheDocument();
   });
 
   it('hides SSH destinations when no SSH host is configured', () => {
@@ -693,7 +774,7 @@ describe('WorkspaceSetupSection', () => {
       false
     );
 
-    expect(screen.queryByRole('combobox', { name: 'Run in for Install' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Run on for Install' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install in local copy' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Upload .env to SSH' })).not.toBeInTheDocument();
   });
@@ -714,8 +795,48 @@ describe('WorkspaceSetupSection', () => {
     );
 
     expect(
-      screen.queryByRole('combobox', { name: 'Run in for Copy .env' })
+      screen.queryByRole('combobox', { name: 'Run on for Copy .env' })
     ).not.toBeInTheDocument();
+  });
+
+  it('can select this computer before widening a local secret to SSH workspaces', async () => {
+    const change = renderSection([
+      {
+        id: 'file',
+        name: 'Secret',
+        kind: 'secret-file',
+        file: '.env',
+        command: '',
+        placement: 'background',
+        destination: 'local-workspace-repository',
+      },
+    ]);
+    await userEvent.selectOptions(screen.getByLabelText('Run on for Secret'), 'desktop');
+    expect(change).toHaveBeenCalledWith([
+      expect.objectContaining({ destination: 'local-desktop' }),
+    ]);
+  });
+
+  it('clears a Quick Command without enabling its fallback or changing machines', async () => {
+    const change = renderSection(
+      [
+        {
+          id: 'step',
+          name: 'Build',
+          actionId: 'build',
+          command: 'fallback',
+          placement: 'tab',
+          destination: 'desktop',
+        },
+      ],
+      true,
+      [{ id: 'build', title: 'Build', type: 'command', content: 'npm run build' }]
+    );
+    const option = screen.getByRole('option', { name: 'Select a quick command...' });
+    await userEvent.selectOptions(option.closest('select')!, '');
+    expect(change).toHaveBeenCalledWith([
+      expect.objectContaining({ destination: 'desktop', actionId: '', command: '' }),
+    ]);
   });
 
   it('leaves out Local copy on Windows, where setup cannot prepare one', () => {
@@ -738,13 +859,13 @@ describe('WorkspaceSetupSection', () => {
     ]);
 
     const installDestinations = within(
-      screen.getByRole('combobox', { name: 'Run in for Install' })
+      screen.getByRole('combobox', { name: 'Run on for Install' })
     );
     expect(
-      installDestinations.queryByRole('option', { name: 'Local copy of SSH workspace' })
+      installDestinations.queryByRole('option', { name: 'This computer' })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Run in for Local copy install' })).toHaveValue(
-      'ssh-local-copy'
+    expect(screen.getByRole('combobox', { name: 'Run on for Local copy install' })).toHaveValue(
+      'desktop'
     );
     expect(screen.queryByRole('button', { name: 'Install in local copy' })).not.toBeInTheDocument();
     expect(
@@ -769,8 +890,8 @@ describe('WorkspaceSetupSection', () => {
       false
     );
 
-    expect(screen.getByRole('combobox', { name: 'Run in for Install locally' })).toHaveValue(
-      'ssh-local-copy'
+    expect(screen.getByRole('combobox', { name: 'Run on for Install locally' })).toHaveValue(
+      'desktop'
     );
   });
 

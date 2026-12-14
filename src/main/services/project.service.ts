@@ -8,6 +8,7 @@ import { IPC } from '../../shared/constants/ipc-channels';
 import { getNextAvailableColor } from '../../shared/lib/project-colors';
 import { projectFolderPath } from '../../shared/lib/project-repo-path';
 import { normalizeSecretFilePath } from '../../shared/lib/secret-file';
+import { setupLocation } from '../../shared/lib/setup-target';
 import {
   SETUP_DESTINATIONS,
   SETUP_STEP_KINDS,
@@ -32,7 +33,6 @@ import type {
   SetupStepPlacement,
   AgentPlacement,
   SetupStep,
-  SetupDestination,
   Project,
   FolderTrustAgent,
   FolderProjectMatch,
@@ -736,15 +736,11 @@ class ProjectService {
    */
   secretFileStepFor(id: string, file: string, ssh: boolean): SetupStep | undefined {
     const normalized = normalizeSecretFilePath(file);
-    const destinations: SetupDestination[] = [
-      'workspace-repository',
-      ssh ? 'ssh-workspace-repository' : 'local-workspace-repository',
-    ];
     const steps = (this.projects.get(id)?.setupSteps ?? []).filter(
       (step) =>
         step.kind === 'secret-file' &&
         normalizeSecretFilePath(step.file ?? '') === normalized &&
-        destinations.includes(step.destination ?? 'workspace-repository')
+        setupLocation(step.destination, ssh) === 'workspace'
     );
     // Workspace Setup starts steps in list order, so the last one writes the file last.
     return steps.at(-1);
@@ -764,7 +760,8 @@ class ProjectService {
       (step) =>
         step.kind === 'secret-file' &&
         normalizeSecretFilePath(step.file ?? '') === normalized &&
-        step.destination === (ssh ? 'local-workspace-repository' : 'ssh-workspace-repository')
+        setupLocation(step.destination, !ssh) === 'workspace' &&
+        setupLocation(step.destination, ssh) !== 'workspace'
     );
     const step: SetupStep = {
       id: stepId,

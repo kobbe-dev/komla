@@ -762,6 +762,11 @@ function ProjectTargetFields({
         {target === LOCAL_TARGET_VALUE
           ? 'Runs only while Komla is open and awake here.'
           : 'The host runs it, even while this computer is off.'}
+        {!scratch &&
+        projects.find((p) => p.id === projectId)?.setupSteps?.length &&
+        target !== LOCAL_TARGET_VALUE
+          ? ' SSH automations skip Workspace Setup, including Secret files.'
+          : ''}
       </p>
     </div>
   );
