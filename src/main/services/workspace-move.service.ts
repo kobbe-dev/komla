@@ -1,9 +1,9 @@
 import { IPC } from '../../shared/constants/ipc-channels';
+import { presetCarriedExecutable } from '../../shared/lib/carried-agent';
 import { isSshWorkspace, isSshWorktreeWorkspace, type Workspace } from '../../shared/types';
 import { createLogger } from '../lib/logger';
 import { isWslMode } from '../lib/wsl';
 
-import { templateExecutable } from './agent-detection.service';
 import { buildGitEnv } from './git/git-exec';
 import { gitService } from './git.service';
 import { projectService } from './project.service';
@@ -81,10 +81,10 @@ export const workspaceMoveService = new WorkspaceMove({
     isSshWorkspace(workspace) ? hostMachine(workspace.backend.hostId) : thisComputer(),
   machineFor,
   presetOf: (workspace) =>
-    workspace.agentCommand && !workspace.presetId
+    workspace.agentCommand?.length && !workspace.presetId
       ? undefined
       : (resolvePreset(workspace.presetId, workspace) ?? undefined),
-  executableOf: (preset) => templateExecutable(preset.openCommand) ?? undefined,
+  executableOf: (preset) => presetCarriedExecutable(preset),
   continueCommand: (preset, workspace) =>
     resolveContinueCommand(preset, workspace, workspace.launchModeId),
   isAgentTurnActive: (terminalId) =>

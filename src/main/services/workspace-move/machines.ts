@@ -18,11 +18,13 @@ import {
   utimes,
   writeFile,
 } from 'fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'os';
 import { basename, dirname, join, relative, resolve, sep } from 'path';
 import { promisify } from 'util';
 import { gunzip } from 'zlib';
 
+import { isAgentSessionId } from '../../../shared/lib/agent-session-id';
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 
 const execFileAsync = promisify(execFile);
@@ -42,6 +44,8 @@ export interface AgentHomes {
   claude: string;
   /** Codex's folder: `$CODEX_HOME`, or `~/.codex`. */
   codex: string;
+  /** Antigravity CLI's folder: `$ANTIGRAVITY_APP_DATA_DIR`, or `~/.gemini/antigravity-cli`. */
+  antigravity: string;
 }
 
 export interface MoveMachine {
@@ -85,6 +89,11 @@ export interface MoveMachine {
    * Codex puts the session's metadata, has `needle`.
    */
   findCodexSessions(sessionsFolder: string, needle: string): Promise<string[]>;
+  /**
+   * The files and folders under Antigravity CLI's home folder (`conversations/<id>.db`,
+   * `annotations/<id>.pbtxt`, `brain/<id>`) belonging to `workingDirectory`, relative to it.
+   */
+  findAntigravitySessions(antigravityHome: string, workingDirectory: string): Promise<string[]>;
 }
 
 /** The SSH calls a move makes, as SshWorkspaceService offers them. */
@@ -150,6 +159,82 @@ function isSafeCodexSessionPath(path: string): boolean {
     return false;
   }
   return /^rollout-.*\.jsonl$/.test(parts[parts.length - 1]);
+}
+
+const ANTIGRAVITY_SESSION_PATH =
+  /^(?:conversations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.db(?:-wal|-shm)?|annotations\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pbtxt|brain\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Whether `path` is a safe relative POSIX path to an Antigravity CLI session file or folder. */
+export function isSafeAntigravitySessionPath(path: string): boolean {
+  return ANTIGRAVITY_SESSION_PATH.test(path);
+}
+
+/** Encodes a single `file://` URI path segment per RFC 3986 `pchar` rules. */
+export function encodeFileUriSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(
+    /%(?:21|24|26|27|28|29|2A|2B|2C|3A|3B|3D|40)/gi,
+    (hex) => String.fromCharCode(parseInt(hex.slice(1), 16))
+  );
+}
+
+/** A workspace folder path as the `file://` URI Antigravity CLI records for it. */
+export function antigravityWorkspaceUri(workingDirectory: string, posix: boolean): string {
+  if (posix) {
+    const trimmed =
+      workingDirectory.length > 1 ? workingDirectory.replace(/\/+$/, '') : workingDirectory;
+    return `file://${trimmed
+      .split('/')
+      .map((segment) => encodeFileUriSegment(segment))
+      .join('/')}`;
+  }
+  if (/^\\\\[^\\]/.test(workingDirectory)) {
+    const unc = workingDirectory.slice(2).replace(/\\/g, '/').replace(/\/+$/, '');
+    const [host, ...rest] = unc.split('/');
+    return `file://${host}${rest.length > 0 ? `/${rest.map(encodeFileUriSegment).join('/')}` : ''}`;
+  }
+  const slashes = workingDirectory.replace(/\\/g, '/').replace(/^\/+/, '');
+  const trimmed = /^[a-zA-Z]:\/+$/.test(slashes)
+    ? slashes.slice(0, 3)
+    : slashes.replace(/\/+$/, '');
+  const encoded = trimmed
+    .split('/')
+    .map((segment, index) =>
+      index === 0 && /^[a-zA-Z]:$/.test(segment) ? segment : encodeFileUriSegment(segment)
+    )
+    .join('/');
+  return `file:///${encoded}`;
+}
+
+export function normalizeWorkspaceUri(uri: string, posix: boolean): string {
+  let decoded = uri;
+  try {
+    decoded = decodeURIComponent(uri);
+  } catch {
+    // Keep as-is when not valid percent-encoding.
+  }
+  const trimmed = decoded.length > 'file:///'.length ? decoded.replace(/\/+$/, '') : decoded;
+  if (!posix) {
+    return trimmed.replace(/^file:\/\/\/([a-zA-Z]):/, (_, drive: string) => {
+      return `file:///${drive.toLowerCase()}:`;
+    });
+  }
+  return trimmed;
+}
+
+function matchesAntigravityWorkspace(
+  workspaceUrisJson: string,
+  targetNormalizedUri: string,
+  posix: boolean
+): boolean {
+  try {
+    const parsed: unknown = JSON.parse(workspaceUrisJson);
+    if (!Array.isArray(parsed)) return false;
+    return parsed.some(
+      (uri) => typeof uri === 'string' && normalizeWorkspaceUri(uri, posix) === targetNormalizedUri
+    );
+  } catch {
+    return false;
+  }
 }
 
 function readTarString(header: Buffer, start: number, end: number): string {
@@ -222,13 +307,28 @@ function safeTarDest(root: string, rawPath: string): string | undefined {
   return dest;
 }
 
+function isAllowedTarDest(dest: string, root: string, allowedDests: readonly string[]): boolean {
+  if (dest === root) return true;
+  return allowedDests.some((allowed) => dest === allowed || dest.startsWith(`${allowed}${sep}`));
+}
+
 /**
  * Unpacks a gzipped tar archive into `localFolder`, accepting only regular files and directories
- * inside `localFolder` (rejecting path traversal and skipping symlinks and device nodes). A hard
+ * inside `localFolder` (rejecting path traversal and skipping symlinks and device nodes). When
+ * `allowedPaths` is given, only entries at or under those relative paths are unpacked. A hard
  * link becomes a copy of the file it links to. Files are written user-only, executable when they were, with their archived mtime.
  */
-async function unpackSafeTarGz(archive: string, localFolder: string): Promise<void> {
+async function unpackSafeTarGz(
+  archive: string,
+  localFolder: string,
+  allowedPaths?: readonly string[]
+): Promise<void> {
   const root = resolve(localFolder);
+  const allowedDests = allowedPaths
+    ? allowedPaths
+        .map((path) => safeTarDest(root, path))
+        .filter((dest): dest is string => dest !== undefined)
+    : undefined;
   await mkdir(root, { recursive: true, mode: 0o700 });
   const tar = await gunzipAsync(await readFile(archive), {
     maxOutputLength: MAX_ARCHIVE_BYTES,
@@ -283,6 +383,7 @@ async function unpackSafeTarGz(archive: string, localFolder: string): Promise<vo
 
     const dest = safeTarDest(root, rawPath);
     if (!dest) continue;
+    if (allowedDests && !isAllowedTarDest(dest, root, allowedDests)) continue;
 
     if (typeflag === '5') {
       await mkdir(dest, { recursive: true, mode: 0o700 });
@@ -365,6 +466,8 @@ export function localMachine(
       return {
         claude: process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
         codex: process.env.CODEX_HOME || join(homedir(), '.codex'),
+        antigravity:
+          process.env.ANTIGRAVITY_APP_DATA_DIR || join(homedir(), '.gemini', 'antigravity-cli'),
       };
     },
     async findCodexSessions(sessionsFolder, needle) {
@@ -376,12 +479,66 @@ export function localMachine(
       }
       return found;
     },
+    async findAntigravitySessions(antigravityHome, workingDirectory) {
+      const summariesPath = join(antigravityHome, 'conversation_summaries.db');
+      if (!(await stat(summariesPath).catch(() => null))?.isFile()) return [];
+      const posix = process.platform !== 'win32';
+      const targetUri = normalizeWorkspaceUri(
+        antigravityWorkspaceUri(workingDirectory, posix),
+        posix
+      );
+      const ids: string[] = [];
+      let db: DatabaseSync | undefined;
+      try {
+        db = new DatabaseSync(summariesPath, { readOnly: true, timeout: 5000 });
+        const rows = db
+          .prepare('SELECT conversation_id, workspace_uris FROM conversation_summaries')
+          .all() as { conversation_id?: unknown; workspace_uris?: unknown }[];
+        for (const row of rows) {
+          if (
+            typeof row.conversation_id === 'string' &&
+            typeof row.workspace_uris === 'string' &&
+            isAgentSessionId(row.conversation_id) &&
+            matchesAntigravityWorkspace(row.workspace_uris, targetUri, posix)
+          ) {
+            ids.push(row.conversation_id);
+          }
+        }
+      } catch {
+        return [];
+      } finally {
+        db?.close();
+      }
+      const paths: string[] = [];
+      for (const id of ids) {
+        const dbRel = `conversations/${id}.db`;
+        const dbInfo = await lstat(join(antigravityHome, dbRel)).catch(() => null);
+        if (!dbInfo?.isFile() || dbInfo.isSymbolicLink()) continue;
+        paths.push(dbRel);
+        for (const extra of [
+          `conversations/${id}.db-wal`,
+          `conversations/${id}.db-shm`,
+          `annotations/${id}.pbtxt`,
+        ]) {
+          const info = await lstat(join(antigravityHome, extra)).catch(() => null);
+          if (info?.isFile() && !info.isSymbolicLink()) {
+            paths.push(extra);
+          }
+        }
+        const brainRel = `brain/${id}`;
+        const brainInfo = await lstat(join(antigravityHome, brainRel)).catch(() => null);
+        if (brainInfo?.isDirectory() && !brainInfo.isSymbolicLink()) {
+          paths.push(brainRel);
+        }
+      }
+      return paths;
+    },
   };
 }
 
-/** The script that prints Claude Code's and Codex's folders on a host, one per line. */
+/** The script that prints Claude Code's, Codex's and Antigravity CLI's folders on a host, one per line. */
 export const AGENT_HOMES_SCRIPT =
-  'printf "%s\\n%s\\n" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "${CODEX_HOME:-$HOME/.codex}"';
+  'printf "%s\\n%s\\n%s\\n" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "${CODEX_HOME:-$HOME/.codex}" "${ANTIGRAVITY_APP_DATA_DIR:-$HOME/.gemini/antigravity-cli}"';
 
 /** Lists the Codex session files under `sessions` whose first line has `needle`. */
 export function codexSessionsScript(sessionsFolder: string, needle: string): string {
@@ -389,6 +546,64 @@ export function codexSessionsScript(sessionsFolder: string, needle: string): str
     `cd -- ${shellQuotePosix(sessionsFolder)} 2>/dev/null || exit 0`,
     `find . -type f -name 'rollout-*.jsonl' | while IFS= read -r f; do`,
     `  head -n 1 "$f" | grep -qF -- ${shellQuotePosix(needle)} && printf '%s\\n' "\${f#./}"`,
+    'done',
+    'exit 0',
+  ].join('\n');
+}
+
+/**
+ * Lists the Antigravity CLI files and folders under `antigravityHome` belonging to `targetUri`.
+ * Queries `conversation_summaries.db` via python3, sqlite3, or node (whichever is available).
+ */
+export function antigravitySessionsScript(antigravityHome: string, targetUri: string): string {
+  const quotedHome = shellQuotePosix(antigravityHome);
+  const quotedUri = shellQuotePosix(targetUri);
+  const decodedUri = normalizeWorkspaceUri(targetUri, true);
+  const sqliteNeedles = Array.from(
+    new Set([targetUri, `${targetUri}/`, decodedUri, `${decodedUri}/`])
+  );
+  const grepFlags = sqliteNeedles.map((u) => `-e ${shellQuotePosix(`"${u}"`)}`).join(' ');
+  return [
+    `cd -- ${quotedHome} 2>/dev/null || exit 0`,
+    '[ -f conversation_summaries.db ] || exit 0',
+    'ids=""',
+    'ok=0',
+    'if command -v python3 >/dev/null 2>&1; then',
+    `  if ids=$(python3 -c 'import json, sqlite3, sys, urllib.parse
+target = urllib.parse.unquote(sys.argv[1]).rstrip("/")
+conn = sqlite3.connect("file:conversation_summaries.db?mode=ro", uri=True, timeout=5)
+for cid, uris in conn.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries"):
+    try:
+        items = json.loads(uris)
+    except Exception:
+        continue
+    if isinstance(items, list) and any(isinstance(u, str) and urllib.parse.unquote(u).rstrip("/") == target for u in items):
+        print(cid)
+' ${quotedUri} 2>/dev/null); then ok=1; fi`,
+    'fi',
+    'if [ "$ok" -eq 0 ] && command -v node >/dev/null 2>&1; then',
+    `  if ids=$(node -e 'const { DatabaseSync } = require("node:sqlite");
+const norm = (u) => { try { u = decodeURIComponent(u); } catch {} return u.length > 8 ? u.replace(/\\/+$/, "") : u; };
+const target = norm(process.argv[1]);
+const db = new DatabaseSync("conversation_summaries.db", { readOnly: true, timeout: 5000 });
+for (const row of db.prepare("SELECT conversation_id, workspace_uris FROM conversation_summaries").all()) {
+  try {
+    const items = JSON.parse(row.workspace_uris);
+    if (Array.isArray(items) && items.some((u) => typeof u === "string" && norm(u) === target)) console.log(row.conversation_id);
+  } catch {}
+}' -- ${quotedUri} 2>/dev/null); then ok=1; fi`,
+    'fi',
+    'if [ "$ok" -eq 0 ] && command -v sqlite3 >/dev/null 2>&1; then',
+    `  ids=$(sqlite3 -readonly -cmd '.timeout 5000' -separator '	' conversation_summaries.db "SELECT conversation_id, workspace_uris FROM conversation_summaries" 2>/dev/null | grep -F ${grepFlags} | cut -f1)`,
+    'fi',
+    'printf "%s\\n" "$ids" | while IFS= read -r id; do',
+    '  [ -n "$id" ] || continue',
+    '  [ -f "conversations/$id.db" ] && [ ! -L "conversations/$id.db" ] || continue',
+    '  printf "%s\\n" "conversations/$id.db"',
+    '  [ -f "conversations/$id.db-wal" ] && [ ! -L "conversations/$id.db-wal" ] && printf "%s\\n" "conversations/$id.db-wal"',
+    '  [ -f "conversations/$id.db-shm" ] && [ ! -L "conversations/$id.db-shm" ] && printf "%s\\n" "conversations/$id.db-shm"',
+    '  [ -f "annotations/$id.pbtxt" ] && [ ! -L "annotations/$id.pbtxt" ] && printf "%s\\n" "annotations/$id.pbtxt"',
+    '  [ -d "brain/$id" ] && [ ! -L "brain/$id" ] && printf "%s\\n" "brain/$id"',
     'done',
     'exit 0',
   ].join('\n');
@@ -492,7 +707,7 @@ export function sshMachine(name: string, transport: SshMoveTransport): MoveMachi
       }
       await file.finish();
       try {
-        await unpackSafeTarGz(archive, localFolder);
+        await unpackSafeTarGz(archive, localFolder, paths.includes('.') ? undefined : paths);
       } finally {
         await rm(archive, { force: true });
       }
@@ -519,11 +734,13 @@ export function sshMachine(name: string, transport: SshMoveTransport): MoveMachi
       }
     },
     async agentHomes() {
-      const [claude, codex] = (await transport.run(AGENT_HOMES_SCRIPT, GIT_TIMEOUT_MS))
+      const [claude, codex, antigravity] = (await transport.run(AGENT_HOMES_SCRIPT, GIT_TIMEOUT_MS))
         .split('\n')
         .map((line) => line.trim());
-      if (!claude || !codex) throw new Error(`Couldn't find the agents' folders on ${name}.`);
-      return { claude, codex };
+      if (!claude || !codex || !antigravity) {
+        throw new Error(`Couldn't find the agents' folders on ${name}.`);
+      }
+      return { claude, codex, antigravity };
     },
     async findCodexSessions(sessionsFolder, needle) {
       const output = await transport.run(
@@ -534,6 +751,17 @@ export function sshMachine(name: string, transport: SshMoveTransport): MoveMachi
         .split('\n')
         .map((line) => line.trim())
         .filter(isSafeCodexSessionPath);
+    },
+    async findAntigravitySessions(antigravityHome, workingDirectory) {
+      const targetUri = antigravityWorkspaceUri(workingDirectory, true);
+      const output = await transport.run(
+        antigravitySessionsScript(antigravityHome, targetUri),
+        TRANSFER_TIMEOUT_MS
+      );
+      return output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(isSafeAntigravitySessionPath);
     },
   };
 }

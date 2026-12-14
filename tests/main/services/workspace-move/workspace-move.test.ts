@@ -10,13 +10,18 @@ import {
   statSync,
   writeFileSync,
 } from 'fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { claudeProjectFolderName } from '../../../../src/main/services/workspace-move/agent-sessions';
-import { localMachine, sshMachine } from '../../../../src/main/services/workspace-move/machines';
+import {
+  antigravityWorkspaceUri,
+  localMachine,
+  sshMachine,
+} from '../../../../src/main/services/workspace-move/machines';
 import {
   continuePrompt,
   moveBlocker,
@@ -99,6 +104,7 @@ function machine(name: string, home: string) {
   const machineEnv = { ...env, HOME: home };
   delete machineEnv.CLAUDE_CONFIG_DIR;
   delete machineEnv.CODEX_HOME;
+  delete machineEnv.ANTIGRAVITY_APP_DATA_DIR;
   return sshMachine(name, shellTransport(machineEnv));
 }
 
@@ -224,6 +230,45 @@ describe('WorkspaceMove', () => {
     expect(created.command).toBe(
       `claude --resume ${SESSION} -- '${prompt.replace(/'/g, `'"'"'`)}'`
     );
+  });
+
+  it('carries an Antigravity CLI session and uses -i when continuing a cut-short turn', async () => {
+    const agyPreset = {
+      id: 'agy',
+      name: 'Antigravity CLI',
+      openCommand: 'agy {{launchMode}}',
+      continueCommand: 'agy --continue {{launchMode}}',
+    } as AgentPreset;
+    const agyHome = join(laptopHome, '.gemini/antigravity-cli');
+    mkdirSync(join(agyHome, 'conversations'), { recursive: true });
+    const summaries = new DatabaseSync(join(agyHome, 'conversation_summaries.db'));
+    summaries.exec(
+      'CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT NOT NULL)'
+    );
+    summaries
+      .prepare('INSERT INTO conversation_summaries (conversation_id, workspace_uris) VALUES (?, ?)')
+      .run(SESSION, JSON.stringify([antigravityWorkspaceUri(source.workingDirectory, true)]));
+    summaries.close();
+    const convDb = new DatabaseSync(join(agyHome, 'conversations', `${SESSION}.db`));
+    convDb.exec('CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)');
+    convDb
+      .prepare('INSERT INTO trajectory_metadata_blob (id, data) VALUES (?, ?)')
+      .run('main', Buffer.from([]));
+    convDb.close();
+
+    const { move, created, events } = setup({
+      presetOf: () => agyPreset,
+      isAgentTurnActive: (id) => id === 'term-1',
+    });
+
+    const moved = await move.move(source.id, { kind: 'ssh', hostId: 'build-box' });
+
+    const prompt = continuePrompt('laptop', 'build-box', moved.workingDirectory);
+    expect(created.command).toBe(`agy --resume ${SESSION} -i '${prompt.replace(/'/g, `'"'"'`)}'`);
+    expect(
+      existsSync(join(serverHome, '.gemini/antigravity-cli/conversations', `${SESSION}.db`))
+    ).toBe(true);
+    expect(events.at(-1)?.conversationNote).toBeUndefined();
   });
 
   it('tells an agent that asked mid-turn to carry on, and not one that had finished', async () => {

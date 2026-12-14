@@ -404,7 +404,7 @@ export class WorkspaceMove {
       const unreachable =
         sourceMachine.conversationsUnreachable ?? targetMachine.conversationsUnreachable;
       const sessions = unreachable
-        ? { folder: join(local, 'sessions'), claude: false, codex: false }
+        ? { folder: join(local, 'sessions'), claude: false, codex: false, antigravity: false }
         : await collectAgentSessions(sourceMachine, from, join(local, 'sessions'));
       const preset = this.deps.presetOf(source);
       const agent = carriedAgent(preset && this.deps.executableOf(preset));
@@ -439,7 +439,7 @@ export class WorkspaceMove {
             );
         if (!resume && preset && !chatSession?.sessionId) {
           conversationNote = !agent
-            ? `Komla can carry only Claude Code's and Codex's conversations, so ${preset.name} starts a new one.`
+            ? `Komla can carry only Claude Code's, Codex's and Antigravity CLI's conversations, so ${preset.name} starts a new one.`
             : unreachable
               ? `${unreachable} so ${preset.name} starts a new conversation.`
               : `${preset.name} had no conversation there to resume, so it starts a new one.`;
@@ -483,7 +483,10 @@ export class WorkspaceMove {
     // A continue command that can't take an id, as `claude --continue`, still opens the latest
     // conversation in the folder, which is the one that came along.
     if (!command) return continueCommand;
-    return prompt ? `${command} -- ${promptWord(prompt, posix)}` : command;
+    if (!prompt) return command;
+    // Antigravity CLI reads interactive prompts only via -i/--prompt-interactive, not positionally.
+    const promptFlag = agent === 'antigravity' ? '-i' : '--';
+    return `${command} ${promptFlag} ${promptWord(prompt, posix)}`;
   }
 
   private createParams(
