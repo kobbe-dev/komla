@@ -18,26 +18,28 @@ const URL_CHAR = `[^\\s<>"'\`]`;
 const URL_REGEX = new RegExp(`(https?|HTTPS?):\\/\\/${URL_CHAR}+`, 'g');
 const URL_TOKEN_AT_END_REGEX = new RegExp(`https?:\\/\\/${URL_CHAR}+$`, 'i');
 const TRAILING_PUNCT_REGEX = /[.,;:!?)\]'"`]+$/;
+// Terminal output can put a zero-width space (U+200B) before a path. JS \s excludes it.
 // Codex prints links as "label (sandbox:/path)" or Markdown. Keep the URI for the
 // terminal range and use the decoded path for opening and the workspace file list.
 const FILE_URI_REGEX =
-  /(^|[\s([{"'`])((?:sandbox:\/(?!\/)|file:\/(?:\/(?:localhost)?\/)?(?!\/))(?:[^\s<>"'`()[\]{}]|\([^\s()]*\))+)/gi;
+  /(^|[\s\u200b([{"'`])((?:sandbox:\/(?!\/)|file:\/(?:\/(?:localhost)?\/)?(?!\/))(?:[^\s<>"'`()[\]{}]|\([^\s()]*\))+)/gi;
 const FILE_PATH_REGEX =
-  /(^|[\s([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/]|~[\\/])?(?:[A-Za-z0-9_@+.-]+[\\/])*[A-Za-z0-9_@+.-]+\.[A-Za-z0-9_+-]+)(?::([1-9]\d*)(?::([1-9]\d*))?)?/g;
+  /(^|[\s\u200b([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/]|~[\\/])?(?:[A-Za-z0-9_@+.-]+[\\/])*[A-Za-z0-9_@+.-]+\.[A-Za-z0-9_+-]+)(?::([1-9]\d*)(?::([1-9]\d*))?)?/g;
 // A folder path ends in a separator, such as /tmp/shots/ or src/components/. A dot after it
 // ends a sentence only when no path follows, as /.claude/ continues one.
 const FOLDER_PATH_REGEX =
-  /(^|[\s([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/]|~[\\/])?(?:[A-Za-z0-9_@+.-]+[\\/])+)(?=$|[\s)\]}"'`,;:!?]|\.(?![A-Za-z0-9_@+.\\/-]))/g;
+  /(^|[\s\u200b([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/]|~[\\/])?(?:[A-Za-z0-9_@+.-]+[\\/])+)(?=$|[\s)\]}"'`,;:!?]|\.(?![A-Za-z0-9_@+.\\/-]))/g;
 // A path from a root, ./ or ~/ with a folder in it, whose name may have no extension, such as
 // /tmp/shots/proof or ./bin/run. Only a check where the terminal runs tells one from a route.
 const ROOTED_PATH_REGEX =
-  /(^|[\s([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.[\\/]|~[\\/])(?:[A-Za-z0-9_@+.-]+[\\/])+[A-Za-z0-9_@+.-]+)(?![A-Za-z0-9_@+.\\/-])(?::([1-9]\d*)(?::([1-9]\d*))?)?/g;
+  /(^|[\s\u200b([{"'`])((?:(?:[A-Za-z]:)?[\\/]|\.[\\/]|~[\\/])(?:[A-Za-z0-9_@+.-]+[\\/])+[A-Za-z0-9_@+.-]+)(?![A-Za-z0-9_@+.\\/-])(?::([1-9]\d*)(?::([1-9]\d*))?)?/g;
 // A first folder named like a domain, as in github.com/user/repo/.
 const DOMAIN_START_REGEX = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[\\/]/;
 const CONTINUATION_START_REGEX = /[/?#&=._~:%+-]/;
 const URL_STRUCTURE_REGEX = /[/?#&=%]|\.[A-Za-z0-9]/;
 const LEADING_TOKEN_REGEX = new RegExp(`^${URL_CHAR}+`);
-const TRAILING_TOKEN_REGEX = new RegExp(`${URL_CHAR}+$`);
+// A hard-wrapped path starts after the same zero-width delimiter as a single-row link.
+const TRAILING_TOKEN_REGEX = /[^\s\u200b<>"'`]+$/;
 const URL_SCHEME_START_REGEX = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
 const QUERY_SEPARATOR_AT_END_REGEX = /[?&=]$/;
 const PARTIAL_URL_SCHEME_AT_END_REGEX = /https?:?\/{0,2}$/i;

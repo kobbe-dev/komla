@@ -522,25 +522,35 @@ describe('xterm file links', () => {
     expect(findFileLinksInText('@scope/package/index.ts')[0].path).toBe('@scope/package/index.ts');
   });
 
-  it('links the full Codex URI across rows and opens its filesystem path', () => {
-    const first = 'Desktop comparison (sandbox:/tmp/before-after/stout-quartz/';
-    const second = 'script-export-1280x800.png) — Script button';
-    const { terminal } = terminalFromLines(
-      [new MockLine(first), new MockLine(second)],
-      first.length
-    );
-    const activate = vi.fn();
-    const [link] = computeWrappedFileLinks(terminal, 1, activate);
-    const path = '/tmp/before-after/stout-quartz/script-export-1280x800.png';
-    expect(link.text).toBe('sandbox:' + path);
-    expect(link.range).toEqual({
-      start: { x: first.indexOf('sandbox:') + 1, y: 1 },
-      end: { x: second.indexOf(')'), y: 2 },
-    });
-    const event = {} as MouseEvent;
-    link.activate(event, link.text);
-    expect(activate).toHaveBeenCalledWith(event, path, undefined, undefined);
+  it('starts the link after a zero-width space in terminal output', () => {
+    const path = '/tmp/before-after/iron-rain/desktop.png';
+    const text = `  • Desktop (\u200b${path}) — Article-first hero`;
+    expect(findFileLinksInText(text)).toEqual([{ index: text.indexOf('/tmp'), path, text: path }]);
   });
+
+  it.each(['sandbox:', '\u200bsandbox:', '\u200b'])(
+    'links a wrapped path with prefix %j',
+    (prefix) => {
+      const first = `Desktop comparison (${prefix}/tmp/before-after/stout-quartz/`;
+      const second = 'script-export-1280x800.png) — Script button';
+      const { terminal } = terminalFromLines(
+        [new MockLine(first), new MockLine(second)],
+        first.length
+      );
+      const activate = vi.fn();
+      const [link] = computeWrappedFileLinks(terminal, 1, activate);
+      const path = '/tmp/before-after/stout-quartz/script-export-1280x800.png';
+      const printed = prefix.endsWith(':') ? 'sandbox:' + path : path;
+      expect(link.text).toBe(printed);
+      expect(link.range).toEqual({
+        start: { x: (first + second).indexOf(printed) + 1, y: 1 },
+        end: { x: second.indexOf(')'), y: 2 },
+      });
+      const event = {} as MouseEvent;
+      link.activate(event, link.text);
+      expect(activate).toHaveBeenCalledWith(event, path, undefined, undefined);
+    }
+  );
 
   it('scans Markdown and plain file URIs with their original text and decoded paths', () => {
     const text = '[Phone comparison](sandbox:/tmp/a%20b.png) file:///C:/My%20Shots/.';
