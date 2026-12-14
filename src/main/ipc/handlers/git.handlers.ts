@@ -378,12 +378,10 @@ export function registerGitHandlers(): void {
     return workspaceFileService.deletePath(workspaceId, filePath);
   });
 
-  handleIpc(
-    IPC.GIT_GET_HTML_PREVIEW_URL,
-    (_, [worktreePath, filePath, content]): Promise<string> =>
-      content === undefined
-        ? htmlPreviewService.createPreviewUrl(worktreePath, filePath)
-        : htmlPreviewService.createContentPreviewUrl(filePath, content, { web: true })
+  handleIpc(IPC.GIT_GET_HTML_PREVIEW_URL, (_, [worktreePath, filePath, content]): Promise<string> =>
+    content === undefined
+      ? htmlPreviewService.createPreviewUrl(worktreePath, filePath)
+      : htmlPreviewService.createContentPreviewUrl(filePath, content, { web: true })
   );
 
   handleIpc(

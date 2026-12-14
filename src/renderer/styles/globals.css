@@ -398,14 +398,7 @@ html[data-status-bar-row='large'] [data-status-bar] {
   body {
     @apply bg-background text-foreground;
     font-family:
-      'Geist',
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      Oxygen,
-      Ubuntu,
-      Cantarell,
+      'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell,
       sans-serif;
     letter-spacing: 0.01em;
   }
