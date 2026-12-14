@@ -17,9 +17,9 @@ const FOLDER_TRUST_AGENTS = Object.keys(FOLDER_TRUST_AGENT_NAMES) as FolderTrust
  * the screen while it asks. Text that quotes the prompt, such as a file a shell lists, or a prompt
  * left above the shell by an agent the user declined, ends with what follows it instead.
  */
-const FOLDER_TRUST_PROMPTS: Record<FolderTrustAgent, { option: string; keys: string }> = {
-  'claude-code': { option: 'Yes, I trust this folder', keys: 'Enter to confirm · Esc to cancel' },
-  codex: { option: 'Trust and continue', keys: 'enter continue · esc back' },
+const FOLDER_TRUST_PROMPTS: Record<FolderTrustAgent, { option: string; keys: RegExp }> = {
+  'claude-code': { option: 'Yes, I trust this folder', keys: /Enter to confirm · Esc to cancel$/ },
+  codex: { option: 'Trust and continue', keys: /enter continue · esc back(?: · \^c quit)?$/ },
 };
 
 function isFolderTrustAgent(source: string | undefined): source is FolderTrustAgent {
@@ -34,7 +34,7 @@ export function findFolderTrustPrompt(screen: string): FolderTrustAgent | undefi
   const text = screen.replace(/\s+/g, ' ').trim();
   return FOLDER_TRUST_AGENTS.find((agent) => {
     const { option, keys } = FOLDER_TRUST_PROMPTS[agent];
-    return text.endsWith(keys) && text.includes(option);
+    return keys.test(text) && text.includes(option);
   });
 }
 

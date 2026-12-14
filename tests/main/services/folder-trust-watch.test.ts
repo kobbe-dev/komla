@@ -57,6 +57,12 @@ describe('findFolderTrustPrompt', () => {
     expect(findFolderTrustPrompt(CODEX_TRUST_SCREEN)).toBe('codex');
   });
 
+  it("finds Codex's prompt with the quit shortcut until the shell returns", () => {
+    const screen = `${CODEX_TRUST_SCREEN} · ^c quit`;
+    expect(findFolderTrustPrompt(screen)).toBe('codex');
+    expect(findFolderTrustPrompt(`${screen}\n$`)).toBeUndefined();
+  });
+
   it('finds nothing on a shell or an agent that already started', () => {
     expect(findFolderTrustPrompt('')).toBeUndefined();
     expect(findFolderTrustPrompt('me@host ~/app $ claude')).toBeUndefined();
