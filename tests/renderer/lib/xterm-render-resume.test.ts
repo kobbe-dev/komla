@@ -317,8 +317,8 @@ describe('resumeTerminalRendering', () => {
   it('draws a shown terminal before its IntersectionObserver reports it visible', async () => {
     const { terminal, reportIntersection } = openTerminal();
     // Hidden: xterm stops drawing and keeps parsing.
-    reportIntersection({ isIntersecting: false, intersectionRatio: 0 });
-    await new Promise<void>((resolve) => terminal.write('written while hidden', resolve));
+    await hide(reportIntersection);
+    await write(terminal, 'written while hidden');
     const rendered = vi.fn();
     terminal.onRender(rendered);
     terminal.refresh(0, terminal.rows - 1);
