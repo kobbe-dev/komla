@@ -12,7 +12,7 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use super::attention::AttentionBoard;
+use super::attention::{AttentionBoard, TerminalAttention};
 use super::frame_budget::{split_json_string, MAX_BODY_BYTES};
 use super::launch::HostLaunch;
 use super::terminal::{session_exists, TerminalClient, TerminalEvent};
@@ -59,6 +59,31 @@ struct Attached {
     cols: u16,
     rows: u16,
     reattaches: VecDeque<u64>,
+    opening_attention: Option<TerminalAttention>,
+    repaint: Repaint,
+}
+
+#[derive(Default, PartialEq)]
+enum Repaint {
+    #[default]
+    Waiting,
+    Queued,
+    Sent(Vec<u8>),
+}
+
+impl Repaint {
+    fn ping(&mut self, attach_id: u64, generation: u64) -> Option<Vec<u8>> {
+        if *self != Self::Queued {
+            return None;
+        }
+        let payload = format!("repaint-{attach_id}-{generation}").into_bytes();
+        *self = Self::Sent(payload.clone());
+        Some(payload)
+    }
+
+    fn acknowledged(&self, pong: &[u8]) -> bool {
+        matches!(self, Self::Sent(payload) if payload == pong)
+    }
 }
 
 pub(crate) struct AppSession {
@@ -604,6 +629,13 @@ impl AppSession {
         let attach_id = self.next_attach_id;
         self.next_attach_id += 1;
         let wake = Arc::clone(&self.wake);
+        let opening_attention = self
+            .environment
+            .attention
+            .lock()
+            .expect("attention lock poisoned")
+            .get(&terminal_id)
+            .attention;
         let client = match TerminalClient::attach(
             &self.environment.tmux_socket,
             &terminal_id,
@@ -622,13 +654,7 @@ impl AppSession {
                 )]
             }
         };
-        let viewed = self
-            .environment
-            .attention
-            .lock()
-            .expect("attention lock poisoned")
-            .mark_viewed(&terminal_id);
-        let mut frames = vec![
+        let frames = vec![
             json!({
                 "type": "app:terminal:attached",
                 "requestId": request_id,
@@ -663,11 +689,10 @@ impl AppSession {
                 cols,
                 rows,
                 reattaches: VecDeque::new(),
+                opening_attention,
+                repaint: Repaint::Waiting,
             },
         ));
-        if viewed {
-            frames.extend(self.list_if_changed());
-        }
         frames
     }
 
@@ -683,6 +708,12 @@ impl AppSession {
                 };
                 if *attached_id != terminal_id || attached.client.attach_id != attach_id {
                     return Vec::new();
+                }
+                if attached.opening_attention.is_some()
+                    && attached.repaint == Repaint::Waiting
+                    && !data.is_empty()
+                {
+                    attached.repaint = Repaint::Queued;
                 }
                 let empty = json!({
                     "type": "app:terminal:data",
@@ -755,6 +786,7 @@ impl AppSession {
                 move || wake(),
             ) {
                 attached.client = client;
+                attached.repaint = Repaint::Waiting;
                 attached.reattaches.push_back(now);
                 attached.generation += 1;
                 return vec![json!({
@@ -788,14 +820,16 @@ impl AppSession {
         if !attached.client.overflowed.swap(false, Ordering::SeqCst) {
             return Vec::new();
         }
-        if crate::remote_pty::is_native(terminal_id) {
-            // A new attachment starts at an atomic snapshot. Its new ID fences
-            // any queued output from the previous viewer.
+        if crate::remote_pty::is_native(terminal_id) || attached.opening_attention.is_some() {
+            // A new attachment starts with a fresh screen. Use it for tmux too
+            // while a receipt is pending so queued pre-refresh output has an
+            // obsolete attachment ID and cannot acknowledge the badge.
             let id = terminal_id.clone();
             let attach_id = attached.client.attach_id;
             return self.on_exit(&id, attach_id, now_ms());
         }
         attached.generation += 1;
+        attached.repaint = Repaint::Waiting;
         attached.client.refresh();
         vec![json!({
             "type": "app:terminal:reset",
@@ -815,6 +849,35 @@ impl AppSession {
         }
     }
 
+    /// Ping only after the socket flushed the repaint. A skipped frame requires
+    /// a fresh repaint, even when the rest of the batch reached the socket.
+    pub(crate) fn repaint_ping(&mut self) -> Option<Vec<u8>> {
+        let (_, attached) = self.attached.as_mut()?;
+        if attached.client.overflowed.load(Ordering::SeqCst) {
+            return None;
+        }
+        attached
+            .repaint
+            .ping(attached.client.attach_id, attached.generation)
+    }
+
+    pub(crate) fn confirm_repaint(&mut self, pong: &[u8]) -> bool {
+        let Some((id, attached)) = self.attached.as_mut() else {
+            return false;
+        };
+        if !attached.repaint.acknowledged(pong) {
+            return false;
+        }
+        attached.opening_attention.take().is_some_and(|opening| {
+            let mut board = self
+                .environment
+                .attention
+                .lock()
+                .expect("attention lock poisoned");
+            board.get(id).attention.as_ref() == Some(&opening) && board.mark_viewed(id)
+        })
+    }
+
     /// The list, when sessions or agent state changed since the phone last saw it.
     pub(crate) fn list_if_changed(&mut self) -> Vec<Value> {
         let workspaces = self.workspace_list();
@@ -829,6 +892,23 @@ impl AppSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_pong_for_the_flushed_repaint_counts() {
+        let mut repaint = Repaint::Waiting;
+        assert!(repaint.ping(1, 1).is_none());
+        repaint = Repaint::Queued;
+        assert!(!repaint.acknowledged(b"repaint-1-1"));
+        let first = repaint.ping(1, 1).unwrap();
+        assert!(repaint.ping(1, 1).is_none());
+        assert!(repaint.acknowledged(&first));
+        for (attach, generation) in [(1, 2), (2, 1)] {
+            repaint = Repaint::Queued;
+            let next = repaint.ping(attach, generation).unwrap();
+            assert!(!repaint.acknowledged(&first));
+            assert!(repaint.acknowledged(&next));
+        }
+    }
 
     #[test]
     fn reads_a_scratch_workspace_request_as_one_outside_any_project() {

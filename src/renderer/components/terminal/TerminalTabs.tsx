@@ -115,7 +115,7 @@ import { useTerminalCloseStore } from '@/stores/terminal-close.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
-import { isRunningHere, isWorkspaceAttentionActionable } from '@/types';
+import { isRunningHere, isWorkspaceAttentionActionable, paneOffer } from '@/types';
 
 import { getViewableFileKind } from '../../../shared/image-utils';
 import {
@@ -1714,12 +1714,20 @@ export const TerminalTabs = memo(function TerminalTabs({
     [activeTabId, getFocusedTerminalId]
   );
 
+  // A restored SSH layout can be visible long before its terminal connects.
+  const paneReady = useCallback(
+    (id: string) => {
+      const offer = paneOffer(selectedWorkspace, terminalById.get(id));
+      return !offer.connecting && !offer.stopped;
+    },
+    [selectedWorkspace, terminalById]
+  );
   const clearFocusedTerminalAttention = useCallback(() => {
-    if (!activeFocusedTerminalId) return;
+    if (!activeFocusedTerminalId || !paneReady(activeFocusedTerminalId)) return;
     if (terminalById.get(activeFocusedTerminalId)?.attention) {
       void window.api.clearTerminalAttention(activeFocusedTerminalId);
     }
-  }, [activeFocusedTerminalId, terminalById]);
+  }, [activeFocusedTerminalId, paneReady, terminalById]);
 
   // A done on another pane in view is seen: it leaves the tab and the workspace card, and stays
   // as that pane's border until the user focuses it. A prompt or error waits for the focus.
@@ -1728,14 +1736,14 @@ export const TerminalTabs = memo(function TerminalTabs({
   const markVisibleAttentionSeen = useCallback(() => {
     if (!activeTabId) return;
     for (const terminalId of getTerminalIdsForTab(activeTabId)) {
-      if (terminalId === activeFocusedTerminalId) continue;
+      if (terminalId === activeFocusedTerminalId || !paneReady(terminalId)) continue;
       const attention = terminalById.get(terminalId)?.attention;
       if (!attention || attention.seen || isWorkspaceAttentionActionable(attention)) continue;
       if (seenSentRef.current.get(terminalId) === attention.updatedAt) continue;
       seenSentRef.current.set(terminalId, attention.updatedAt);
       void window.api.markTerminalAttentionSeen(terminalId);
     }
-  }, [activeFocusedTerminalId, activeTabId, getTerminalIdsForTab, terminalById]);
+  }, [activeFocusedTerminalId, activeTabId, getTerminalIdsForTab, paneReady, terminalById]);
 
   // While Komla is in the background, or the user is away from the computer, keep the badge
   // until the user returns.
@@ -1744,6 +1752,8 @@ export const TerminalTabs = memo(function TerminalTabs({
   const tabInView =
     selectedWorkspaceId &&
     activeTabId &&
+    !isRestarting &&
+    (!activeFocusedTerminalId || paneReady(activeFocusedTerminalId)) &&
     !isInlinePreviewFullscreen &&
     windowFocused &&
     !awaitingUserReturn

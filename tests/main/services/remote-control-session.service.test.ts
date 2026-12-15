@@ -2133,7 +2133,10 @@ describe('RemoteControlSessionService', () => {
 
   it('keeps the lease a drop mid-attach left for the reconnect working', async () => {
     const device = { credentialId: 'phone' };
-    const { peer, pty, service, authorities } = makeFixture({ sizeLeaseLingerMs: 60_000, device });
+    const { peer, pty, service, authorities, workspaces } = makeFixture({
+      sizeLeaseLingerMs: 60_000,
+      device,
+    });
     // The connection drops while the attach is being sent, so the send fails.
     peer.sendEncryptedJson = async () => {
       peer.emitClose();
@@ -2143,6 +2146,7 @@ describe('RemoteControlSessionService', () => {
     await flush();
     expect(authorities[0]!.release).not.toHaveBeenCalled();
 
+    expect(workspaces.attention.viewedRemotely).not.toHaveBeenCalled();
     const reconnected = new FakePeer();
     sessions.push(service.attachPeer(reconnected, device));
     reconnected.emitJson({ type: 'app:terminal:attach', requestId: 'r2', workspaceId: 'w1' });

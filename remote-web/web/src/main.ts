@@ -2140,7 +2140,6 @@ class RemoteAppClient {
     if (!this.ensureConnected()) return;
     const workspace = this.workspaces.find((candidate) => candidate.id === workspaceId);
     if (!workspace) return;
-    this.clearWorkspaceAttentionLocal(workspaceId);
     this.showTerminal();
     if (this.selectedWorkspaceId === workspaceId && this.attachedTerminalId) {
       if (!this.mobileWorkspaceQuery.matches) this.term.focus();
@@ -2531,7 +2530,6 @@ class RemoteAppClient {
       return;
     }
     this.clearWorkspaceRefreshTimer();
-    this.clearWorkspaceAttentionLocal(workspaceId, terminalId);
     this.selectedWorkspaceId = workspaceId;
     this.pendingAttachWorkspaceId = workspaceId;
     if (this.heldInput?.terminalId !== terminalId) this.heldInput = null;
@@ -3521,6 +3519,10 @@ class RemoteAppClient {
   }
 
   private terminalIdForWorkspace(workspace: RemoteWorkspaceSummary): string | undefined {
+    const alerted = workspace.terminals.find(
+      (terminal) => terminal.id === workspace.attention?.terminalId && terminal.status !== 'stopped'
+    );
+    if (alerted) return alerted.id;
     const primary = workspace.primaryTerminalId
       ? workspace.terminals.find((terminal) => terminal.id === workspace.primaryTerminalId)
       : undefined;
@@ -3729,28 +3731,6 @@ class RemoteAppClient {
     if (explicit) return explicit;
     if (workspace.provisioning) return 'Preparing workspace...';
     return '';
-  }
-
-  private clearWorkspaceAttentionLocal(workspaceId: string, terminalId?: string): void {
-    this.workspaces = this.workspaces.map((workspace) => {
-      if (workspace.id !== workspaceId) return workspace;
-      const terminals = terminalId
-        ? workspace.terminals.map((terminal) => {
-            if (terminal.id !== terminalId) return terminal;
-            const { attention: _attention, ...rest } = terminal;
-            return rest;
-          })
-        : workspace.terminals.map((terminal) => {
-            const { attention: _attention, ...rest } = terminal;
-            return rest;
-          });
-      const { attention: _attention, needsAttention: _needsAttention, ...rest } = workspace;
-      return {
-        ...rest,
-        needsAttention: false,
-        terminals,
-      };
-    });
   }
 
   private updateTerminalStatus(

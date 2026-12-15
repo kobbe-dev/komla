@@ -66,6 +66,8 @@ export interface Terminal {
   /** The spinner is on only for commands run with `komla notify --`, not for an agent. */
   commandActive?: boolean;
   attention?: WorkspaceAttention;
+  /** A read receipt waiting for the SSH companion, even after the pane badge is gone. */
+  pendingSeen?: { source: string; deliveryId: string };
   /** Durable idempotency cursor for the latest accepted remote terminal hook. */
   lastAcceptedHookDeliveryId?: string;
   /** The delivery of the newest hook taken in from its Hook Journal. */

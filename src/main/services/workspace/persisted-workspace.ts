@@ -89,6 +89,7 @@ export type PersistedWorkspace = {
     activeAgentSources?: Record<string, number>;
     /** When its agent started working, saved with `activeAgentSources`. */
     agentActiveSince?: number;
+    pendingSeen?: Terminal['pendingSeen'];
     lastAcceptedHookDeliveryId?: string;
     lastJournalDeliveryId?: string;
     agentCommand?: string[];
@@ -214,6 +215,15 @@ export function normalizePersistedSshTerminals(value: PersistedWorkspace['termin
       executionLocation: 'workspace',
       ...encodeTerminalExecution({ kind: 'restored', persistedActive: item.remoteSessionActive }),
       attention: normalizePersistedAttention(item.attention),
+      ...(typeof item.pendingSeen?.source === 'string' &&
+      typeof item.pendingSeen.deliveryId === 'string'
+        ? {
+            pendingSeen: {
+              source: item.pendingSeen.source,
+              deliveryId: item.pendingSeen.deliveryId,
+            },
+          }
+        : {}),
       lastAcceptedHookDeliveryId:
         typeof item.lastAcceptedHookDeliveryId === 'string'
           ? item.lastAcceptedHookDeliveryId
@@ -461,8 +471,10 @@ export function hydrateWorkspace(rawPersisted: PersistedWorkspace): {
   )
     ? persisted.primaryTerminalId
     : terminals[0]?.id;
-  const persistedAttention =
-    backend?.kind === 'ssh' ? normalizePersistedAttention(persisted.attention) : undefined;
+  const persistedAttention = normalizePersistedAttention(persisted.attention);
+  // Local terminals are recreated on launch. Their last notification belongs to
+  // the workspace until it is opened, without a stale pane id.
+  if (persistedAttention && backend?.kind !== 'ssh') delete persistedAttention.terminalId;
   const inTrash = persisted.status === 'trashed';
   const workspace: Workspace = {
     ...persisted,
@@ -608,6 +620,7 @@ export function serializeWorkspace(
             executionLocation: 'workspace',
             remoteSessionActive: persistedRemoteSessionActive(terminal),
             attention: terminal.attention,
+            pendingSeen: terminal.pendingSeen,
             lastAcceptedHookDeliveryId: terminal.lastAcceptedHookDeliveryId,
             lastJournalDeliveryId: terminal.lastJournalDeliveryId,
             agentCommand: terminal.agentCommand,
@@ -637,8 +650,8 @@ export function serializeWorkspace(
     pullRequestState: w.pullRequestState,
     snoozedUntil: w.snoozedUntil,
     wakesOnNotification: w.wakesOnNotification,
-    needsAttention: isSshWorkspace(w) && w.needsAttention ? true : undefined,
-    attention: isSshWorkspace(w) ? w.attention : undefined,
+    needsAttention: w.needsAttention || undefined,
+    attention: w.attention,
     status: w.status,
     trashedAt: w.trashedAt,
     movedToWorkspaceId: w.movedToWorkspaceId,

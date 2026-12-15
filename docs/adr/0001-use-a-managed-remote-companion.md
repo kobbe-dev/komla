@@ -20,33 +20,33 @@ Komla installation. Native filesystem events are the normal change signal. If wa
 fails, Komla recovers through a fresh snapshot on connection, focus, agent completion, a known Git
 operation, or manual refresh. The companion is an accelerator rather than a correctness dependency.
 
-Agent hooks use one Pending Terminal Hook mailbox file per terminal; a newer offline hook supersedes
-an older unacknowledged hook for that terminal. The hook goes to the mailbox of the installation
-attached to the terminal. Every hook is also copied to the mailbox of every other installation
-whose companion refreshed its receiving marker recently, which it does only while its desktop
-answers, so those installations show alerts and the agent working too. No hook reports an agent
-interrupted by a keystroke or a session stopped or replaced, so the installation that did it relays
-an interrupt to the others through its companion over SSH. Which done the user has seen is each
-installation's own, so the installation where the user sees one, on screen or focused, relays that
-too, naming the delivery of the hook that ended the turn, which every installation took. The others
-then show that done only on its pane, not as unread on its card, while a done no installation's user
-saw still shows there. Word of it waits in a mailbox beside the agent's next hook rather than in its
-place, and goes to installations away as well, since the one attached to the terminal reads no
-journal of it. The others also stop the spinner when
-the terminal's session is gone and after a long stretch without hooks. Copies aren't written while
-an installation is away, so while another installation's companion is on the host, the companion
-also keeps a Hook Journal beside the companions' folders, of what Komla reads of a copy: each
-agent's prompt in the terminal's current turn and its newest hooks since, with which
-installations each went to and when it ran. Nothing consumes it, and a prompt starts that agent's
-journal over. Once after Komla starts, and again after a host reconnects or the computer wakes,
+Each terminal and source has separate mailbox slots for the prompt, the latest hook and an idle
+reminder. This keeps repeated reminders from replacing an unread completion. The hook goes to
+the installation attached to the terminal. The companion also copies it to installations with a
+fresh receiving marker. An installation that interrupts a session by keystroke relays the interrupt
+through its companion over SSH.
+
+When someone views a notification, the device sends a receipt naming its delivery ID. The other
+devices remove the matching badge, leaving newer notifications and unseen tabs alone. The
+desktop saves a pending receipt with the resumable terminal and retries on host checks. Receipts
+go to recently connected installations even while they sleep, since the installation attached to
+the terminal reads no journal for it.
+
+The companion keeps a Hook Journal on the host from the first installation onward. It records
+each agent's current prompt hook, up to eight subsequent hooks, the latest idle reminder and up
+to eight receipts separately. A prompt starts that agent's journal over. The Rust phone server
+rebuilds badges from these entries at startup. After flushing the first terminal repaint, it sends a
+WebSocket ping. Only the matching pong acknowledges the notification present at attach time.
+
+Once after Komla starts, and again after a host reconnects or the computer wakes,
 the session check reads the journals of the terminals that installation isn't attached to, in the
 same SSH command that finds their sessions. Komla main replays the hooks after the last it took
 through the same interpretation as live copies, announcing nothing and counting timeouts from
 when each hook ran; none when the newest went to that installation's mailbox. A spinner copies
 kept on that neither a journal nor the program's last report confirms stops at that check, or
 within a minute if none runs, as it may have missed its turn's end. The attached installation alone names the workspace. The companion normalizes provider event names into
-the existing hook transport shape, but Komla main owns and durably persists Remote Attention State
-and all notification precedence and consumption semantics. A hidden tmux session keeps the
+the existing hook transport shape. Komla main persists desktop Remote Attention State and chooses
+which notification to show on each workspace card. A hidden tmux session keeps the
 companion alive while managed terminal sessions remain and the mailbox file makes hook ingestion
 atomic across a brief process replacement. Version one does not add a separate crash supervisor;
 Komla recreates the process and obtains fresh Git state on its next connection. The companion is

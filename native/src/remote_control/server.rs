@@ -276,6 +276,7 @@ pub(crate) fn serve(config_path: &str, runtime: Option<&str>) -> anyhow::Result<
     let identity = load_or_create_identity(&state_dir)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
         .with_context(|| format!("could not listen on 127.0.0.1:{}", config.port))?;
+    let inbox = HookInbox::new(&state_dir);
     let shared = Arc::new(Shared {
         identity,
         trust_path: state_dir.join(TRUST_FILE),
@@ -283,7 +284,10 @@ pub(crate) fn serve(config_path: &str, runtime: Option<&str>) -> anyhow::Result<
         trust: Mutex::new(TrustFileCache::default()),
         resume: Mutex::new(ResumeStore::default()),
         counters: Mutex::new(HashMap::new()),
-        attention: Arc::new(Mutex::new(AttentionBoard::default())),
+        attention: Arc::new(Mutex::new(AttentionBoard::restore(
+            &inbox,
+            &config.base_path,
+        ))),
         attention_version: AtomicU64::new(0),
         sessions: Mutex::new(HashMap::new()),
         next_connection: AtomicU64::new(1),
@@ -297,7 +301,6 @@ pub(crate) fn serve(config_path: &str, runtime: Option<&str>) -> anyhow::Result<
         shared.identity.fingerprint()
     );
 
-    let inbox = HookInbox::new(&state_dir);
     let watcher = Arc::clone(&shared);
     thread::Builder::new()
         .name("phone-hooks".to_owned())
@@ -818,6 +821,17 @@ impl Connection<'_> {
                         return Ok(Flow::Close(code, reason));
                     }
                 }
+                Ok(Message::Pong(payload)) => {
+                    self.last_inbound = now_ms();
+                    if self
+                        .session
+                        .as_mut()
+                        .is_some_and(|session| session.confirm_repaint(&payload))
+                    {
+                        self.shared.attention_version.fetch_add(1, Ordering::SeqCst);
+                        self.shared.wake_all();
+                    }
+                }
                 Ok(_) => self.last_inbound = now_ms(),
                 Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::WouldBlock => {
                     break
@@ -889,7 +903,21 @@ impl Connection<'_> {
             }
             self.session = Some(session);
         }
+        if self.outbox.write_failed {
+            bail!("phone frame write failed");
+        }
         self.flush()?;
+        if !self.write_pending && self.outbox.held_bytes() == 0 {
+            if let Some(payload) = self.session.as_mut().and_then(AppSession::repaint_ping) {
+                match self.socket.send(Message::Ping(payload)) {
+                    Ok(()) => {}
+                    Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::WouldBlock => {
+                        self.write_pending = true;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
         self.drain_outbox();
         Ok(Flow::Continue)
     }
@@ -1099,7 +1127,6 @@ impl Connection<'_> {
                 self.write_pending = true;
                 Ok(())
             }
-            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => Ok(()),
             Err(error) => Err(error.into()),
         }
     }

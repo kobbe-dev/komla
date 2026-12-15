@@ -1088,7 +1088,8 @@ class RemoteControlAppSession implements RemoteControlSession {
     this.pendingAttachedTerminals.clear();
     this.desktopSizedTerminals.clear();
     this.clearTerminalOutput();
-    this.deps.workspaces.attention.viewedRemotely(workspaceId, terminal.id);
+    const openingAttention = terminal.attention;
+    const openingWorkspaceAttention = workspace.attention;
     const pendingFrames: Array<{ data: string; seq: number; generation: number }> = [];
     this.pendingAttachedTerminals.set(terminal.id, {
       workspaceId: workspace.id,
@@ -1112,7 +1113,7 @@ class RemoteControlAppSession implements RemoteControlSession {
       throw err;
     }
     const pending = this.pendingAttachedTerminals.get(terminal.id);
-    if (!pending) return;
+    if (!pending || pending.frames !== pendingFrames) return;
     let baseline = snapshot;
     const forwardPendingReset = async (): Promise<boolean> => {
       const pendingReset = pending.reset;
@@ -1142,6 +1143,14 @@ class RemoteControlAppSession implements RemoteControlSession {
     if (this.pendingAttachedTerminals.get(terminal.id) !== pending) return;
     this.pendingAttachedTerminals.delete(terminal.id);
     this.attachedTerminals.set(terminal.id, workspace.id);
+    // A failed attach showed nothing. A newer notification may have arrived
+    // while the snapshot was in flight, outside the screen the phone received.
+    if (
+      terminal.attention === openingAttention &&
+      workspace.attention === openingWorkspaceAttention
+    ) {
+      this.deps.workspaces.attention.viewedRemotely(workspaceId, terminal.id);
+    }
     const desktopSize = this.desktopSizedTerminals.get(terminal.id);
     if (desktopSize) this.sendTerminalSize(workspace.id, terminal.id, 'desktop', desktopSize);
   }
