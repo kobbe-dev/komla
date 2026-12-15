@@ -2253,6 +2253,67 @@ describe('Komla Remote Companion through Docker OpenSSH', () => {
     );
   }, 60_000);
 
+  it('starts two offline automation agents with distinct prompts in one SSH workspace', async () => {
+    const { sshWorkspaceService: ssh } = sshWorkspaceModule;
+    const cli = await remoteCompanionModule.remoteCompanionService.ensureInstalled(
+      target.host,
+      target.resolvedBasePath
+    );
+    await ssh.verifyAndPrepareHost(target.host);
+    const base = target.resolvedBasePath;
+    const command = `KOMLA_DATA_DIR=${base} ${cli} automation`;
+    const launch = {
+      agentName: 'Fixture',
+      openCommand: 'sh',
+      promptCommand: 'printf \'%s\' {{prompt}} > "$KOMLA_TERMINAL_ID.txt"',
+    };
+    const definition = {
+      schema: 2,
+      revision: 0,
+      id: 'team.growth',
+      name: 'Growth',
+      scratch: true,
+      prompt: 'Activation',
+      enabled: false,
+      createdAt: 1,
+      updatedAt: 1,
+      missedRunGraceMinutes: 60,
+      schedule: { cron: '0 9 * * *', timeZone: 'UTC' },
+      launch,
+      additionalLaunches: [launch],
+      team: {
+        primary: { name: 'Activation', id: 'a' },
+        additional: [{ id: 'b', name: 'Demand', prompt: 'Demand' }],
+      },
+    };
+    await ssh.runWithInput(target.host, command + ' save', JSON.stringify(definition));
+    const run = JSON.parse(await ssh.run(target.host, command + ' run team.growth --json'));
+    expect(run, JSON.stringify(run)).toMatchObject({
+      status: 'started',
+      message: '2 of 2 launched',
+    });
+    const { parseSshScratchWorkspaceManifest } =
+      await import('../../../src/main/services/ssh-workspace-sync/workspace-manifest');
+    const manifest = parseSshScratchWorkspaceManifest(
+      await ssh.run(target.host, `cat ${base}/workspaces/${run.workspaceId}.json`)
+    )!;
+    expect(manifest.terminals.map((t) => t.layoutHint)).toEqual(['tab', 'tab']);
+    const [first, second] = manifest.terminals;
+    expect(first.id).not.toBe(second.id);
+    expect(manifest.primaryTerminalId).toBe(first.id);
+    const dir = manifest.backend.remoteDirectory;
+    await vi.waitFor(
+      async () => {
+        const output = await ssh.run(
+          target.host,
+          `cd ${dir} && cat ${first.id}.txt && echo && cat ${second.id}.txt`
+        );
+        expect(output.trim().split(/\r?\n/)).toEqual(['Activation', 'Demand']);
+      },
+      { timeout: 10000 }
+    );
+  }, 60000);
+
   it('installs a content-addressed companion binary and a stable helper symlink', async () => {
     const { remoteCompanionService } = remoteCompanionModule;
     const remotePath = await remoteCompanionService.ensureInstalled(

@@ -93,6 +93,11 @@ export function buildWorkspaceLayoutHydration(
     }
   }
 
+  // The last split determined placement. Give focus back to the requested primary.
+  if (workspace.primaryTerminalId) {
+    const primary = findPaneByTerminalId(layouts[activeTab], workspace.primaryTerminalId);
+    if (primary) focusedPanes[activeTab] = primary.id;
+  }
   return { tabs, layouts, focusedPanes, activeTab };
 }
 

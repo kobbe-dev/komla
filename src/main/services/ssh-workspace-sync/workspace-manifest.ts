@@ -415,6 +415,7 @@ const scratchManifestSchema = z.object({
         id: z.string().regex(WORKSPACE_ID_PATTERN),
         name: z.string().max(4096),
         createdAt: z.number().finite(),
+        layoutHint: z.literal('tab').optional(),
       })
     )
     .max(256),

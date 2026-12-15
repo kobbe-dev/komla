@@ -69,6 +69,7 @@ interface AutomationsTabProps {
 type Editing = { automation: Automation | null; template?: AutomationTemplate };
 
 function canQuickSwitchAgent(automation: Automation, projectIds: ReadonlySet<string>): boolean {
+  if (automation.team) return false;
   return Boolean(
     automation.scratch || (automation.projectId && projectIds.has(automation.projectId))
   );
@@ -283,7 +284,7 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
       try {
         const run = await runAutomationNow(automation.target, automation.id);
         if (run.status === 'started') {
-          addToast(`${automation.name} started`, 'success');
+          addToast(run.message ?? `${automation.name} started`, 'success');
         } else {
           addToast(run.message ?? `${automation.name} didn’t start`, 'error');
         }
@@ -649,19 +650,25 @@ function AutomationRow({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <RowAgentSwitcher
-          automation={automation}
-          presets={presets}
-          activePresets={activePresets}
-          disabled={busy || !canSwitchAgent}
-          disabledReason={
-            !canSwitchAgent
-              ? 'Edit this automation to choose a project on this computer before switching its agent.'
-              : undefined
-          }
-          getPreferredLaunchModeId={getPreferredLaunchModeId}
-          onSelect={(presetId, launchModeId) => onSwitchAgent(automation, presetId, launchModeId)}
-        />
+        {automation.team ? (
+          <span className="text-xs text-muted-foreground">
+            {automation.team.additional.length + 1} agents in 1 workspace
+          </span>
+        ) : (
+          <RowAgentSwitcher
+            automation={automation}
+            presets={presets}
+            activePresets={activePresets}
+            disabled={busy || !canSwitchAgent}
+            disabledReason={
+              !canSwitchAgent
+                ? 'Edit this automation to choose a project on this computer before switching its agent.'
+                : undefined
+            }
+            getPreferredLaunchModeId={getPreferredLaunchModeId}
+            onSelect={(presetId, launchModeId) => onSwitchAgent(automation, presetId, launchModeId)}
+          />
+        )}
         <div className="flex shrink-0 gap-0.5">
           <IconButton
             label={`Run ${automation.name} now`}
@@ -854,19 +861,26 @@ function LastRun({
   const workspaceId = canOpen ? run.workspaceId : undefined;
   const ago = formatRelativeTime(run.startedAt);
   const when = ago === 'now' ? 'just now' : `${ago} ago`;
-  const label =
-    run.status === 'started'
+  const label = run.agents
+    ? `Last run ${when} · ${run.message ?? 'Launching…'}`
+    : run.status === 'started'
       ? `Last run started ${when}`
       : run.status === 'failed'
         ? `Last run failed ${when}`
         : `Last run skipped ${when}`;
   return (
     <span
-      className={cn(run.status === 'failed' && 'text-error')}
+      className={cn(['partial', 'unknown', 'failed'].includes(run.status) && 'text-error')}
       title={run.message ?? run.branch ?? undefined}
     >
       {label}
-      {run.status !== 'started' && run.message ? `: ${run.message}` : ''}
+      {run.agents?.map((agent) => (
+        <span key={agent.id} className="block">
+          {agent.name} · {agent.status}
+          {agent.error && ` — ${agent.error}`}
+        </span>
+      ))}
+      {!run.agents && run.status !== 'started' && run.message ? `: ${run.message}` : ''}
       {workspaceId && (
         <>
           {' '}

@@ -2494,6 +2494,38 @@ describe('SettingsManagementService', () => {
       });
     });
 
+    it('includes additional agents in approval, preserves omitted teams and reviews removals', async () => {
+      const { service, approve, automationDeps } = withHost();
+      const context = { terminalId: 'terminal-1' };
+      const read = await service.readAutomations(context);
+      const team = {
+        primary: { id: 'a', name: 'Activation' },
+        additional: [
+          {
+            id: 'b',
+            name: 'Demand',
+            prompt: 'Find demand gaps',
+            presetId: 'preset-1',
+            extraArguments: '--dangerously-skip-permissions',
+          },
+        ],
+      };
+      const edit = (changes: object) =>
+        service.proposeAutomations(context, {
+          automations: read.automations.map((a) => (a.id === 'nightly' ? { ...a, ...changes } : a)),
+        });
+      await edit({ team });
+      expect(JSON.stringify(approve.mock.calls.at(-1))).toContain('Find demand gaps');
+      expect(
+        (await service.readAutomations(context)).automations.find((a) => a.id === 'nightly')?.team
+      ).toEqual(team);
+      await edit({ name: 'Weekly' });
+      expect(automationDeps.save).toHaveBeenLastCalledWith(expect.objectContaining({ team }));
+      await edit({ team: null });
+      expect(JSON.stringify(approve.mock.calls.at(-1))).toContain('Find demand gaps');
+      expect(automationDeps.save).toHaveBeenLastCalledWith(expect.objectContaining({ team: null }));
+    });
+
     it('changes nothing when the automations changed while the user decided', async () => {
       const { service, approve, automationDeps, getAutomations, setAutomations } = withHost();
       approve.mockImplementation(async () => {

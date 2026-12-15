@@ -31,6 +31,7 @@ pub(crate) fn directory(base: &Path) -> PathBuf {
 }
 
 pub(crate) fn is_automation_id(value: &str) -> bool {
+    let value = value.strip_prefix("team.").unwrap_or(value);
     !value.is_empty()
         && value.len() <= 128
         && value
@@ -54,7 +55,14 @@ fn read_file(path: &Path) -> Option<HostAutomation> {
     }
     let automation: HostAutomation = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     let stem = path.file_stem()?.to_str()?;
-    (automation.schema == 1 && is_automation_id(&automation.id) && automation.id == stem)
+    (automation.schema
+        == if automation.id.starts_with("team.") {
+            2
+        } else {
+            1
+        }
+        && is_automation_id(&automation.id)
+        && automation.id == stem)
         .then_some(automation)
 }
 
@@ -77,7 +85,7 @@ pub(crate) fn read(base: &Path, id: &str) -> Option<HostAutomation> {
 }
 
 /// Writes `content` to `path` through a private temporary file, so readers never see half of it.
-fn write_atomically(path: &Path, content: &[u8]) -> anyhow::Result<()> {
+pub(super) fn write_atomically(path: &Path, content: &[u8]) -> anyhow::Result<()> {
     let parent = path.parent().context("the file has no folder")?;
     fs::create_dir_all(parent).with_context(|| format!("could not create {}", parent.display()))?;
     let name = path
@@ -159,17 +167,40 @@ pub(crate) fn record_run(base: &Path, run: &AutomationRun) -> anyhow::Result<()>
         return Ok(());
     }
     let mut runs = runs(base, &run.automation_id);
-    runs.push(run.clone());
+    if let Some(previous) = runs.iter_mut().find(|r| r.id == run.id) {
+        *previous = run.clone()
+    } else {
+        runs.push(run.clone())
+    }
     let newest_scheduled = runs
         .iter()
         .rposition(|run| run.trigger == RunTrigger::Schedule && run.scheduled_for.is_some());
-    let excess = runs.len().saturating_sub(MAX_RUNS);
-    let kept = runs
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| *index >= excess || Some(*index) == newest_scheduled)
-        .map(|(_, run)| serde_json::to_string(run))
-        .collect::<Result<Vec<_>, _>>()?;
+    // Large teams can fill the byte budget well before the count limit.
+    // Always reserve space for the scheduled watermark and the newest run.
+    let mut remaining = MAX_RUNS_BYTES as usize;
+    let mut kept = Vec::new();
+    for (index, entry) in runs.iter().enumerate().rev() {
+        let scheduled = Some(index) == newest_scheduled;
+        if runs.len() - index > MAX_RUNS && !scheduled {
+            continue;
+        }
+        let line = serde_json::to_string(entry)?;
+        if scheduled {
+            while line.len() + 1 > remaining && kept.len() > 1 {
+                let dropped: String = kept.pop().unwrap();
+                remaining += dropped.len() + 1;
+            }
+        }
+        if line.len() + 1 > remaining {
+            if scheduled || kept.is_empty() {
+                bail!("Automation history exceeds its size limit.");
+            }
+            continue;
+        }
+        remaining -= line.len() + 1;
+        kept.push(line);
+    }
+    kept.reverse();
     let mut content = kept.join("\n");
     content.push('\n');
     write_atomically(&runs_path(base, &run.automation_id), content.as_bytes())
@@ -269,6 +300,7 @@ mod tests {
             trigger,
             scheduled_for,
             started_at,
+            agents: vec![],
             status: RunStatus::Started,
             workspace_id: None,
             branch: None,
@@ -331,6 +363,23 @@ mod tests {
         assert_eq!(kept[0].id, "scheduled");
         assert_eq!(kept.last().unwrap().id, format!("manual-{}", MAX_RUNS + 4));
         assert_eq!(last_scheduled_for(&kept), Some(5));
+    }
+
+    #[test]
+    fn trims_large_team_history_without_losing_the_scheduled_watermark() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        write(base, &automation(base)).unwrap();
+        record_run(base, &run("scheduled", RunTrigger::Schedule, Some(5), 5)).unwrap();
+        let mut manual = run("first", RunTrigger::Manual, None, 6);
+        manual.agents = vec![serde_json::json!({"error":"x".repeat(MAX_RUNS_BYTES as usize / 2)})];
+        record_run(base, &manual).unwrap();
+        manual.id = "second".into();
+        record_run(base, &manual).unwrap();
+        let kept = runs(base, "auto-1");
+        assert_eq!(kept.len(), 2);
+        assert_eq!(last_scheduled_for(&kept), Some(5));
+        assert_eq!(kept[1].id, "second");
     }
 
     #[test]

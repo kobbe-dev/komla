@@ -7,17 +7,20 @@
  * no device is connected and every device that connects sees the same ones.
  * Both decide what is due with `dueAutomationOccurrence`.
  */
+import { automationTeamSchema } from '../../../shared/ipc/schemas/automation-ipc.schemas';
 import {
   automationScheduleError,
   dueAutomationOccurrence,
 } from '../../../shared/lib/automation-schedule';
-import { automationExtraArgumentsError } from '../../../shared/types/automation';
+import { automationAgents, automationExtraArgumentsError } from '../../../shared/types/automation';
 import { createLogger } from '../../lib/logger';
+import { createWorkspaceId } from '../../lib/workspace-id';
 
 import type { AutomationHostClient, AutomationHostListing } from './host-client';
 import type { LocalAutomationState } from './local-store';
 import type {
   Automation,
+  AutomationDispatch,
   AutomationHostReads,
   AutomationRun,
   AutomationTarget,
@@ -40,16 +43,19 @@ export interface LocalAutomationStorage {
   read(): LocalAutomationState;
   saveAutomation(automation: Automation): Promise<void>;
   deleteAutomation(id: string): Promise<void>;
+  claim(run: AutomationRun, expected: Automation): Promise<AutomationRun | undefined>;
   addRun(run: AutomationRun): Promise<void>;
 }
 
 export interface AutomationRunRequest {
+  group?: { workspaceId: string; record: (outcome: AutomationDispatch) => Promise<void> };
   trigger: AutomationRun['trigger'];
   scheduledFor?: number;
   startedAt: number;
 }
 
 export interface AutomationServiceDependencies {
+  validateTeam?(automation: Automation): void;
   now(): number;
   newId(): string;
   local: LocalAutomationStorage;
@@ -64,7 +70,7 @@ export interface AutomationServiceDependencies {
     request: AutomationRunRequest
   ): Promise<{ workspaceId: string; branch?: string }>;
   /** What an SSH automation's host stores, with the workspace and agent commands compiled. */
-  compileForHost(automation: SshAutomation): Promise<HostAutomation>;
+  compileForHost(automation: SshAutomation, previous?: HostAutomation): Promise<HostAutomation>;
   /** This installation's ids for what a host automation names, when it has them. */
   resolveHostAutomations(
     hostId: string,
@@ -149,6 +155,7 @@ export class AutomationService {
     string,
     { projectIds: Set<string>; running?: Promise<void> }
   >();
+  private schedulerError?: string;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ticking: Promise<void> | undefined;
 
@@ -183,7 +190,7 @@ export class AutomationService {
         automations: [...local.automations].sort((a, b) => a.createdAt - b.createdAt),
         runs: local.runs,
         scheduler: { available: true },
-        ...(local.error ? { error: local.error } : {}),
+        error: local.error ?? this.schedulerError,
       },
       ...hosts,
     ];
@@ -230,8 +237,32 @@ export class AutomationService {
     const previousTarget = params.previousTarget ?? params.target;
     const existing = params.id ? this.find(previousTarget, params.id) : undefined;
     const now = this.dependencies.now();
+    const requested = params.team === undefined ? existing?.team : params.team;
+    const team = requested ? automationTeamSchema.parse(requested) : undefined;
+    const hostTeam = team && params.target.kind === 'ssh';
+    if (
+      params.target.kind === 'ssh' &&
+      hostTeam &&
+      this.hostListings.get(params.target.hostId)?.teamVersion !== 2
+    )
+      throw new Error('Refresh or update the SSH host to use multiple agents.');
+    const moving = !sameTarget(previousTarget, params.target);
+    const changeNamespace =
+      params.target.kind === 'ssh' && !!params.id && params.id.startsWith('team.') !== !!hostTeam;
+    const id =
+      changeNamespace || !params.id
+        ? (hostTeam ? 'team.' : '') + this.dependencies.newId()
+        : params.id;
+    if (
+      existing?.revision &&
+      params.revision !== undefined &&
+      params.revision !== existing.revision
+    )
+      throw new Error('Automation changed. Reopen the editor.');
     const automation: Automation = {
-      id: params.id ?? this.dependencies.newId(),
+      ...(team ? { team } : {}),
+      id,
+      ...(hostTeam ? { revision: moving ? 0 : (existing?.revision ?? 0) } : {}),
       name,
       prompt,
       ...place,
@@ -244,8 +275,9 @@ export class AutomationService {
       updatedAt: now,
     };
 
+    if (team && !hostTeam) this.dependencies.validateTeam?.(automation);
     await this.write(automation);
-    if (params.id && !sameTarget(previousTarget, params.target)) {
+    if (params.id && (moving || changeNamespace)) {
       try {
         await this.remove(previousTarget, params.id);
       } catch (error) {
@@ -339,6 +371,7 @@ export class AutomationService {
       const scheduler = await this.changeHost(hostId, () =>
         this.dependencies.hosts.save(hostId, retargeted)
       );
+      if (retargeted.revision) retargeted.revision++;
       this.rememberHostAutomation(hostId, retargeted);
       this.rememberScheduler(hostId, scheduler);
       saved = true;
@@ -356,7 +389,7 @@ export class AutomationService {
       // The host changes its own copy, so this device's older one can't undo edits made elsewhere.
       const { hostId } = target;
       const { automation, scheduler } = await this.changeHost(hostId, () =>
-        this.dependencies.hosts.setEnabled(hostId, id, enabled)
+        this.dependencies.hosts.setEnabled(hostId, this.mutationId(hostId, id), enabled)
       );
       this.rememberHostAutomation(hostId, automation);
       this.rememberScheduler(hostId, scheduler);
@@ -369,6 +402,13 @@ export class AutomationService {
     this.dependencies.changed();
   }
 
+  private mutationId(hostId: string, id: string) {
+    if (!id.startsWith('team.')) return id;
+    const revision = this.find({ kind: 'ssh', hostId }, id)?.revision;
+    if (!revision) throw new Error('Reload the host automation before changing it.');
+    return id + ':' + revision;
+  }
+
   private async remove(target: AutomationTarget, id: string): Promise<void> {
     if (target.kind === 'local') {
       await this.dependencies.local.deleteAutomation(id);
@@ -376,13 +416,14 @@ export class AutomationService {
     }
     const { hostId } = target;
     const scheduler = await this.changeHost(hostId, () =>
-      this.dependencies.hosts.delete(hostId, id)
+      this.dependencies.hosts.delete(hostId, this.mutationId(hostId, id))
     );
     const listing = this.hostListings.get(hostId);
     if (listing) {
       const runs = { ...listing.runs };
       delete runs[id];
       this.hostListings.set(hostId, {
+        ...listing,
         automations: listing.automations.filter((automation) => automation.id !== id),
         runs,
         scheduler,
@@ -436,6 +477,7 @@ export class AutomationService {
   }
 
   private async runDue(): Promise<void> {
+    let tickError: string | undefined;
     for (const { id } of this.dependencies.local.read().automations) {
       // An earlier run in this tick may have taken a while, so check each one as it is now.
       const { automations, runs } = this.dependencies.local.read();
@@ -462,11 +504,16 @@ export class AutomationService {
           this.dependencies.changed();
         }
       } catch (error) {
+        tickError = errorMessage(error);
         logger.warn('Could not check an automation', {
           automationId: automation.id,
           error: errorMessage(error),
         });
       }
+    }
+    if (this.schedulerError !== tickError) {
+      this.schedulerError = tickError;
+      this.dependencies.changed();
     }
   }
 
@@ -483,6 +530,7 @@ export class AutomationService {
       ...(scheduledFor !== undefined ? { scheduledFor } : {}),
       startedAt,
     };
+    if (automation.team) return this.startGroup(automation, base);
     let run: AutomationRun;
     try {
       const started = await this.dependencies.launchLocal(automation, {
@@ -497,9 +545,62 @@ export class AutomationService {
         ...(started.branch ? { branch: started.branch } : {}),
       };
     } catch (error) {
-      run = { ...base, status: 'failed', message: errorMessage(error) };
+      run = { ...base, status: 'failed', message: errorMessage(error).slice(0, 4096) };
     }
     await this.dependencies.local.addRun(run);
+    this.dependencies.changed();
+    return run;
+  }
+
+  private async startGroup(
+    automation: Automation,
+    base: Omit<AutomationRun, 'status'>
+  ): Promise<AutomationRun> {
+    const { local } = this.dependencies;
+    // Reserve the workspace ID with the occurrence, before even allocating a worktree.
+    const workspaceId = createWorkspaceId();
+    let run: AutomationRun = {
+      ...base,
+      workspaceId,
+      status: 'pending',
+      agents: automationAgents(automation).map(({ id, name }) => ({ id, name, status: 'pending' })),
+    };
+    const existing = await local.claim(run, automation);
+    if (existing) return existing;
+    this.dependencies.changed();
+    const record = async (outcome: AutomationDispatch) => {
+      run = { ...run, agents: run.agents!.map((row) => (row.id === outcome.id ? outcome : row)) };
+      await local
+        .addRun(run)
+        .catch((error: unknown) => logger.warn('Could not checkpoint dispatch', error));
+    };
+    try {
+      const started = await this.dependencies.launchLocal(automation, {
+        trigger: base.trigger,
+        scheduledFor: base.scheduledFor,
+        startedAt: base.startedAt,
+        group: { workspaceId, record },
+      });
+      const count = run.agents!.filter((a) => a.status === 'launched').length;
+      const total = run.agents!.length;
+      run = {
+        ...run,
+        ...started,
+        status: count === total ? 'started' : count ? 'partial' : 'failed',
+        message: `${count} of ${total} launched`,
+      };
+    } catch (error) {
+      const dispatched = run.agents!.some((a) => a.status !== 'pending');
+      run = {
+        ...run,
+        status: dispatched ? 'unknown' : 'failed',
+        message: errorMessage(error).slice(0, 4096),
+        agents: run.agents!.map((a) =>
+          a.status === 'pending' ? { ...a, status: dispatched ? 'unknown' : 'blocked' } : a
+        ),
+      };
+    }
+    await local.addRun(run);
     this.dependencies.changed();
     return run;
   }
@@ -510,15 +611,26 @@ export class AutomationService {
       return;
     }
     const hostId = automation.target.hostId;
-    const compiled = await this.dependencies.compileForHost(automation as SshAutomation);
+    const previous = this.hostListings.get(hostId)?.automations.find((a) => a.id === automation.id);
+    const compiled =
+      previous?.schema === 2
+        ? await this.dependencies.compileForHost(automation as SshAutomation, previous)
+        : await this.dependencies.compileForHost(automation as SshAutomation);
     const scheduler = await this.changeHost(hostId, () =>
       this.dependencies.hosts.save(hostId, compiled)
     );
+    if (compiled.schema === 2) {
+      compiled.revision = (compiled.revision ?? 0) + 1;
+      automation.revision = compiled.revision;
+    }
     this.rememberHostAutomation(hostId, compiled);
     this.rememberScheduler(hostId, scheduler);
   }
 
-  private find(target: AutomationTarget, id: string): { createdAt: number } | undefined {
+  private find(
+    target: AutomationTarget,
+    id: string
+  ): Pick<Automation, 'createdAt' | 'team' | 'revision'> | undefined {
     return target.kind === 'local'
       ? this.dependencies.local.read().automations.find((automation) => automation.id === id)
       : this.hostListings
@@ -612,6 +724,8 @@ export class AutomationService {
         name: automation.name,
         prompt: automation.prompt,
         ...resolved[index],
+        ...(automation.revision ? { revision: automation.revision } : {}),
+        ...(automation.team ? { team: automation.team } : {}),
         ...(automation.startBranch ? { startBranch: automation.startBranch } : {}),
         ...(automation.scratch ? { scratch: true } : {}),
         ...(automation.project?.projectName ? { projectName: automation.project.projectName } : {}),

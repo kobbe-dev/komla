@@ -55,6 +55,7 @@ import {
   resolveReasoningLevelId,
   resolveModelId,
 } from './agent-launch';
+import { dispatchAutomationGroup } from './automation-group';
 import { initialSidebarView } from './initial-sidebar-view';
 import {
   assertScratchParams,
@@ -557,7 +558,7 @@ export class WorkspaceCreation {
     } = args;
     const appConfig = configService.get();
     return {
-      id: createWorkspaceId(),
+      id: params.automationGroup?.workspaceId ?? createWorkspaceId(),
       name: params.name || 'Workspace',
       customName: params.customName,
       customDescription: params.customDescription,
@@ -595,6 +596,21 @@ export class WorkspaceCreation {
     command: string | null,
     working: boolean
   ): Promise<Workspace> {
+    if (params.automationGroup) {
+      const group = params.automationGroup;
+      await dispatchAutomationGroup(
+        group,
+        workspace,
+        (name, cmd, hint) => this.deps.terminals.addTerminal(workspace.id, name, cmd, hint),
+        (id) => this.deps.attention.agentLaunched(id),
+        (primary) => {
+          if (workspace.isWorktree)
+            workspaceSetupService.start(workspace, command, 'create', primary);
+        }
+      );
+      publishCreated(workspace, this.deps.naming.maybeAutoName(workspace, params));
+      return workspace;
+    }
     if (params.mode === 'worktree' && params.projectId) {
       const primaryTerminal = workspaceSetupService.start(workspace, command, 'create');
       if (primaryTerminal) {

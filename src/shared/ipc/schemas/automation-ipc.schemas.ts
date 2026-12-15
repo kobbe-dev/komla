@@ -15,9 +15,36 @@ const extraArgumentsSchema = z.string().superRefine((value, context) => {
   if (error) context.addIssue({ code: 'custom', message: error });
 });
 
+const identity = z.strictObject({ id: idSchema, name: z.string().trim().min(1).max(100) });
+export const automationTeamSchema = z
+  .strictObject({
+    primary: identity,
+    additional: z
+      .array(
+        identity.extend({
+          prompt: z.string().trim().min(1).max(32_000),
+          presetId: idSchema.optional(),
+          launchModeId: idSchema.optional(),
+          reasoningLevelId: idSchema.optional(),
+          extraArguments: extraArgumentsSchema.optional(),
+        })
+      )
+      .min(1)
+      .max(255),
+  })
+  .refine(({ primary, additional }) => {
+    const rows = [primary, ...additional];
+    return (
+      new Set(rows.map((r) => r.id)).size === rows.length &&
+      new Set(rows.map((r) => r.name.toLowerCase())).size === rows.length
+    );
+  }, 'Give each agent a unique name and ID.');
+
 const saveAutomationSchema = z
   .object({
     id: idSchema.optional(),
+    revision: z.number().int().positive().optional(),
+    team: automationTeamSchema.nullable().optional(),
     previousTarget: automationTargetSchema.optional(),
     name: z.string().max(200),
     prompt: z.string().max(32_000),

@@ -169,7 +169,8 @@ export class WorkspaceSetupService {
   start(
     workspace: Workspace,
     primaryAgentCommand: string | null,
-    phase: 'create' | 'start'
+    phase: 'create' | 'start',
+    dispatchPrimary?: (placement?: AgentPlacement) => boolean
   ): Terminal | null {
     // A run opens its own panes; those of the previous run don't come back with it.
     workspace.setupPanes = undefined;
@@ -234,7 +235,8 @@ export class WorkspaceSetupService {
       launchItems,
       primaryAgentCommand,
       agentPlacement,
-      setupRunId
+      setupRunId,
+      dispatchPrimary
     );
   }
 
@@ -243,7 +245,8 @@ export class WorkspaceSetupService {
     launchItems: SetupLaunchItem[],
     primaryAgentCommand: string | null,
     agentPlacement: AgentPlacement,
-    setupRunId: string
+    setupRunId: string,
+    dispatchPrimary?: (placement?: AgentPlacement) => boolean
   ): Terminal | null {
     let primaryTerminalId: string | undefined;
     // Panes and terminals that show, in launch order; a split goes beside the one before it.
@@ -257,6 +260,13 @@ export class WorkspaceSetupService {
         continue;
       }
       if (item === 'primary-agent') {
+        if (dispatchPrimary) {
+          if (dispatchPrimary(visibleCount === 0 ? undefined : agentPlacement)) {
+            visibleCount++;
+            terminalCount++;
+          }
+          continue;
+        }
         const terminal = this.dependencies.addTerminal(
           workspace.id,
           workspace.name,

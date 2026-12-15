@@ -31,13 +31,17 @@ async function newScratchWorkspace(appWindow: Page) {
   return workspace;
 }
 
-async function deleteFromCard(appWindow: Page, title: string, description: RegExp) {
-  await appWindow.getByText(title, { exact: true }).first().click({ button: 'right' });
+// This fixture has one workspace. A shell can change its displayed title during Keep.
+function workspaceCard(page: Page) {
+  return page.getByRole('button', { name: /^Workspace details for / });
+}
+async function deleteFromCard(appWindow: Page, description: RegExp) {
+  await workspaceCard(appWindow).click({ button: 'right' });
   await appWindow.getByRole('menuitem', { name: 'Delete Permanently...' }).click();
   const dialog = appWindow.getByRole('dialog');
   await expect(dialog).toContainText(description);
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await expect(appWindow.getByText(title, { exact: true })).toHaveCount(0, { timeout: 5_000 });
+  await expect(workspaceCard(appWindow)).toHaveCount(0, { timeout: 5_000 });
 }
 
 test.describe('Scratch workspace', () => {
@@ -50,7 +54,7 @@ test.describe('Scratch workspace', () => {
     await expect(appWindow.getByText('Scratch', { exact: true })).toBeVisible();
     fs.writeFileSync(path.join(workspace.workingDirectory, 'notes.md'), '# Draft');
 
-    await deleteFromCard(appWindow, workspace.name, /folder and everything in it/);
+    await deleteFromCard(appWindow, /folder and everything in it/);
 
     await expect.poll(() => fs.existsSync(workspace.workingDirectory)).toBe(false);
     expect(fs.existsSync(SCRATCH_ROOT)).toBe(true);
@@ -60,7 +64,7 @@ test.describe('Scratch workspace', () => {
     const workspace = await newScratchWorkspace(appWindow);
     fs.writeFileSync(path.join(workspace.workingDirectory, 'notes.md'), '# Keep me');
 
-    await appWindow.getByText(workspace.name, { exact: true }).first().click({ button: 'right' });
+    await workspaceCard(appWindow).click({ button: 'right' });
     await appWindow.getByRole('menuitem', { name: 'More' }).click();
     await appWindow.getByRole('menuitem', { name: 'Keep Folder' }).click();
     await expect
@@ -72,7 +76,7 @@ test.describe('Scratch workspace', () => {
       )
       .toMatchObject({ scratch: undefined, projectId: expect.any(String) });
 
-    await deleteFromCard(appWindow, workspace.name, /will NOT be deleted/);
+    await deleteFromCard(appWindow, /will NOT be deleted/);
 
     expect(fs.readFileSync(path.join(workspace.workingDirectory, 'notes.md'), 'utf8')).toBe(
       '# Keep me'

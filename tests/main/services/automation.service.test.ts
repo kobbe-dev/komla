@@ -9,8 +9,9 @@ type LaunchLocal = (
   request: { trigger: 'schedule' | 'manual'; startedAt: number }
 ) => Promise<{ workspaceId: string }>;
 
-const { dependencies, create, broadcastWhenReady } = vi.hoisted(() => ({
+const { dependencies, create, broadcastWhenReady, chat } = vi.hoisted(() => ({
   dependencies: {} as { launchLocal?: unknown; compileForHost?: unknown },
+  chat: { enabled: false },
   create: vi.fn(),
   broadcastWhenReady: vi.fn(),
 }));
@@ -31,7 +32,14 @@ vi.mock('../../../src/main/services/automation/local-store', () => ({
 }));
 vi.mock('../../../src/main/services/agent-preset.service', () => ({
   agentPresetService: {
-    getPresetForWorkspace: () => ({ id: 'codex', name: 'Codex' }),
+    getPresetForWorkspace: () => ({
+      id: 'codex',
+      name: 'Codex',
+      openInChat: chat.enabled,
+      launchModes: [],
+      promptCommand: 'codex {{prompt}}',
+    }),
+    resolvePresetCommand: () => 'codex prompt',
     resolvePosixPromptTemplate: () => ({
       promptCommand: 'codex {{prompt}}',
       openCommand: 'codex',
@@ -39,7 +47,10 @@ vi.mock('../../../src/main/services/agent-preset.service', () => ({
   },
 }));
 vi.mock('../../../src/main/services/config.service', () => ({
-  configService: { getWorkspaceSyncDeviceId: () => 'device-1' },
+  configService: {
+    get: () => ({ agentChatEnabled: chat.enabled }),
+    getWorkspaceSyncDeviceId: () => 'device-1',
+  },
 }));
 vi.mock('../../../src/main/services/git.service', () => ({ gitService: {} }));
 vi.mock('../../../src/main/services/paths', () => ({ getKomlaBasePath: () => '/komla' }));
@@ -69,10 +80,52 @@ describe('an automation run on this computer', () => {
   let launchLocal: LaunchLocal;
 
   beforeEach(async () => {
+    chat.enabled = false;
     broadcastWhenReady.mockClear();
     create.mockReset().mockResolvedValue(workspace);
     await import('../../../src/main/services/automation.service');
     launchLocal = dependencies.launchLocal as LaunchLocal;
+  });
+
+  it('keeps the normal single-agent chat path but rejects chat in a team', async () => {
+    chat.enabled = true;
+    const { compileTeam } = await import('../../../src/main/services/automation.service');
+    const single: Automation = {
+      ...automation,
+      scratch: true,
+      projectId: undefined,
+    };
+    await launchLocal(single, { trigger: 'manual', startedAt: Date.now() });
+    expect(create.mock.calls[0][0]).not.toHaveProperty('automationGroup');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('initialCommand');
+    expect(() =>
+      compileTeam({
+        ...single,
+        team: {
+          primary: { name: 'First', id: 'a' },
+          additional: [{ id: 'b', name: 'Second', prompt: 'Research' }],
+        },
+      })
+    ).toThrow('terminal agent');
+  });
+
+  it.each([
+    { presetId: 'deleted' },
+    { launchModeId: 'gone' },
+    { reasoningLevelId: 'gone' },
+    { extraArguments: 'a\nb' },
+  ])('preflights the entire group before workspace creation %o', async (stale) => {
+    const { compileTeam } = await import('../../../src/main/services/automation.service');
+    expect(() =>
+      compileTeam({
+        ...automation,
+        team: {
+          primary: { id: 'a', name: 'First' },
+          additional: [{ id: 'b', name: 'Second', prompt: 'Research', ...stale }],
+        },
+      })
+    ).toThrow('Second');
+    expect(create).not.toHaveBeenCalled();
   });
 
   // Windows bring a workspace someone asked for into sight, and leave a scheduled one be.

@@ -11,6 +11,7 @@
 mod crontab;
 mod schedule;
 mod store;
+mod team;
 
 use std::env;
 use std::io::{Read, Write};
@@ -102,6 +103,8 @@ pub(crate) enum RunTrigger {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum RunStatus {
     Started,
+    Unknown,
+    Partial,
     Failed,
     Skipped,
 }
@@ -109,6 +112,8 @@ pub(crate) enum RunStatus {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AutomationRun {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    agents: Vec<Value>,
     pub(crate) id: String,
     pub(crate) automation_id: String,
     pub(crate) trigger: RunTrigger,
@@ -166,7 +171,13 @@ fn validate(
     automation: &HostAutomation,
     require_repository: bool,
 ) -> anyhow::Result<()> {
-    if automation.schema != 1 {
+    if automation.id.starts_with("team.") {
+        team::rows(automation)?;
+    } else if automation.schema != 1
+        || ["team", "additionalLaunches"]
+            .iter()
+            .any(|key| automation.extra.contains_key(*key))
+    {
         bail!("This automation was saved by a newer version of Komla. Update Komla to change it.");
     }
     if !store::is_automation_id(&automation.id) {
@@ -353,11 +364,22 @@ fn start_run(
         trigger,
         scheduled_for,
         started_at: now_ms,
+        agents: vec![],
         status: RunStatus::Started,
         workspace_id: None,
         branch: None,
         message: None,
     };
+    if automation.schema == 2 {
+        run.status = RunStatus::Unknown;
+        run.message =
+            Some("Launch interrupted. Check the workspace before starting another run.".into());
+        if let Err(error) = team::launch(base, automation, caller, launcher, &mut run) {
+            run.status = RunStatus::Failed;
+            run.message = Some(format!("{error:#}"));
+        }
+        return run;
+    }
     let at = scheduled_for.unwrap_or(now_ms);
     match create_run_workspace(base, automation, trigger, at, caller, launcher, now_ms) {
         Ok(created) => {
@@ -388,12 +410,30 @@ fn tick(
     launcher: &mut dyn SessionLauncher,
     now_ms: i64,
 ) -> anyhow::Result<Vec<AutomationRun>> {
-    let Some(_tick) = Lock::tick(base)? else {
+    tick_for(base, caller, launcher, now_ms, false)
+}
+fn tick_for(
+    base: &Path,
+    caller: &OfflineCaller,
+    launcher: &mut dyn SessionLauncher,
+    now_ms: i64,
+    teams: bool,
+) -> anyhow::Result<Vec<AutomationRun>> {
+    // If both cron entries fire together, the team runner waits for a legacy
+    // tick or handles both queues itself. Their scheduled watermarks deduplicate.
+    let _tick = if teams {
+        Lock::tick_waiting(base, TICK_WAIT_TIMEOUT)?
+    } else if let Some(lock) = Lock::tick(base)? {
+        lock
+    } else {
         return Ok(Vec::new());
     };
+    if teams {
+        team::recover(base)?;
+    }
     let mut recorded = Vec::new();
     for automation in store::read_all(base) {
-        if !automation.enabled {
+        if !automation.enabled || (automation.schema == 2 && !teams) {
             continue;
         }
         let last = store::last_scheduled_for(&store::runs(base, &automation.id));
@@ -418,6 +458,7 @@ fn tick(
                 trigger: RunTrigger::Schedule,
                 scheduled_for: Some(scheduled_for),
                 started_at: now_ms,
+                agents: vec![],
                 status: RunStatus::Skipped,
                 workspace_id: None,
                 branch: None,
@@ -446,7 +487,23 @@ fn tick(
 fn any_enabled(base: &Path) -> bool {
     store::read_all(base)
         .iter()
-        .any(|automation| automation.enabled)
+        .any(|automation| automation.enabled && automation.schema == 1)
+}
+
+fn update_cron(
+    base: &Path,
+    id: &str,
+    crontab: &mut dyn Crontab,
+    executable: &Path,
+) -> SchedulerStatus {
+    if id.starts_with("team.") {
+        let enabled = store::read_all(base)
+            .iter()
+            .any(|a| a.schema == 2 && a.enabled);
+        crontab::apply_for(crontab, base, executable, enabled, true)
+    } else {
+        crontab::apply(crontab, base, executable, any_enabled(base))
+    }
 }
 
 fn list(base: &Path, crontab: &mut dyn Crontab) -> Value {
@@ -459,11 +516,14 @@ fn list(base: &Path, crontab: &mut dyn Crontab) -> Value {
             (automation.id.clone(), json!(runs))
         })
         .collect();
-    let enabled = automations.iter().any(|automation| automation.enabled);
+    let mut scheduler = crontab::status(crontab, base, any_enabled(base));
+    if scheduler.available && automations.iter().any(|a| a.schema == 2 && a.enabled) {
+        scheduler = crontab::status(crontab, &crontab::team_marker_base(base), true);
+    }
     json!({
         "automations": automations,
         "runs": runs,
-        "scheduler": crontab::status(crontab, base, enabled),
+        "scheduler":scheduler, "teamVersion":2,
     })
 }
 
@@ -478,6 +538,26 @@ fn save(
         .map_err(|error| anyhow::anyhow!("That automation isn't valid: {error}"))?;
     validate(base, &automation, true)?;
     let _lock = Lock::store(base, STORE_LOCK_TIMEOUT)?;
+    if automation.schema == 2 {
+        let current = store::read(base, &automation.id);
+        let expected = automation
+            .extra
+            .get("revision")
+            .and_then(Value::as_u64)
+            .context("Missing edit revision.")?;
+        if expected
+            != current
+                .as_ref()
+                .map(team::revision)
+                .transpose()?
+                .unwrap_or(0)
+        {
+            bail!("The automation changed. Reload before editing.");
+        }
+        automation
+            .extra
+            .insert("revision".into(), json!(expected + 1));
+    }
     // The host's clock decides which scheduled times come after a change to
     // when it runs. Other changes, such as a new target branch, leave times
     // still due to run.
@@ -492,7 +572,7 @@ fn save(
         _ => now_ms,
     };
     store::write(base, &automation)?;
-    Ok(crontab::apply(crontab, base, executable, any_enabled(base)))
+    Ok(update_cron(base, &automation.id, crontab, executable))
 }
 
 /// Turns an automation on or off as this host has it, so a device's older copy
@@ -507,13 +587,18 @@ fn set_enabled(
     now_ms: i64,
 ) -> anyhow::Result<(HostAutomation, SchedulerStatus)> {
     let _lock = Lock::store(base, STORE_LOCK_TIMEOUT)?;
+    let id = team::check_mutation(base, id)?;
     let mut automation =
         store::read(base, id).context("That automation is no longer on this host.")?;
+    if automation.schema == 2 {
+        let next = team::revision(&automation)? + 1;
+        automation.extra.insert("revision".into(), json!(next));
+    }
     automation.enabled = enabled;
     // Like a save: times before this change don't run when it's turned back on.
     automation.updated_at = now_ms;
     store::write(base, &automation)?;
-    let status = crontab::apply(crontab, base, executable, any_enabled(base));
+    let status = update_cron(base, id, crontab, executable);
     Ok((automation, status))
 }
 
@@ -524,8 +609,9 @@ fn delete(
     executable: &Path,
 ) -> anyhow::Result<SchedulerStatus> {
     let _lock = Lock::store(base, STORE_LOCK_TIMEOUT)?;
+    let id = team::check_mutation(base, id)?;
     store::remove(base, id)?;
-    Ok(crontab::apply(crontab, base, executable, any_enabled(base)))
+    Ok(update_cron(base, id, crontab, executable))
 }
 
 fn run_now(
@@ -709,7 +795,16 @@ pub(crate) fn command(
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["tick-teams"] => {
+            extend_path();
+            let caller = host_caller(&base);
+            let mut launcher = TmuxSessionLauncher::for_caller(&caller);
+            tick_for(&base, &caller, &mut launcher, now_ms(), true)?;
+        }
         ["list"] => {
+            if let Some(_lock) = Lock::tick(&base)? {
+                team::recover(&base)?;
+            }
             writeln!(output, "{}", list(&base, &mut SystemCrontab))?;
         }
         ["save"] => {
@@ -954,6 +1049,130 @@ pub(crate) mod tests {
             project: None,
             scratch: true,
             ..automation(base)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn team_cron_survives_legacy_edits_and_adopts_every_tab() {
+        for scratch in [true, false] {
+            let (_temp, base, caller) = host();
+            let mut a = if scratch {
+                scratch_automation(&base)
+            } else {
+                automation(&base)
+            };
+            a.schema = 2;
+            a.id = "team.growth".to_owned();
+            a.extra.insert("team".into(),json!({"primary":{"id":"a","name":"Activation"},"additional":[{"id":"b","name":"Demand","prompt":"find gaps"}]}));
+            a.extra.insert("revision".into(), json!(0));
+            a.extra
+                .insert("additionalLaunches".into(), json!([a.launch]));
+            let mut cron = FakeCrontab::with("");
+            let path = Path::new("/versioned/komla");
+            let input = serde_json::to_vec(&a).unwrap();
+            save(&base, &input, &mut cron, path, 0).unwrap();
+            let line = cron.contents.clone().unwrap();
+            assert!(line.contains("tick-teams"));
+            assert!(save(&base, &input, &mut cron, path, 1).is_err());
+            assert!(set_enabled(&base, "team.growth", false, &mut cron, path, 2).is_err());
+            assert!(delete(&base, "team.growth:0", &mut cron, path).is_err());
+            delete(&base, "auto-1", &mut cron, path).unwrap();
+            assert_eq!(cron.contents.as_deref(), Some(line.as_str()));
+            let mut launcher = RecordingLauncher { started: vec![] };
+            let now = at("2026-10-15T07:00:20Z");
+            assert!(tick(&base, &caller, &mut launcher, now).unwrap().is_empty());
+            let runs = tick_for(&base, &caller, &mut launcher, now, true).unwrap();
+            assert_eq!(runs[0].status, RunStatus::Started, "{:?}", runs[0]);
+            assert_eq!(launcher.started.len(), 2);
+            assert_eq!(launcher.started[0].directory, launcher.started[1].directory);
+            assert!(launcher.started[1].command.contains("find gaps"));
+            let id = runs[0].workspace_id.as_ref().unwrap();
+            let file = base.join("workspaces").join(format!("{id}.json"));
+            let manifest: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert_eq!(
+                manifest["primaryTerminalId"],
+                launcher.started[0].terminal_id
+            );
+            assert_eq!(
+                manifest["terminals"][1]["id"],
+                launcher.started[1].terminal_id
+            );
+            assert_eq!(manifest["terminals"][1]["layoutHint"], "tab");
+            assert_eq!(store::runs(&base, &a.id), runs);
+            // Simulate interruption before the final manifest. A third ID
+            // was reserved but never started or acknowledged.
+            let mut interrupted = manifest.clone();
+            interrupted["pendingAutomation"] = json!(a.id);
+            interrupted["terminals"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"npty_aaaaaaaaaaaa"}));
+            fs::write(&file, serde_json::to_vec(&interrupted).unwrap()).unwrap();
+            fs::rename(
+                &file,
+                store::directory(&base)
+                    .join("launches")
+                    .join(format!("{id}.json")),
+            )
+            .unwrap();
+            let broken = store::directory(&base).join("launches/broken.json");
+            fs::write(&broken, b"{").unwrap();
+            assert!(tick_for(&base, &caller, &mut launcher, now, true)
+                .unwrap()
+                .is_empty());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
+                manifest
+            );
+            assert!(broken.exists());
+            assert_eq!(launcher.started.len(), 2);
+            let manual = run_now(&base, &a.id, &caller, &mut launcher, now + 60000).unwrap();
+            assert_eq!(manual.status, RunStatus::Started);
+            assert_eq!(launcher.started.len(), 4);
+            struct RefusePrimary {
+                accept_second: bool,
+                calls: usize,
+            }
+            impl SessionLauncher for RefusePrimary {
+                fn start(&mut self, _: &TerminalSession) -> anyhow::Result<()> {
+                    self.calls += 1;
+                    if self.calls == 1 || !self.accept_second {
+                        bail!("no terminal");
+                    }
+                    Ok(())
+                }
+                fn stop(&mut self, _: &str) {}
+            }
+            for accept_second in [true, false] {
+                let mut failing = RefusePrimary {
+                    accept_second,
+                    calls: 0,
+                };
+                let run = run_now(&base, &a.id, &caller, &mut failing, now + 120000).unwrap();
+                assert_eq!(failing.calls, 2);
+                assert_eq!(
+                    run.status,
+                    if accept_second {
+                        RunStatus::Partial
+                    } else {
+                        RunStatus::Failed
+                    }
+                );
+                let file = base
+                    .join("workspaces")
+                    .join(format!("{}.json", run.workspace_id.unwrap()));
+                let manifest: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+                assert_eq!(
+                    manifest["terminals"].as_array().unwrap().len(),
+                    usize::from(accept_second)
+                );
+                if accept_second {
+                    assert_eq!(manifest["primaryTerminalId"], run.agents[1]["terminalId"]);
+                } else {
+                    assert!(manifest.get("primaryTerminalId").is_none());
+                }
+            }
         }
     }
 

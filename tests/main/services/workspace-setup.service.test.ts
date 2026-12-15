@@ -4,6 +4,9 @@ import {
   createExecutionLocations,
   type ExecutionLocationDependencies,
 } from '../../../src/main/services/execution-location/execution-location';
+import { dispatchAutomationGroup } from '../../../src/main/services/workspace/automation-group';
+import { buildWorkspaceLayoutHydration } from '../../../src/renderer/lib/workspace-layout-hydration';
+import { findPaneByTerminalId } from '../../../src/renderer/lib/layout-utils';
 import { WorkspaceSetupService } from '../../../src/main/services/workspace-setup.service';
 import {
   createBackgroundStep,
@@ -175,6 +178,46 @@ describe('Workspace Setup Automation', () => {
     expect(h.launches).toEqual(['Workspace', 'Dev Server']);
     expect(h.workspace.primaryTerminalId).toBe(primary!.id);
     expect(h.workspace.terminals.map((t) => t.layoutHint)).toEqual([undefined, 'tab']);
+  });
+
+  it('places a team around project setup and focuses the first agent after hydration', async () => {
+    const h = harness(
+      {
+        agentLayoutOrder: 2,
+        agentPlacement: 'split-right',
+        setupSteps: [
+          createBackgroundStep({ name: 'Install', trigger: 'workspace-creation' }),
+          createTabStep({ name: 'Setup' }),
+          createTabStep({ name: 'Logs', placement: 'split-bottom' }),
+        ],
+      },
+      { terminals: [] }
+    );
+    const { workspace, dependencies, setup } = h;
+    const commands = ['Activation', 'Demand'].map((name) => ({
+      name,
+      id: name,
+      command: 'echo ' + name,
+    }));
+    await dispatchAutomationGroup(
+      { commands, workspaceId: workspace.id, record: async () => {} },
+      workspace,
+      (name, cmd, hint) => dependencies.addTerminal(workspace.id, name, cmd, hint),
+      vi.fn(),
+      (primary) => {
+        setup.start(workspace, 'echo Activation', 'create', primary);
+      }
+    );
+    expect(h.launches).toEqual(['Install', 'Setup', 'Activation', 'Logs', 'Demand']);
+    const [root, primary, logs, second] = workspace.terminals;
+    const layout = buildWorkspaceLayoutHydration(workspace)!;
+    expect(layout.tabs).toEqual([root!.id, second!.id]);
+    expect(layout.activeTab).toBe(root!.id);
+    const first = layout.layouts[root!.id]!;
+    expect(findPaneByTerminalId(first, logs!.id)).toBeTruthy();
+    expect(layout.focusedPanes[root!.id]).toBe(findPaneByTerminalId(first, primary!.id)?.id);
+    setup.start(workspace, 'resume', 'start');
+    expect(h.launches.filter((name) => name === 'Demand')).toHaveLength(1);
   });
 
   it('places the agent using visible steps while dispatching background steps in list order', () => {

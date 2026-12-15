@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { automationTeamSchema } from '../../../../shared/ipc/schemas/automation-ipc.schemas';
 import {
   setupStepFileSchema,
   setupStepUrlsSchema,
@@ -137,6 +138,7 @@ const settingsAutomationsPayloadSchema = z
           id: z.string().min(1).max(MAX_ID_LEN).optional(),
           name: z.string().min(1).max(200),
           prompt: z.string().min(1).max(32_000),
+          team: automationTeamSchema.nullable().optional(),
           target: settingsAutomationTargetSchema,
           presetId: z.string().min(1).max(MAX_ID_LEN).optional(),
           launchModeId: z.string().min(1).max(MAX_ID_LEN).optional(),

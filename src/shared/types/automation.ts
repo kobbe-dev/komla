@@ -10,8 +10,55 @@ export interface AutomationSchedule {
 /** Where an automation's runs start: this computer, or an SSH host whose cron starts them. */
 export type AutomationTarget = { kind: 'local' } | { kind: 'ssh'; hostId: string };
 
+export interface AutomationAgent {
+  id: string;
+  name: string;
+  prompt: string;
+  presetId?: string;
+  launchModeId?: string;
+  reasoningLevelId?: string;
+  extraArguments?: string;
+}
+
+// Keep the primary launch fields in their original location so there is only one
+// copy of each prompt. The primary's identity travels with it when reordered.
+export interface AutomationTeam {
+  primary: Pick<AutomationAgent, 'id' | 'name'>;
+  additional: AutomationAgent[];
+}
+
+export function automationAgents(
+  a: Pick<
+    AutomationAgent,
+    'prompt' | 'presetId' | 'launchModeId' | 'reasoningLevelId' | 'extraArguments'
+  > & { team?: AutomationTeam | null }
+): AutomationAgent[] {
+  const { prompt, presetId, launchModeId, reasoningLevelId, extraArguments } = a;
+  return [
+    {
+      ...(a.team?.primary ?? { id: 'primary', name: 'Agent 1' }),
+      prompt,
+      presetId,
+      launchModeId,
+      reasoningLevelId,
+      extraArguments,
+    },
+    ...(a.team?.additional ?? []),
+  ];
+}
+
+export interface AutomationDispatch {
+  id: string;
+  name: string;
+  status: 'pending' | 'launched' | 'failed' | 'unknown' | 'blocked';
+  terminalId?: string;
+  error?: string;
+}
+
 /** An agent task Komla starts in a new workspace on a schedule. */
 export interface Automation {
+  revision?: number;
+  team?: AutomationTeam;
   id: string;
   name: string;
   prompt: string;
@@ -43,10 +90,17 @@ export interface Automation {
   updatedAt: number;
 }
 
-export type AutomationRunStatus = 'started' | 'failed' | 'skipped';
+export type AutomationRunStatus =
+  | 'started'
+  | 'failed'
+  | 'skipped'
+  | 'pending'
+  | 'partial'
+  | 'unknown';
 
 /** One time an automation started, or the reason it didn't. */
 export interface AutomationRun {
+  agents?: AutomationDispatch[];
   id: string;
   automationId: string;
   trigger: 'schedule' | 'manual';
@@ -87,6 +141,9 @@ export interface AutomationTargetSnapshot {
 }
 
 export interface SaveAutomationParams {
+  revision?: number;
+  /** Omit to keep the team, null to return to a single agent. */
+  team?: AutomationTeam | null;
   /** Absent to create one. */
   id?: string;
   /** Where an edited automation was, when it moves to another target. */
@@ -141,7 +198,10 @@ export function automationExtraArgumentsError(value: string): string | undefined
  * as hints for the device that saved it.
  */
 export interface HostAutomation {
-  schema: 1;
+  schema: 1 | 2;
+  revision?: number;
+  team?: AutomationTeam;
+  additionalLaunches?: SshWorkspaceLaunch[];
   id: string;
   name: string;
   prompt: string;

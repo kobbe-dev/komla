@@ -7,6 +7,7 @@ vi.mock('electron', () => mockElectron());
 
 import {
   AutomationService,
+  type AutomationRunRequest,
   type AutomationServiceDependencies,
   type LocalAutomationStorage,
 } from '../../../../src/main/services/automation/automation-service';
@@ -47,12 +48,19 @@ function memoryStore(initial: Partial<LocalAutomationState> = {}): LocalAutomati
         automations: store.state.automations.filter((automation) => automation.id !== id),
       };
     }),
+    claim: async (run: AutomationRun) => {
+      await store.addRun(run);
+      return undefined;
+    },
     addRun: vi.fn(async (run: AutomationRun) => {
       store.state = {
         ...store.state,
         runs: {
           ...store.state.runs,
-          [run.automationId]: [run, ...(store.state.runs[run.automationId] ?? [])],
+          [run.automationId]: [
+            run,
+            ...(store.state.runs[run.automationId] ?? []).filter((r) => r.id !== run.id),
+          ],
         },
       };
     }),
@@ -180,6 +188,80 @@ const saveParams = (overrides: Partial<SaveAutomationParams> = {}): SaveAutomati
 });
 
 describe('AutomationService', () => {
+  const team = {
+    primary: { id: 'a', name: 'Activation' },
+    additional: [{ id: 'b', name: 'Demand', prompt: 'Find gaps' }],
+  };
+
+  it('checkpoints both schedule and manual launches, keeping separate manual runs', async () => {
+    const store = memoryStore({ automations: [localAutomation({ team })] });
+    const launchLocal = vi.fn(async (_: Automation, request: AutomationRunRequest) => {
+      const { record, workspaceId } = request.group!;
+      expect(store.state.runs.nightly?.[0]).toMatchObject({ status: 'pending', workspaceId });
+      await record({ ...team.primary, status: 'failed', error: 'spawn failed' });
+      await record({ id: 'b', name: 'Demand', status: 'launched', terminalId: 'second' });
+      return { workspaceId };
+    });
+    const { service } = setup({ store, launchLocal });
+    await service.tick();
+    await service.tick();
+    for (let i = 0; i < 2; i++) await service.runNow({ kind: 'local' }, 'nightly');
+    expect(launchLocal).toHaveBeenCalledTimes(3);
+    const runs = store.state.runs.nightly!;
+    expect(new Set(runs.map((r) => r.workspaceId)).size).toBe(3);
+    expect(runs).toHaveLength(3);
+    for (const run of runs)
+      expect(run).toMatchObject({
+        status: 'partial',
+        message: '1 of 2 launched',
+        agents: [{ error: 'spawn failed' }, { terminalId: 'second' }],
+      });
+  });
+
+  it('does not launch if the occurrence cannot be written', async () => {
+    const store = memoryStore({ automations: [localAutomation({ team })] });
+    store.claim = vi.fn().mockRejectedValue(new Error('disk full'));
+    const { service, launchLocal } = setup({ store });
+    await service.tick();
+    expect(launchLocal).not.toHaveBeenCalled();
+    expect((await service.list())[0]?.error).toBe('disk full');
+    await service.delete({ kind: 'local' }, 'nightly');
+    await service.tick();
+    expect((await service.list())[0]?.error).toBeUndefined();
+  });
+
+  it('retains the SSH team capability after deleting an automation', async () => {
+    const target = { kind: 'ssh', hostId: 'host-1' } as const;
+    const hosts = hostClient({
+      list: vi.fn().mockResolvedValue({
+        teamVersion: 2,
+        automations: [hostAutomation()],
+        runs: {},
+        scheduler: { available: true },
+      }),
+    });
+    const { service } = setup({ hosts });
+    await service.refreshHost(target.hostId);
+    await service.delete(target, 'triage');
+    expect((await service.save(saveParams({ team, target }))).id).toMatch(/^team\./);
+  });
+
+  it('preserves teams on edits, rejects unsupported moves and allows explicit removal', async () => {
+    const { service } = setup();
+    const { id } = await service.save(saveParams({ team }));
+    expect((await service.save(saveParams({ id }))).team).toEqual(team);
+    await expect(
+      service.save(
+        saveParams({
+          id,
+          previousTarget: { kind: 'local' },
+          target: { kind: 'ssh', hostId: 'host-1' },
+        })
+      )
+    ).rejects.toThrow('update the SSH host');
+    expect((await service.save(saveParams({ id, team: null }))).team).toBeUndefined();
+  });
+
   it('starts a due local automation once and records the run', async () => {
     const store = memoryStore({ automations: [localAutomation()] });
     const { service, launchLocal, changed } = setup({ store });

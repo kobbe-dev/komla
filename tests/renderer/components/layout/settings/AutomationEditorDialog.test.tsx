@@ -79,6 +79,45 @@ describe('AutomationEditorDialog', () => {
     Object.assign(window, { api: { previewAutomationCommand } });
   });
 
+  it('moves the prompt, identity and launch arguments together and allows returning to one agent', async () => {
+    const user = userEvent.setup();
+    const team = {
+      primary: { id: 'a', name: 'Activation' },
+      additional: [
+        {
+          id: 'b',
+          name: 'Demand',
+          prompt: 'Find gaps',
+          presetId: 'claude',
+          extraArguments: '--model fast',
+        },
+      ],
+    };
+    const { props } = renderEditor({
+      automation: { ...automation, target: { kind: 'local' }, team },
+    });
+    expect(await screen.findAllByTestId('automation-command-preview')).toHaveLength(2);
+    await user.click(screen.getAllByRole('button', { name: 'Move up' })[1]!);
+    await user.click(screen.getByRole('button', { name: /Save/ }));
+    expect(props.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        prompt: 'Find gaps',
+        extraArguments: '--model fast',
+        team: {
+          primary: { name: 'Demand', id: 'b' },
+          additional: [
+            expect.objectContaining({ name: 'Activation', id: 'a', prompt: automation.prompt }),
+          ],
+        },
+      })
+    );
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    await user.click(screen.getByRole('button', { name: /Save/ }));
+    expect(props.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ team: null, prompt: 'Find gaps' })
+    );
+  });
+
   it('runs with the chosen effort and extra arguments, showing the command first', async () => {
     const user = userEvent.setup();
     const { props } = renderEditor({ automation });

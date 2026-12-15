@@ -83,7 +83,7 @@ export interface SshScratchWorkspaceManifest {
   customDescription?: string;
   /** A folder directly in the host's scratch folder. */
   backend: { remoteDirectory: string; scratch: true };
-  terminals: Array<{ id: string; name: string; createdAt: number }>;
+  terminals: Array<{ id: string; name: string; createdAt: number; layoutHint?: 'tab' }>;
   primaryTerminalId?: string;
   createdAt: number;
   updatedAt: number;

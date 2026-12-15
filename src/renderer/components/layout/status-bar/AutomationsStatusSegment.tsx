@@ -117,13 +117,14 @@ function AutomationRow({
   const runNow = () =>
     withBusy(async () => {
       const run = await runAutomationNow(automation.target, automation.id);
-      if (run.status === 'started') addToast(`${automation.name} started`, 'success');
+      if (run.status === 'started')
+        addToast(run.message ?? `${automation.name} started`, 'success');
       else addToast(run.message ?? `${automation.name} didn’t start`, 'error');
     });
 
   const ago = lastRun && formatRelativeTime(lastRun.startedAt);
   const when = ago === 'now' ? 'just now' : `${ago} ago`;
-  const failed = lastRun?.status === 'failed';
+  const failed = lastRun && ['failed', 'partial', 'unknown'].includes(lastRun.status);
 
   return (
     <li className="flex items-start gap-2.5 rounded-md px-2 py-1.5">
@@ -140,6 +141,7 @@ function AutomationRow({
         <div className="flex min-w-0 items-center gap-2">
           <p className={cn('truncate font-medium', !automation.enabled && 'text-muted-foreground')}>
             {automation.name}
+            {automation.team && ` · ${automation.team.additional.length + 1} agents in 1 workspace`}
           </p>
           <AutomationPlace automation={automation} projects={projects} />
         </div>
@@ -154,12 +156,18 @@ function AutomationRow({
               className={cn('min-w-0 truncate', failed && 'text-error')}
               title={lastRun.message ?? lastRun.branch ?? undefined}
             >
-              {failed
-                ? `Failed ${when}`
-                : lastRun.status === 'skipped'
-                  ? `Skipped ${when}`
-                  : `Ran ${when}`}
-              {lastRun.status !== 'started' && lastRun.message ? `: ${lastRun.message}` : ''}
+              {lastRun.agents
+                ? lastRun.status === 'pending'
+                  ? 'Launching…'
+                  : lastRun.status
+                : failed
+                  ? `Failed ${when}`
+                  : lastRun.status === 'skipped'
+                    ? `Skipped ${when}`
+                    : `Ran ${when}`}
+              {(lastRun.agents || lastRun.status !== 'started') && lastRun.message
+                ? `: ${lastRun.message}`
+                : ''}
             </span>
             {runWorkspace && (
               <button
@@ -221,7 +229,10 @@ export function AutomationsStatusSegment() {
 
   // A turned-off automation won't run again, so its failure would never clear.
   const failed = entries.filter(
-    (entry) => entry.automation.enabled && entry.lastRun?.status === 'failed'
+    (entry) =>
+      entry.automation.enabled &&
+      entry.lastRun &&
+      ['failed', 'partial', 'unknown'].includes(entry.lastRun.status)
   ).length;
   const on = entries.filter((entry) => entry.automation.enabled).length;
   const soonest = entries[0].next !== undefined ? entries[0] : undefined;

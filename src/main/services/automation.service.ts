@@ -2,14 +2,20 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 
 import { IPC } from '../../shared/constants/ipc-channels';
-import { canStartWithPrompt } from '../../shared/lib/agent-preset-prompt';
+import { presetChatLaunch } from '../../shared/lib/agent-chat-preset';
+import { canStartWithPrompt, fitsPosixStartupPrompt } from '../../shared/lib/agent-preset-prompt';
 import { resolveBranchPrefix } from '../../shared/lib/project-git-defaults';
 import { shellQuotePosix } from '../../shared/lib/shell-quote';
 import { normalizeSshTargetBranch } from '../../shared/lib/ssh-target-branch';
+import { automationAgents, automationExtraArgumentsError } from '../../shared/types/automation';
 import { isSshWorkspace } from '../../shared/types/workspace';
 
 import { agentPresetService } from './agent-preset.service';
-import { AutomationService, type SshAutomation } from './automation/automation-service';
+import {
+  AutomationService,
+  type AutomationRunRequest,
+  type SshAutomation,
+} from './automation/automation-service';
 import { createAutomationHostClient } from './automation/host-client';
 import { LocalAutomationStore } from './automation/local-store';
 import { configService } from './config.service';
@@ -87,15 +93,56 @@ function projectRepoPath(project: {
     : project.repositoryPath;
 }
 
+export function compileTeam(automation: Automation) {
+  return automationAgents(automation).map((row) => {
+    const { prompt } = row;
+    const fail = (reason: string): never => {
+      throw new Error(`${row.name} — ${reason}`);
+    };
+    const preset = agentPresetService.getPresetForWorkspace(row.presetId);
+    if (!preset || (row.presetId && preset.id !== row.presetId))
+      return fail('Choose an available agent.');
+    const chat = configService.get().agentChatEnabled && presetChatLaunch(preset);
+    if (chat) return fail('Choose a terminal agent.');
+    if (!preset.promptCommand?.includes('{{prompt}}'))
+      return fail('Choose an agent with a prompt placeholder.');
+    if (row.launchModeId && !preset.launchModes.some((m) => m.id === row.launchModeId))
+      return fail('Choose an available launch mode.');
+    if (row.reasoningLevelId && !preset.reasoningLevels?.some((l) => l.id === row.reasoningLevelId))
+      return fail('Choose an available effort level.');
+    const problem = automationExtraArgumentsError(row.extraArguments ?? '');
+    if (problem) return fail(problem);
+    if (
+      !row.prompt.trim() ||
+      row.prompt.includes('\0') ||
+      row.prompt.length > 32000 ||
+      (process.platform !== 'win32' && !fitsPosixStartupPrompt(prompt, process.platform))
+    )
+      return fail('Enter a shorter, nonempty prompt.');
+    const command = agentPresetService.resolvePresetCommand(
+      preset,
+      'prompt',
+      row.launchModeId,
+      prompt,
+      'desktop',
+      row.reasoningLevelId,
+      row.extraArguments
+    );
+    if (!command.trim()) return fail('Choose an agent that accepts prompts.');
+    return { id: row.id, name: row.name, command, presetId: preset.id };
+  });
+}
+
 async function launchLocal(
   automation: Automation,
-  request: { trigger: 'schedule' | 'manual'; scheduledFor?: number; startedAt: number }
+  request: AutomationRunRequest
 ): Promise<{ workspaceId: string; branch?: string }> {
   const project = automation.projectId ? projectService.get(automation.projectId) : undefined;
   if (!automation.scratch && !project) throw new Error('Its project is no longer in Komla.');
   const instant = request.scheduledFor ?? request.startedAt;
   const { timeZone } = automation.schedule;
   const isFolder = project?.kind === 'directory';
+  const commands = request.group ? compileTeam(automation) : undefined;
   const created = await workspaceService.create({
     mode: !project || isFolder ? 'directory' : 'worktree',
     ...(project ? { projectId: project.id } : { scratch: true }),
@@ -116,6 +163,13 @@ async function launchLocal(
     ...(automation.launchModeId ? { launchModeId: automation.launchModeId } : {}),
     ...(automation.reasoningLevelId ? { reasoningLevelId: automation.reasoningLevelId } : {}),
     ...(automation.extraArguments ? { extraArguments: automation.extraArguments } : {}),
+    ...(commands && request.group
+      ? {
+          automationGroup: { ...request.group, commands },
+          initialCommand: commands[0].command,
+          presetId: commands[0].presetId,
+        }
+      : {}),
     windowId: windowService.getMainWindowId() ?? undefined,
     environment: { kind: 'local' },
     skipRecordUsage: true,
@@ -200,9 +254,56 @@ function compileLaunchForHost(automation: SshAutomation): HostAutomation['launch
   return { agentName: preset.name, ...template, presetId: preset.id };
 }
 
-async function compileForHost(automation: SshAutomation): Promise<HostAutomation> {
+async function compileForHost(
+  automation: SshAutomation,
+  previous?: HostAutomation
+): Promise<HostAutomation> {
+  if (!automation.team) return compilePrimary(automation);
+  const rows = automationAgents(automation);
+  const old = previous?.schema === 2 ? automationAgents({ ...previous, ...previous.desktop }) : [];
+  const templates = rows.map((row) => {
+    const i = old.findIndex((r) => r.id === row.id);
+    const saved = old[i];
+    const template = i === 0 ? previous?.launch : previous?.additionalLaunches?.[i - 1];
+    if (
+      template &&
+      saved &&
+      saved.presetId === row.presetId &&
+      saved.launchModeId === row.launchModeId &&
+      saved.reasoningLevelId === row.reasoningLevelId &&
+      saved.extraArguments === row.extraArguments
+    )
+      return template;
+    const preset = agentPresetService.getPresetForWorkspace(row.presetId);
+    if (
+      !preset ||
+      (row.presetId && row.presetId !== preset.id) ||
+      (row.launchModeId && !preset.launchModes.some((m) => m.id === row.launchModeId)) ||
+      (row.reasoningLevelId && !preset.reasoningLevels?.some((l) => l.id === row.reasoningLevelId))
+    )
+      throw new Error(`${row.name} — Choose an available preset, mode and effort.`);
+    const { presetId: _presetId, ...launch } = compileLaunchForHost({ ...automation, ...row });
+    return launch;
+  });
+  const primary = await compilePrimary(automation, {
+    ...templates[0],
+    presetId: automation.presetId,
+  });
+  return {
+    ...primary,
+    schema: 2,
+    team: automation.team,
+    revision: automation.revision ?? 0,
+    additionalLaunches: templates.slice(1),
+  };
+}
+
+async function compilePrimary(
+  automation: SshAutomation,
+  compiled?: HostAutomation['launch'] & { presetId?: string }
+): Promise<HostAutomation> {
   if (automation.scratch) {
-    const { presetId, ...launch } = compileLaunchForHost(automation);
+    const { presetId, ...launch } = compiled ?? compileLaunchForHost(automation);
     return {
       schema: 1,
       id: automation.id,
@@ -234,7 +335,7 @@ async function compileForHost(automation: SshAutomation): Promise<HostAutomation
   if (!gitUrl) {
     throw new Error(`Add a Git remote to ${project.name} to run it on an SSH host.`);
   }
-  const { presetId, ...launch } = compileLaunchForHost(automation);
+  const { presetId, ...launch } = compiled ?? compileLaunchForHost(automation);
   const baseBranch = normalizeSshTargetBranch(project.baseBranch);
   const startBranch = normalizeSshTargetBranch(automation.startBranch);
   if (startBranch) {
@@ -327,6 +428,7 @@ export const automationService = new AutomationService({
     ),
   ],
   launchLocal,
+  validateTeam: compileTeam,
   compileForHost,
   async resolveHostAutomations(hostId, automations) {
     const projectOf = await workspaceService.sshRepositoryProjectLookup();
@@ -342,7 +444,9 @@ export const automationService = new AutomationService({
       const desktop = automation.desktop;
       const savedPresetId = desktop?.presetId;
       const presetId =
-        savedPresetId && agentPresetService.get(savedPresetId) ? savedPresetId : undefined;
+        savedPresetId && (automation.schema === 2 || agentPresetService.get(savedPresetId))
+          ? savedPresetId
+          : undefined;
       return {
         ...(projectId ? { projectId } : {}),
         ...(presetId ? { presetId } : {}),

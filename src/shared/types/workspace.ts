@@ -658,6 +658,12 @@ export interface CreateWorkspaceParams {
   // terminals start, as a move fills it. A command it returns starts the first agent in place of
   // the preset's.
   beforeTerminalsStart?: (workspace: Workspace) => Promise<string | undefined>;
+  /** Main process only. Preflighted commands for this creation, never restored. */
+  automationGroup?: {
+    workspaceId: string;
+    commands: { id: string; name: string; command: string }[];
+    record: (outcome: import('./automation').AutomationDispatch) => Promise<void>;
+  };
   // Internal: the first agent starts in Agent Chat, resuming this session when there is one, as a
   // move does for a workspace whose agent ran in a chat.
   chatSession?: { agent: AgentChatAgentId; sessionId?: string };

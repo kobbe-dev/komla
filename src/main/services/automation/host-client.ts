@@ -16,6 +16,7 @@ import type {
 const logger = createLogger('AutomationHostClient');
 
 export interface AutomationHostListing {
+  teamVersion?: number;
   automations: HostAutomation[];
   /** Newest first, per automation id. */
   runs: Record<string, AutomationRun[]>;
@@ -64,6 +65,13 @@ export function parseHostListing(output: string): AutomationHostListing {
   const automations = listing.automations.flatMap((candidate) => {
     const parsed = hostAutomationSchema.safeParse(candidate);
     if (!parsed.success) {
+      if (
+        typeof candidate === 'object' &&
+        candidate &&
+        ('team' in candidate ||
+          ('schema' in candidate && candidate.schema === 2 && 'id' in candidate))
+      )
+        throw new Error('Unrecognized SSH team. Update Komla before changing host automations.');
       logger.warn('Skipping an automation an SSH host returned in an unknown shape');
       return [];
     }
@@ -78,7 +86,7 @@ export function parseHostListing(output: string): AutomationHostListing {
       })
       .sort((a, b) => b.startedAt - a.startedAt);
   }
-  return { automations, runs, scheduler: listing.scheduler };
+  return { automations, runs, scheduler: listing.scheduler, teamVersion: listing.teamVersion };
 }
 
 function parseSchedulerReply(output: string): AutomationSchedulerStatus {

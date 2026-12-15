@@ -6,7 +6,7 @@
 //! folder, and every other line is left byte for byte.
 
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context};
@@ -181,6 +181,20 @@ pub(crate) fn apply(
     executable: &Path,
     wanted: bool,
 ) -> SchedulerStatus {
+    apply_for(crontab, base, executable, wanted, false)
+}
+
+pub(super) fn team_marker_base(base: &Path) -> PathBuf {
+    base.join(".automation-teams")
+}
+
+pub(super) fn apply_for(
+    crontab: &mut dyn Crontab,
+    base: &Path,
+    executable: &Path,
+    wanted: bool,
+    teams: bool,
+) -> SchedulerStatus {
     let mut update = || -> anyhow::Result<SchedulerStatus> {
         if base.to_string_lossy().contains('\n') || executable.to_string_lossy().contains('\n') {
             bail!(
@@ -190,8 +204,15 @@ pub(crate) fn apply(
         let Some(contents) = crontab.read()? else {
             return Ok(unavailable(NO_CRON));
         };
-        let line = wanted.then(|| schedule_line(base, executable));
-        let next = rewrite(&contents, base, line.as_deref());
+        let owner = if teams {
+            team_marker_base(base)
+        } else {
+            base.to_owned()
+        };
+        let line = wanted.then(|| if teams {
+            escape_percent(&format!("* * * * * KOMLA_DATA_DIR={} {} automation tick-teams >/dev/null 2>&1 {MARKER} {}",shell_quote(&base.to_string_lossy()),shell_quote(&executable.to_string_lossy()),owner.display()))
+        }else{schedule_line(base, executable)});
+        let next = rewrite(&contents, &owner, line.as_deref());
         if next != contents {
             crontab.write(&next)?;
         }

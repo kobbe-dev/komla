@@ -30,6 +30,18 @@ const automation = {
 };
 
 describe('automation host client', () => {
+  it('refuses to hide a damaged team in an otherwise editable host listing', () => {
+    expect(() =>
+      parseHostListing(
+        JSON.stringify({
+          automations: [automation, { schema: 2, id: 'team.growth', team: {} }],
+          runs: {},
+          scheduler: { available: true },
+        })
+      )
+    ).toThrow('Unrecognized SSH team');
+  });
+
   it('drops automations and runs it cannot read, and puts the newest run first', () => {
     const listing = parseHostListing(
       JSON.stringify({

@@ -106,6 +106,19 @@ pub(crate) trait SessionLauncher {
         Ok(())
     }
     fn start(&mut self, session: &TerminalSession) -> anyhow::Result<()>;
+
+    // An error allows the caller to remove the unpublished worktree or folder.
+    // Group launchers retain ownership after the first session may have started.
+    fn publish_workspace(
+        &mut self,
+        base: &Path,
+        id: &str,
+        session: &TerminalSession,
+        manifest: &Value,
+    ) -> anyhow::Result<()> {
+        self.start(session)?;
+        write_manifest(base, id, manifest).inspect_err(|_| self.stop(&session.terminal_id))
+    }
     fn stop(&mut self, terminal_id: &str);
 }
 
@@ -392,11 +405,7 @@ pub(crate) fn create_workspace_from(
         "adoptOnConnect": true,
     });
 
-    let started = launcher.start(&session).and_then(|()| {
-        write_manifest(&caller.base, &workspace_id, &manifest).inspect_err(|_| {
-            launcher.stop(&terminal_id);
-        })
-    });
+    let started = launcher.publish_workspace(&caller.base, &workspace_id, &session, &manifest);
     if let Err(error) = started {
         remove_worktree(repo, &directory, &branch);
         return Err(error);
@@ -491,11 +500,7 @@ pub(crate) fn create_scratch_workspace(
         "adoptOnConnect": true,
     });
 
-    let started = launcher.start(&session).and_then(|()| {
-        write_manifest(&caller.base, &workspace_id, &manifest).inspect_err(|_| {
-            launcher.stop(&terminal_id);
-        })
-    });
+    let started = launcher.publish_workspace(&caller.base, &workspace_id, &session, &manifest);
     if let Err(error) = started {
         let _ = fs::remove_dir_all(&directory);
         return Err(error);

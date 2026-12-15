@@ -25,6 +25,7 @@ import {
 import { isLocalTerminalExecutionLocation, isSshWorkspace } from '../../shared/types';
 import {
   AUTOMATION_MISSED_RUN_GRACE_MINUTES,
+  automationAgents,
   automationExtraArgumentsError,
   DEFAULT_AUTOMATION_MISSED_RUN_GRACE_MINUTES,
 } from '../../shared/types/automation';
@@ -143,6 +144,7 @@ type AutomationOwner = { kind: 'project'; project: Project } | { kind: 'scratch'
 
 /** An automation as `komla settings` shows and takes it. */
 export interface SettingsAutomation {
+  team?: SaveAutomationParams['team'];
   id?: string;
   name: string;
   prompt: string;
@@ -483,6 +485,7 @@ function automationConfig(automation: SettingsAutomation) {
   return {
     name: automation.name,
     prompt: automation.prompt,
+    ...(automation.team ? { team: automation.team } : {}),
     target: automation.target,
     presetId: automation.presetId,
     launchModeId: automation.launchModeId,
@@ -500,6 +503,7 @@ function toSettingsAutomation(automation: Automation): SettingsAutomation {
     id: automation.id,
     name: automation.name,
     prompt: automation.prompt,
+    ...(automation.team ? { team: automation.team } : {}),
     target: automation.target,
     ...(automation.presetId ? { presetId: automation.presetId } : {}),
     ...(automation.launchModeId ? { launchModeId: automation.launchModeId } : {}),
@@ -1171,6 +1175,26 @@ export class SettingsManagementService {
       const previous = automation.id ? existing.get(automation.id) : undefined;
       const save = (operation: 'add' | 'edit') => {
         // Only what is saved needs its agent; unchanged automations keep working as they are.
+        for (const row of automation.team?.additional ?? []) {
+          this.validatePresetSelection(row.presetId, row.launchModeId, presets);
+          this.validateReasoningLevel(
+            { ...row, target: automation.target, schedule: automation.schedule },
+            undefined,
+            presets
+          );
+          const problem = this.deps.automations.agentProblem(
+            automation.target,
+            row.presetId,
+            row.launchModeId,
+            { reasoningLevelId: row.reasoningLevelId, extraArguments: row.extraArguments }
+          );
+          if (problem)
+            throw new SettingsManagementError(
+              'INVALID_AUTOMATION',
+              `${row.name} — ${problem}`,
+              422
+            );
+        }
         this.validatePresetSelection(automation.presetId, automation.launchModeId, presets);
         this.validateReasoningLevel(automation, previous, presets);
         const problem =
@@ -1208,6 +1232,7 @@ export class SettingsManagementService {
               ...(previous ? { previousTarget: previous.target } : {}),
               name: automation.name,
               prompt: automation.prompt,
+              ...(automation.team || previous?.team ? { team: automation.team ?? null } : {}),
               ...(owner.kind === 'project' ? { projectId: owner.project.id } : { scratch: true }),
               target: automation.target,
               ...(automation.presetId ? { presetId: automation.presetId } : {}),
@@ -1281,6 +1306,7 @@ export class SettingsManagementService {
     const prompt = input.prompt.trim();
     const invalid = (message: string) =>
       new SettingsManagementError('INVALID_AUTOMATION', message, 422);
+    const team = input.team === undefined ? previous?.team : input.team;
     if (!name) throw invalid('Automation names must not be empty.');
     if (!prompt) throw invalid(`Write the prompt “${name}” starts its agent with.`);
     const targetProblem = this.automationTargetProblem(owner, input.target);
@@ -1315,6 +1341,7 @@ export class SettingsManagementService {
       ...(input.id ? { id: input.id } : {}),
       name,
       prompt,
+      ...(team ? { team } : {}),
       target:
         input.target.kind === 'local'
           ? { kind: 'local' }
@@ -1385,6 +1412,13 @@ export class SettingsManagementService {
     automation: SettingsAutomation,
     presets: Map<string, AgentPreset>
   ): boolean {
+    if (automation.team)
+      return automationAgents(automation).some((row) =>
+        this.automationSkipsPermissionPrompts(
+          { ...row, target: automation.target, schedule: automation.schedule },
+          presets
+        )
+      );
     const { mode, level } = this.automationAgent(automation, presets);
     return [mode?.arguments, level?.arguments, automation.extraArguments].some(
       (args) => !!args && skipsPermissionPrompts({ arguments: args })
@@ -1430,7 +1464,30 @@ export class SettingsManagementService {
       kind: 'automation',
       title: automation.name,
       contentLabel: 'Prompt',
-      content: automation.prompt,
+      content: automation.team
+        ? automationAgents(automation)
+            .map((row, i) => {
+              const agent = { ...row, target, schedule };
+              const choice = this.automationAgent(agent, presets);
+              return (
+                [
+                  `${i + 1}. ${row.name}`,
+                  choice.preset?.name ?? 'Active preset',
+                  choice.mode?.name,
+                  choice.level?.name,
+                  row.extraArguments,
+                  this.automationSkipsPermissionPrompts(agent, presets)
+                    ? 'Permission prompts skipped'
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') +
+                '\n' +
+                row.prompt
+              );
+            })
+            .join('\n\n')
+        : automation.prompt,
       details,
     };
   }

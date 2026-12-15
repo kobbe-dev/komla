@@ -33,13 +33,17 @@ import {
 } from '@/lib/automation-schedule-draft';
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/lib/automation-templates';
 import { cn } from '@/lib/utils';
+import { useActionsStore } from '@/stores/actions.store';
 
 import { automationScheduleError } from '../../../../shared/lib/automation-schedule';
 import { levelPickerOf, shownReasoningLevels } from '../../../../shared/lib/level-picker';
 import { projectRepoPath } from '../../../../shared/lib/project-repo-path';
+import { shouldRunSetupStep } from '../../../../shared/lib/setup-target';
 import {
   AUTOMATION_MISSED_RUN_GRACE_MINUTES,
   automationExtraArgumentsError,
+  automationAgents,
+  type AutomationAgent,
   DEFAULT_AUTOMATION_MISSED_RUN_GRACE_MINUTES,
   MAX_AUTOMATION_EXTRA_ARGUMENTS_LENGTH,
   type Automation,
@@ -145,14 +149,23 @@ export function AutomationEditorDialog({
     })
   );
   const [name, setName] = useState(initial.name);
-  const [prompt, setPrompt] = useState(initial.prompt);
+  const [initialRows] = useState(() => automationAgents(automation ?? initial));
+  const [rows, setRows] = useState(initialRows);
+  const primary = rows[0];
+  const {
+    prompt,
+    presetId = '',
+    launchModeId = '',
+    reasoningLevelId = '',
+    extraArguments = '',
+  } = primary;
+  const multiple = rows.length > 1;
+  const updateRow = (index: number, patch: Partial<AutomationAgent>) =>
+    setRows((old) => old.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const actions = useActionsStore((state) => state.actions);
   const [projectId, setProjectId] = useState(initial.projectId);
   const [scratch, setScratch] = useState(initial.scratch);
   const [target, setTarget] = useState(initial.target);
-  const [presetId, setPresetId] = useState(initial.presetId);
-  const [launchModeId, setLaunchModeId] = useState(initial.launchModeId);
-  const [reasoningLevelId, setReasoningLevelId] = useState(initial.reasoningLevelId);
-  const [extraArguments, setExtraArguments] = useState(initial.extraArguments);
   const [startBranch, setStartBranch] = useState(initial.startBranch);
   const [draft, setDraft] = useState<ScheduleDraft>(initial.draft);
   const [timeZone, setTimeZone] = useState(initial.timeZone);
@@ -176,6 +189,7 @@ export function AutomationEditorDialog({
     grace,
   };
   const isDirty =
+    rows !== initialRows ||
     cron !== draftToCron(initial.draft) ||
     Object.entries(current).some(([key, value]) => initial[key as keyof typeof current] !== value);
 
@@ -183,30 +197,28 @@ export function AutomationEditorDialog({
   const eligibleProjects = runsOnHost
     ? projects.filter((project) => project.kind !== 'directory')
     : projects;
-  const pickerPresets = agentPickerPresets(presets, activePresets, presetId);
+
   const project = scratch ? undefined : projects.find((candidate) => candidate.id === projectId);
   const gitProject = project?.kind === 'directory' ? undefined : project;
 
-  // The active preset is only known when a run starts, so its levels can't be offered. A level
-  // the agent no longer offers, e.g. after its picker was hidden, isn't shown or kept.
-  const chosenPreset = presets.find((candidate) => candidate.id === presetId);
-  const levels = chosenPreset ? shownReasoningLevels(chosenPreset) : [];
-  const offeredReasoningLevelId = levels.some((level) => level.id === reasoningLevelId)
-    ? reasoningLevelId
-    : '';
-
-  // With no agent chosen, a run starts the active preset, the agent used last. With none turned
-  // on, the picker asks for an agent in place of the preview's "Choose an agent." under Extra
-  // arguments. Saving stays allowed: an agent turned on before the first run starts it.
-  const noAgent =
-    !presetId &&
-    !activePresets.some((entry) => presets.some((candidate) => candidate.id === entry.presetId));
-
+  const setupPrompts = runsOnHost
+    ? 0
+    : (gitProject?.setupSteps?.filter(
+        (step) =>
+          shouldRunSetupStep(step, 'create') &&
+          (step.agent || actions.some((a) => a.id === step.actionId && a.type !== 'command'))
+      ).length ?? 0);
   const scheduleError = draftScheduleError(draft, { cron, timeZone });
-  const extraArgumentsError = automationExtraArgumentsError(extraArguments.trim());
+  const extraArgumentsError = rows.some((r) =>
+    automationExtraArgumentsError(r.extraArguments?.trim() ?? '')
+  );
   const missingFields = [
     !name.trim() && 'a name',
-    !prompt.trim() && 'a prompt',
+    rows.some((r) => !r.prompt.trim()) && (multiple ? 'a prompt for each agent' : 'a prompt'),
+    multiple &&
+      (rows.some((r) => !r.name.trim()) ||
+        new Set(rows.map((r) => r.name.trim().toLowerCase())).size !== rows.length) &&
+      'a unique name for each agent',
     !projectId && !scratch && 'a project',
   ].filter(Boolean);
 
@@ -216,14 +228,32 @@ export function AutomationEditorDialog({
       setShowMissing(true);
       return;
     }
-    onSave(
-      toSaveParams(automation, {
-        ...current,
-        reasoningLevelId: offeredReasoningLevelId,
-        startBranch: gitProject ? startBranch : '',
-        cron,
-      })
-    );
+    const params = toSaveParams(automation, {
+      ...current,
+      reasoningLevelId:
+        multiple ||
+        shownReasoningLevelsForRow(primary, presets).some((l) => l.id === reasoningLevelId)
+          ? reasoningLevelId
+          : '',
+      startBranch: gitProject ? startBranch : '',
+      cron,
+    });
+    if (automation?.revision) params.revision = automation.revision;
+    if (multiple) {
+      params.team = {
+        primary: { id: primary.id, name: primary.name.trim() },
+        additional: rows.slice(1).map((row) => ({
+          id: row.id,
+          name: row.name.trim(),
+          prompt: row.prompt.trim(),
+          presetId: row.presetId || undefined,
+          launchModeId: row.launchModeId || undefined,
+          reasoningLevelId: row.reasoningLevelId || undefined,
+          extraArguments: row.extraArguments?.trim() || undefined,
+        })),
+      };
+    } else if (automation?.team) params.team = null;
+    onSave(params);
   };
 
   const requestClose = () => {
@@ -238,7 +268,7 @@ export function AutomationEditorDialog({
 
   const applyTemplate = (chosen: AutomationTemplate) => {
     setName(chosen.label);
-    setPrompt(chosen.prompt);
+    updateRow(0, { prompt: chosen.prompt });
     setDraft(cronToDraft(chosen.cron));
     setGrace(chosen.missedRunGraceMinutes);
   };
@@ -278,7 +308,11 @@ export function AutomationEditorDialog({
                 {isCreateMode ? 'New automation' : 'Edit automation'}
               </DialogTitle>
               <DialogDescription className="text-[13px]">
-                Each run starts an agent in a new workspace.
+                {multiple
+                  ? `${rows.length} agents in 1 workspace`
+                  : 'Each run starts an agent in a new workspace.'}
+                {setupPrompts > 0 &&
+                  ` + ${setupPrompts} project setup prompt${setupPrompts === 1 ? '' : 's'}`}
               </DialogDescription>
             </div>
             {isCreateMode && <TemplateMenu onSelect={applyTemplate} />}
@@ -301,28 +335,172 @@ export function AutomationEditorDialog({
                   className="h-9"
                 />
               </div>
-
-              <div className="grid gap-1.5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <label htmlFor={`${fieldId}-prompt`} className="text-[13px] font-medium">
-                    Prompt
-                  </label>
-                  <span className="text-xs text-muted-foreground">
-                    Sent to the agent when each run starts
-                  </span>
-                </div>
-                <Textarea
-                  id={`${fieldId}-prompt`}
-                  value={prompt}
-                  maxLength={32_000}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="e.g., Check for outdated dependencies, update the safe ones, run the tests, and commit the updates on this branch."
-                  rows={6}
-                  className="max-h-[40vh] min-h-28 resize-y py-2.5 leading-relaxed"
-                />
-              </div>
             </div>
 
+            <div className="grid gap-4">
+              {multiple && (
+                <p className="text-xs text-muted-foreground">
+                  Agents start together. The first gets focus.{' '}
+                  {project?.kind === 'directory'
+                    ? 'Every run edits the same folder.'
+                    : gitProject
+                      ? 'Agents share files and the Git index.'
+                      : 'Use separate output paths to avoid overwriting work.'}
+                </p>
+              )}
+              {rows.map((row, index) => {
+                const {
+                  prompt,
+                  presetId = '',
+                  launchModeId = '',
+                  reasoningLevelId = '',
+                  extraArguments = '',
+                } = row;
+                const fieldId = `agent-${row.id}`;
+                const pickerPresets = agentPickerPresets(presets, activePresets, presetId);
+                const extraArgumentsError = automationExtraArgumentsError(extraArguments.trim());
+                // The active preset is only known when a run starts, so its levels can't be offered. A level
+                // the agent no longer offers, e.g. after its picker was hidden, isn't shown or kept.
+                const chosenPreset = presets.find((candidate) => candidate.id === presetId);
+                const levels = chosenPreset ? shownReasoningLevels(chosenPreset) : [];
+                const offeredReasoningLevelId = levels.some(
+                  (level) => level.id === reasoningLevelId
+                )
+                  ? reasoningLevelId
+                  : '';
+
+                // With no agent chosen, a run starts the active preset, the agent used last. With none turned
+                // on, the picker asks for an agent in place of the preview's "Choose an agent." under Extra
+                // arguments. Saving stays allowed: an agent turned on before the first run starts it.
+                const noAgent =
+                  !presetId &&
+                  !activePresets.some((entry) =>
+                    presets.some((candidate) => candidate.id === entry.presetId)
+                  );
+
+                return (
+                  <div
+                    key={row.id}
+                    className={cn('grid gap-3', multiple && 'rounded-lg border border-border p-3')}
+                  >
+                    {multiple && (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          aria-label={`Agent ${index + 1} name`}
+                          maxLength={100}
+                          value={row.name}
+                          onChange={(event) => updateRow(index, { name: event.target.value })}
+                          className="h-8 font-medium"
+                        />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={!index}
+                          onClick={() => {
+                            const next = [...rows];
+                            next.splice(index, 1);
+                            next.splice(index - 1, 0, row);
+                            setRows(next);
+                          }}
+                        >
+                          Move up
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    )}
+                    <div className="grid gap-1.5">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <label htmlFor={`${fieldId}-prompt`} className="text-[13px] font-medium">
+                          Prompt
+                        </label>
+                        <span className="text-xs text-muted-foreground">
+                          Sent to the agent when each run starts
+                        </span>
+                      </div>
+                      <Textarea
+                        id={`${fieldId}-prompt`}
+                        value={prompt}
+                        maxLength={32_000}
+                        onChange={(event) => updateRow(index, { prompt: event.target.value })}
+                        placeholder="e.g., Check for outdated dependencies, update the safe ones, run the tests, and commit the updates on this branch."
+                        rows={multiple ? 3 : 6}
+                        className="max-h-[40vh] min-h-28 resize-y py-2.5 leading-relaxed"
+                      />
+                    </div>
+                    <AgentFields
+                      fieldId={fieldId}
+                      presets={pickerPresets}
+                      presetId={presetId}
+                      launchModeId={launchModeId}
+                      noAgent={noAgent}
+                      levels={levels}
+                      levelTitle={chosenPreset ? levelPickerOf(chosenPreset).title : ''}
+                      reasoningLevelId={offeredReasoningLevelId}
+                      extraArguments={extraArguments}
+                      extraArgumentsError={extraArgumentsError}
+                      target={targetFromValue(target)}
+                      getPreferredLaunchModeId={(preset) =>
+                        resolveLaunchModeForPreset(preset, activePresets, defaultLaunchModeId)
+                      }
+                      otherDeviceAgentName={!presetId ? automation?.agentName : undefined}
+                      onChange={(nextPresetId, nextLaunchModeId) => {
+                        updateRow(index, {
+                          presetId: nextPresetId,
+                          launchModeId: nextLaunchModeId,
+                          reasoningLevelId: nextPresetId === presetId ? reasoningLevelId : '',
+                        });
+                      }}
+                      onReasoningLevelChange={(value) =>
+                        updateRow(index, { reasoningLevelId: value })
+                      }
+                      onExtraArgumentsChange={(value) =>
+                        updateRow(index, { extraArguments: value })
+                      }
+                    />
+                  </div>
+                );
+              })}
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={rows.length >= 256}
+                  onClick={() => {
+                    let number = rows.length + 1;
+                    while (rows.some((row) => row.name === `Agent ${number}`)) number++;
+                    setRows([
+                      ...rows,
+                      {
+                        id: crypto.randomUUID(),
+                        name: `Agent ${number}`,
+                        prompt: '',
+                        ...recentAgent(presets, activePresets, defaultLaunchModeId),
+                      },
+                    ]);
+                  }}
+                >
+                  Add agent
+                </Button>
+                {runsOnHost ? (
+                  <span className="text-xs text-muted-foreground">
+                    SSH teams require an updated host. Project setup steps run only on this
+                    computer.
+                  </span>
+                ) : (
+                  multiple && (
+                    <span className="text-xs text-muted-foreground">
+                      Saving upgrades local automations. Older Komla versions won’t run them.
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
             <AutomationScheduleSection
               fieldId={fieldId}
               draft={draft}
@@ -355,32 +533,6 @@ export function AutomationEditorDialog({
                 setScratch(true);
               }}
               onTargetChange={setTarget}
-            />
-
-            <AgentFields
-              fieldId={fieldId}
-              presets={pickerPresets}
-              presetId={presetId}
-              launchModeId={launchModeId}
-              noAgent={noAgent}
-              levels={levels}
-              levelTitle={chosenPreset ? levelPickerOf(chosenPreset).title : ''}
-              reasoningLevelId={offeredReasoningLevelId}
-              extraArguments={extraArguments}
-              extraArgumentsError={extraArgumentsError}
-              target={targetFromValue(target)}
-              getPreferredLaunchModeId={(preset) =>
-                resolveLaunchModeForPreset(preset, activePresets, defaultLaunchModeId)
-              }
-              otherDeviceAgentName={!presetId ? automation?.agentName : undefined}
-              onChange={(nextPresetId, nextLaunchModeId) => {
-                // Levels belong to their agent.
-                if (nextPresetId !== presetId) setReasoningLevelId('');
-                setPresetId(nextPresetId);
-                setLaunchModeId(nextLaunchModeId);
-              }}
-              onReasoningLevelChange={setReasoningLevelId}
-              onExtraArgumentsChange={setExtraArguments}
             />
 
             <AdvancedFields
@@ -420,6 +572,11 @@ export function AutomationEditorDialog({
       />
     </>
   );
+}
+
+function shownReasoningLevelsForRow(row: AutomationAgent, presets: AgentPreset[]) {
+  const preset = presets.find((p) => p.id === row.presetId);
+  return preset ? shownReasoningLevels(preset) : [];
 }
 
 function draftScheduleError(

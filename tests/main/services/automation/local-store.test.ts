@@ -39,6 +39,59 @@ describe('LocalAutomationStore', () => {
     directory = undefined;
   });
 
+  it('atomically claims a group once and recovers unresolved rows without replay', async () => {
+    const store = new LocalAutomationStore(path());
+    await store.saveAutomation(automation);
+    expect(JSON.parse(readFileSync(path(), 'utf8')).version).toBe(1);
+    const team = {
+      primary: { id: 'a', name: 'A' },
+      additional: [{ id: 'b', name: 'B', prompt: 'Research' }],
+    };
+    const saved = { ...automation, team };
+    await store.saveAutomation(saved);
+    expect(JSON.parse(readFileSync(path(), 'utf8')).version).toBe(2);
+    const run = {
+      id: 'first',
+      automationId: automation.id,
+      startedAt: 1,
+      trigger: 'schedule' as const,
+      scheduledFor: 1,
+      status: 'pending' as const,
+      agents: [
+        { id: 'a', name: 'A', status: 'launched' as const, terminalId: 't1' },
+        { id: 'b', name: 'B', status: 'pending' as const },
+      ],
+    };
+    expect(
+      await Promise.all([store.claim(run, saved), store.claim({ ...run, id: 'duplicate' }, saved)])
+    ).toEqual([undefined, run]);
+    const restarted = new LocalAutomationStore(path());
+    expect(restarted.read().automations[0]?.team).toEqual(team);
+    expect(
+      await restarted.claim({ ...run, id: 'again' }, restarted.read().automations[0]!)
+    ).toMatchObject({
+      id: 'first',
+      status: 'unknown',
+      agents: [{ terminalId: 't1', status: 'launched' }, { status: 'unknown' }],
+    });
+    expect(restarted.read().runs.nightly).toHaveLength(1);
+    const disabling = store.saveAutomation({ ...saved, enabled: false });
+    await expect(store.claim({ ...run, scheduledFor: 2 }, saved)).rejects.toThrow('changed');
+    await disabling;
+    expect(store.read().runs.nightly).toHaveLength(1);
+  });
+
+  it('blocks overwrites of malformed teams', async () => {
+    const raw = JSON.stringify({
+      version: 2,
+      automations: [{ ...automation, team: { additional: [] } }],
+      runs: {},
+    });
+    writeFileSync(path(), raw);
+    await expect(new LocalAutomationStore(path()).saveAutomation(automation)).rejects.toThrow();
+    expect(readFileSync(path(), 'utf8')).toBe(raw);
+  });
+
   it('keeps automations and their newest runs across restarts', async () => {
     const store = new LocalAutomationStore(path());
     await store.saveAutomation(automation);
@@ -151,7 +204,7 @@ describe('LocalAutomationStore', () => {
     await expect(broken.saveAutomation(automation)).rejects.toThrow("Couldn't read");
     expect(readFileSync(path(), 'utf8')).toBe('{not json');
 
-    const newer = JSON.stringify({ version: 2, automations: [{ id: 'future' }], runs: {} });
+    const newer = JSON.stringify({ version: 3, automations: [{ id: 'future' }], runs: {} });
     writeFileSync(path(), newer);
     const downgraded = new LocalAutomationStore(path());
     expect(downgraded.read().error).toContain('newer version of Komla');
