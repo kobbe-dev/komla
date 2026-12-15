@@ -251,6 +251,7 @@ function clearAttentionForSelected(
   let changed = false;
   const next = workspaces.map((w) => {
     if (w.id !== selectedId || !(w.needsAttention || w.attention)) return w;
+    if (isSshWorkspace(w) && !isRunningHere(w)) return w;
     // Keep only terminal-scoped actionable attention; the workspace card itself
     // never badges while selected.
     const keep = !!w.attention?.terminalId && isWorkspaceAttentionActionable(w.attention);
@@ -1249,11 +1250,7 @@ async function restartStoppedWorkspace(
   }));
 
   try {
-    set((state) => ({
-      workspaces: clearAttentionForSelected(state.workspaces, workspaceId),
-      selectedWorkspaceId: workspaceId,
-      showDashboard: false,
-    }));
+    set({ selectedWorkspaceId: workspaceId, showDashboard: false });
 
     await window.api.restartWorkspace(workspaceId);
     mutationEpoch++;
@@ -2046,12 +2043,33 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     const state = get();
     const workspace = state.workspaces.find((w) => w.id === workspaceId);
 
-    deferOrClearAttention(workspaceId, workspace);
-    if (workspace?.unread) {
-      pendingUnreadClear = setTimeout(() => {
-        saveWorkspaceMarks(set, new Map([[workspaceId, { unread: undefined }]]));
-      }, ATTENTION_CLEAR_DELAY_MS);
-    }
+    const acknowledgeOpen = () => {
+      deferOrClearAttention(workspaceId, workspace);
+      if (workspace?.unread) {
+        pendingUnreadClear = setTimeout(() => {
+          const current = get().workspaces.find((item) => item.id === workspaceId);
+          if (current?.unread?.at !== workspace.unread?.at) return;
+          saveWorkspaceMarks(set, new Map([[workspaceId, { unread: undefined }]]));
+        }, ATTENTION_CLEAR_DELAY_MS);
+      }
+    };
+    const restartingLocal =
+      workspace &&
+      !isSshWorkspace(workspace) &&
+      !isRunningHere(workspace) &&
+      hasWorkspaceFiles(workspace);
+    const acknowledgeAfterStart = () => {
+      const current = get();
+      if (
+        current.selectedWorkspaceId === workspaceId &&
+        !current.showDashboard &&
+        isRunningHere(current.workspaces.find((item) => item.id === workspaceId))
+      ) {
+        acknowledgeOpen();
+      }
+    };
+    const waitingForSsh = workspace && isSshWorkspace(workspace) && !isRunningHere(workspace);
+    if (!restartingLocal && !waitingForSsh) acknowledgeOpen();
 
     // Unhide the project if this workspace belongs to a hidden project
     if (workspace?.projectId && state.hiddenProjectIds.has(workspace.projectId)) {
@@ -2104,19 +2122,23 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
           workspaceId,
           setTimeout(() => {
             heldSshConnects.delete(workspaceId);
-            void connectHeldSshWorkspace(workspaceId, set, get);
+            void connectHeldSshWorkspace(workspaceId, set, get).then(() => {
+              if (waitingForSsh) acknowledgeAfterStart();
+            });
           }, options.connectAfterMs)
         );
         return;
       }
       await connectSelectedSshWorkspace(workspaceId, set, get);
+      if (waitingForSsh) acknowledgeAfterStart();
       return;
     }
 
-    if (!isSshWorkspace(workspace) && !isRunningHere(workspace) && hasWorkspaceFiles(workspace)) {
+    if (restartingLocal) {
       if (get().highlightedWorkspaceId !== null) set({ highlightedWorkspaceId: null });
       // Restart to spawn a new terminal with continueCommand
       await restartStoppedWorkspace(workspaceId, set, get);
+      if (request === selectRequests) acknowledgeAfterStart();
       return;
     }
 

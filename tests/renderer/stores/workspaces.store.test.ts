@@ -1341,7 +1341,10 @@ describe('workspaces.store', () => {
     const api = createApiMock();
     (globalThis as { window: { api: ApiMock } }).window = { api };
     useWorkspacesStore.setState({
-      workspaces: [createWorkspace({ id: 'ws-1' }), createWorkspace({ id: 'ws-2' })],
+      workspaces: [
+        createWorkspace({ id: 'ws-1', terminals: [createTerminal()] }),
+        createWorkspace({ id: 'ws-2' }),
+      ],
       selectedWorkspaceId: 'ws-2',
     });
 
@@ -2403,6 +2406,27 @@ describe('workspaces.store', () => {
     expect(useWorkspacesStore.getState().workspaces).toBe(before);
   });
 
+  it('keeps the previous notification and unread mark when starting the workspace fails', async () => {
+    vi.useFakeTimers();
+    const api = createApiMock({
+      restartWorkspace: vi.fn().mockRejectedValue(new Error('offline')),
+    });
+    (globalThis as { window: { api: ApiMock } }).window = { api };
+    const ws = createWorkspace({
+      id: 'ws-1',
+      attention: { kind: 'turn-complete', source: 'codex', updatedAt: 12 },
+      unread: { reason: 'marked', at: 15 },
+      workingDirectory: '/tmp/ws-1',
+    });
+    useWorkspacesStore.setState({ workspaces: [ws], selectedWorkspaceId: null });
+    await useWorkspacesStore.getState().selectWorkspace('ws-1');
+    await flushTimersAndMicrotasks(1000);
+    expect(api.restartWorkspace).toHaveBeenCalled();
+    expect(api.clearWorkspaceAttention).not.toHaveBeenCalled();
+    expect(api.updateWorkspace).not.toHaveBeenCalledWith('ws-1', { unread: undefined });
+    expect(useWorkspacesStore.getState().workspaces[0]?.attention).toEqual(ws.attention);
+  });
+
   it('restarts stopped workspace during selection and refreshes selected terminal state', async () => {
     vi.useFakeTimers();
     const stoppedWs = createWorkspace({
@@ -2943,6 +2967,8 @@ describe('workspaces.store', () => {
   it('surfaces an optimistic SSH reconnect failure without restarting the workspace', async () => {
     const workspace = createWorkspace({
       id: 'ssh-ws',
+      attention: { kind: 'turn-complete', source: 'codex', updatedAt: 12 },
+      unread: { reason: 'marked', at: 15 },
       backend: {
         kind: 'ssh',
         hostId: 'ssh-dev',
@@ -2993,6 +3019,9 @@ describe('workspaces.store', () => {
     expect(api.recoverSshSessions).not.toHaveBeenCalled();
     expect(api.reconnectSshTerminal).toHaveBeenCalledWith('term-remote', undefined, undefined);
     expect(api.restartWorkspace).not.toHaveBeenCalled();
+    expect(useWorkspacesStore.getState().workspaces[0]?.attention).toEqual(workspace.attention);
+    expect(api.clearWorkspaceAttention).not.toHaveBeenCalled();
+    expect(api.updateWorkspace).not.toHaveBeenCalledWith('ssh-ws', { unread: undefined });
   });
 
   it('does not restart a provisioning workspace when selected', async () => {

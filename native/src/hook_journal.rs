@@ -53,9 +53,8 @@ struct JournalEntry<'a> {
     hook: PendingTerminalHook,
 }
 
-/// Records a hook that went to `inbox`, at `<base>/helpers/companion/<key>/inbox`, while another
-/// installation's companion is on the host to read it. Best effort: the owner already has it, and
-/// an installation without it shows what it did before.
+/// Keep the current turn even before a second device first connects. The
+/// owner's mailbox is consumed, so it cannot restore a newly paired device.
 pub(crate) fn record(inbox: &Path, hook: &PendingTerminalHook, copied_to: &[String]) {
     let _ = try_record(inbox, hook, copied_to, now_ms());
 }
@@ -74,9 +73,6 @@ fn try_record(
     let Some((journal, owner)) = locate(inbox) else {
         return Ok(());
     };
-    if !has_other_companions(inbox) {
-        return Ok(());
-    }
     let directory = journal.join(terminal_directory_name(&hook.terminal_id));
     fs::create_dir_all(&directory)?;
     let source = &format!("{:x}", sha2::Sha256::digest(hook.source.as_bytes()))[..16];
@@ -87,14 +83,21 @@ fn try_record(
         hook: trimmed(hook),
     })?;
     if hook.kind == "seen" {
-        // Only the newest counts, and it doesn't take the place of the agent's hooks.
-        write_atomically(&directory, &format!("{source}.seen.json"), &entry)?;
-        return Ok(());
+        return record_receipt(&directory, source, &entry);
+    }
+    if hook.kind == "idle" {
+        // Repeated reminders must never evict the completion they follow.
+        return write_atomically(&directory, &format!("{source}.idle.json"), &entry);
     }
     if hook.kind == "prompt-submit" {
         // The hooks there, and word that the user saw how the turn ended, were the last turn's.
-        let seen = format!("{source}.seen.json");
-        for name in hook_names(&directory, source)?.into_iter().chain([seen]) {
+        let seen = receipt_names(&directory, source)?;
+        let idle = format!("{source}.idle.json");
+        for name in hook_names(&directory, source)?
+            .into_iter()
+            .chain(seen)
+            .chain([idle])
+        {
             match fs::remove_file(directory.join(name)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
                 _ => {}
@@ -118,6 +121,40 @@ fn try_record(
     Ok(())
 }
 
+/// Delayed acknowledgements can arrive out of order. Keep a bounded history
+/// alongside the hooks in both the mailbox and journal.
+pub(crate) fn record_receipt(
+    directory: &Path,
+    source: &str,
+    contents: &[u8],
+) -> anyhow::Result<()> {
+    let written = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let name = format!(
+        "{source}.{written:024}-{:010}.seen.json",
+        std::process::id()
+    );
+    write_atomically(directory, &name, contents)?;
+    let names = receipt_names(directory, source)?;
+    for older in &names[..names.len().saturating_sub(KEPT_HOOKS)] {
+        let _ = fs::remove_file(directory.join(older));
+    }
+    Ok(())
+}
+
+fn receipt_names(directory: &Path, source: &str) -> io::Result<Vec<String>> {
+    let prefix = format!("{source}.");
+    let mut names: Vec<_> = fs::read_dir(directory)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with(&prefix) && name.ends_with(".seen.json"))
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
 /// The files of an agent's hooks after its prompt, oldest first.
 fn hook_names(directory: &Path, source: &str) -> io::Result<Vec<String>> {
     let prefix = format!("{source}.");
@@ -128,6 +165,7 @@ fn hook_names(directory: &Path, source: &str) -> io::Result<Vec<String>> {
             name.starts_with(&prefix)
                 && name.ends_with(".json")
                 && !name.ends_with(".prompt.json")
+                && !name.ends_with(".idle.json")
                 && !name.ends_with(".seen.json")
         })
         .collect();
@@ -166,19 +204,6 @@ fn truncate(text: &mut String) {
             .unwrap_or(0);
         text.truncate(end);
     }
-}
-
-/// Whether another installation's companion keeps its folder beside the owner's.
-fn has_other_companions(inbox: &Path) -> bool {
-    let Some(owner) = inbox.parent() else {
-        return false;
-    };
-    let Some(Ok(companions)) = owner.parent().map(fs::read_dir) else {
-        return false;
-    };
-    companions
-        .filter_map(Result::ok)
-        .any(|entry| Some(entry.file_name().as_os_str()) != owner.file_name())
 }
 
 /// The journal directory and the owner's key, for an inbox where companions keep theirs.
@@ -342,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_the_newest_word_of_a_seen_done_beside_the_hooks_of_the_turn() {
+    fn keeps_out_of_order_receipts_beside_the_hooks_of_the_turn() {
         let temp = tempdir().unwrap();
         let helpers = temp.path().join("helpers");
         let inbox = owner_inbox(&helpers);
@@ -359,7 +384,7 @@ mod tests {
             .map(|(_, entry)| entry["writtenAtMs"].as_u64().unwrap())
             .collect();
         written.sort_unstable();
-        assert_eq!(written, [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
+        assert_eq!(written, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
         super::try_record(&inbox, &hook("prompt-submit", "claude-code"), &[], 12).unwrap();
         assert_eq!(kinds(&helpers), ["prompt-submit"]);
@@ -391,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_nothing_while_no_other_installation_could_read_it() {
+    fn keeps_the_current_turn_for_a_device_that_has_not_connected_yet() {
         let temp = tempdir().unwrap();
         let helpers = temp.path().join("helpers");
         let inbox = helpers.join("companion").join("owner").join("inbox");
@@ -399,7 +424,7 @@ mod tests {
 
         super::try_record(&inbox, &hook("prompt-submit", "claude-code"), &[], 1).unwrap();
 
-        assert!(!helpers.join(super::JOURNAL_DIRECTORY).exists());
+        assert_eq!(kinds(&helpers), ["prompt-submit"]);
     }
 
     #[test]

@@ -5,6 +5,11 @@ import { createAttentionHarness } from '../../helpers/terminal-attention';
 
 import { STOP_HOOK_WAIT_MS } from '../../../src/main/services/terminal-attention/terminal-attention';
 
+import {
+  hydrateWorkspace,
+  serializeWorkspace,
+} from '../../../src/main/services/workspace/persisted-workspace';
+
 import type { HookJournalEntry } from '../../../src/main/services/terminal-attention/hook-journal';
 import type {
   AgentHook,
@@ -165,6 +170,61 @@ describe('Terminal Attention State: a done seen on another installation', () => 
       attention.dismissed('t1');
 
       expect(relay.seen).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a dismissed notification on the right host after a restart', async () => {
+      const original = sshWorkspace();
+      original.terminals[0].remoteSessionResumable = true;
+      const first = createAttentionHarness([original]);
+      await first.settle(first.toTerminal('t1'), claude('turn-complete', 'd1', { copy: true }));
+      first.relay.seen.mockResolvedValueOnce(false);
+      first.attention.dismissed('t1');
+      await vi.advanceTimersByTimeAsync(0);
+
+      const saved = serializeWorkspace(first.workspace('ws-42'), () => undefined);
+      const { workspace } = hydrateWorkspace(saved);
+      const second = createAttentionHarness([workspace]);
+      expect(second.terminal('t1').attention).toBeUndefined();
+      second.attention.hostChecked('another-host');
+      expect(second.relay.seen).not.toHaveBeenCalled();
+      second.attention.hostChecked('ssh-host-1');
+      second.attention.hostChecked('ssh-host-1');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(second.relay.seen).toHaveBeenCalledTimes(1);
+      expect(second.relay.seen).toHaveBeenCalledWith(workspace, 't1', 'claude-code', 'd1');
+      expect(second.terminal('t1').pendingSeen).toBeUndefined();
+    });
+
+    it('restores local news until the workspace is viewed without recreating a dead pane', async () => {
+      const local = createWorkspace({ id: 'local', terminals: [createTerminal({ id: 't1' })] });
+      const first = createAttentionHarness([local]);
+      await first.settle(first.toTerminal('t1'), claude('turn-complete', 'd1'));
+      const save = () => serializeWorkspace(first.workspace('local'), () => undefined);
+      const { workspace } = hydrateWorkspace(save());
+      expect(workspace.terminals).toEqual([]);
+      expect(workspace.attention?.kind).toBe('turn-complete');
+      expect(workspace.attention?.terminalId).toBeUndefined();
+      const second = createAttentionHarness([workspace]);
+      second.attention.workspaceSeen('local');
+      expect(second.workspace('local').attention).toBeUndefined();
+    });
+
+    it('relays an error only on dismissal and clears the matching error elsewhere', async () => {
+      const first = createAttentionHarness([sshWorkspace()]);
+      const second = createAttentionHarness([sshWorkspace()]);
+      for (const app of [first, second]) {
+        await app.settle(app.toTerminal('t1'), {
+          kind: 'error',
+          source: 'command',
+          deliveryId: 'd1',
+        });
+      }
+      first.attention.terminalSeen('t1');
+      expect(first.relay.seen).not.toHaveBeenCalled();
+      first.attention.dismissed('t1');
+      expect(first.relay.seen).toHaveBeenCalledOnce();
+      await second.attention.hook(second.toTerminal('t1'), seenElsewhere('d1'));
+      expect(second.workspace('ws-42').attention).toBeUndefined();
     });
 
     it('tells them nothing of a done in a local workspace, which no other installation shows', async () => {

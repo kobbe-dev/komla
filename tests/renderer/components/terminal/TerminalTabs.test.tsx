@@ -21,7 +21,7 @@ import { useTerminalCloseStore } from '../../../../src/renderer/stores/terminal-
 import { useToastStore } from '../../../../src/renderer/stores/toast.store';
 import { useWindowStore } from '../../../../src/renderer/stores/window.store';
 import { useWorkspacesStore } from '../../../../src/renderer/stores/workspaces.store';
-import { createTerminal, createWorkspace } from '../../../factories';
+import { createSshWorkspace, createTerminal, createWorkspace } from '../../../factories';
 
 import type { WorkspaceAttention } from '../../../../src/shared/types';
 
@@ -362,6 +362,33 @@ describe('TerminalTabs', () => {
       act(() => {
         vi.advanceTimersByTime(1);
       });
+      expect(window.api.clearTerminalAttention).toHaveBeenCalledWith('t1');
+    });
+
+    it('waits for the restored SSH pane to connect before counting time in view', () => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      setUpWorkspace(['t1']);
+      useWorkspacesStore.setState({
+        workspaces: [
+          createSshWorkspace({
+            id: WORKSPACE_ID,
+            terminals: [
+              createTerminal({
+                id: 't1',
+                status: 'stopped',
+                remoteSessionResumable: true,
+                attention: done,
+              }),
+            ],
+          }),
+        ],
+      });
+      render(<TerminalTabs />);
+      settle();
+      expect(window.api.clearTerminalAttention).not.toHaveBeenCalled();
+      act(() => useWorkspacesStore.getState().updateTerminalStatus('t1', 'running'));
+      expect(window.api.clearTerminalAttention).not.toHaveBeenCalled();
+      settle();
       expect(window.api.clearTerminalAttention).toHaveBeenCalledWith('t1');
     });
 

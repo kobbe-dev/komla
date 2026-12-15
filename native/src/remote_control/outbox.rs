@@ -41,6 +41,7 @@ pub(crate) enum Outcome {
 pub(crate) struct Outbox {
     held: VecDeque<Message>,
     held_bytes: usize,
+    pub(crate) write_failed: bool,
 }
 
 impl Outbox {
@@ -79,7 +80,7 @@ impl Outbox {
             self.hold(message);
             return Outcome::Held;
         }
-        match Self::write(sink, message) {
+        match self.write(sink, message) {
             Ok(outcome) => outcome,
             Err(message) => {
                 self.hold(message);
@@ -92,7 +93,7 @@ impl Outbox {
     pub(crate) fn drain(&mut self, sink: &mut impl FrameSink) -> bool {
         while let Some(message) = self.held.pop_front() {
             let bytes = message.len();
-            match Self::write(sink, message) {
+            match self.write(sink, message) {
                 Ok(_) => self.held_bytes -= bytes,
                 Err(message) => {
                     self.held.push_front(message);
@@ -109,7 +110,7 @@ impl Outbox {
     }
 
     /// Writes one frame, handing it back if the socket's buffer is full.
-    fn write(sink: &mut impl FrameSink, message: Message) -> Result<Outcome, Message> {
+    fn write(&mut self, sink: &mut impl FrameSink, message: Message) -> Result<Outcome, Message> {
         match sink.write_frame(message) {
             Ok(()) => Ok(Outcome::Sent),
             Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::WouldBlock => {
@@ -117,8 +118,9 @@ impl Outbox {
             }
             Err(tungstenite::Error::WriteBufferFull(message)) => Err(message),
             Err(error) => {
+                self.write_failed = true;
                 eprintln!("phone frame not sent: {error}");
-                Ok(Outcome::Sent)
+                Ok(Outcome::Skipped)
             }
         }
     }
@@ -172,6 +174,20 @@ mod tests {
 
     fn output(n: u64) -> Value {
         serde_json::json!({ "type": "app:terminal:data", "seq": n, "data": "x" })
+    }
+
+    #[test]
+    fn a_failed_write_while_draining_cannot_confirm_a_repaint() {
+        struct Closed;
+        impl FrameSink for Closed {
+            fn write_frame(&mut self, _: Message) -> tungstenite::Result<()> {
+                Err(tungstenite::Error::ConnectionClosed)
+            }
+        }
+        let mut outbox = Outbox::default();
+        outbox.hold(Message::Text("held".to_owned()));
+        outbox.drain(&mut Closed);
+        assert!(outbox.write_failed);
     }
 
     #[test]

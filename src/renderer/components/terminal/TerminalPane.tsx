@@ -406,7 +406,7 @@ export const TerminalPane = React.memo(function TerminalPane({
   const { runAction, actionInputDialog } = useActionLauncher(actionWorkspace?.id);
 
   // Focusing a pane, by a click or its context menu, sees the notification waiting on it.
-  const hasAttention = !!terminal?.attention;
+  const hasAttention = !!terminal?.attention && !offer.connecting && !offer.stopped;
   const handleFocus = useCallback(() => {
     setFocusedPane(paneId);
     if (hasAttention) {

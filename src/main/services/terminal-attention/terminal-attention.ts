@@ -384,8 +384,8 @@ export class TerminalAttention {
   private readonly journalsRead = new Set<string>();
   /** The dones each Terminal's user saw on another installation, by the delivery that ended them. */
   private readonly seenTurns = new Map<string, Set<string>>();
-  /** The done the user saw here that telling each Terminal's other installations of failed. */
-  private readonly unrelayedSeen = new Map<string, string>();
+  /** Receipts already on their way. The pending receipt itself survives a restart. */
+  private readonly sendingSeen = new Set<string>();
   /** The agents each Terminal's Hook Journal last read has hooks of. */
   private readonly journalSources = new Map<string, Set<string>>();
   /** Stops copied spinners no session check confirmed, by host, or '' for all of them. */
@@ -1055,7 +1055,6 @@ export class TerminalAttention {
     this.newestCopies.delete(terminalId);
     this.replayedDeliveries.delete(terminalId);
     this.seenTurns.delete(terminalId);
-    this.unrelayedSeen.delete(terminalId);
     this.journalsRead.delete(terminalId);
     this.journalSources.delete(terminalId);
     this.dropCopiedAgentActivity(terminalId);
@@ -1076,7 +1075,7 @@ export class TerminalAttention {
     if (workspace?.attention?.terminalId === terminalId) {
       this.showTerminalsAttention(workspace);
       this.deps.store.broadcast(workspace);
-      if (isSshWorkspace(workspace)) this.deps.store.save();
+      this.deps.store.save();
     }
   }
 
@@ -1124,6 +1123,13 @@ export class TerminalAttention {
    */
   hostChecked(hostId: string): void {
     this.forgetUnconfirmedCopies(hostId);
+    for (const workspace of this.deps.store.workspaces()) {
+      if (!isSshWorkspace(workspace) || workspace.backend.hostId !== hostId) continue;
+      for (const terminal of workspace.terminals) {
+        const receipt = terminal.pendingSeen;
+        if (receipt) this.sendSeen(workspace, terminal.id, receipt.source, receipt.deliveryId);
+      }
+    }
   }
 
   /**
@@ -1201,7 +1207,7 @@ export class TerminalAttention {
     this.showTerminalsAttention(workspace);
     if (workspace.attention !== attention || workspace.needsAttention !== !!neededAttention) {
       this.deps.store.broadcast(workspace);
-      if (isSshWorkspace(workspace)) this.deps.store.save();
+      this.deps.store.save();
     }
   }
 
@@ -1213,6 +1219,7 @@ export class TerminalAttention {
     const workspace = this.findWorkspaceByTerminalId(terminalId);
     const terminal = workspace?.terminals.find((t) => t.id === terminalId);
     if (!workspace || !terminal) return;
+    if (isWorkspaceAttentionActionable(terminal.attention)) return;
     this.relaySeen(workspace, terminal);
     this.markSeen(workspace, terminal);
   }
@@ -1236,21 +1243,18 @@ export class TerminalAttention {
     terminal.attention = { ...attention, seen: true };
     if (workspace.attention?.terminalId === terminal.id) this.showTerminalsAttention(workspace);
     this.deps.store.broadcast(workspace);
-    if (isSshWorkspace(workspace)) this.deps.store.save();
+    this.deps.store.save();
   }
 
   /**
-   * Tells the other installations showing the Terminal that the user saw its done here, so that it
-   * doesn't wait for them there. They tell dones apart by the hook that delivered them, so one a
-   * program showed before its Stop arrived is told of once the Stop names it; see
-   * lateStopArrived. A done already seen was told of then, or came from them, unless telling them
-   * failed.
+   * Only a delivery id can identify the same notification on another device.
+   * A program can report completion before its Stop supplies that id.
    */
   private relaySeen(workspace: Workspace, terminal: Terminal): void {
     const attention = terminal.attention;
     const deliveryId = attention?.deliveryId;
-    if (!isSshWorkspace(workspace) || attention?.kind !== 'turn-complete' || !deliveryId) return;
-    if (attention.seen && this.unrelayedSeen.get(terminal.id) !== deliveryId) return;
+    if (!isSshWorkspace(workspace) || !attention || !deliveryId) return;
+    if (attention.seen && terminal.pendingSeen?.deliveryId !== deliveryId) return;
     if (this.wasSeenElsewhere(terminal.id, deliveryId)) return;
     this.sendSeen(workspace, terminal.id, attention.source, deliveryId);
   }
@@ -1261,18 +1265,23 @@ export class TerminalAttention {
     source: string,
     deliveryId: string
   ): void {
-    this.unrelayedSeen.delete(terminalId);
+    const terminal = workspace.terminals.find((candidate) => candidate.id === terminalId);
+    if (!terminal || !isSshWorkspace(workspace)) return;
+    const key = JSON.stringify([terminalId, deliveryId]);
+    if (this.sendingSeen.has(key)) return;
+    this.sendingSeen.add(key);
+    terminal.pendingSeen = { source, deliveryId };
+    this.deps.store.save();
     void this.deps.relay.seen(workspace, terminalId, source, deliveryId).then((relayed) => {
-      // Seeing it again tries again.
-      if (!relayed && this.getTerminal(terminalId)) this.unrelayedSeen.set(terminalId, deliveryId);
+      this.sendingSeen.delete(key);
+      if (relayed && terminal.pendingSeen?.deliveryId === deliveryId) {
+        delete terminal.pendingSeen;
+        this.deps.store.save();
+      }
     });
   }
 
-  /**
-   * Another installation's word that the user saw there the done its `seen_delivery_id` delivered.
-   * Here too that done shows only on its pane, as one the user saw here does, and one that still
-   * settles shows so; see wasSeenElsewhere. Word of an older turn's done leaves a newer one be.
-   */
+  /** A receipt can arrive before its hook or after a newer notification. */
   private seenElsewhere(terminalId: string, hook: AgentHook): void {
     const deliveryId = hook.hookInput?.seen_delivery_id;
     if (typeof deliveryId !== 'string') return;
@@ -1284,8 +1293,12 @@ export class TerminalAttention {
     const workspace = this.findWorkspaceByTerminalId(terminalId);
     const terminal = workspace?.terminals.find((t) => t.id === terminalId);
     const attention = terminal?.attention;
-    if (!workspace || !terminal || attention?.kind !== 'turn-complete') return;
-    if (attention.deliveryId === deliveryId) this.markSeen(workspace, terminal);
+    if (!workspace || !terminal || attention?.deliveryId !== deliveryId) return;
+    if (isWorkspaceAttentionActionable(attention)) {
+      if (!this.awaitsAnswer(terminalId)) this.clearTerminalAttention(terminalId);
+    } else {
+      this.markSeen(workspace, terminal);
+    }
   }
 
   /** Whether the user saw on another installation the Terminal's done that `deliveryId` delivered. */
@@ -1709,9 +1722,7 @@ export class TerminalAttention {
     const built = buildAttention(payload, terminalId);
     // The user saw this done on another installation before it showed here.
     const attention =
-      built.kind === 'turn-complete' &&
-      built.terminalId &&
-      this.wasSeenElsewhere(built.terminalId, built.deliveryId)
+      built.terminalId && this.wasSeenElsewhere(built.terminalId, built.deliveryId)
         ? { ...built, seen: true }
         : built;
     // Terminal-scoped done/idle notifications are authoritative for the whole
@@ -1770,6 +1781,10 @@ export class TerminalAttention {
       logger.debug(
         `Skipping ${attention.kind} attention: higher-priority attention already shown (workspace=${matchingWorkspace.name})`
       );
+      return matchingWorkspace;
+    }
+    if (attention.seen && isWorkspaceAttentionActionable(attention) && attention.terminalId) {
+      this.clearTerminalAttention(attention.terminalId);
       return matchingWorkspace;
     }
     this.showAttention(matchingWorkspace.id, attention, attention.terminalId);
@@ -2547,7 +2562,7 @@ export class TerminalAttention {
       workspace.needsAttention = needsAttention(attention);
     }
     publishRemoteWorkspaceChange();
-    if (isSshWorkspace(workspace)) this.deps.store.save();
+    this.deps.store.save();
   }
 
   /** Whether the Terminal asks for input its program still reports waiting on. */
@@ -2587,7 +2602,7 @@ export class TerminalAttention {
       this.showTerminalsAttention(workspace);
     }
     this.deps.store.broadcast(workspace);
-    if (isSshWorkspace(workspace)) this.deps.store.save();
+    this.deps.store.save();
   }
 
   /**

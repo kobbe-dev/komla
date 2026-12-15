@@ -498,7 +498,14 @@ pub(crate) fn ingest_pending(inbox: &Path, hook: &PendingTerminalHook) -> anyhow
     key.update(hook.source.as_bytes());
     // Word that the user saw a done waits beside the agent's next turn, not in its place.
     if hook.kind == "seen" {
-        key.update(b"\0seen");
+        return hook_journal::record_receipt(
+            inbox,
+            &format!("{:x}", key.finalize()),
+            &serde_json::to_vec(hook)?,
+        );
+    }
+    if hook.kind == "idle" {
+        key.update(b"\0idle");
     }
     let suffix = if hook.kind == "prompt-submit" {
         "prompt.json"
@@ -841,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_seen_done_replaces_one_still_waiting() {
+    fn a_late_receipt_does_not_replace_one_still_waiting() {
         let temp = tempdir().unwrap();
         let root = temp.path().join("helpers").join("companion");
         let (owner, other) = (root.join("owner"), root.join("other"));
@@ -854,8 +861,12 @@ mod tests {
         super::relay_seen(&owner.join("inbox"), "terminal", "claude-code", "d2");
 
         let copied = pending_hooks(&other.join("inbox"));
-        assert_eq!(copied.len(), 1);
-        assert_eq!(copied[0]["hookInput"]["seen_delivery_id"], "d2");
+        assert_eq!(copied.len(), 2);
+        for id in ["d1", "d2"] {
+            assert!(copied
+                .iter()
+                .any(|hook| hook["hookInput"]["seen_delivery_id"] == id));
+        }
     }
 
     #[test]
