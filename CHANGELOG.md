@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.10.0]
+
+### New
+
+- **Move Antigravity CLI sessions.** Continue on Another Machine now carries Antigravity CLI conversations across machines and resumes them on the target machine, alongside Claude Code and Codex.
+- **Session transfer warning when moving workspaces.** When a workspace uses an agent whose conversation cannot be moved, Komla asks for confirmation and lets you know the agent will start a fresh session on the target machine.
+- **Workspace setup plan and machine targeting.** Choose where each setup step runs independently of whether it applies to local or SSH workspaces, inspect the ordered setup plan before editing, and let agents preview proposed setup changes before asking for approval.
+
+### Improvements
+
+- Workspace file and Git status refreshes skip redundant scans and duplicate updates.
+
+### Fixes
+
+- Local Git and file status stays up to date across overlapping edits, transient Git errors, newly created remote refs and watcher failures.
+- Forwarded SSH agents keep working in remote workspaces started while Desktop was offline and in shared background daemons after the terminal that started them exits.
+- Choosing Copy Image from the context menu in the file viewer or Quick Look now copies without permission errors.
+- File links in the terminal are now clickable even when preceded by a zero-width space.
+- Codex folder trust prompts that include the quit shortcut are now detected.
+
 ## [1.9.0]
 
 ### New
