@@ -417,11 +417,14 @@ describe('Terminal Attention State: the status Codex reports in its Terminal', (
       attention.programStatusChanged('t2', codex('working'));
       await attention.hook(toTerminal('t1'), prompt('b', 'Write the docs'));
 
+      expect(attention.hasCodexTurn('ws-1', 't2', 'b')).toBe(true);
+      expect(attention.hasCodexTurn('ws-1', 't1', 'b')).toBe(false);
       expect(promptSubmitted).toHaveBeenLastCalledWith('ws-1', 'Write the docs', 't2');
 
       attention.programStatusChanged('t2', codex('idle'));
       await attention.hook(toTerminal('t1'), stop('b'));
 
+      expect(attention.hasCodexTurn('ws-1', 't2', 'b')).toBe(false);
       expect(!!terminal('t2').agentActive).toBe(false);
       expect(terminal('t2').attention).toMatchObject({ kind: 'turn-complete' });
       expect(terminal('t1').agentActive).toBe(true);

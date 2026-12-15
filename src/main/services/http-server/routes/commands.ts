@@ -58,6 +58,7 @@ export function handleKomlaCommandRequest(
       const result = await komlaOperationService.execute(
         komlaCommandContext({
           terminalId: scopedTerminalId ?? headerTerminalId,
+          codexThreadId: singleHeader(req.headers['x-komla-codex-thread-id']),
           workspaceId: singleHeader(req.headers['x-komla-workspace-id']),
           targetWorkspaceId: singleHeader(req.headers['x-komla-target-workspace-id']),
           sshHostId: singleHeader(req.headers['x-komla-ssh-host-id']),

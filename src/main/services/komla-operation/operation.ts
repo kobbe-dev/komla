@@ -154,6 +154,9 @@ function trashBlocker(
   }
   const others = terminals.filter((t) => t !== caller);
   if (others.some((terminal) => terminal.agentActive)) {
+    if (!caller) {
+      return "Komla couldn't identify the calling tab. A tab is still working, so the workspace will stay here.";
+    }
     return `Another tab in this workspace is still working, and ${action} would stop it.`;
   }
   if (others.some((terminal) => isWorkspaceAttentionActionable(terminal.attention))) {
@@ -332,6 +335,7 @@ function isolatedOnlyEffortRefusal(
 }
 
 export interface KomlaOperationContext {
+  codexThreadId?: string;
   terminalId?: string;
   workspaceId?: string;
   cwd?: string;
@@ -374,6 +378,7 @@ export function komlaCommandContext({
         workspaceId: targetWorkspaceId,
         sshHostId: caller.sshHostId,
         targeted: true,
+        codexThreadId: caller.codexThreadId,
         requestedAt: caller.requestedAt,
         signal: caller.signal,
         // The calling terminal stays the caller's own, which `send` and `wait` refuse.
@@ -614,6 +619,7 @@ export interface KomlaOperationDependencies {
   isWorkspaceShown(workspaceId: string): boolean;
   /** Whether an agent is mid-turn in the terminal, as when the agent itself runs a command. */
   isAgentTurnActive(terminalId: string): boolean;
+  hasCodexTurn?(workspaceId: string, terminalId: string, threadId: string): boolean;
   /**
    * Calls `ended` once the agent's turn in the terminal ends, as `done` when it finished. Returns
    * a function that stops watching.
@@ -1800,6 +1806,23 @@ export class KomlaOperationService {
     };
   }
 
+  /** A shared Codex server can lose the terminal environment. Only a unique live
+   * prompt in the already resolved workspace identifies its caller. */
+  private workspaceCaller(
+    context: KomlaOperationContext,
+    workspace: KomlaOperationWorkspace
+  ): string | undefined {
+    const caller = context.targeted ? callerTerminal(context) : context.terminalId;
+    const { codexThreadId } = context;
+    if (caller || !codexThreadId) return caller;
+    const matches = workspace.terminals?.filter(
+      (terminal) =>
+        terminal.agentActive &&
+        this.dependencies.hasCodexTurn?.(workspace.id, terminal.id, codexThreadId)
+    );
+    return matches?.length === 1 ? matches[0].id : undefined;
+  }
+
   /**
    * Moves the current workspace, or the one named with `--workspace`, to the Trash. The caller's
    * own goes once its turn ends, so its last reply and done notification aren't cut off. Other
@@ -1817,9 +1840,9 @@ export class KomlaOperationService {
     }
     // An agent trashing another workspace isn't in it, so no turn of its own holds it. One that
     // names its own waits for its turn, as plain `komla trash` does.
-    const caller = callerTerminal(context);
+    const caller = this.workspaceCaller(context, workspace);
     const terminalId = !context.targeted
-      ? context.terminalId
+      ? caller
       : workspace.terminals?.some((terminal) => terminal.id === caller)
         ? caller
         : undefined;
@@ -1907,6 +1930,7 @@ export class KomlaOperationService {
       );
     }
     const workspace = this.requireWorkspace(context);
+    const terminalId = this.workspaceCaller(context, workspace);
     const fromHostId = context.sshHostId;
     const target = this.resolveLaunchHost(host, context)!;
     if (context.sshOnly && target.kind !== 'ssh') {
@@ -1946,7 +1970,7 @@ export class KomlaOperationService {
       const blocker = this.dependencies.moveBlocker(current.id, target);
       if (blocker) throw new KomlaOperationError('WORKSPACE_NOT_MOVABLE', blocker, 409);
       // The move stops every tab and resumes only the caller's conversation, as the Trash would.
-      const busy = trashBlocker(current, context.terminalId, false, 'the move');
+      const busy = trashBlocker(current, terminalId, false, 'the move');
       if (busy) throw new KomlaOperationError('WORKSPACE_BUSY', busy, 409);
     };
     checkMovable(workspace);
@@ -1958,7 +1982,6 @@ export class KomlaOperationService {
       checkMovable(current);
     }
 
-    const { terminalId } = context;
     const afterTurn = terminalId !== undefined && this.dependencies.isAgentTurnActive(terminalId);
     // A caller on an SSH host gets back the name it gave, never one Komla knows the host by.
     const shown =
@@ -1997,7 +2020,7 @@ export class KomlaOperationService {
         }
       }
       // Another tab may have started working while this one finished its turn.
-      turnStopped ??= trashBlocker(now, context.terminalId, afterTurn, 'the move');
+      turnStopped ??= trashBlocker(now, terminalId, afterTurn, 'the move');
       // The workspace's windows show why a move failed or didn't start.
       void this.dependencies
         .moveWorkspace(workspace.id, target, afterTurn, turnStopped)
@@ -3997,10 +4020,11 @@ export class KomlaOperationService {
 
   private listTerminals(context: KomlaOperationContext): KomlaOperationResults['terminal.list'] {
     const workspace = this.requireWorkspace(context);
+    const caller = this.workspaceCaller(context, workspace);
     return {
       terminals: (workspace.terminals ?? []).map((terminal) => ({
         ...this.describeTerminal(terminal),
-        ...(terminal.id === callerTerminal(context) ? { current: true } : {}),
+        ...(terminal.id === caller ? { current: true } : {}),
       })),
     };
   }

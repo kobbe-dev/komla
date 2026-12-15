@@ -3876,6 +3876,8 @@ describe('KomlaOperationService', () => {
       );
       const service = new KomlaOperationService(
         createDependencies({
+          hasCodexTurn: (_workspace, terminal, thread) =>
+            thread === terminal || thread === 'ambiguous',
           findWorkspaceByTerminalId: () => workspace,
           getWorkspace: () => workspace,
           isAgentTurnActive: (terminalId) =>
@@ -3885,6 +3887,7 @@ describe('KomlaOperationService', () => {
         })
       );
       return {
+        service,
         workspace,
         watchAgentTurnEnd,
         stopWatching,
@@ -3898,6 +3901,62 @@ describe('KomlaOperationService', () => {
         },
       };
     }
+
+    it('recognizes the shared Codex caller and waits for its turn', async () => {
+      const setup = trashSetup();
+      const context = {
+        workspaceId: 'workspace-1',
+        codexThreadId: 'terminal-1',
+      };
+      await expect(
+        setup.service.execute(context, { type: 'terminal.list' })
+      ).resolves.toMatchObject({
+        terminals: [{ id: 'terminal-1', current: true }],
+      });
+      await expect(
+        setup.service.execute(context, { type: 'workspace.trash' })
+      ).resolves.toMatchObject({
+        trash: { afterTurn: true },
+      });
+      expect(setup.requestTrash).not.toHaveBeenCalled();
+      setup.endTurn();
+      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
+        workspaceId: 'workspace-1',
+      });
+    });
+
+    it.each([undefined, 'unknown', 'ambiguous', 'terminal-1'])(
+      'keeps other tabs safe for thread %s',
+      async (codexThreadId) => {
+        const setup = trashSetup([
+          { id: 'terminal-1', agentActive: true },
+          { id: 'terminal-2', agentActive: true },
+        ]);
+        await expect(
+          setup.service.execute(
+            { workspaceId: 'workspace-1', codexThreadId },
+            { type: 'workspace.trash' }
+          )
+        ).rejects.toMatchObject({
+          code: 'WORKSPACE_BUSY',
+          message: expect.stringContaining(
+            codexThreadId === 'terminal-1' ? 'Another tab' : "couldn't identify"
+          ),
+        });
+        expect(setup.watchAgentTurnEnd).not.toHaveBeenCalled();
+        expect(setup.requestTrash).not.toHaveBeenCalled();
+      }
+    );
+
+    it('never assumes that a lone working tab is the caller', async () => {
+      const setup = trashSetup();
+      await expect(
+        setup.service.execute(
+          { workspaceId: 'workspace-1', codexThreadId: 'unrelated' },
+          { type: 'workspace.trash' }
+        )
+      ).rejects.toThrow("couldn't identify");
+    });
 
     it('trashes the current workspace once the calling agent finishes its turn', async () => {
       const setup = trashSetup([{ id: 'terminal-1', agentActive: true }, { id: 'terminal-2' }]);

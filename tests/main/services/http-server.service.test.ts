@@ -74,6 +74,7 @@ const mockWorkspaceService = {
   onPromptSubmitted: vi.fn(() => () => {}),
   sshSync: { expectWorkspace: vi.fn(), hostChanged: vi.fn() },
   attention: {
+    hasCodexTurn: vi.fn(() => false),
     hook: vi.fn((): Promise<string> => Promise.resolve('taken')),
     hooksStopped: vi.fn(),
   },
@@ -1671,6 +1672,36 @@ describe('HttpServerService', () => {
             agent: { presetId: 'codex', modeId: 'plan' },
           },
         },
+      });
+    });
+
+    it('matches a shared Codex thread to a live terminal inside the requested workspace', async () => {
+      const workspace = createWorkspace({ id: 'workspace-1', workingDirectory: '/projects/komla' });
+      mockWorkspaceService.get.mockReturnValue({
+        ...workspace,
+        terminals: [{ id: 'terminal-1', agentActive: true }],
+      });
+      mockWorkspaceService.attention.hasCodexTurn.mockReturnValueOnce(true);
+      httpServerService.start();
+
+      const { res } = await sendRequest(
+        'POST',
+        '/api/v1/commands?cwd=/projects/komla',
+        JSON.stringify({ type: 'terminal.list' }),
+        {
+          'content-type': 'application/json',
+          'x-komla-workspace-id': 'workspace-1',
+          'x-komla-codex-thread-id': 'thread-1',
+        }
+      );
+      expect(mockWorkspaceService.attention.hasCodexTurn).toHaveBeenCalledWith(
+        'workspace-1',
+        'terminal-1',
+        'thread-1'
+      );
+      expect(parseJsonResponse(res)).toMatchObject({
+        ok: true,
+        result: { terminals: [{ id: 'terminal-1', current: true }] },
       });
     });
 

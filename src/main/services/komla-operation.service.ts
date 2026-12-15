@@ -210,6 +210,8 @@ const productionDependencies: KomlaOperationDependencies = {
   getMainWindowId: () => windowService.getMainWindowId(),
   getVncAppName,
   isWorkspaceShown: (workspaceId) => windowService.isWorkspaceShown(workspaceId),
+  hasCodexTurn: (workspaceId, terminalId, threadId) =>
+    workspaceService.attention.hasCodexTurn(workspaceId, terminalId, threadId),
   isAgentTurnActive,
   watchAgentTurnEnd: (workspaceId, terminalId, ended) =>
     watchAgentTurnEnd(

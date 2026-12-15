@@ -505,6 +505,24 @@ impl CliEnvironment {
     }
 }
 
+// A shared Codex app-server may only know the working directory. Desktop
+// can match the thread to the prompt hook of a live turn in that workspace.
+fn codex_command_thread<'a>(
+    path: &str,
+    environment: &CliEnvironment,
+    thread: &'a str,
+) -> Option<&'a str> {
+    (path.split('?').next() == Some("/api/v1/commands")
+        && !environment.scoped_url
+        && environment.terminal_id.is_none()
+        && environment.caller_terminal_id.is_none()
+        && (1..=128).contains(&thread.len())
+        && thread
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    .then_some(thread)
+}
+
 fn non_empty_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
@@ -823,6 +841,13 @@ impl KomlaApi for HttpKomlaApi {
         }
         if !body.is_empty() {
             headers.push(("Content-Type", "application/json"));
+        }
+        let thread = non_empty_env("CODEX_THREAD_ID");
+        if let Some(id) = thread
+            .as_deref()
+            .and_then(|id| codex_command_thread(path, &self.environment, id))
+        {
+            headers.push(("X-Komla-Codex-Thread-Id", id));
         }
         let terminal_id = self.environment.terminal_id.as_deref();
         let workspace_id = self.environment.workspace_id.as_deref();
@@ -5216,6 +5241,26 @@ browser preview.";
             claude_sessions: None,
             reached_host_desktop: false,
         }
+    }
+
+    #[test]
+    fn only_unscoped_commands_without_a_terminal_need_the_codex_thread() {
+        let mut env = environment();
+        let path = "/api/v1/commands?cwd=/repo";
+        env.terminal_id = None;
+        assert_eq!(codex_command_thread(path, &env, "thread-1"), None);
+        env.scoped_url = false;
+        assert_eq!(
+            codex_command_thread(path, &env, "thread-1"),
+            Some("thread-1")
+        );
+        assert_eq!(codex_command_thread(path, &env, "a\r\nb"), None);
+        assert_eq!(
+            codex_command_thread("/api/v1/cli/mcp", &env, "thread-1"),
+            None
+        );
+        env.terminal_id = Some("terminal-1".into());
+        assert_eq!(codex_command_thread(path, &env, "thread-1"), None);
     }
 
     #[test]

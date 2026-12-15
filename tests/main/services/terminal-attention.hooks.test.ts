@@ -997,6 +997,23 @@ describe('agent hooks', () => {
     expect(harness.turnActivity).not.toHaveBeenCalled();
   });
 
+  it('identifies a Codex caller from hooks only while its turn is active', async () => {
+    const harness = createAttentionHarness([localWorkspace()]);
+    const target = harness.toTerminal('term-1');
+    await harness.settle(target, {
+      source: 'codex',
+      kind: 'prompt-submit',
+      hookInput: { hook_event_name: 'UserPromptSubmit', session_id: 'thread-1' },
+    });
+    expect(harness.attention.hasCodexTurn('ws-1', 'term-1', 'thread-1')).toBe(true);
+    await harness.settle(target, {
+      source: 'codex',
+      kind: 'turn-complete',
+      hookInput: { hook_event_name: 'Stop', session_id: 'thread-1' },
+    });
+    expect(harness.attention.hasCodexTurn('ws-1', 'term-1', 'thread-1')).toBe(false);
+  });
+
   it('counts activity once the hook has changed the workspace', async () => {
     const harness = createAttentionHarness([localWorkspace()]);
     harness.turnActivity.mockImplementation(() => {

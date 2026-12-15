@@ -1917,6 +1917,16 @@ export class TerminalAttention {
     return workspace.terminals.some((terminal) => this.codexStatus(terminal.id));
   }
 
+  /** Match only the current turn. Session bindings can outlive a turn or a resumed thread. */
+  hasCodexTurn(workspaceId: string, terminalId: string, threadId: string): boolean {
+    const status = this.programStatuses.get(terminalId);
+    if (status) return status.source === 'codex' && status.turn?.session === threadId;
+    return (
+      this.hasActiveAgentSource(workspaceId, 'codex', terminalId) &&
+      this.lifecycle.codexSession(`terminal:${terminalId}`) === threadId
+    );
+  }
+
   private codexStatus(terminalId: string): ProgramStatus | undefined {
     const status = this.programStatuses.get(terminalId);
     return status?.source === 'codex' ? status : undefined;
