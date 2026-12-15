@@ -1,6 +1,6 @@
 {
   "name": "komla",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Run multiple AI coding agent CLIs in parallel",
   "author": "Kobbe Labs AS",
   "license": "MIT",
