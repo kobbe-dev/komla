@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
-import { constants as fsConstants, createWriteStream } from 'fs';
+import { constants as fsConstants, createWriteStream, type Stats } from 'fs';
 import {
   access,
   lstat,
@@ -174,13 +174,27 @@ async function remoteStreamedFile(
 }
 
 /** A file on this computer streamed by range. */
-function localStreamedFile(fullPath: string, size: number): Omit<StreamedFile, 'mimeType'> {
+async function localStreamedFile(
+  fullPath: string,
+  original: Stats
+): Promise<Omit<StreamedFile, 'mimeType'>> {
+  await access(fullPath, fsConstants.R_OK);
   return {
-    size,
+    size: original.size,
     chunkBytes: LOCAL_MEDIA_CHUNK_BYTES,
     read: async (start, length) => {
       const handle = await open(fullPath, 'r');
       try {
+        // Each chunk reopens the path. Don't splice a replacement into an ongoing preview.
+        const current = await handle.stat();
+        if (
+          current.dev !== original.dev ||
+          current.ino !== original.ino ||
+          current.size !== original.size ||
+          current.mtimeMs !== original.mtimeMs
+        ) {
+          throw new Error('File changed during preview');
+        }
         const buffer = Buffer.alloc(length);
         const { bytesRead } = await handle.read(buffer, 0, length, start);
         return buffer.subarray(0, bytesRead);
@@ -247,13 +261,13 @@ async function readLocalViewerFile(
   byteCap: number,
   followSymlinks: boolean
 ): Promise<string> {
-  const size = await localViewerFileSize(fullPath, followSymlinks);
+  const { size } = await localViewerFileStats(fullPath, followSymlinks);
   if (size > byteCap) throw new Error(`File is too large to view (${size} bytes)`);
   return (await readFile(fullPath)).toString('base64');
 }
 
-/** The size of a file on this computer the file viewer may show. */
-async function localViewerFileSize(fullPath: string, followSymlinks: boolean): Promise<number> {
+/** Metadata for a file on this computer the file viewer may show. */
+async function localViewerFileStats(fullPath: string, followSymlinks: boolean): Promise<Stats> {
   const info = followSymlinks ? await stat(fullPath) : await lstat(fullPath);
   // A folder, a symlinked one too, shows as one, as its listing reads through the symlink.
   if (info.isDirectory() || (info.isSymbolicLink() && (await isFolder(fullPath)))) {
@@ -261,7 +275,7 @@ async function localViewerFileSize(fullPath: string, followSymlinks: boolean): P
   }
   if (info.isSymbolicLink()) throw new Error('Source symlinks are not supported');
   if (!info.isFile()) throw new Error('Source is not a regular file');
-  return info.size;
+  return info;
 }
 
 /**
@@ -1137,7 +1151,8 @@ class WorkspaceFileService {
     const filePath = source.kind === 'workspace' ? source.filePath : source.fullPath;
     const kind = getViewableFileKind(filePath);
     if (kind === 'audio' || kind === 'video') {
-      const file = await this.openStreamedViewerFile(workspaceId, terminalId, source);
+      const openFile = this.resolveStreamedViewerFile(workspaceId, terminalId, source);
+      const file = await openFile();
       return htmlPreviewService.createStreamPreviewUrl(pathPosix.basename(filePath), {
         ...file,
         mimeType: getMimeType(filePath),
@@ -1172,16 +1187,18 @@ class WorkspaceFileService {
       }
     }
 
-    // Otherwise the file is shown on its own.
-    const content = Buffer.from(
-      (await this.readViewerFile(workspaceId, terminalId, source)).data,
-      'base64'
-    );
+    // Stream standalone HTML without the editor's text limit or a whole-file SSH response.
+    const content =
+      kind === 'html'
+        ? this.resolveStreamedViewerFile(workspaceId, terminalId, source)
+        : Buffer.from((await this.readViewerFile(workspaceId, terminalId, source)).data, 'base64');
+    // Report missing files, folders and permission errors in Quick Look before loading the frame.
+    if (typeof content === 'function') await content();
     // Keyed by the file, so the copy before goes instead of staying for an hour.
     const owner = source.kind === 'workspace' ? 'workspace' : `terminal:${terminalId}`;
     return htmlPreviewService.createContentPreviewUrl(
       pathPosix.basename(filePath),
-      kind === 'pdf' ? content : content.toString('utf8'),
+      content,
       options.replacesPrevious
         ? { web: true, key: `viewer:${workspaceId}:${owner}:${filePath}` }
         : { web: true }
@@ -1189,38 +1206,38 @@ class WorkspaceFileService {
   }
 
   /**
-   * A viewer file to stream by range, checked as readViewerFile checks it but of any size: in the
-   * workspace, or wherever the terminal that printed its path runs.
+   * Bind the path and machine once, even if the terminal later closes or changes location.
+   * Each open refreshes the metadata for a new response.
    */
-  private async openStreamedViewerFile(
+  private resolveStreamedViewerFile(
     workspaceId: string,
     terminalId: string | null,
     source: ViewerFileSource
-  ): Promise<Omit<StreamedFile, 'mimeType'>> {
+  ): () => Promise<Omit<StreamedFile, 'mimeType'>> {
     const unlimited = Number.MAX_SAFE_INTEGER;
     if (source.kind === 'workspace') {
       const workspace = this.getWorkspace(workspaceId);
       const { filePath } = source;
       if (isSshWorkspace(workspace)) {
-        return remoteStreamedFile((range) =>
-          this.readRemoteFileValues(workspace, filePath, unlimited, range)
-        );
+        return () =>
+          remoteStreamedFile((range) =>
+            this.readRemoteFileValues(workspace, filePath, unlimited, range)
+          );
       }
       assertSafeRelativePath(workspace.workingDirectory, filePath, 'filePath');
       const fullPath = join(workspace.workingDirectory, filePath);
-      return localStreamedFile(fullPath, await localViewerFileSize(fullPath, true));
+      return async () => localStreamedFile(fullPath, await localViewerFileStats(fullPath, true));
     }
 
     const { fullPath } = source;
     const { workspace, terminal } = this.getTerminalFileSource(workspaceId, terminalId, fullPath);
     const run = this.getTerminalFileRunner(workspace, terminal);
     if (run) {
-      return remoteStreamedFile((range) =>
-        this.readTerminalFileValues(fullPath, run, unlimited, range)
-      );
+      return () =>
+        remoteStreamedFile((range) => this.readTerminalFileValues(fullPath, run, unlimited, range));
     }
     const localPath = expandTerminalHome(fullPath);
-    return localStreamedFile(localPath, await localViewerFileSize(localPath, false));
+    return async () => localStreamedFile(localPath, await localViewerFileStats(localPath, false));
   }
 
   /**

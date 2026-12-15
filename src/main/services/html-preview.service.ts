@@ -40,7 +40,7 @@ function expires(session: { kind: string }): boolean {
  * The bytes from `start` to `end`, inclusive, read a chunk at a time as the reader takes them, so
  * a player that seeks away stops the reads it no longer needs; one already started finishes.
  */
-function streamRange(file: StreamedFile, start: number, end: number): ReadableStream<Uint8Array> {
+function streamRange(file: StreamSource, start: number, end: number): ReadableStream<Uint8Array> {
   let next = start;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -84,9 +84,12 @@ interface LocalPreviewSession extends PreviewSessionBase {
   panel?: { head: string; stylesheet: string };
 }
 
+type StreamSource = Omit<StreamedFile, 'mimeType'>;
+type PreviewContent = string | NonSharedBuffer | (() => Promise<StreamSource>);
+
 interface ContentPreviewSession extends PreviewSessionBase {
   kind: 'content';
-  content: string | NonSharedBuffer;
+  content: PreviewContent;
   /** The page can load Komla's bundled fonts. */
   fonts: boolean;
 }
@@ -305,7 +308,7 @@ class HtmlPreviewService {
    */
   async createContentPreviewUrl(
     entryPath: string,
-    content: string | NonSharedBuffer,
+    content: PreviewContent,
     options: { key?: string; fonts?: boolean; web?: boolean } = {}
   ): Promise<string> {
     assertSafeRelativePath('/workspace', entryPath, 'entryPath');
@@ -451,9 +454,16 @@ class HtmlPreviewService {
       if (relativePath !== session.entryPath && !accept.includes('text/html')) {
         return new Response('Not found', { status: 404 });
       }
-      return new Response(contentForRequest(request, session.content), {
-        headers: makeHeaders(session.entryPath, session.web),
-      });
+      const { content } = session;
+      const headers = makeHeaders(session.entryPath, session.web);
+      if (typeof content !== 'function') {
+        return new Response(contentForRequest(request, content), { headers });
+      }
+      // Cached preview URLs can outlive a rewrite of the page.
+      const file = await content();
+      return rangedResponse(request, file.size, headers, (start, end) =>
+        streamRange(file, start, end)
+      );
     }
 
     if (session.panel)

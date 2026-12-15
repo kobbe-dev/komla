@@ -7,6 +7,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
@@ -1179,7 +1180,7 @@ describe('workspaceFileService', () => {
       await expect(preview(join(temp, 'app', 'site', 'index.html'))).resolves.toBe('content');
       expect(htmlPreviewServiceMock.createContentPreviewUrl).toHaveBeenCalledWith(
         'index.html',
-        'contents',
+        expect.any(Function),
         expect.objectContaining({ web: true })
       );
     }
@@ -1262,6 +1263,61 @@ describe('workspaceFileService', () => {
       expect(htmlPreviewServiceMock.createPreviewUrl).toHaveBeenCalledTimes(1);
     }
   );
+
+  itWithTerminalFiles(
+    'streams large standalone local HTML while keeping source reads capped',
+    async () => {
+      const temp = await createTempFolder();
+      await placeTempFolderAt(temp);
+      workspaceServiceMock.get.mockReturnValue(localWorkspace);
+      const page = await writePage(join(temp, 'app'));
+      const bytes = Buffer.alloc(13_343_379, ' ');
+      bytes.write('</html>', bytes.length - 7);
+      await writeFile(page, bytes);
+      await expect(previewTerminalPage('ws-local', 'term-local', page)).resolves.toBe('content');
+      const [, openPage] = htmlPreviewServiceMock.createContentPreviewUrl.mock.calls[0];
+      const file = await openPage();
+      expect(file.size).toBe(bytes.length);
+      expect(Buffer.from(await file.read(file.size - 7, 7)).toString()).toBe('</html>');
+      const { workspaceFileService } =
+        await import('../../../src/main/services/workspace-file.service');
+      await expect(
+        workspaceFileService.readViewerFile('ws-local', 'term-local', terminalFile(page))
+      ).rejects.toThrow('too large');
+    }
+  );
+
+  itWithTerminalFiles('stops a local HTML preview if another file replaces the page', async () => {
+    const temp = await createTempFolder();
+    await placeTempFolderAt(temp);
+    workspaceServiceMock.get.mockReturnValue(localWorkspace);
+    const page = await writePage(join(temp, 'app'));
+    await previewTerminalPage('ws-local', 'term-local', page);
+    const [, openPage] = htmlPreviewServiceMock.createContentPreviewUrl.mock.calls[0];
+    const file = await openPage();
+    await file.read(0, 4);
+    await writeFile(page + '.new', 'new page');
+    await rename(page + '.new', page);
+    await expect(file.read(4, 4)).rejects.toThrow('File changed during preview');
+    await writeFile(page, 'a much longer page');
+    expect((await openPage()).size).toBe(18);
+  });
+
+  it('reads standalone SSH HTML in ranges beyond the text limit', async () => {
+    workspaceServiceMock.get.mockReturnValue(sshWorkspace);
+    sshWorkspaceServiceMock.run
+      .mockResolvedValueOnce('STATUS=OK\nSIZE=13343379\n')
+      .mockResolvedValueOnce('STATUS=OK\nSIZE=13343379\n')
+      .mockResolvedValueOnce(`STATUS=OK\nDATA=${Buffer.from('tail').toString('base64')}\n`);
+    await previewTerminalPage('ws-ssh', 'term-ssh', '/tmp/report.html');
+    // The preview can outlive its terminal.
+    workspaceServiceMock.get.mockReturnValue({ ...sshWorkspace, terminals: [] });
+    const [, openPage] = htmlPreviewServiceMock.createContentPreviewUrl.mock.calls[0];
+    const file = await openPage();
+    expect(file.size).toBe(13_343_379);
+    expect(Buffer.from(await file.read(12 * 1024 * 1024, 4)).toString()).toBe('tail');
+    expect(sshWorkspaceServiceMock.run.mock.calls[2][1]).toContain('dd if=');
+  });
 
   it('shows a remote terminal PDF from its bytes', async () => {
     workspaceServiceMock.get.mockReturnValue(sshWorkspace);

@@ -225,6 +225,28 @@ describe('HtmlPreviewService', () => {
   });
 
   describe('createContentPreviewUrl', () => {
+    it('streams standalone HTML across UTF-8 boundaries and supports reloads', async () => {
+      const { service, handler } = makeServiceWithHandler();
+      const html = '<p>🌊</p>';
+      let bytes = Buffer.from(html);
+      const read = vi.fn(async (start: number, length: number) =>
+        bytes.subarray(start, start + length)
+      );
+      const url = await service.createContentPreviewUrl(
+        'page.html',
+        async () => ({ size: bytes.length, chunkBytes: 4, read }),
+        { web: true }
+      );
+      await handler(new Request(url, { method: 'HEAD' }));
+      expect(read).not.toHaveBeenCalled();
+      const response = await handler(new Request(url));
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(await response.text()).toBe(html);
+      expect(read).toHaveBeenCalledTimes(3);
+      bytes = Buffer.from('<p>rewritten</p>');
+      expect(await (await handler(new Request(url))).text()).toBe(bytes.toString());
+    });
+
     it('serves self-contained HTML without exposing neighboring files', async () => {
       const { service, handler } = makeServiceWithHandler();
       const html = '<html><style>body{color:red}</style><body>Remote report</body></html>';
