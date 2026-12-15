@@ -10,6 +10,7 @@ import { KomlaMark } from '@/components/ui/komla-mark';
 import { Spinner } from '@/components/ui/spinner';
 import { clearOnboardingProjectId, storeOnboardingProjectId } from '@/lib/onboarding-progress';
 import { cn } from '@/lib/utils';
+import { offerAgentLaunchDefaults } from '@/stores/agent-launch-defaults-dialog.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
@@ -31,7 +32,7 @@ import {
   OnboardingStepHeader,
   OnboardingStepper,
 } from './OnboardingChrome';
-import { OnboardingConnectStep, useAgentConnections } from './OnboardingConnectStep';
+import { OnboardingConnectStep, useAgentConnections, useKomlaSkill } from './OnboardingConnectStep';
 import { OnboardingFoundAgents } from './OnboardingFoundAgents';
 import { OnboardingLaunchStep } from './OnboardingLaunchStep';
 import { OnboardingMachineStep } from './OnboardingMachineStep';
@@ -268,6 +269,8 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
     integrationAgents.map((agent) => agent.filter),
     step === connectStep
   );
+  const komlaSkill = useKomlaSkill(step === connectStep);
+  const connectPending = pending !== null || komlaSkill.pending;
 
   const handleToggleAgent = (name: string) => {
     setExcludedAgentNames((current) => {
@@ -415,6 +418,10 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
       // The SSH host is added once setup is done, so a failed check never holds it up.
       if (machine === 'ssh') {
         useSshHostDialogStore.getState().openAdd('onboarding');
+      } else if (komlaSkill.addedHere) {
+        // Agents can now start other agents, so show what they may start, as Settings does. Over
+        // SSH, the host's setup offers them once it's ready, as the defaults can pin agents there.
+        offerAgentLaunchDefaults();
       }
 
       // Notify parent that setup is complete (avoids full page reload)
@@ -720,6 +727,7 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
                 pending={pending}
                 errors={errors}
                 onToggle={(agent, on) => void toggle(agent, on)}
+                skill={komlaSkill}
               />
             )}
 
@@ -798,16 +806,12 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
             out of view. */}
           {step === connectStep && (
             <div className={WIZARD_FOOTER_CLASS}>
-              <Button
-                variant="ghost"
-                onClick={() => setStep(agentStep)}
-                disabled={pending !== null}
-              >
+              <Button variant="ghost" onClick={() => setStep(agentStep)} disabled={connectPending}>
                 Back
               </Button>
               <Button
                 onClick={() => setStep(machineStep)}
-                disabled={pending !== null}
+                disabled={connectPending}
                 className="min-w-36"
               >
                 Continue

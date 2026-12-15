@@ -11,6 +11,12 @@ Komla-managed terminals include `komla` on `PATH`. They also expose its absolute
 files preserving `PATH`. The desktop installs its native build; SSH hosts receive a Linux or macOS
 build automatically.
 
+Other terminals can use it too, by its path: `~/.komla/bin/komla` on the desktop
+(`%USERPROFILE%\.komla\bin\komla.exe` on Windows) and `~/.komla/helpers/komla` on an SSH host. It
+finds the running app through the port file in Komla's data folder. Outside a workspace, commands
+that act on "this workspace" take `--workspace <id>`, and `komla launch` takes `--project <name>` or
+`--scratch` unless it runs inside a project's folder.
+
 ```bash
 komla skill project-setup
 komla notify --source my-agent --event Stop

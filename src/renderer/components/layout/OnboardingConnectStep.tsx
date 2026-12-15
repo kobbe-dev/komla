@@ -1,5 +1,5 @@
 import { Lightbulb } from '@phosphor-icons/react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
 import { Callout } from '@/components/ui/callout';
@@ -9,9 +9,10 @@ import { listAgentNames } from '@/utils/agent-name';
 
 import { OnboardingStepHeader } from './OnboardingChrome';
 import { agentNotificationStatus, setAgentNotifications } from './settings/agent-notifications';
-import { HooksHelp } from './settings/IntegrationHelp';
+import { HooksHelp, KomlaSkillHelp } from './settings/IntegrationHelp';
 
 import type { AgentIntegrationFilter } from './settings/AgentIntegrations';
+import type { KomlaSkillStatus } from '../../../shared/types/komla-skill';
 import type { AgentPreset } from '@/types';
 
 // An agent on the Launch step: its template name, the name shown for it, and its icon.
@@ -132,6 +133,103 @@ function IntegrationSwitch({
   );
 }
 
+/**
+ * Checks the Komla skill while `enabled`, and turns it on or off for every agent at once, since it
+ * goes in the shared skills folders. `addedHere` says it was turned on here and is still on, for
+ * the wizard to show the launch defaults once it closes instead of stacking them on it.
+ */
+export function useKomlaSkill(enabled: boolean) {
+  const [status, setStatus] = useState<KomlaSkillStatus | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [addedHere, setAddedHere] = useState(false);
+  // Counts status checks, so only the latest one sets the switch: a check started on entering the
+  // step must not undo a change made while it ran.
+  const checks = useRef(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const check = ++checks.current;
+    window.api
+      .getKomlaSkillStatus()
+      .then((next) => check === checks.current && setStatus(next))
+      .catch((err) => {
+        console.error('Failed to check the Komla skill:', err);
+        // Unknown counts as off, so the switch can still turn it on.
+        if (check === checks.current) {
+          setStatus((current) => current ?? { isConfigured: false, paths: [] });
+        }
+      });
+    return () => {
+      // Leaving the step drops the check.
+      if (check === checks.current) checks.current++;
+    };
+  }, [enabled]);
+
+  const toggle = async (on: boolean) => {
+    if (pending) return;
+    const check = ++checks.current;
+    setPending(true);
+    setError(null);
+    try {
+      await (on ? window.api.enableKomlaSkill() : window.api.disableKomlaSkill());
+    } catch (err) {
+      console.error('Failed to change the Komla skill:', err);
+      setError(on ? 'Couldn’t add the skill' : 'Couldn’t remove the skill');
+    }
+    try {
+      const next = await window.api.getKomlaSkillStatus();
+      if (check === checks.current) setStatus(next);
+      setAddedHere((current) => next.isConfigured && (on || current));
+    } catch {
+      // Keeps the last status.
+    }
+    setPending(false);
+  };
+
+  return { status, pending, error, addedHere, toggle };
+}
+
+export type KomlaSkillState = ReturnType<typeof useKomlaSkill>;
+
+function KomlaSkillRow({ skill }: { skill: KomlaSkillState }) {
+  const id = useId();
+  const { status, pending, error } = skill;
+  return (
+    <div className="flex min-h-12 items-center gap-3 rounded-xl border border-border bg-background/40 px-4 py-2.5">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={id} className="text-sm font-medium">
+            Komla skill
+          </label>
+          <KomlaSkillHelp />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Teaches your agents the <code className="font-mono">komla</code> command, to start other
+          agents, preview pages and set up projects, in any terminal.{' '}
+          <a
+            href={`${window.api.websiteUrl}/komla-cli`}
+            className="font-medium whitespace-nowrap text-foreground/85 underline decoration-foreground/25 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground/60"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            CLI docs ↗
+          </a>
+        </p>
+        {error && <p className="text-xs text-error">{error}.</p>}
+      </div>
+      <Switch
+        id={id}
+        aria-label="Komla skill"
+        className="shrink-0"
+        checked={status?.isConfigured ?? false}
+        disabled={!status || pending}
+        onCheckedChange={(on) => void skill.toggle(on)}
+      />
+    </div>
+  );
+}
+
 // What hooks add for these agents. Notifications work without them only when every agent here
 // reports its own status.
 function connectSummary(
@@ -159,6 +257,8 @@ interface OnboardingConnectStepProps {
   /** What failed in each agent's last change. */
   errors: Partial<Record<AgentIntegrationFilter, string>>;
   onToggle: (agent: AgentIntegrationFilter, on: boolean) => void;
+  /** The Komla skill, one switch for every agent. */
+  skill: KomlaSkillState;
 }
 
 export function OnboardingConnectStep({
@@ -168,6 +268,7 @@ export function OnboardingConnectStep({
   pending,
   errors,
   onToggle,
+  skill,
 }: OnboardingConnectStepProps) {
   const total = agents.length + others.length;
   const othersNames = listAgentNames(others.map((agent) => agent.label));
@@ -241,18 +342,7 @@ export function OnboardingConnectStep({
         </Callout>
       )}
 
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Every terminal also has the <code className="font-mono text-foreground">komla</code> command
-        for agents to use; install the Komla skill from Tips later to teach it to them.{' '}
-        <a
-          href={`${window.api.websiteUrl}/komla-cli`}
-          className="font-medium whitespace-nowrap text-foreground/85 underline decoration-foreground/25 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground/60"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          CLI docs ↗
-        </a>
-      </p>
+      <KomlaSkillRow skill={skill} />
     </div>
   );
 }

@@ -8,16 +8,19 @@ import { SANDBOX_DIR, test, expect } from './electron-app';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 const CODEX_HOOKS_PATH = path.join(SANDBOX_DIR, 'codex', 'hooks.json');
+// The skill goes in the home folder, which the e2e app shares with the host, so it's stubbed.
+const SKILL_PATH = path.join(SANDBOX_DIR, 'home', '.claude', 'skills', 'komla', 'SKILL.md');
 
 // Answers agent detection with these template names instead of probing the host's shell,
-// and keeps Codex setup from touching the host's Codex settings. The wizard looks for
+// and keeps Codex and Komla skill setup from touching the host's settings. The wizard looks for
 // agents as it mounts, so the page reloads to ask again.
 async function stubOnboarding(electronApp: ElectronApplication, page: Page, agents: string[]) {
   await expect(page.getByText('Add Your First Project')).toBeVisible();
   await electronApp.evaluate(
-    ({ ipcMain }, { channels, agents, codexHooksPath }) => {
+    ({ ipcMain }, { channels, agents, codexHooksPath, skillPath }) => {
       const codex = { notifications: false };
-      Object.assign(globalThis, { e2eCodexSetup: codex });
+      const skill = { isConfigured: false };
+      Object.assign(globalThis, { e2eCodexSetup: codex, e2eKomlaSkill: skill });
       for (const channel of Object.values(channels)) ipcMain.removeHandler(channel);
       ipcMain.handle(channels.detect, () => agents);
       ipcMain.handle(channels.details, () => ({
@@ -33,15 +36,26 @@ async function stubOnboarding(electronApp: ElectronApplication, page: Page, agen
       ipcMain.handle(channels.enable, () => {
         codex.notifications = true;
       });
+      ipcMain.handle(channels.skillStatus, () => ({ ...skill, paths: [skillPath] }));
+      ipcMain.handle(channels.skillEnable, () => {
+        skill.isConfigured = true;
+      });
+      ipcMain.handle(channels.skillDisable, () => {
+        skill.isConfigured = false;
+      });
     },
     {
       channels: {
         detect: IPC.PRESET_DETECT_INSTALLED,
         details: IPC.CODEX_NOTIFICATIONS_GET_HOOK_DETAILS,
         enable: IPC.CODEX_NOTIFICATIONS_ENABLE,
+        skillStatus: IPC.KOMLA_SKILL_GET_STATUS,
+        skillEnable: IPC.KOMLA_SKILL_ENABLE,
+        skillDisable: IPC.KOMLA_SKILL_DISABLE,
       },
       agents,
       codexHooksPath: CODEX_HOOKS_PATH,
+      skillPath: SKILL_PATH,
     }
   );
   await page.reload();
@@ -110,8 +124,22 @@ test('onboarding adds the agents it finds and connects each one on request', asy
   await expect(appWindow.getByRole('switch', { name: 'Codex Hooks' })).toBeChecked();
   expect(await codexSetup()).toEqual({ notifications: true });
 
+  // The skill is one switch for every agent, off until the user turns it on.
+  const skillSwitch = appWindow.getByRole('switch', { name: 'Komla skill' });
+  await expect(skillSwitch).not.toBeChecked();
+  await skillSwitch.click();
+  await expect(skillSwitch).toBeChecked();
+  expect(
+    await electronApp.evaluate(() => (globalThis as { e2eKomlaSkill?: unknown }).e2eKomlaSkill)
+  ).toEqual({ isConfigured: true });
+
   await startWorkingHere(appWindow);
   await expect(appWindow.getByText('Welcome to Komla')).toHaveCount(0);
+  // Agents can now start other agents, so setup ends on what they may start, as Settings does.
+  const defaults = appWindow.getByRole('dialog', { name: 'Komla CLI launch defaults' });
+  await expect(defaults).toBeVisible();
+  await defaults.getByRole('button', { name: 'Done' }).click();
+  await expect(defaults).toHaveCount(0);
   await expect.poll(savedPresetNames).toEqual(['Codex', 'Cursor CLI']);
 });
 

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -58,6 +58,9 @@ const agentPresetsState = {
 vi.mock('../../../../src/renderer/stores/agent-presets.store', () => ({
   useAgentPresetsStore: () => agentPresetsState,
 }));
+vi.mock('../../../../src/renderer/stores/agent-launch-defaults-dialog.store', () => ({
+  offerAgentLaunchDefaults: vi.fn(),
+}));
 vi.mock('../../../../src/renderer/stores/config.store', () => ({
   useConfigStore: () => ({ config: configState.config, updateConfig, loadConfig }),
 }));
@@ -82,6 +85,7 @@ vi.mock('../../../../src/renderer/components/ui/tooltip', () => ({
 }));
 
 import { SetupWizard } from '../../../../src/renderer/components/layout/SetupWizard';
+import { offerAgentLaunchDefaults } from '../../../../src/renderer/stores/agent-launch-defaults-dialog.store';
 import { useSshHostDialogStore } from '../../../../src/renderer/stores/ssh-host-dialog.store';
 
 // Leaves the Project step and waits for the agent picker Komla shows when it finds no agents.
@@ -140,9 +144,13 @@ describe('SetupWizard', () => {
         cliCommand: 'claude mcp add komla',
         generic: { integrationPrompt: '# Integrate this agent with Komla' },
       }),
-      getKomlaSkillStatus: vi.fn(),
+      getKomlaSkillStatus: vi.fn().mockResolvedValue({
+        isConfigured: false,
+        paths: ['/home/me/.claude/skills/komla/SKILL.md'],
+      }),
       enableNotifications: vi.fn().mockResolvedValue(undefined),
-      enableKomlaSkill: vi.fn(),
+      enableKomlaSkill: vi.fn().mockResolvedValue(undefined),
+      disableKomlaSkill: vi.fn().mockResolvedValue(undefined),
       trackAgentSelected: vi.fn(async () => {}),
       listSshConfigHosts: vi.fn().mockResolvedValue([]),
       listSshHosts: vi.fn().mockResolvedValue([]),
@@ -718,14 +726,84 @@ describe('SetupWizard', () => {
       expect(notifications).not.toBeChecked();
     });
 
-    it('leaves the Komla skill to Tips', async () => {
+    it('offers the Komla skill, off, and adds it only when turned on', async () => {
       render(<SetupWizard />);
       await toFoundAgents();
       await toConnectStep();
-      await screen.findByRole('switch', { name: 'Claude Code Hooks' });
 
-      expect(screen.queryByRole('switch', { name: /Komla skill/ })).toBeNull();
-      expect(window.api.getKomlaSkillStatus).not.toHaveBeenCalled();
+      const skill = await screen.findByRole('switch', { name: 'Komla skill' });
+      await waitFor(() => expect(skill).toBeEnabled());
+      expect(skill).not.toBeChecked();
+      expect(window.api.enableKomlaSkill).not.toHaveBeenCalled();
+
+      vi.mocked(window.api.getKomlaSkillStatus).mockResolvedValue({
+        isConfigured: true,
+        paths: ['/home/me/.claude/skills/komla/SKILL.md'],
+      });
+      fireEvent.click(skill);
+
+      await waitFor(() => expect(skill).toBeChecked());
+      expect(window.api.enableKomlaSkill).toHaveBeenCalledOnce();
+      expect(window.api.enableNotifications).not.toHaveBeenCalled();
+    });
+
+    it('shows the launch defaults once setup is done when the skill was added', async () => {
+      vi.mocked(offerAgentLaunchDefaults).mockClear();
+      render(<SetupWizard />);
+      await toFoundAgents();
+      await toConnectStep();
+      const skill = await screen.findByRole('switch', { name: 'Komla skill' });
+      await waitFor(() => expect(skill).toBeEnabled());
+      vi.mocked(window.api.getKomlaSkillStatus).mockResolvedValue({
+        isConfigured: true,
+        paths: [],
+      });
+      fireEvent.click(skill);
+      await waitFor(() => expect(skill).toBeChecked());
+      expect(offerAgentLaunchDefaults).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+      await screen.findByRole('heading', { name: 'Where should agents run?' });
+      fireEvent.click(screen.getByRole('button', { name: 'Start working' }));
+
+      await waitFor(() => expect(offerAgentLaunchDefaults).toHaveBeenCalledOnce());
+    });
+
+    it('leaves the launch defaults alone when the skill was not added here', async () => {
+      vi.mocked(offerAgentLaunchDefaults).mockClear();
+      const onComplete = vi.fn();
+      render(<SetupWizard onComplete={onComplete} />);
+      await toFoundAgents();
+      await toConnectStep();
+      fireEvent.click(screen.getByRole('button', { name: 'Continue', exact: true }));
+      await screen.findByRole('heading', { name: 'Where should agents run?' });
+      fireEvent.click(screen.getByRole('button', { name: 'Start working' }));
+
+      await waitFor(() => expect(onComplete).toHaveBeenCalled());
+      expect(offerAgentLaunchDefaults).not.toHaveBeenCalled();
+    });
+
+    it('waits on the Komla skill before leaving the Connect step', async () => {
+      let finish = () => {};
+      vi.mocked(window.api.enableKomlaSkill).mockReturnValue(
+        new Promise<void>((resolve) => (finish = resolve))
+      );
+      render(<SetupWizard />);
+      await toFoundAgents();
+      await toConnectStep();
+      const skill = await screen.findByRole('switch', { name: 'Komla skill' });
+      await waitFor(() => expect(skill).toBeEnabled());
+
+      fireEvent.click(skill);
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
+      );
+      expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+      await act(async () => finish());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled()
+      );
     });
 
     it('leaves agents that set themselves up to Tips', async () => {

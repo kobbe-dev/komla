@@ -6,9 +6,16 @@ description: Komla's `komla` CLI, for when the user asks Komla to start an agent
 # Use Komla
 
 Komla terminals have `komla` on PATH and its absolute path in `KOMLA_CLI`; when `komla` isn't found,
-run `"$KOMLA_CLI"` (PowerShell: `& $env:KOMLA_CLI`). When neither exists, this isn't a Komla
-terminal: tell the user so. When a sandbox blocks a `komla` command's network access, ask the user
-to approve running it again with network access.
+run `"$KOMLA_CLI"` (PowerShell: `& $env:KOMLA_CLI`). Other terminals on a computer with Komla work
+too: run `~/.komla/bin/komla` (Windows: `& "$HOME\.komla\bin\komla.exe"`), or `~/.komla/helpers/komla`
+on an SSH host Komla uses. It reaches Komla while the app is open. When a sandbox blocks a `komla`
+command's network access, ask the user to approve running it again with network access.
+
+Outside a Komla workspace, nothing is "this workspace", so name what a command acts on:
+`komla launch --project <name>` (or `--scratch`) starts an agent in a project's new workspace,
+though from inside a project's folder Komla finds the project itself; and `--workspace <id>`, from
+`komla workspace list --json`, points `title`, `tag`, `snooze`, `preview`, `terminals` and the other
+workspace commands at one. `--here` needs a Komla terminal.
 
 ```sh
 komla launch "Fix the flaky login test"   # an agent in a new isolated workspace; --here opens a tab

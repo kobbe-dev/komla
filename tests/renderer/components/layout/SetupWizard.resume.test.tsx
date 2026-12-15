@@ -61,6 +61,7 @@ describe('SetupWizard onboarding resume', () => {
     window.api = {
       getMcpStatus: vi.fn().mockResolvedValue({}),
       detectInstalledAgents: vi.fn().mockResolvedValue([]),
+      getKomlaSkillStatus: vi.fn().mockResolvedValue({ isConfigured: false, paths: [] }),
       trackAgentSelected: vi.fn(async () => {}),
     } as unknown as typeof window.api;
   });

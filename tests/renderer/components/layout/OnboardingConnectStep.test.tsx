@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OnboardingConnectStep,
   useAgentConnections,
+  useKomlaSkill,
 } from '../../../../src/renderer/components/layout/OnboardingConnectStep';
 
 import type { AgentConnection } from '../../../../src/renderer/components/layout/OnboardingConnectStep';
@@ -52,12 +53,16 @@ function setupApi({ claudeNotifications = false, codexNotifications = false } = 
       isConfigured: false,
       pluginPath: '/home/me/.config/opencode/plugins/komla.ts',
     }),
-    getKomlaSkillStatus: vi.fn(),
+    getKomlaSkillStatus: vi.fn().mockResolvedValue({
+      isConfigured: false,
+      paths: ['/home/me/.claude/skills/komla/SKILL.md'],
+    }),
     enableNotifications: vi.fn().mockResolvedValue(undefined),
     disableNotifications: vi.fn().mockResolvedValue(undefined),
     enableCodexNotifications: vi.fn().mockResolvedValue(undefined),
     enableOpenCodeNotifications: vi.fn().mockResolvedValue(undefined),
-    enableKomlaSkill: vi.fn(),
+    enableKomlaSkill: vi.fn().mockResolvedValue(undefined),
+    disableKomlaSkill: vi.fn().mockResolvedValue(undefined),
   };
   window.api = api as unknown as typeof window.api;
   return api;
@@ -83,7 +88,7 @@ describe('useAgentConnections', () => {
     await waitFor(() => expect(result.current.connections).not.toBeNull());
   });
 
-  it('leaves the Komla skill to Tips', async () => {
+  it('leaves the Komla skill to its own row', async () => {
     const api = setupApi();
     const { result } = renderHook(() => useAgentConnections(['claude'], true));
     await waitFor(() => expect(result.current.connections).not.toBeNull());
@@ -158,7 +163,15 @@ function connection(agent: AgentConnection['agent'], notifications: boolean): Ag
   };
 }
 
-function renderStep(props: Partial<Parameters<typeof OnboardingConnectStep>[0]> = {}) {
+type StepProps = Parameters<typeof OnboardingConnectStep>[0];
+
+// The step with the wizard's Komla skill state, as SetupWizard passes it.
+function StepWithSkill(props: Omit<StepProps, 'skill'>) {
+  const skill = useKomlaSkill(true);
+  return <OnboardingConnectStep {...props} skill={skill} />;
+}
+
+function renderStep(props: Partial<Omit<StepProps, 'skill'>> = {}) {
   const defaults = {
     agents: [claude, codex],
     others: [cursor],
@@ -168,22 +181,62 @@ function renderStep(props: Partial<Parameters<typeof OnboardingConnectStep>[0]> 
     onToggle: vi.fn(),
   };
   const merged = { ...defaults, ...props };
-  render(<OnboardingConnectStep {...merged} />);
+  render(<StepWithSkill {...merged} />);
   return merged;
 }
+
+describe('useKomlaSkill', () => {
+  it('says the skill was added here only while it stays on', async () => {
+    const api = setupApi();
+    const { result } = renderHook(() => useKomlaSkill(true));
+    await waitFor(() => expect(result.current.status).not.toBeNull());
+    expect(result.current.addedHere).toBe(false);
+
+    api.getKomlaSkillStatus.mockResolvedValue({ isConfigured: true, paths: [] });
+    await act(() => result.current.toggle(true));
+    expect(result.current.addedHere).toBe(true);
+
+    api.getKomlaSkillStatus.mockResolvedValue({ isConfigured: false, paths: [] });
+    await act(() => result.current.toggle(false));
+    expect(result.current.addedHere).toBe(false);
+  });
+
+  it('keeps a change made while the check on entering the step still ran', async () => {
+    const api = setupApi();
+    let answerEntryCheck = (_: unknown) => {};
+    api.getKomlaSkillStatus.mockReturnValueOnce(
+      new Promise((resolve) => (answerEntryCheck = resolve))
+    );
+    const { result } = renderHook(() => useKomlaSkill(true));
+
+    api.getKomlaSkillStatus.mockResolvedValue({ isConfigured: false, paths: [] });
+    await act(() => result.current.toggle(false));
+    expect(result.current.status?.isConfigured).toBe(false);
+
+    await act(async () => answerEntryCheck({ isConfigured: true, paths: [] }));
+    expect(result.current.status?.isConfigured).toBe(false);
+  });
+
+  it('checks nothing until enabled', () => {
+    const api = setupApi();
+    renderHook(() => useKomlaSkill(false));
+    expect(api.getKomlaSkillStatus).not.toHaveBeenCalled();
+  });
+});
 
 describe('OnboardingConnectStep', () => {
   beforeEach(() => {
     setupApi();
   });
 
-  it('gives each agent a hooks switch, and nothing else', () => {
+  it('gives each agent a hooks switch, and one Komla skill switch for all of them', () => {
     const props = renderStep();
 
     expect(screen.getByRole('heading', { name: 'Connect your agents' })).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Claude Code Hooks' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Codex Hooks' })).not.toBeChecked();
-    expect(screen.getAllByRole('switch')).toHaveLength(2);
+    expect(screen.getByRole('switch', { name: 'Komla skill' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Claude Code Hooks' }));
     expect(props.onToggle).toHaveBeenCalledWith('claude', false);
@@ -226,12 +279,47 @@ describe('OnboardingConnectStep', () => {
     ).toHaveTextContent('Couldn’t turn on hooks: permission denied.');
   });
 
-  it('points at Tips for the Komla skill', () => {
+  it('offers the Komla skill to agents that set themselves up too', async () => {
     renderStep({ agents: [], others: [cursor], connections: [] });
 
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'What changes?' })).toBeNull();
-    expect(screen.getByText(/install the Komla skill from Tips later/)).toBeVisible();
+    const skill = screen.getByRole('switch', { name: 'Komla skill' });
+    await waitFor(() => expect(skill).toBeEnabled());
+    expect(skill).not.toBeChecked();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+  });
+
+  it('adds the Komla skill when turned on, and removes it when turned off', async () => {
+    renderStep();
+    const skill = screen.getByRole('switch', { name: 'Komla skill' });
+    await waitFor(() => expect(skill).toBeEnabled());
+
+    vi.mocked(window.api.getKomlaSkillStatus).mockResolvedValue({
+      isConfigured: true,
+      paths: ['/home/me/.claude/skills/komla/SKILL.md'],
+    });
+    fireEvent.click(skill);
+    await waitFor(() => expect(skill).toBeChecked());
+    expect(window.api.enableKomlaSkill).toHaveBeenCalledOnce();
+
+    vi.mocked(window.api.getKomlaSkillStatus).mockResolvedValue({
+      isConfigured: false,
+      paths: ['/home/me/.claude/skills/komla/SKILL.md'],
+    });
+    fireEvent.click(skill);
+    await waitFor(() => expect(skill).not.toBeChecked());
+    expect(window.api.disableKomlaSkill).toHaveBeenCalledOnce();
+  });
+
+  it('shows on its row when the Komla skill could not be added', async () => {
+    renderStep();
+    vi.mocked(window.api.enableKomlaSkill).mockRejectedValue(new Error('EACCES'));
+    const skill = screen.getByRole('switch', { name: 'Komla skill' });
+    await waitFor(() => expect(skill).toBeEnabled());
+
+    fireEvent.click(skill);
+
+    expect(await screen.findByText('Couldn’t add the skill.')).toBeVisible();
+    expect(skill).not.toBeChecked();
   });
 
   it('shows what turning hooks on changes on the agent’s row', () => {
