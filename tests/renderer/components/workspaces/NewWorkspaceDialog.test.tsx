@@ -1205,6 +1205,46 @@ describe('NewWorkspaceDialog', () => {
       sourceWorkspaceId: '',
       ...overrides,
     });
+    it('does not send a saved prompt resolved for one branch across projects', async () => {
+      mockActionsHolder.value = [
+        {
+          id: 'compare',
+          title: 'Compare branches',
+          type: 'prompt',
+          content: 'Compare to {{target_branch}}',
+        },
+      ];
+      const user = userEvent.setup();
+      mockDialogPrefill.value = {
+        draft: makeDraft({ actionId: 'compare', prompt: 'Compare to develop' }),
+      };
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      await user.click(screen.getByTitle(/^choose project/i));
+      await user.click(screen.getByRole('button', { name: 'Select multiple projects' }));
+      await user.click(screen.getByRole('option', { name: /komla project/i }));
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await user.click(getLaunchButton());
+      expect(
+        await screen.findByText(/this saved prompt uses a target branch/i)
+      ).toBeInTheDocument();
+      expect(mockCreateWorkspaces).not.toHaveBeenCalled();
+    });
+
+    it('drops removed projects when editing the selection and keeps Scratch', async () => {
+      const user = userEvent.setup();
+      mockDialogPrefill.value = {
+        draft: makeDraft({
+          projectId: 'project-komla',
+          additionalProjectIds: ['removed', 'scratch'],
+        }),
+      };
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      await user.click(await screen.findByRole('button', { name: /Komla Project, removed/ }));
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      expect(getLaunchButton()).toHaveTextContent('Launch 2');
+      expect(screen.getByRole('button', { name: /Komla Project, Scratch/ })).toBeInTheDocument();
+    });
+
     const clickUndo = () => {
       const undoCall = mockAddToast.mock.calls.find(([, , options]) => options?.quiet);
       act(() => undoCall![2].action.onClick());
@@ -2388,6 +2428,65 @@ describe('NewWorkspaceDialog', () => {
         })
       );
     });
+  });
+
+  it('shares the prompt across projects and scratch while keeping branch choices separate', async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+    const prompt = await screen.findByPlaceholderText(/what should the agent work on/i);
+    await user.type(prompt, 'Review the API');
+    await user.click(screen.getByTitle(/^choose project/i));
+    await user.click(screen.getByRole('button', { name: 'Select multiple projects' }));
+    await user.type(screen.getByRole('combobox', { name: 'Search projects' }), 'empty{Enter}');
+    await user.click(screen.getByRole('option', { name: /new scratch workspace/i }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(getLaunchButton()).toHaveTextContent('Launch 3');
+    expect(screen.queryByPlaceholderText('komla/swift-fox')).not.toBeInTheDocument();
+    await user.click(getLaunchButton());
+    expect(mockCreateWorkspaces).toHaveBeenCalledTimes(1);
+    const params = mockCreateWorkspaces.mock.calls[0][0];
+    expect(params).toEqual([
+      expect.objectContaining({
+        projectId: 'project-komla',
+        mode: 'worktree',
+        initialPrompt: 'Review the API',
+      }),
+      expect.objectContaining({
+        projectId: 'project-empty',
+        mode: 'worktree',
+        initialPrompt: 'Review the API',
+      }),
+      expect.objectContaining({
+        scratch: true,
+        mode: 'directory',
+        initialPrompt: 'Review the API',
+      }),
+    ]);
+    expect(params[2]).not.toHaveProperty('projectId');
+    expect(params[2]).not.toHaveProperty('branchName');
+    expect(params[1].baseBranch).toBeUndefined();
+    expect(params[2].presetId).toBe(params[0].presetId);
+  });
+
+  it('allows cancelling project edits and returning to a single selection', async () => {
+    const user = userEvent.setup();
+    render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+    await user.click(await screen.findByTitle(/^choose project/i));
+    await user.click(screen.getByRole('button', { name: 'Select multiple projects' }));
+    await user.click(screen.getByRole('option', { name: /komla project/i }));
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTitle(/^choose project/i));
+    await user.click(screen.getByRole('button', { name: 'Select multiple projects' }));
+    await user.click(screen.getByRole('option', { name: /scratch/i }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: /Komla Project, Scratch/ }));
+    await user.click(screen.getByRole('option', { name: /scratch/i }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByPlaceholderText('komla/swift-fox')).toBeInTheDocument();
+    await user.click(getLaunchButton());
+    expect(mockCreateWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockCreateWorkspaces).not.toHaveBeenCalled();
   });
 
   it('starts a scratch workspace on Launch once picked, without picking a folder', async () => {

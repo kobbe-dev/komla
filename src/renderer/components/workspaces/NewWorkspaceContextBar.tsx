@@ -89,12 +89,17 @@ function matchesActionRow(label: string, query: string): boolean {
   return queryWords.every((word) => labelWords.some((labelWord) => labelWord.startsWith(word)));
 }
 
-const SCRATCH_KEY = 'new-scratch';
+export const SCRATCH_PICK = 'scratch';
 const ADD_PROJECT_LABEL = 'Add project';
 const OPEN_FOLDER_LABEL = 'Open folder';
 const NEW_SCRATCH_LABEL = 'New scratch workspace';
 
-interface ProjectSearchProps {
+interface MultiProjectProps {
+  projectPicks: string[];
+  onApplyProjects: (ids: string[]) => void;
+}
+
+interface ProjectSearchProps extends MultiProjectProps {
   projects: Project[];
   projectId: string;
   /** A scratch workspace is picked in place of a project */
@@ -118,6 +123,8 @@ interface ProjectSearchOption {
  * move the selection and Enter picks it.
  */
 function ProjectSearch({
+  projectPicks,
+  onApplyProjects,
   projects,
   projectId,
   scratchSelected,
@@ -127,16 +134,42 @@ function ProjectSearch({
   onNewScratchWorkspace,
 }: ProjectSearchProps) {
   const [query, setQuery] = useState('');
+  const [draft, setDraft] = useState<string[] | null>(() =>
+    projectPicks.length > 1
+      ? projectPicks.filter(
+          (id) => id === SCRATCH_PICK || projects.some((project) => project.id === id)
+        )
+      : null
+  );
+  const picks = draft ?? projectPicks;
+  const toggle = (id: string) => {
+    setDraft(picks.includes(id) ? picks.filter((pick) => pick !== id) : [...picks, id]);
+  };
+  const indicator = (id: string) => {
+    const checked = picks.includes(id);
+    if (!draft) return checked && <Check className="ml-3 size-4 shrink-0" />;
+    return (
+      <span
+        className={cn(
+          'ml-3 grid size-3.5 shrink-0 place-items-center rounded border border-foreground/30',
+          checked && 'bg-foreground text-background'
+        )}
+      >
+        {checked && <Check weight="bold" className="size-3 text-background" />}
+      </span>
+    );
+  };
   // The selected row by key, so it stays put when the projects change while open. A row no
   // longer listed selects the first matching project.
   const [selectedKey, setSelectedKey] = useState<string | null>(
-    scratchSelected ? SCRATCH_KEY : projectId
+    scratchSelected ? SCRATCH_PICK : projectId
   );
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const listId = useId();
   const projectMatches = matchingProjects(projects, query);
   const projectOptions: ProjectSearchOption[] = projectMatches.map((project) => ({
     key: project.id,
-    run: () => onSelect(project.id),
+    run: () => (draft ? toggle(project.id) : onSelect(project.id)),
     className: 'justify-between',
     content: (
       <>
@@ -144,7 +177,7 @@ function ProjectSearch({
           <ProjectMark project={project} />
           <span className="truncate font-mono text-ui">{project.name}</span>
         </span>
-        {project.id === projectId && <Check className="ml-3 size-4 shrink-0" />}
+        {indicator(project.id)}
       </>
     ),
   }));
@@ -175,9 +208,9 @@ function ProjectSearch({
       ),
     },
     {
-      key: SCRATCH_KEY,
+      key: SCRATCH_PICK,
       label: NEW_SCRATCH_LABEL,
-      run: onNewScratchWorkspace,
+      run: draft ? () => toggle(SCRATCH_PICK) : onNewScratchWorkspace,
       className: cn('justify-between', !scratchSelected && 'text-muted-foreground'),
       content: (
         <>
@@ -185,17 +218,20 @@ function ProjectSearch({
             <Flask />
             {NEW_SCRATCH_LABEL}
           </span>
-          {scratchSelected && <Check className="ml-3 size-4 shrink-0" />}
+          {indicator(SCRATCH_PICK)}
         </>
       ),
     },
   ];
-  const options = [...projectOptions, ...actionOptions];
+  const actions = draft
+    ? actionOptions.filter((option) => option.key === SCRATCH_PICK)
+    : actionOptions;
+  const options = [...projectOptions, ...actions];
   // The best match for a search: a project, else a row after them, such as "scratch" for New
   // scratch workspace. Matching nothing selects nothing, so Enter after a typo doesn't add a
   // project.
   const matchingActionKey = (search: string) =>
-    actionOptions.find((option) => matchesActionRow(option.label, search))?.key;
+    actions.find((option) => matchesActionRow(option.label, search))?.key;
   const bestMatchKey = (search: string): string | null =>
     matchingProjects(projects, search)[0]?.id ?? matchingActionKey(search) ?? null;
   const listedIndex = options.findIndex((option) => option.key === selectedKey);
@@ -231,7 +267,7 @@ function ProjectSearch({
       key={option.key}
       id={optionId(option.key)}
       role="option"
-      aria-selected={option === activeOption}
+      aria-selected={draft ? picks.includes(option.key) : option === activeOption}
       // Pointer moves only: rows scrolling under a resting pointer by
       // keyboard also fire mouseenter, which would steal the selection.
       onPointerMove={() => setSelectedKey(option.key)}
@@ -249,6 +285,7 @@ function ProjectSearch({
       <div className="border-b border-foreground/10 p-1">
         <input
           type="text"
+          ref={searchRef}
           role="combobox"
           aria-label="Search projects"
           aria-expanded
@@ -265,7 +302,7 @@ function ProjectSearch({
               event.target.value.trim()
                 ? bestMatchKey(event.target.value)
                 : scratchSelected
-                  ? SCRATCH_KEY
+                  ? SCRATCH_PICK
                   : projectId
             );
           }}
@@ -280,18 +317,52 @@ function ProjectSearch({
             No matching projects
           </p>
         )}
-        <div id={listId} role="listbox" aria-label="Projects">
+        <div
+          id={listId}
+          role="listbox"
+          aria-multiselectable={draft ? true : undefined}
+          aria-label="Projects"
+        >
           {projectOptions.length > 0 && <div role="group">{projectOptions.map(renderOption)}</div>}
           {/* A border rather than a separator element, which a listbox can't hold. */}
           <div
             role="group"
-            aria-label="Add"
+            aria-label={draft ? 'Scratch' : 'Add'}
             className={cn(projectOptions.length > 0 && 'mt-1 border-t border-foreground/10 pt-1')}
           >
-            {actionOptions.map(renderOption)}
+            {actions.map(renderOption)}
           </div>
         </div>
       </div>
+      {projects.length > 0 && (
+        <div className="flex items-center justify-between border-t border-foreground/10 p-1 text-ui">
+          {draft ? (
+            <>
+              <span className="px-2 text-muted-foreground">{draft.length} selected</span>
+              <button
+                type="button"
+                disabled={!draft.length}
+                className="rounded bg-foreground px-2 py-1 text-background disabled:opacity-40"
+                onClick={() => onApplyProjects(draft)}
+              >
+                Done
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className={cn(menuItemClass, 'w-full')}
+              onClick={() => {
+                setDraft(projectPicks);
+                searchRef.current?.focus();
+              }}
+            >
+              <Plus />
+              Select multiple projects
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -501,7 +572,7 @@ function BranchNameField({
   );
 }
 
-export interface NewWorkspaceProjectPickerProps {
+export interface NewWorkspaceProjectPickerProps extends MultiProjectProps {
   /** Most recently used first */
   projects: Project[];
   projectId: string;
@@ -524,6 +595,8 @@ export interface NewWorkspaceProjectPickerProps {
 
 /** The composer's heading: the project the workspace starts in, and the menu to change it. */
 export function NewWorkspaceProjectPicker({
+  projectPicks,
+  onApplyProjects,
   projects,
   projectId,
   setProjectId,
@@ -540,6 +613,10 @@ export function NewWorkspaceProjectPicker({
   branchInputRef,
 }: NewWorkspaceProjectPickerProps) {
   const searchShortcut = useProjectSearchShortcutLabel();
+  const names = projectPicks.map((id) =>
+    id === SCRATCH_PICK ? 'Scratch' : (projects.find((project) => project.id === id)?.name ?? id)
+  );
+  const multiple = names.length > 1;
   const refocusPrompt = (event: Event) => {
     // Closed with its own button, which took focus: return it to the prompt as a menu does.
     if (document.activeElement === projectTriggerRef.current) projectTriggerRef.current?.blur();
@@ -558,7 +635,13 @@ export function NewWorkspaceProjectPicker({
           ref={projectTriggerRef}
           type="button"
           className={cn(SEGMENT_CLASS, 'group/project -ml-1.5 font-medium text-foreground')}
-          title={searchShortcut ? `Choose project (${searchShortcut})` : 'Choose project'}
+          title={
+            multiple
+              ? names.join(', ')
+              : searchShortcut
+                ? `Choose project (${searchShortcut})`
+                : 'Choose project'
+          }
           // Opens on ArrowDown too, like the context bar's menus.
           onKeyDown={(event) => {
             if (event.key !== 'ArrowDown' || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -586,9 +669,14 @@ export function NewWorkspaceProjectPicker({
               <ProjectMark project={selectedProject} iconClassName="size-3" />
             )}
             <span className="truncate">
-              {scratchSelected ? 'Scratch workspace' : selectedProject?.name || 'Select project'}
+              {multiple
+                ? names.slice(0, 2).join(', ')
+                : scratchSelected
+                  ? 'Scratch workspace'
+                  : selectedProject?.name || 'Select project'}
             </span>
           </span>
+          {names.length > 2 && <span className="shrink-0">+{names.length - 2}</span>}
           <SegmentCaret />
           {/* Pressing New workspace again is the quickest way here, so the keys show on hover,
               on keyboard focus and while open. Hidden, not removed, so the button keeps its width. */}
@@ -610,6 +698,11 @@ export function NewWorkspaceProjectPicker({
         onCloseAutoFocus={refocusPrompt}
       >
         <ProjectSearch
+          projectPicks={projectPicks}
+          onApplyProjects={(ids) => {
+            onApplyProjects(ids);
+            onProjectPickerOpenChange(false);
+          }}
           projects={projects}
           projectId={projectId}
           scratchSelected={scratchSelected}

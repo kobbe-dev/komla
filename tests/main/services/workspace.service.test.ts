@@ -7121,6 +7121,22 @@ describe('WorkspaceService', () => {
         location: { kind: 'ssh' as const, hostId: 'ssh-dev' },
       });
 
+      it('checks all SSH remotes before creating any workspace in a batch', async () => {
+        vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        mockProjectService.get.mockImplementation((id: string) => ({ ...mockProject, id }));
+        mockGitService.getRemoteUrl
+          .mockResolvedValueOnce('https://github.com/example/repo.git')
+          .mockResolvedValueOnce(null);
+        await expect(
+          workspaceService.createBatch([
+            sshParams('agent/first'),
+            { ...sshParams('agent/second'), projectId: 'project-2' },
+          ])
+        ).rejects.toMatchObject({ detail: { projectId: 'project-2' } });
+        expect(workspaceService.list()).toHaveLength(0);
+      });
+
       // Komla has no limit on how many SSH workspaces run at once.
       it('creates, starts and restarts more than four SSH workspaces at once', async () => {
         vfs.setFile('/mock/home/.komla/workspaces.json', '[]');

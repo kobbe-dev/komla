@@ -45,6 +45,7 @@ import {
   composerFocusTarget,
   NewWorkspaceContextBar,
   NewWorkspaceProjectPicker,
+  SCRATCH_PICK,
 } from '@/components/workspaces/NewWorkspaceContextBar';
 import {
   addPromptAttachments,
@@ -163,8 +164,6 @@ import type {
 
 const DIALOG_BACKGROUND_LOAD_DELAY_MS = 250;
 
-/** Picked in the project list in place of a project: a workspace in a new scratch folder. */
-const SCRATCH_PICK = 'scratch';
 type Mode = 'worktree' | 'directory';
 type BranchMode = 'new' | 'existing';
 // The levels the dialog offers: none while the preset hides its picker, so
@@ -318,6 +317,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const [existingBranchIsRemote, setExistingBranchIsRemote] = useState(false);
   // A project's id, or SCRATCH_PICK for a workspace in a new scratch folder.
   const [projectId, setProjectId] = useState('');
+  const [additionalProjectIds, setAdditionalProjectIds] = useState<string[]>([]);
   const [launchTarget, setLaunchTarget] = useState<WorkspaceEnvironmentTarget | undefined>(
     undefined
   );
@@ -655,6 +655,14 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const scratchSelected =
     projectId === SCRATCH_PICK || (!projectId && Boolean(pendingPrefill?.scratch));
   const effectiveProjectId = scratchSelected ? '' : projectId || initialProjectId;
+  const projectPicks = [
+    scratchSelected ? SCRATCH_PICK : effectiveProjectId,
+    ...additionalProjectIds,
+  ].filter(Boolean);
+  const multiProject = additionalProjectIds.length > 0;
+  const includesFolder = projects.some(
+    (project) => project.kind === 'directory' && projectPicks.includes(project.id)
+  );
   const selectedProject = projects.find((p) => p.id === effectiveProjectId);
   // A folder project's folder is on this computer. A scratch folder can be on an SSH host too.
   const selectedProjectIsFolder = selectedProject?.kind === 'directory';
@@ -662,7 +670,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const selectedProjectIsDirectory = scratchSelected || selectedProjectIsFolder;
   const selectedProjectPrefix = resolveBranchPrefix(selectedProject, config?.gitDefaults);
   const canLaunchMultiple =
-    mode === 'worktree' && branchMode === 'new' && !selectedProjectIsDirectory;
+    mode === 'worktree' && branchMode === 'new' && !selectedProjectIsDirectory && !includesFolder;
   const effectiveBaseBranch = baseBranch || pendingPrefill?.baseBranch || '';
   const computedSshHostId = computedEnvironment.kind === 'ssh' ? computedEnvironment.hostId : '';
   const effectiveSshHostId = sshHostId || computedSshHostId || sshHosts[0]?.id || '';
@@ -733,7 +741,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       ? selectedLaunchTargets.map((target) => presets.find((p) => p.id === target.presetId))
       : [selectedPreset];
   const skillFamily = commonSkillFamily(launchPresets);
-  const skillProjectId = selectedProject?.id ?? null;
+  const skillProjectId = multiProject ? null : (selectedProject?.id ?? null);
   const skillHostId = isSshLaunch && effectiveSshHostId ? effectiveSshHostId : null;
   const agentSkills = useAgentSkills(skillFamily, skillProjectId, skillHostId, open);
   const skillLastUsed = useSkillUsageStore((state) => state.lastUsed);
@@ -771,6 +779,10 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     : { kind: 'local' };
   // A pick sticks for later workspaces; a fork's prefill applies only to this one.
   const handleEnvironmentChange = (environment: DesiredWorkspaceEnvironment) => {
+    if (multiProject && includesFolder && environment.kind === 'ssh') {
+      setError('Remove folder projects to launch on an SSH host.');
+      return;
+    }
     // A folder project is on this computer, so an SSH host takes a Git project instead.
     if (environment.kind === 'ssh' && selectedProjectIsFolder) {
       setProjectId(projectsByRecentUse.find((project) => project.kind !== 'directory')?.id ?? '');
@@ -1530,6 +1542,72 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     const creationLaunchTargets = getCreationLaunchTargets();
     const undo = captureLaunchUndo();
 
+    if (multiProject) {
+      if (
+        actions
+          .find((action) => action.id === actionId)
+          ?.content.includes(ACTION_TARGET_BRANCH_TOKEN)
+      ) {
+        setError(
+          'This saved prompt uses a target branch. Choose one project or clear the saved prompt.'
+        );
+        return;
+      }
+      if (isSshLaunch && !effectiveSshHostId) {
+        setError('Please select an SSH host');
+        return;
+      }
+      if (isSshLaunch && includesFolder) {
+        setError('Folder projects require a local launch.');
+        return;
+      }
+      if (
+        projectPicks.some(
+          (id) => id !== SCRATCH_PICK && !projects.some((project) => project.id === id)
+        )
+      ) {
+        setError('A selected project is no longer available. Update the selection.');
+        return;
+      }
+      // A branch or base chosen in one repository has no meaning in the others.
+      const createParams = projectPicks.flatMap((id) => {
+        const project = projects.find((candidate) => candidate.id === id);
+        const initialPrompt = initialPromptContent;
+        if (!project || project.kind === 'directory') {
+          return buildCreateParamsForLaunchTargets(
+            {
+              mode: 'directory',
+              ...(project ? { projectId: id } : { scratch: true }),
+              initialPrompt,
+            },
+            creationLaunchTargets
+          );
+        }
+        const suffix = generateBranchSuffix();
+        const autoName = Boolean(hasAgent && initialPrompt && config?.autoNameBranches);
+        return buildCreateParamsForLaunchTargets(
+          {
+            mode: 'worktree',
+            projectId: id,
+            name: branchSuffixToName(suffix),
+            branchName: autoName ? undefined : suffix,
+            autoNameBranches: autoName || undefined,
+            autoResolveBranchConflicts: true,
+            deferBranchNaming: true,
+            startFromOrigin: !isSshLaunch || undefined,
+            initialPrompt,
+          },
+          creationLaunchTargets
+        );
+      });
+      if (createParams.length > 100) {
+        setError('Select fewer projects or agents to launch up to 100 workspaces at once.');
+        return;
+      }
+      await submitCreates(createParams, actionUsage, effectiveProjectId, undo);
+      return;
+    }
+
     if (isSshLaunch) {
       const capturedHostId = effectiveSshHostId;
       const capturedProjectId = effectiveProjectId;
@@ -1833,6 +1911,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       prompt: initialPromptText,
       attachments,
       projectId: effectiveProjectId,
+      additionalProjectIds,
       branchMode,
       branchName: effectiveBranchName,
       isBranchNameAutoGenerated,
@@ -1885,8 +1964,9 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     const showToast = () => {
       const project = projects.find((p) => p.id === created[0]?.projectId);
       const place = project?.name ?? created[0]?.name ?? 'a new workspace';
-      const message =
-        created.length > 1
+      const message = draft.additionalProjectIds?.length
+        ? `${created.length} workspaces created`
+        : created.length > 1
           ? `${created.length} workspaces created in ${place}`
           : `Workspace created in ${place}`;
       useToastStore.getState().addToast(message, 'success', {
@@ -1908,6 +1988,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       config?.gitDefaults
     );
     setProjectId(draft.projectId);
+    setAdditionalProjectIds(draft.additionalProjectIds ?? []);
     setShowInlineProjectForm(false);
     setInitialPromptText(draft.prompt);
     setAttachments(draft.attachments);
@@ -1942,6 +2023,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     generatedBranchNameRef.current = '';
     setWorktreeBranches([]);
     setProjectId('');
+    setAdditionalProjectIds([]);
     setLaunchTarget(undefined);
     setSshHostId('');
     setSourceWorkspaceId('');
@@ -2038,11 +2120,33 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   // Branches belong to one repository, so another project starts a new branch
   // from its own default base, checked against its own worktrees once loaded.
   const selectProject = (id: string) => {
+    setAdditionalProjectIds([]);
     setProjectId(id);
     if (id === projectId || id === effectiveProjectId) return;
     switchToNewBranch();
     setBaseBranch('');
     setWorktreeBranches([]);
+  };
+
+  const applyProjects = (ids: string[]) => {
+    setError(null);
+    if (ids.length === 1) {
+      selectProject(ids[0]);
+      return;
+    }
+    // Keep a real project first for recents, undo and keyboard navigation.
+    const primary = ids.find((id) => id !== SCRATCH_PICK)!;
+    setProjectId(primary);
+    setAdditionalProjectIds(ids.filter((id) => id !== primary));
+    switchToNewBranch();
+    setBaseBranch('');
+    setBranchHostId('');
+    setSourceWorkspaceId('');
+    setIsBranchNameAutoGenerated(true);
+    setAiBranchNameOverride(null);
+    if (projects.some((project) => project.kind === 'directory' && ids.includes(project.id))) {
+      setLaunchTarget('local');
+    }
   };
 
   const handleClearExistingBranch = () => {
@@ -2415,7 +2519,11 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
   const showModelPill =
     hasAgent && selectedLaunchTargets.length === 0 && availableModels.length > 0;
   const showBranchPicker =
-    showContextBar && Boolean(selectedProject) && !selectedProjectIsDirectory && !existingBranch;
+    showContextBar &&
+    !multiProject &&
+    Boolean(selectedProject) &&
+    !selectedProjectIsDirectory &&
+    !existingBranch;
   const environmentOptions: DesiredWorkspaceEnvironment[] = [
     { kind: 'local' },
     ...sshHosts.map((host) => ({ kind: 'ssh' as const, hostId: host.id })),
@@ -2683,6 +2791,8 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
                 <div className="flex min-w-0 px-4 pt-2.5">
                   <NewWorkspaceProjectPicker
                     projects={projectsByRecentUse}
+                    projectPicks={projectPicks}
+                    onApplyProjects={applyProjects}
                     projectId={effectiveProjectId}
                     setProjectId={selectProject}
                     selectedProject={contextProject}
@@ -2760,7 +2870,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
                 showInlineProjectForm={showInlineProjectForm}
                 inlineProjectPath={inlineProjectPath}
                 setShowInlineProjectForm={toggleInlineProjectForm}
-                staleTarget={staleTarget}
+                staleTarget={multiProject ? undefined : staleTarget}
                 unpublishedSourceBranch={unpublishedSourceBranch}
                 isPushingSourceBranch={isPushingSourceBranch}
                 onPushSourceBranch={handlePushSourceBranch}
@@ -2792,6 +2902,10 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
                 onManageAgents={handleManageAgents}
                 onEditAgentOption={handleEditAgentOption}
                 onCustomizeShortcuts={handleCustomizeShortcuts}
+                workspaceCount={
+                  projectPicks.length *
+                  Math.max(1, canLaunchMultiple ? selectedLaunchTargets.length : 1)
+                }
                 isSubmitting={isSubmitting}
                 launchBlocked={isPushingSourceBranch}
                 showAgentLaunchPicker={showAgentLaunchPicker}
@@ -2806,7 +2920,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
               <div className="new-workspace-tray mx-3 -mt-2 flex min-w-0 items-center gap-1 rounded-b-lg border border-t-0 px-1 pt-2.5 pb-1">
                 {showContextBar && (
                   <NewWorkspaceContextBar
-                    selectedProject={contextProject}
+                    selectedProject={multiProject ? undefined : contextProject}
                     openMenu={openMenu}
                     onMenuOpenChange={handleMenuOpenChange}
                     environment={{
@@ -3506,6 +3620,7 @@ interface FooterSectionProps {
   onManageAgents: () => void;
   onEditAgentOption: (presetId: string, option?: AddableAgentOption) => void;
   onCustomizeShortcuts: () => void;
+  workspaceCount: number;
   isSubmitting: boolean;
   /** Launch waits, e.g. while the branch it starts from is being pushed. */
   launchBlocked: boolean;
@@ -3535,6 +3650,7 @@ function FooterSection({
   onManageAgents,
   onEditAgentOption,
   onCustomizeShortcuts,
+  workspaceCount,
   isSubmitting,
   launchBlocked,
   showAgentLaunchPicker,
@@ -3605,12 +3721,8 @@ function FooterSection({
         className="h-7 gap-1.5 rounded-md px-2.5 text-xs"
       >
         {isSubmitting && <Spinner size="sm" />}
-        {canLaunchMultiple && selectedLaunchTargets.length > 1
-          ? `Launch ${selectedLaunchTargets.length}`
-          : hasAgent
-            ? 'Launch'
-            : 'Create'}{' '}
-        <span className="text-ui opacity-60">↵</span>
+        {hasAgent ? 'Launch' : 'Create'}
+        {workspaceCount > 1 && ` ${workspaceCount}`} <span className="text-ui opacity-60">↵</span>
       </Button>
     </div>
   );

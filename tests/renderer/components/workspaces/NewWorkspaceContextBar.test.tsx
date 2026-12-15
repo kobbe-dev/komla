@@ -71,6 +71,8 @@ function ContextBar({
     >
       <NewWorkspaceProjectPicker
         projects={projectList}
+        projectPicks={[projectId]}
+        onApplyProjects={vi.fn()}
         projectId={projectId}
         setProjectId={(id) => {
           onSelectProject?.(id);

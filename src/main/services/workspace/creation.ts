@@ -124,6 +124,39 @@ async function sshBranchesToPublish(
   return [...new Set(branches.filter((branch): branch is string => !!branch))];
 }
 
+async function resolveSshRepository(params: CreateWorkspaceParams) {
+  if (params.location?.kind !== 'ssh') throw new Error('Expected an SSH workspace');
+  if (params.mode !== 'worktree') {
+    throw new Error('SSH workspaces only support worktree mode');
+  }
+  const project = params.projectId ? projectService.get(params.projectId) : undefined;
+  if (params.projectId && !project) {
+    throw new Error(`Project ${params.projectId} not found`);
+  }
+  if (project?.kind === 'directory') {
+    throw new Error('Directory projects cannot create SSH worktree workspaces');
+  }
+  const repoPath =
+    project?.managed && project.managedRepoPath ? project.managedRepoPath : project?.repositoryPath;
+  if (!project && !params.location.gitUrl) {
+    throw new Error('A git project is required for SSH workspaces');
+  }
+  // Don't wait behind a background fetch of the project; creation fetches what it needs.
+  if (repoPath) gitService.stopBackgroundWork(repoPath);
+  const remoteUrl = repoPath ? await gitService.getRemoteUrl(repoPath).catch(() => null) : null;
+  const gitUrl = params.location.gitUrl?.trim() || remoteUrl;
+  if (!gitUrl) {
+    if (!project || !repoPath) {
+      throw new Error('SSH workspaces require a Git remote URL.');
+    }
+    throw new SshProjectNeedsRemoteError({
+      projectId: project.id,
+      branches: await sshBranchesToPublish(params, project, repoPath),
+    });
+  }
+  return { project, repoPath, gitUrl };
+}
+
 // Records the worktree start point as workspace metadata only when it differs
 // from the project's default — used for the "Branched from <branch>" badge on
 // the workspace card. Has no effect on diffs or PR target (those use baseBranch).
@@ -248,7 +281,18 @@ export class WorkspaceCreation {
   async createBatch(params: CreateWorkspaceParams[]): Promise<Workspace[]> {
     if (params.length === 0) return [];
     params = params.map((entry) => this.resolveWorkspaceCreationParams(entry));
-    const results = await Promise.allSettled(params.map((entry) => this.createResolved(entry)));
+    // Publishing a missing remote retries the entire batch. Check every repository
+    // before creating anything, including scratch folders, so retry cannot duplicate launches.
+    const repositories = await Promise.all(
+      params.map((entry) =>
+        entry.location?.kind === 'ssh' && !entry.scratch
+          ? resolveSshRepository(entry)
+          : Promise.resolve(undefined)
+      )
+    );
+    const results = await Promise.allSettled(
+      params.map((entry, index) => this.createResolved(entry, repositories[index]))
+    );
     const workspaces: Workspace[] = [];
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -260,9 +304,12 @@ export class WorkspaceCreation {
   }
 
   /** Creates from params `resolveWorkspaceCreationParams` already resolved. */
-  private async createResolved(params: CreateWorkspaceParams): Promise<Workspace> {
+  private async createResolved(
+    params: CreateWorkspaceParams,
+    sshRepository?: Awaited<ReturnType<typeof resolveSshRepository>>
+  ): Promise<Workspace> {
     assertScratchParams(params);
-    if (!params.scratch) return this.createResolvedIn(params);
+    if (!params.scratch) return this.createResolvedIn(params, undefined, sshRepository);
     await assertPromptAttachmentsExist(params);
     const folder =
       params.location?.kind === 'ssh'
@@ -290,7 +337,8 @@ export class WorkspaceCreation {
   /** Creates the workspace, in `scratchFolder` for a Scratch workspace. */
   private async createResolvedIn(
     params: CreateWorkspaceParams,
-    scratchFolder?: ScratchFolder
+    scratchFolder?: ScratchFolder,
+    sshRepository?: Awaited<ReturnType<typeof resolveSshRepository>>
   ): Promise<Workspace> {
     // createResolved checked a scratch workspace's, before making its folder.
     if (!scratchFolder) await assertPromptAttachmentsExist(params);
@@ -311,36 +359,7 @@ export class WorkspaceCreation {
       isWorktree = false;
       projectId = null;
     } else if (params.location?.kind === 'ssh') {
-      if (params.mode !== 'worktree') {
-        throw new Error('SSH workspaces only support worktree mode');
-      }
-      const project = params.projectId ? projectService.get(params.projectId) : undefined;
-      if (params.projectId && !project) {
-        throw new Error(`Project ${params.projectId} not found`);
-      }
-      if (project?.kind === 'directory') {
-        throw new Error('Directory projects cannot create SSH worktree workspaces');
-      }
-      const repoPath =
-        project?.managed && project.managedRepoPath
-          ? project.managedRepoPath
-          : project?.repositoryPath;
-      if (!project && !params.location.gitUrl) {
-        throw new Error('A git project is required for SSH workspaces');
-      }
-      // Don't wait behind a background fetch of the project; creation fetches what it needs.
-      if (repoPath) gitService.stopBackgroundWork(repoPath);
-      const remoteUrl = repoPath ? await gitService.getRemoteUrl(repoPath).catch(() => null) : null;
-      const gitUrl = params.location.gitUrl?.trim() || remoteUrl;
-      if (!gitUrl) {
-        if (!project || !repoPath) {
-          throw new Error('SSH workspaces require a Git remote URL.');
-        }
-        throw new SshProjectNeedsRemoteError({
-          projectId: project.id,
-          branches: await sshBranchesToPublish(params, project, repoPath),
-        });
-      }
+      const { project, repoPath, gitUrl } = sshRepository ?? (await resolveSshRepository(params));
       this.startSshHostPreparation(params.location.hostId, !params.location.sourceBackend);
       if (project && params.deferBranchNaming) {
         return this.createDeferredSshWorkspace(params, project, gitUrl);
