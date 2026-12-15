@@ -2,6 +2,7 @@
 
 A short, user-facing list of what Komla does.
 Behavior details belong in the code, its tests, and the domain docs such as `CLI.md`.
+When this list changes, update the ChatGPT agent too: see [CHATGPT-AGENT.md](CHATGPT-AGENT.md).
 
 ## Run Any AI Coding Agent
 
