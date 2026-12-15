@@ -217,8 +217,9 @@ launch the server manually.
 
 Submit Quick Commands before Workspace Setup when a setup step needs a generated Quick Command ID.
 
-Automations: run `komla skill automations` for their format and how to pick the agent's mode,
-then read them with `komla settings get automations`.
+Automations: run `komla skill automations` for their format and how to pick each agent's mode.
+Use one automation for agents that share a workspace. Read existing automations with
+`komla settings get automations`.
 
 ## 5. Apply after confirmation
 

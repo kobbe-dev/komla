@@ -13,7 +13,7 @@ that after you change something.
 | Quick Commands or Workspace Setup                    | `komla skill project-setup` | `actions`, `workspace-setup`     |
 | A custom status bar item                             | `komla skill integrations`  | `status-items`                   |
 | A panel in the sidebar, beside Diff and Files        | `komla skill integrations`  | `sidebar-panels`                 |
-| An agent Komla starts with a prompt on a schedule    | `komla skill automations`   | `automations`                    |
+| One or more agents in one workspace on a schedule    | `komla skill automations`   | `automations`                    |
 | A hook, a shortcut, or the terminal's font or cursor | this guide                  | `hooks`, `shortcuts`, `terminal` |
 | An agent preset's arguments or level picker          | this guide                  | `agents`                         |
 | Items, panels and hooks to share or turn off as one  | this guide                  | `plugins`                        |

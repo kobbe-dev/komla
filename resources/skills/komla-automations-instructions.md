@@ -1,10 +1,9 @@
 # Komla Automations
 
-An automation starts an agent with a fixed prompt on a schedule, each run in a new workspace of a
-project, or in a new Scratch workspace, an empty folder outside any project. Komla starts the runs
-without asking, and nobody answers the agent's questions, so the prompt is the whole task. Change
-them with `komla settings apply automations`, following the steps in `komla skill customize` or
-`komla skill project-setup`, which show the user each change first.
+An automation starts one or more agents on a schedule. Each run creates one workspace for the
+whole group in a project or in Scratch. Give each agent a complete prompt it can follow unattended.
+Change automations with `komla settings apply automations`, following the steps in
+`komla skill customize` or `komla skill project-setup`, which show the user each change first.
 
 `komla settings get automations` lists the current project's automations, the `targets` they can
 run on and the `agents` they can start; `--scope scratch` lists those that run in Scratch
@@ -22,6 +21,56 @@ Work tied to one project belongs in that project, where the agent has its code, 
 across several projects, research, or an inbox that feeds more than one project. It starts with
 nothing, so its prompt names every repository, folder or service it reads, and `komla launch` needs
 `--project`.
+
+## Multiple agents in one workspace
+
+Use one automation with a `team` when the assignments are known in advance. Scheduled runs and
+**Run now** start the agents together in separate terminal tabs. The primary gets focus. Each
+agent shares the working directory and, in a Git project, the branch and index. Give them
+independent tasks and distinct output files. No agent waits for another to finish.
+
+For example, read `komla settings get automations --scope scratch --json` for a weekly growth
+review. Replace the example paths with paths the target can read and choose terminal preset IDs
+from `agents`. Include this entry alongside every existing Scratch automation the user wants to
+keep in `automations.json`.
+
+```json
+{
+  "automations": [
+    {
+      "name": "Weekly growth review",
+      "target": { "kind": "local" },
+      "schedule": { "cron": "0 9 * * 1", "timeZone": "UTC" },
+      "prompt": "Compare onboarding in /projects/web and /projects/desktop. Write friction points to activation.md.",
+      "presetId": "<activation preset id>",
+      "team": {
+        "primary": { "id": "activation", "name": "Activation" },
+        "additional": [
+          {
+            "id": "demand",
+            "name": "Demand",
+            "prompt": "Read /research/feedback and summarize recurring requests with sources in demand.md.",
+            "presetId": "<demand preset id>"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Run `komla settings apply automations --scope scratch --file automations.json` and wait for the
+user to approve or cancel. For a project, use `--project <name-or-id>` on both commands.
+
+- Keep the primary's `prompt` and launch settings on the automation. Put only its `id` and `name`
+  in `team.primary`. Give each additional agent its own prompt and launch settings. Each can use
+  a different `presetId`, `launchModeId`, `reasoningLevelId` and `extraArguments`.
+- Choose a unique ID and name for each agent. Keep IDs stable across edits. To change the team,
+  send the complete team. Omitting `team` preserves it. Send `"team": null` to keep only the primary.
+- Local Git project runs also launch configured Workspace Setup steps. Avoid duplicating those
+  agents in the team. SSH teams require an updated host CLI and skip desktop Workspace Setup.
+
+## Separate workspaces for tasks discovered during a run
 
 A run has the `komla` CLI too, so it can hand work out: go through new GitHub issues, a customer
 feedback inbox or an error tracker, and `komla launch` an agent in its own workspace for each item
@@ -44,6 +93,8 @@ or "Feedback", reusing a tag from `komla tags`.
   ]
 }
 ```
+
+## Automation fields
 
 - `prompt`: a prompt that changes code should commit on the run's branch and not push, unless the
   user asks for more. A Scratch run has no repository, so one that changes code hands it to a

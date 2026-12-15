@@ -72,5 +72,6 @@ it:
   anything else.
 - `project-setup`: Setup helpful quick Commands and Workspace Setup for this project.
 - `integrations`: custom status bar items, sidebar panels and plugins.
-- `automations`: agents Komla starts on a schedule.
+- `automations`: agents Komla starts on a schedule. Use one automation for multiple agents in
+  a shared workspace.
 - `appearance`: custom theming and accent color.
