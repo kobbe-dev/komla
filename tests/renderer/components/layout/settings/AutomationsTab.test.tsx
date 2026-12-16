@@ -17,12 +17,16 @@ import type { ActivePresetEntry, AgentPreset } from '../../../../../src/renderer
 vi.mock('../../../../../src/renderer/components/layout/settings/AutomationEditorDialog', () => ({
   AutomationEditorDialog: ({
     automation,
+    routine,
     template,
   }: {
     automation: Automation | null;
+    routine?: Automation[];
     template?: { label: string };
   }) => (
-    <div>Automation editor for {automation?.name ?? template?.label ?? 'a new automation'}</div>
+    <div data-editing={routine ? routine.map((member) => member.id).join() : automation?.id}>
+      Automation editor for {automation?.name ?? template?.label ?? 'a new automation'}
+    </div>
   ),
 }));
 
@@ -529,5 +533,120 @@ describe('AutomationsTab', () => {
       expect.objectContaining({ id: 'a3', presetId: 'codex' })
     );
     expect(addToast).toHaveBeenCalledWith('Switched 2 automations to Codex', 'success');
+  });
+
+  describe('routines', () => {
+    const seo = (overrides: Partial<Automation>): Automation => ({
+      ...automation,
+      target: { kind: 'local' },
+      agentName: undefined,
+      presetId: 'claude',
+      name: 'Daily SEO',
+      prompt: 'Fix SEO',
+      schedule: { cron: '0 7 * * *', timeZone: 'Europe/Oslo' },
+      ...overrides,
+    });
+    const local = (automations: Automation[]): AutomationTargetSnapshot[] => [
+      { target: { kind: 'local' }, automations, runs: {}, scheduler: { available: true } },
+    ];
+
+    it('shows a routine as one row that opens to each project', async () => {
+      const user = userEvent.setup();
+      store.snapshots = local([
+        seo({ id: 'b', projectId: 'p2', projectName: 'shop', routineId: 'r' }),
+        seo({
+          id: 'a',
+          projectId: 'p1',
+          routineId: 'r',
+          schedule: { cron: '30 6 * * *', timeZone: 'Europe/Oslo' },
+        }),
+      ]);
+      renderTab();
+
+      const row = screen.getByRole('button', { name: /Daily SEO\s*2 projects/ });
+      expect(row).toHaveTextContent('Every day at 06:30 → 07:00');
+      expect(screen.queryByTitle('Runs in web-app')).not.toBeInTheDocument();
+      await user.click(row);
+      expect(row).toHaveAttribute('aria-expanded', 'true');
+      const titles = screen.getAllByTitle(/^Runs in /).map((place) => place.textContent);
+      expect(titles).toEqual(['web-app', 'shop']);
+
+      await user.click(screen.getByRole('button', { name: 'Edit Daily SEO' }));
+      expect(screen.getByText('Automation editor for Daily SEO')).toHaveAttribute(
+        'data-editing',
+        'a,b'
+      );
+    });
+
+    it('edits a routine one project at a time when a project is set up only on another device', async () => {
+      const user = userEvent.setup();
+      store.snapshots = local([
+        seo({ id: 'a', projectId: 'p1', routineId: 'r' }),
+        seo({ id: 'b', projectId: undefined, projectName: 'shop', routineId: 'r' }),
+      ]);
+      renderTab();
+
+      await user.click(screen.getByRole('button', { name: 'Edit Daily SEO' }));
+      expect(addToast).toHaveBeenCalledWith(
+        expect.stringMatching(/set up only on another device/),
+        'info'
+      );
+      expect(screen.queryByText(/Automation editor for/)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Daily SEO\s*2 projects/ }));
+      await user.click(screen.getByRole('button', { name: 'Edit Daily SEO in web-app' }));
+      expect(screen.getByText('Automation editor for Daily SEO')).toHaveAttribute(
+        'data-editing',
+        'a'
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Edit Daily SEO in shop' }));
+      expect(addToast).toHaveBeenLastCalledWith(expect.stringMatching(/Edit it there/), 'info');
+    });
+
+    it('turns, runs and deletes a routine in every project', async () => {
+      const user = userEvent.setup();
+      const members = [
+        seo({ id: 'a', projectId: 'p1', routineId: 'r' }),
+        seo({ id: 'b', projectId: 'p2', routineId: 'r', enabled: false }),
+      ];
+      store.snapshots = local(members);
+      store.runAutomationNow.mockResolvedValue({ status: 'started' });
+      renderTab();
+
+      await user.click(screen.getByRole('switch', { name: 'Turn off Daily SEO in every project' }));
+      expect(store.setAutomationEnabled).toHaveBeenCalledTimes(1);
+      expect(store.setAutomationEnabled).toHaveBeenCalledWith({ kind: 'local' }, 'a', false);
+
+      await user.click(screen.getByRole('button', { name: 'Run Daily SEO in every project now' }));
+      expect(store.runAutomationNow.mock.calls.map((call) => call[1])).toEqual(['a', 'b']);
+      expect(addToast).toHaveBeenCalledWith('Daily SEO started in 2 projects', 'success');
+
+      await user.click(screen.getByRole('button', { name: 'Delete Daily SEO' }));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/in all 2 projects/)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(store.deleteAutomation.mock.calls.map((call) => call[1])).toEqual(['a', 'b']);
+    });
+
+    it('offers to combine same-named automations into one routine', async () => {
+      const user = userEvent.setup();
+      store.snapshots = local([
+        seo({ id: 'a', projectId: 'p1', startBranch: 'site' }),
+        seo({ id: 'b', projectId: 'p2', prompt: 'Other prompt' }),
+      ]);
+      renderTab();
+
+      expect(screen.getByText(/2 automations are named “Daily SEO”/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Combine' }));
+
+      const saved = store.saveAutomation.mock.calls.map((call) => call[0]);
+      expect(saved).toEqual([
+        expect.objectContaining({ id: 'a', prompt: 'Fix SEO', startBranch: 'site' }),
+        expect.objectContaining({ id: 'b', prompt: 'Other prompt' }),
+      ]);
+      expect(saved[0].routineId).toEqual(expect.any(String));
+      expect(saved[1].routineId).toBe(saved[0].routineId);
+    });
   });
 });

@@ -6,8 +6,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AutomationEditorDialog } from '../../../../../src/renderer/components/layout/settings/AutomationEditorDialog';
+import { TooltipProvider } from '../../../../../src/renderer/components/ui/tooltip';
 import { AUTOMATION_TEMPLATES } from '../../../../../src/renderer/lib/automation-templates';
 
+import type { AutomationSavePlan } from '../../../../../src/renderer/lib/automation-routines';
 import type { AgentPreset, Project, SshHost } from '../../../../../src/shared/types';
 import type { Automation } from '../../../../../src/shared/types/automation';
 
@@ -57,6 +59,9 @@ const dependencyTemplate = AUTOMATION_TEMPLATES.find(
 function renderEditor(
   overrides: Partial<React.ComponentProps<typeof AutomationEditorDialog>> = {}
 ) {
+  // Called with each automation a save writes, so one automation's save reads as its params.
+  const onSave = vi.fn();
+  const onPlan = vi.fn((plan: AutomationSavePlan) => onSave(...plan.saves));
   const props = {
     automation: null,
     projects,
@@ -65,11 +70,18 @@ function renderEditor(
     hosts,
     defaultTarget: { kind: 'local' as const },
     isSaving: false,
-    onSave: vi.fn(),
+    onSave: onPlan,
     onClose: vi.fn(),
     ...overrides,
   };
-  return { ...render(<AutomationEditorDialog {...props} />), props };
+  return {
+    ...render(
+      <TooltipProvider>
+        <AutomationEditorDialog {...props} />
+      </TooltipProvider>
+    ),
+    props: { ...props, onSave, onPlan },
+  };
 }
 
 describe('AutomationEditorDialog', () => {
@@ -428,5 +440,213 @@ describe('AutomationEditorDialog', () => {
 
     expect(props.onClose).toHaveBeenCalled();
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  describe('routines', () => {
+    const member = (overrides: Partial<Automation>): Automation => ({
+      ...automation,
+      target: { kind: 'local' },
+      enabled: true,
+      routineId: 'seo',
+      name: 'Daily SEO',
+      schedule: { cron: '0 7 * * *', timeZone: 'Europe/Oslo' },
+      ...overrides,
+    });
+
+    it('runs a new automation in several projects, spaced apart, as one routine', async () => {
+      const user = userEvent.setup();
+      const { props } = renderEditor();
+
+      await user.type(screen.getByLabelText('Name'), 'Daily SEO');
+      await user.type(screen.getByLabelText('Prompt'), 'Fix SEO issues');
+      await user.click(screen.getByLabelText('Project'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Alpha' }));
+      await user.click(screen.getByRole('button', { name: 'Add project' }));
+      await user.click(screen.getByLabelText('Project 2'));
+      expect(screen.queryByRole('menuitem', { name: 'Scratch workspace' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('menuitem', { name: 'Beta' }));
+      await user.selectOptions(screen.getByLabelText('Between projects'), '30 minutes apart');
+      expect(screen.getByText(/Weekdays at 09:30/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /^Create/ }));
+
+      const plan = props.onPlan.mock.calls[0]![0];
+      expect(plan.deletes).toEqual([]);
+      expect(plan.saves).toEqual([
+        expect.objectContaining({
+          projectId: 'alpha',
+          prompt: 'Fix SEO issues',
+          schedule: { cron: '0 9 * * 1-5', timeZone: expect.any(String) },
+          routineId: expect.any(String),
+        }),
+        expect.objectContaining({
+          projectId: 'beta',
+          prompt: 'Fix SEO issues',
+          schedule: { cron: '30 9 * * 1-5', timeZone: expect.any(String) },
+          routineId: plan.saves[0]!.routineId,
+        }),
+      ]);
+      expect(plan.saves[0]).not.toHaveProperty('id');
+    });
+
+    it('keeps each project’s own prompt and time unless they are changed', async () => {
+      const user = userEvent.setup();
+      const routine = [
+        member({ id: 'a', projectId: 'alpha', prompt: 'SEO for Alpha', startBranch: 'site' }),
+        member({
+          id: 'b',
+          projectId: 'beta',
+          prompt: 'SEO for Beta',
+          schedule: { cron: '45 8 * * *', timeZone: 'Europe/Oslo' },
+        }),
+      ];
+      const { props } = renderEditor({ automation: routine[0]!, routine });
+
+      expect(screen.getByRole('heading', { name: 'Edit routine' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Between projects')).toHaveValue('own');
+      expect(screen.getByText(/The projects have different prompts or agents/)).toBeInTheDocument();
+      await user.clear(screen.getByLabelText('Name'));
+      await user.type(screen.getByLabelText('Name'), 'SEO pass');
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+
+      expect(props.onPlan.mock.calls[0]![0].saves).toEqual([
+        expect.objectContaining({
+          id: 'a',
+          name: 'SEO pass',
+          prompt: 'SEO for Alpha',
+          startBranch: 'site',
+          schedule: { cron: '0 7 * * *', timeZone: 'Europe/Oslo' },
+          routineId: 'seo',
+        }),
+        expect.objectContaining({
+          id: 'b',
+          name: 'SEO pass',
+          prompt: 'SEO for Beta',
+          schedule: { cron: '45 8 * * *', timeZone: 'Europe/Oslo' },
+          routineId: 'seo',
+        }),
+      ]);
+    });
+
+    it('gives every project a changed prompt, and leaves the routine when one project is left', async () => {
+      const user = userEvent.setup();
+      const routine = [
+        member({ id: 'a', projectId: 'alpha', prompt: 'Old' }),
+        member({
+          id: 'b',
+          projectId: 'beta',
+          prompt: 'Old',
+          schedule: { cron: '30 7 * * *', timeZone: 'Europe/Oslo' },
+        }),
+      ];
+      const { props } = renderEditor({ automation: routine[0]!, routine });
+
+      expect(screen.getByLabelText('Between projects')).toHaveValue('30');
+      await user.clear(screen.getByLabelText('Prompt'));
+      await user.type(screen.getByLabelText('Prompt'), 'New');
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+      expect(props.onPlan.mock.calls[0]![0].saves.map((save) => save.prompt)).toEqual([
+        'New',
+        'New',
+      ]);
+
+      await user.click(screen.getByRole('button', { name: 'Remove Beta' }));
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+      const plan = props.onPlan.mock.calls[1]![0];
+      expect(plan.saves).toEqual([expect.objectContaining({ id: 'a', routineId: null })]);
+      expect(plan.deletes).toEqual([routine[1]]);
+    });
+
+    it('spaces the projects again when one is removed and another added', async () => {
+      const user = userEvent.setup();
+      const routine = [
+        member({ id: 'a', projectId: 'alpha' }),
+        member({
+          id: 'b',
+          projectId: 'beta',
+          schedule: { cron: '30 7 * * *', timeZone: 'Europe/Oslo' },
+        }),
+      ];
+      const { props } = renderEditor({ automation: routine[0]!, routine });
+
+      await user.click(screen.getByRole('button', { name: 'Remove Alpha' }));
+      await user.click(screen.getByRole('button', { name: 'Add project' }));
+      await user.click(screen.getByLabelText('Project 2'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Alpha' }));
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+
+      const plan = props.onPlan.mock.calls[0]![0];
+      expect(plan.saves.map((save) => [save.projectId, save.schedule.cron])).toEqual([
+        ['beta', '0 7 * * *'],
+        ['alpha', '30 7 * * *'],
+      ]);
+      expect(plan.deletes).toEqual([routine[0]]);
+    });
+
+    it('drops the start branch of a removed first project', async () => {
+      const user = userEvent.setup();
+      const { props } = renderEditor({
+        automation: { ...automation, target: { kind: 'local' }, startBranch: 'develop' },
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Add project' }));
+      await user.click(screen.getByLabelText('Project 2'));
+      await user.click(await screen.findByRole('menuitem', { name: 'Alpha' }));
+      await user.click(screen.getByRole('button', { name: 'Remove Beta' }));
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+
+      const [save] = props.onPlan.mock.calls[0]![0].saves;
+      expect(save).toEqual(expect.objectContaining({ id: 'triage', projectId: 'alpha' }));
+      expect(save).not.toHaveProperty('startBranch');
+    });
+
+    it('keeps one project of a routine, opened on its own, to its name and place', async () => {
+      const user = userEvent.setup();
+      const { props } = renderEditor({
+        automation: member({ id: 'a', projectId: 'alpha', prompt: 'Old' }),
+        routineProject: true,
+      });
+
+      expect(screen.getByLabelText('Name')).toHaveAttribute('readonly');
+      expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Run on')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
+      expect(screen.getByText(/One project of the Daily SEO routine/)).toBeInTheDocument();
+      await user.clear(screen.getByLabelText('Prompt'));
+      await user.type(screen.getByLabelText('Prompt'), 'New');
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+
+      expect(props.onPlan.mock.calls[0]![0].saves).toEqual([
+        expect.objectContaining({
+          id: 'a',
+          name: 'Daily SEO',
+          prompt: 'New',
+          projectId: 'alpha',
+          target: { kind: 'local' },
+        }),
+      ]);
+      expect(props.onPlan.mock.calls[0]![0].saves[0]).not.toHaveProperty('routineId');
+    });
+
+    it('refuses a spacing that runs a project past midnight', async () => {
+      const user = userEvent.setup();
+      const routine = [
+        member({
+          id: 'a',
+          projectId: 'alpha',
+          schedule: { cron: '30 23 * * 1-5', timeZone: 'UTC' },
+        }),
+        member({
+          id: 'b',
+          projectId: 'beta',
+          schedule: { cron: '30 23 * * 1-5', timeZone: 'UTC' },
+        }),
+      ];
+      const { props } = renderEditor({ automation: routine[0]!, routine });
+
+      await user.selectOptions(screen.getByLabelText('Between projects'), '1 hour apart');
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+      expect(props.onPlan).not.toHaveBeenCalled();
+      expect(screen.getByText(/runs the last project past midnight/)).toBeInTheDocument();
+    });
   });
 });

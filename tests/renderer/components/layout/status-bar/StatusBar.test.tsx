@@ -633,7 +633,13 @@ describe('StatusBar', () => {
       screen.getByRole('button', { name: /^Automations: 1 failed · Nightly deps runs next/ })
     );
 
-    expect(screen.getByText('Failed 2h ago: Its project is gone.')).toBeInTheDocument();
+    // It leads the list, under what needs the user, with a way to try again.
+    const needs = screen.getByRole('region', { name: 'Needs you · 1' });
+    expect(within(needs).getByText('Failed 2h ago: Its project is gone.')).toBeInTheDocument();
+    await user.click(within(needs).getByRole('button', { name: 'Retry' }));
+    expect(runAutomationNow).toHaveBeenCalledTimes(1);
+    const list = screen.getByRole('list', { name: 'Automations' });
+    expect(within(list).getByText('Failed 2h ago: Its project is gone.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Run Nightly deps now' }));
     expect(runAutomationNow).toHaveBeenCalledWith({ kind: 'local' }, 'nightly');
     await user.click(screen.getByRole('switch', { name: 'Turn off Nightly deps' }));
@@ -644,6 +650,80 @@ describe('StatusBar', () => {
       open: true,
       target: { tab: 'automations' },
     });
+  });
+
+  it('puts a run whose agent finished unseen under Needs you, to open its workspace', async () => {
+    const user = userEvent.setup();
+    const runWorkspace = createWorkspace({
+      id: 'ws-done',
+      windowId: WINDOW_ID,
+      attention: { kind: 'turn-complete', source: 'claude-code', updatedAt: Date.now() },
+    });
+    const seen = createWorkspace({ id: 'ws-seen', windowId: WINDOW_ID });
+    setWorkspaces([runWorkspace, seen]);
+    const selectWorkspace = vi.fn(() => Promise.resolve());
+    useWorkspacesStore.setState({ selectWorkspace });
+    const snapshots = localAutomations([automation(), automation({ id: 'other', name: 'Other' })], {
+      nightly: [automationRun({ workspaceId: 'ws-done' })],
+      other: [automationRun({ automationId: 'other', workspaceId: 'ws-seen' })],
+    });
+    useAutomationsStore.setState({ snapshots });
+    mockApi({ listAutomations: vi.fn(() => Promise.resolve(snapshots)) });
+
+    renderStatusBar();
+    await user.click(screen.getByRole('button', { name: /^Automations:/ }));
+
+    const needs = screen.getByRole('region', { name: 'Needs you · 1' });
+    expect(needs).toHaveTextContent('Nightly depsFinished, not opened yet · ran 2h agoOpen');
+    await user.click(within(needs).getByRole('button', { name: 'Open' }));
+    expect(selectWorkspace).toHaveBeenCalledWith('ws-done');
+  });
+
+  it('lists a routine once, opening to its projects', async () => {
+    const user = userEvent.setup();
+    // The first project's host is offline; the others still turn off.
+    const setAutomationEnabled = vi.fn((_target: unknown, id: string) =>
+      id === 'a' ? Promise.reject(new Error('Host offline')) : Promise.resolve()
+    );
+    const at = (cron: string) => ({
+      cron,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    const snapshots = localAutomations([
+      automation({ id: 'a', name: 'Daily SEO', routineId: 'r', schedule: at('0 7 * * *') }),
+      automation({
+        id: 'b',
+        name: 'Daily SEO',
+        routineId: 'r',
+        projectId: 'project-2',
+        projectName: 'shop',
+        schedule: at('30 7 * * *'),
+      }),
+      automation(),
+    ]);
+    useAutomationsStore.setState({ snapshots });
+    mockApi({
+      listAutomations: vi.fn(() => Promise.resolve(snapshots)),
+      setAutomationEnabled,
+    });
+
+    renderStatusBar();
+    await user.click(screen.getByRole('button', { name: /^Automations:/ }));
+
+    const list = screen.getByRole('list', { name: 'Automations' });
+    const routine = within(list).getByRole('button', { name: /^Daily SEO2 projects/ });
+    expect(routine).toHaveTextContent('Every day at 07:00 → 07:30');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    await user.click(routine);
+    expect(
+      within(screen.getByRole('list', { name: 'Daily SEO projects' })).getAllByRole('listitem')
+    ).toHaveLength(2);
+
+    await user.click(screen.getByRole('switch', { name: 'Turn off Daily SEO in every project' }));
+    expect(setAutomationEnabled.mock.calls).toEqual([
+      [{ kind: 'local' }, 'a', false],
+      [{ kind: 'local' }, 'b', false],
+    ]);
   });
 
   it("doesn't count the failed last run of an automation that is off", () => {

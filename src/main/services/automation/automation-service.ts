@@ -239,6 +239,7 @@ export class AutomationService {
     const now = this.dependencies.now();
     const requested = params.team === undefined ? existing?.team : params.team;
     const team = requested ? automationTeamSchema.parse(requested) : undefined;
+    const routineId = params.routineId === undefined ? existing?.routineId : params.routineId;
     const hostTeam = team && params.target.kind === 'ssh';
     if (
       params.target.kind === 'ssh' &&
@@ -262,6 +263,7 @@ export class AutomationService {
     const automation: Automation = {
       ...(team ? { team } : {}),
       id,
+      ...(routineId ? { routineId } : {}),
       ...(hostTeam ? { revision: moving ? 0 : (existing?.revision ?? 0) } : {}),
       name,
       prompt,
@@ -616,6 +618,7 @@ export class AutomationService {
       previous?.schema === 2
         ? await this.dependencies.compileForHost(automation as SshAutomation, previous)
         : await this.dependencies.compileForHost(automation as SshAutomation);
+    if (automation.routineId) compiled.routineId = automation.routineId;
     const scheduler = await this.changeHost(hostId, () =>
       this.dependencies.hosts.save(hostId, compiled)
     );
@@ -630,7 +633,7 @@ export class AutomationService {
   private find(
     target: AutomationTarget,
     id: string
-  ): Pick<Automation, 'createdAt' | 'team' | 'revision'> | undefined {
+  ): Pick<Automation, 'createdAt' | 'team' | 'revision' | 'routineId'> | undefined {
     return target.kind === 'local'
       ? this.dependencies.local.read().automations.find((automation) => automation.id === id)
       : this.hostListings
@@ -721,6 +724,7 @@ export class AutomationService {
       target,
       automations: hostAutomations.map((automation, index) => ({
         id: automation.id,
+        ...(automation.routineId ? { routineId: automation.routineId } : {}),
         name: automation.name,
         prompt: automation.prompt,
         ...resolved[index],

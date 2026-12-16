@@ -60,6 +60,11 @@ export interface Automation {
   revision?: number;
   team?: AutomationTeam;
   id: string;
+  /**
+   * Shared by the automations of one routine: the same task run in several projects, which the
+   * list shows and edits as one. Each stays a whole automation, with its own schedule and runs.
+   */
+  routineId?: string;
   name: string;
   prompt: string;
   /**
@@ -144,6 +149,8 @@ export interface SaveAutomationParams {
   revision?: number;
   /** Omit to keep the team, null to return to a single agent. */
   team?: AutomationTeam | null;
+  /** Omit to keep the routine, null to take the automation out of it. */
+  routineId?: string | null;
   /** Absent to create one. */
   id?: string;
   /** Where an edited automation was, when it moves to another target. */
@@ -203,6 +210,8 @@ export interface HostAutomation {
   team?: AutomationTeam;
   additionalLaunches?: SshWorkspaceLaunch[];
   id: string;
+  /** See Automation; only desktops read it, and the host keeps it as an unknown field. */
+  routineId?: string;
   name: string;
   prompt: string;
   enabled: boolean;

@@ -2,6 +2,8 @@ import {
   ArrowsLeftRight,
   CalendarDots,
   CaretDown,
+  CaretRight,
+  Stack,
   PencilSimple,
   Play,
   Plus,
@@ -27,6 +29,16 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { resolveLaunchModeForPreset } from '@/lib/agent-launch';
+import {
+  type AutomationSavePlan,
+  automationSaveParams,
+  describeRoutineSchedule,
+  forEachMember,
+  groupAutomations,
+  routineCandidates,
+  savedOnAnotherDevice,
+  sortRoutineMembers,
+} from '@/lib/automation-routines';
 import { describeSchedule, formatRunTime } from '@/lib/automation-schedule-draft';
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/lib/automation-templates';
 import { formatRelativeTime } from '@/lib/format-time';
@@ -66,7 +78,24 @@ interface AutomationsTabProps {
   onClose: () => void;
 }
 
-type Editing = { automation: Automation | null; template?: AutomationTemplate };
+type Editing = {
+  automation: Automation | null;
+  /** Every member, when editing a routine. */
+  routine?: Automation[];
+  /** One project of a routine, edited on its own. */
+  routineProject?: boolean;
+  template?: AutomationTemplate;
+};
+
+/** The automations deleting removes: one, or every one of a routine. */
+type Deleting = { name: string; automations: Automation[]; routine: boolean };
+
+/** Every member of the automation's routine, in run order, when it has more than one. */
+function routineOf(automation: Automation, all: Automation[]): Automation[] | undefined {
+  if (!automation.routineId) return undefined;
+  const members = all.filter((candidate) => candidate.routineId === automation.routineId);
+  return members.length > 1 ? sortRoutineMembers(members) : undefined;
+}
 
 function canQuickSwitchAgent(automation: Automation, projectIds: ReadonlySet<string>): boolean {
   if (automation.team) return false;
@@ -147,7 +176,7 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isBulkSwitching, setIsBulkSwitching] = useState(false);
-  const [deleting, setDeleting] = useState<Automation | null>(null);
+  const [deleting, setDeleting] = useState<Deleting | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
 
   // The app lists automations again on every change; this reads every SSH host on open.
@@ -183,31 +212,117 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
   const getPreferredLaunchModeId = (preset: AgentPreset) =>
     resolveLaunchModeForPreset(preset, activePresets, defaultLaunchModeId);
 
-  const withBusy = async (id: string, work: () => Promise<void>) => {
-    setBusyIds((current) => new Set(current).add(id));
+  const withBusyIds = async (ids: string[], work: () => Promise<void>) => {
+    setBusyIds((current) => new Set([...current, ...ids]));
     try {
       await work();
     } finally {
       setBusyIds((current) => {
         const next = new Set(current);
-        next.delete(id);
+        for (const id of ids) next.delete(id);
         return next;
       });
     }
   };
+  const withBusy = (id: string, work: () => Promise<void>) => withBusyIds([id], work);
 
-  const handleSave = async (params: SaveAutomationParams) => {
+  const handleSave = async ({ saves, deletes }: AutomationSavePlan) => {
     setIsSaving(true);
+    let done = 0;
     try {
-      await saveAutomation(params);
-      addToast(params.id ? 'Automation saved' : 'Automation created', 'success');
+      // One at a time, so a failure leaves the rest as they were and says how far it got.
+      for (const params of saves) {
+        await saveAutomation(params);
+        done++;
+      }
+      for (const automation of deletes) {
+        await deleteAutomation(automation.target, automation.id);
+        done++;
+      }
+      const routine = saves.length > 1;
+      addToast(
+        routine
+          ? `Routine saved in ${saves.length} projects`
+          : saves[0]?.id
+            ? 'Automation saved'
+            : 'Automation created',
+        'success'
+      );
       setEditing(null);
     } catch (error) {
-      addToast(ipcErrorMessage(error), 'error');
+      const total = saves.length + deletes.length;
+      addToast(
+        total > 1
+          ? `Saved ${done} of ${total} changes: ${ipcErrorMessage(error)}`
+          : ipcErrorMessage(error),
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
   };
+
+  /** Puts automations that are the same task in several projects into one routine. */
+  const handleCombine = (group: Automation[]) => {
+    const routineId = crypto.randomUUID();
+    const ids = group.map((automation) => automation.id);
+    void withBusyIds(ids, async () => {
+      let done = 0;
+      try {
+        for (const automation of group) {
+          await saveAutomation({ ...automationSaveParams(automation), routineId });
+          done++;
+        }
+        addToast(`Combined ${group.length} automations into one routine`, 'success');
+      } catch (error) {
+        addToast(
+          done > 0
+            ? `Combined ${done} of ${group.length}: ${ipcErrorMessage(error)}`
+            : ipcErrorMessage(error),
+          'error'
+        );
+      }
+    });
+  };
+
+  const handleToggleRoutine = (members: Automation[], enabled: boolean) =>
+    withBusyIds(
+      members.map((member) => member.id),
+      async () => {
+        const changing = members.filter((member) => member.enabled !== enabled);
+        const { done, problem } = await forEachMember(
+          changing,
+          async (member) => {
+            await setAutomationEnabled(member.target, member.id, enabled);
+            return undefined;
+          },
+          ipcErrorMessage
+        );
+        if (problem)
+          addToast(
+            `Turned ${enabled ? 'on' : 'off'} ${done} of ${changing.length}: ${problem}`,
+            'error'
+          );
+      }
+    );
+
+  const handleRunRoutine = (name: string, members: Automation[]) =>
+    withBusyIds(
+      members.map((member) => member.id),
+      async () => {
+        const { done: started, problem: firstProblem } = await forEachMember(
+          members,
+          async (member) => {
+            const run = await runAutomationNow(member.target, member.id);
+            return run.status === 'started' ? undefined : (run.message ?? 'A run didn’t start');
+          },
+          ipcErrorMessage
+        );
+        if (!firstProblem) addToast(`${name} started in ${started} projects`, 'success');
+        else
+          addToast(`${name} started in ${started} of ${members.length}: ${firstProblem}`, 'error');
+      }
+    );
 
   const handleSwitchAgent = (automation: Automation, presetId: string, launchModeId: string) => {
     if (matchesAgentChoice(automation, presetId, launchModeId)) {
@@ -297,9 +412,12 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
     if (!deleting) return;
     setIsSaving(true);
     try {
-      await deleteAutomation(deleting.target, deleting.id);
-      addToast('Automation deleted', 'success');
-      if (editing?.automation?.id === deleting.id) setEditing(null);
+      for (const automation of deleting.automations) {
+        await deleteAutomation(automation.target, automation.id);
+      }
+      addToast(deleting.routine ? 'Routine deleted' : 'Automation deleted', 'success');
+      if (deleting.automations.some((automation) => automation.id === editing?.automation?.id))
+        setEditing(null);
       setDeleting(null);
     } catch (error) {
       addToast(ipcErrorMessage(error), 'error');
@@ -323,10 +441,12 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Warning className="size-4 text-error" />
-            Delete automation
+            {deleting?.routine ? 'Delete routine' : 'Delete automation'}
           </DialogTitle>
           <DialogDescription>
-            Delete “{deleting?.name}” and its run history? Workspaces it already started stay.
+            {deleting?.routine
+              ? `Delete “${deleting.name}” in all ${deleting.automations.length} projects, with their run history? Workspaces they already started stay.`
+              : `Delete “${deleting?.name}” and its run history? Workspaces it already started stay.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -429,8 +549,39 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
               onToggle={(automation, enabled) => void handleToggle(automation, enabled)}
               onSwitchAgent={handleSwitchAgent}
               onRunNow={(automation) => void handleRunNow(automation)}
-              onEdit={(automation) => setEditing({ automation })}
-              onDelete={setDeleting}
+              onEdit={(automation, routineRow) => {
+                const routine = routineOf(automation, allAutomations);
+                // Saving a project whose repository or agent isn't set up here would change it, so
+                // such a routine is edited one project at a time.
+                if (routine?.some(savedOnAnotherDevice)) {
+                  if (routineRow) {
+                    addToast(
+                      `${automation.name} runs in a project set up only on another device. Edit each project from its own row.`,
+                      'info'
+                    );
+                    return;
+                  }
+                  if (!automation.scratch && !automation.projectId) {
+                    addToast(
+                      `This project of ${automation.name} is set up only on another device. Edit it there.`,
+                      'info'
+                    );
+                    return;
+                  }
+                  setEditing({ automation, routineProject: true });
+                  return;
+                }
+                setEditing({ automation: routine?.[0] ?? automation, routine });
+              }}
+              onDelete={(automation) =>
+                setDeleting({ name: automation.name, automations: [automation], routine: false })
+              }
+              onDeleteRoutine={(members) =>
+                setDeleting({ name: members[0].name, automations: members, routine: true })
+              }
+              onToggleRoutine={(members, enabled) => void handleToggleRoutine(members, enabled)}
+              onRunRoutine={(members) => void handleRunRoutine(members[0].name, members)}
+              onCombine={handleCombine}
               onOpenWorkspace={openWorkspace}
             />
           ))
@@ -442,6 +593,8 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
         <AutomationEditorDialog
           key={editing.automation?.id ?? editing.template?.id ?? 'new'}
           automation={editing.automation}
+          routine={editing.routine}
+          routineProject={editing.routineProject}
           template={editing.template}
           projects={projects}
           presets={presets}
@@ -451,8 +604,24 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
           defaultTarget={defaultTarget}
           isSaving={isSaving}
           onClose={() => setEditing(null)}
-          onSave={(params) => void handleSave(params)}
-          onRequestDelete={editing.automation ? () => setDeleting(editing.automation) : undefined}
+          onSave={(plan) => void handleSave(plan)}
+          onRequestDelete={
+            editing.routine
+              ? () =>
+                  setDeleting({
+                    name: editing.routine![0].name,
+                    automations: editing.routine!,
+                    routine: true,
+                  })
+              : editing.automation
+                ? () =>
+                    setDeleting({
+                      name: editing.automation!.name,
+                      automations: [editing.automation!],
+                      routine: false,
+                    })
+                : undefined
+          }
         />
       )}
       {deleteDialog}
@@ -499,8 +668,12 @@ interface TargetCardProps {
   onToggle: (automation: Automation, enabled: boolean) => void;
   onSwitchAgent: (automation: Automation, presetId: string, launchModeId: string) => void;
   onRunNow: (automation: Automation) => void;
-  onEdit: (automation: Automation) => void;
+  onEdit: (automation: Automation, routineRow?: boolean) => void;
   onDelete: (automation: Automation) => void;
+  onDeleteRoutine: (members: Automation[]) => void;
+  onToggleRoutine: (members: Automation[], enabled: boolean) => void;
+  onRunRoutine: (members: Automation[]) => void;
+  onCombine: (group: Automation[]) => void;
   onOpenWorkspace: (workspaceId: string) => void;
 }
 
@@ -519,9 +692,36 @@ function TargetCard({
   onRunNow,
   onEdit,
   onDelete,
+  onDeleteRoutine,
+  onToggleRoutine,
+  onRunRoutine,
+  onCombine,
   onOpenWorkspace,
 }: TargetCardProps) {
   const isLocal = snapshot.target.kind === 'local';
+  const items = groupAutomations(snapshot.automations);
+  const candidates = routineCandidates(snapshot.automations);
+  const row = (automation: Automation, nested = false) => (
+    <AutomationRow
+      key={automation.id}
+      automation={automation}
+      nested={nested}
+      runs={snapshot.runs[automation.id] ?? []}
+      projects={projects}
+      presets={presets}
+      activePresets={activePresets}
+      canSwitchAgent={canQuickSwitchAgent(automation, projectIds)}
+      getPreferredLaunchModeId={getPreferredLaunchModeId}
+      workspaceIds={workspaceIds}
+      busy={busyIds.has(automation.id)}
+      onToggle={onToggle}
+      onSwitchAgent={onSwitchAgent}
+      onRunNow={onRunNow}
+      onEdit={onEdit}
+      onDelete={onDelete}
+      onOpenWorkspace={onOpenWorkspace}
+    />
+  );
   return (
     <SettingsCard
       title={title}
@@ -547,32 +747,148 @@ function TargetCard({
           )}
         </div>
       )}
-      {snapshot.automations.map((automation) => (
-        <AutomationRow
-          key={automation.id}
-          automation={automation}
-          runs={snapshot.runs[automation.id] ?? []}
-          projects={projects}
-          presets={presets}
-          activePresets={activePresets}
-          canSwitchAgent={canQuickSwitchAgent(automation, projectIds)}
-          getPreferredLaunchModeId={getPreferredLaunchModeId}
-          workspaceIds={workspaceIds}
-          busy={busyIds.has(automation.id)}
-          onToggle={onToggle}
-          onSwitchAgent={onSwitchAgent}
-          onRunNow={onRunNow}
-          onEdit={onEdit}
-          onDelete={onDelete}
-          onOpenWorkspace={onOpenWorkspace}
-        />
+      {candidates.map((group) => (
+        <div key={group[0].id} className="flex items-center gap-3 !py-2.5 !pl-4">
+          <Stack aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {group.length} automations are named “{group[0].name}”. Combine them into one routine to
+            edit them together; each project keeps its prompt and time.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={group.some((automation) => busyIds.has(automation.id))}
+            onClick={() => onCombine(group)}
+          >
+            Combine
+          </Button>
+        </div>
       ))}
+      {items.map((item) =>
+        item.kind === 'single' ? (
+          row(item.automation)
+        ) : (
+          <RoutineRow
+            key={item.routineId}
+            members={item.members}
+            runs={snapshot.runs}
+            busy={item.members.some((member) => busyIds.has(member.id))}
+            onToggle={(enabled) => onToggleRoutine(item.members, enabled)}
+            onRunAll={() => onRunRoutine(item.members)}
+            onEdit={() => onEdit(item.members[0], true)}
+            onDelete={() => onDeleteRoutine(item.members)}
+          >
+            {item.members.map((member) => row(member, true))}
+          </RoutineRow>
+        )
+      )}
     </SettingsCard>
+  );
+}
+
+/** A routine as one row, which opens to the automation of each of its projects. */
+function RoutineRow({
+  members,
+  runs,
+  busy,
+  onToggle,
+  onRunAll,
+  onEdit,
+  onDelete,
+  children,
+}: {
+  members: Automation[];
+  runs: Record<string, AutomationRun[]>;
+  busy: boolean;
+  onToggle: (enabled: boolean) => void;
+  onRunAll: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const name = members[0].name;
+  const on = members.filter((member) => member.enabled).length;
+  const failed = members.filter((member) => {
+    const last = runs[member.id]?.[0];
+    return member.enabled && last && ['failed', 'partial', 'unknown'].includes(last.status);
+  }).length;
+  const next = members
+    .flatMap((member) => (member.enabled ? [nextRunInstant(member)] : []))
+    .filter((instant): instant is number => instant !== undefined)
+    .sort((a, b) => a - b)[0];
+  const status = [
+    on === 0 ? 'Off' : on < members.length ? `${on} of ${members.length} on` : undefined,
+    next !== undefined && `Next ${formatRunTime(next, members[0].schedule.timeZone)}`,
+    failed > 0 && `${failed} failed last run`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="!p-0">
+      <div className="flex items-start gap-3 py-3 pr-5 pl-4">
+        <Switch
+          className="mt-0.5"
+          checked={on > 0}
+          disabled={busy}
+          onCheckedChange={onToggle}
+          aria-label={`${on > 0 ? 'Turn off' : 'Turn on'} ${name} in every project`}
+        />
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="min-w-0 flex-1 space-y-0.5 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            {open ? (
+              <CaretDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+            ) : (
+              <CaretRight aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+            )}
+            <span
+              className={cn('truncate text-sm font-medium', on === 0 && 'text-muted-foreground')}
+            >
+              {name}
+            </span>
+            <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] leading-4 text-muted-foreground">
+              {members.length} projects
+            </span>
+          </span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {describeRoutineSchedule(members, describeSchedule)}
+          </span>
+          {status && (
+            <span className={cn('block text-xs text-muted-foreground', failed > 0 && 'text-error')}>
+              {status}
+            </span>
+          )}
+        </button>
+        <div className="flex shrink-0 gap-0.5">
+          <IconButton label={`Run ${name} in every project now`} onClick={onRunAll} disabled={busy}>
+            {busy ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />}
+          </IconButton>
+          <IconButton label={`Edit ${name}`} onClick={onEdit}>
+            <PencilSimple className="size-3.5" />
+          </IconButton>
+          <IconButton label={`Delete ${name}`} className="hover:text-error" onClick={onDelete}>
+            <Trash className="size-3.5" />
+          </IconButton>
+        </div>
+      </div>
+      {open && (
+        <div className="border-t border-border/30 bg-muted/20 [&>*+*]:border-t [&>*+*]:border-border/30">
+          {children}
+        </div>
+      )}
+    </div>
   );
 }
 
 interface AutomationRowProps {
   automation: Automation;
+  /** Shown inside its routine, where the name is the routine's and the project tells it apart. */
+  nested?: boolean;
   runs: AutomationRun[];
   projects: Project[];
   presets: AgentPreset[];
@@ -591,6 +907,7 @@ interface AutomationRowProps {
 
 function AutomationRow({
   automation,
+  nested = false,
   runs,
   projects,
   presets,
@@ -608,6 +925,14 @@ function AutomationRow({
 }: AutomationRowProps) {
   const lastRun = runs[0];
   const next = automation.enabled ? nextRunTime(automation) : undefined;
+  // In a routine every row has its name, so the project tells them apart.
+  const label = nested
+    ? `${automation.name} in ${
+        projects.find((project) => project.id === automation.projectId)?.name ??
+        automation.projectName ??
+        'Scratch'
+      }`
+    : automation.name;
   const details = [
     describeSchedule(automation.schedule.cron),
     automation.startBranch && `from ${automation.startBranch}`,
@@ -615,25 +940,38 @@ function AutomationRow({
     .filter(Boolean)
     .join(' · ');
   return (
-    <div className="flex items-start gap-3 !py-3 !pl-4">
+    <div className={cn('flex items-start gap-3 !py-3 !pl-4', nested && '!pl-10 pr-5')}>
       <Switch
         className="mt-0.5"
         checked={automation.enabled}
         disabled={busy}
         onCheckedChange={(enabled) => onToggle(automation, enabled)}
-        aria-label={`${automation.enabled ? 'Turn off' : 'Turn on'} ${automation.name}`}
+        aria-label={`${automation.enabled ? 'Turn off' : 'Turn on'} ${label}`}
       />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <p
-            className={cn(
-              'truncate text-sm font-medium',
-              !automation.enabled && 'text-muted-foreground'
-            )}
-          >
-            {automation.name}
-          </p>
-          <AutomationPlace automation={automation} projects={projects} />
+          {nested ? (
+            <AutomationPlace
+              automation={automation}
+              projects={projects}
+              className={cn(
+                'max-w-full text-sm font-medium',
+                automation.enabled && 'text-foreground'
+              )}
+            />
+          ) : (
+            <>
+              <p
+                className={cn(
+                  'truncate text-sm font-medium',
+                  !automation.enabled && 'text-muted-foreground'
+                )}
+              >
+                {automation.name}
+              </p>
+              <AutomationPlace automation={automation} projects={projects} />
+            </>
+          )}
         </div>
         <p className="truncate text-xs text-muted-foreground">{details}</p>
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -671,17 +1009,17 @@ function AutomationRow({
         )}
         <div className="flex shrink-0 gap-0.5">
           <IconButton
-            label={`Run ${automation.name} now`}
+            label={`Run ${label} now`}
             onClick={() => onRunNow(automation)}
             disabled={busy}
           >
             {busy ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />}
           </IconButton>
-          <IconButton label={`Edit ${automation.name}`} onClick={() => onEdit(automation)}>
+          <IconButton label={`Edit ${label}`} onClick={() => onEdit(automation)}>
             <PencilSimple className="size-3.5" />
           </IconButton>
           <IconButton
-            label={`Delete ${automation.name}`}
+            label={`Delete ${label}`}
             className="hover:text-error"
             onClick={() => onDelete(automation)}
           >
@@ -838,6 +1176,14 @@ function BulkAgentSwitcher({
       />
     </DropdownMenu>
   );
+}
+
+function nextRunInstant(automation: Automation): number | undefined {
+  try {
+    return nextAutomationOccurrence(automation.schedule, Date.now());
+  } catch {
+    return undefined;
+  }
 }
 
 function nextRunTime(automation: Automation): string | undefined {

@@ -55,6 +55,7 @@ export const hostAutomationSchema = z
     additionalLaunches: z.array(templateSchema).optional(),
     revision: z.number().int().positive().optional(),
     id: z.string().regex(AUTOMATION_ID_PATTERN),
+    routineId: text(256).optional(),
     name: text(4096),
     prompt: text(64 * 1024),
     enabled: z.boolean(),

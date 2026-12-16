@@ -45,6 +45,7 @@ const saveAutomationSchema = z
     id: idSchema.optional(),
     revision: z.number().int().positive().optional(),
     team: automationTeamSchema.nullable().optional(),
+    routineId: idSchema.nullable().optional(),
     previousTarget: automationTargetSchema.optional(),
     name: z.string().max(200),
     prompt: z.string().max(32_000),

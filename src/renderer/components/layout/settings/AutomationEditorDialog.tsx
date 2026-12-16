@@ -1,4 +1,4 @@
-import { CaretDown, Sparkle } from '@phosphor-icons/react';
+import { CaretDown, Plus, Sparkle, X } from '@phosphor-icons/react';
 import { useCallback, useId, useRef, useState } from 'react';
 
 import { EditorDialogFooter } from '@/components/actions/ActionEditorDialog';
@@ -20,13 +20,22 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { resolveLaunchModeForPreset } from '@/lib/agent-launch';
 import {
+  type AutomationSavePlan,
+  automationSaveParams,
+  detectSpacing,
+  ROUTINE_SPACING_MINUTES,
+  spacedSchedules,
+} from '@/lib/automation-routines';
+import {
   cronToDraft,
   DEFAULT_SCHEDULE_DRAFT,
+  describeSchedule,
   draftToCron,
   localTimeZone,
   type ScheduleDraft,
@@ -64,6 +73,7 @@ import {
   recentAutomationPresets,
   TargetPicker,
 } from './AutomationPickers';
+import { AutomationPlace } from './AutomationPlace';
 import { AutomationScheduleSection } from './AutomationScheduleFields';
 
 import type { ActivePresetEntry, AgentPreset, Project, ReasoningLevel, SshHost } from '@/types';
@@ -94,9 +104,34 @@ function graceSummary(minutes: number): string {
     : `Missed runs start up to ${graceDuration(minutes)} late`;
 }
 
+/** One project an automation or routine runs in, and the automation that runs there, if saved. */
+interface Place {
+  key: string;
+  projectId: string;
+  member?: Automation;
+}
+
+function spacingLabel(minutes: number | null): string {
+  if (minutes === null) return 'Each project keeps its own time';
+  if (minutes === 0) return 'At the same time';
+  return minutes < 60 ? `${minutes} minutes apart` : `${minutes / 60} hour apart`;
+}
+
+/** Copies an object without the keys whose value is undefined, as saved params leave them out. */
+function defined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
 interface AutomationEditorDialogProps {
-  /** The automation to edit; null creates a new one. */
+  /** The automation to edit; null creates a new one. With `routine`, its first member. */
   automation: Automation | null;
+  /** Every automation of the routine being edited, in the order they run. */
+  routine?: Automation[];
+  /**
+   * One project of a routine opened on its own, because another of its projects is set up only on
+   * another device. It stays one project.
+   */
+  routineProject?: boolean;
   /** What a new automation starts from. */
   template?: AutomationTemplate;
   projects: Project[];
@@ -109,17 +144,19 @@ interface AutomationEditorDialogProps {
   hosts: SshHost[];
   defaultTarget: AutomationTarget;
   isSaving: boolean;
-  onSave: (params: SaveAutomationParams) => void;
+  onSave: (plan: AutomationSavePlan) => void;
   onClose: () => void;
   onRequestDelete?: () => void;
 }
 
 /**
- * Creates or edits one automation. Rendered while open, so every open starts from the
- * automation's saved values. Closing with unsaved edits asks first.
+ * Creates or edits one automation, or a routine: the same automation in several projects. Rendered
+ * while open, so every open starts from the saved values. Closing with unsaved edits asks first.
  */
 export function AutomationEditorDialog({
   automation,
+  routine,
+  routineProject = false,
   template,
   projects,
   presets,
@@ -163,7 +200,34 @@ export function AutomationEditorDialog({
   const updateRow = (index: number, patch: Partial<AutomationAgent>) =>
     setRows((old) => old.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const actions = useActionsStore((state) => state.actions);
-  const [projectId, setProjectId] = useState(initial.projectId);
+  const members = routine && routine.length > 1 ? routine : undefined;
+  const [initialPlaces] = useState<Place[]>(() =>
+    members
+      ? members.map((member) => ({ key: member.id, projectId: member.projectId ?? '', member }))
+      : [{ key: 'first', projectId: initial.projectId, member: automation ?? undefined }]
+  );
+  const [places, setPlaces] = useState(initialPlaces);
+  const projectId = places[0]?.projectId ?? '';
+  const isRoutine = places.length > 1;
+  const updatePlace = (index: number, nextProjectId: string) =>
+    setPlaces((old) =>
+      old.map((place, i) => (i === index ? { ...place, projectId: nextProjectId } : place))
+    );
+  // Null while a routine's projects keep schedules that no one spacing gives.
+  const [initialSpacing] = useState<number | null>(() =>
+    members ? (detectSpacing(members)?.spacing ?? null) : 0
+  );
+  const [spacing, setSpacing] = useState(initialSpacing);
+  // A routine's projects may differ; each keeps its own value unless it's changed here.
+  const [mixed] = useState(() => {
+    const [first, ...rest] = members ?? [];
+    if (!first) return { agents: false, grace: false };
+    const agents = JSON.stringify(automationAgents(first));
+    return {
+      agents: rest.some((member) => JSON.stringify(automationAgents(member)) !== agents),
+      grace: rest.some((member) => member.missedRunGraceMinutes !== first.missedRunGraceMinutes),
+    };
+  });
   const [scratch, setScratch] = useState(initial.scratch);
   const [target, setTarget] = useState(initial.target);
   const [startBranch, setStartBranch] = useState(initial.startBranch);
@@ -177,7 +241,6 @@ export function AutomationEditorDialog({
   const current = {
     name,
     prompt,
-    projectId,
     scratch,
     target,
     presetId,
@@ -190,6 +253,8 @@ export function AutomationEditorDialog({
   };
   const isDirty =
     rows !== initialRows ||
+    places !== initialPlaces ||
+    spacing !== initialSpacing ||
     cron !== draftToCron(initial.draft) ||
     Object.entries(current).some(([key, value]) => initial[key as keyof typeof current] !== value);
 
@@ -208,7 +273,16 @@ export function AutomationEditorDialog({
           shouldRunSetupStep(step, 'create') &&
           (step.agent || actions.some((a) => a.id === step.actionId && a.type !== 'command'))
       ).length ?? 0);
-  const scheduleError = draftScheduleError(draft, { cron, timeZone });
+  const spacedCrons = spacing === null ? undefined : spacedSchedules(draft, spacing, places.length);
+  const scheduleError =
+    draftScheduleError(draft, { cron, timeZone }) ??
+    (isRoutine && spacing !== null && !spacedCrons
+      ? draft.frequency === 'custom'
+        ? 'A custom schedule can’t be spaced out. Run the projects at the same time.'
+        : draft.frequency === 'hourly'
+          ? 'That spacing runs the last project past the hour. Space them closer.'
+          : 'That spacing runs the last project past midnight. Start earlier or space them closer.'
+      : undefined);
   const extraArgumentsError = rows.some((r) =>
     automationExtraArgumentsError(r.extraArguments?.trim() ?? '')
   );
@@ -219,7 +293,13 @@ export function AutomationEditorDialog({
       (rows.some((r) => !r.name.trim()) ||
         new Set(rows.map((r) => r.name.trim().toLowerCase())).size !== rows.length) &&
       'a unique name for each agent',
-    !projectId && !scratch && 'a project',
+    !scratch &&
+      places.some((place) => !place.projectId) &&
+      (isRoutine ? 'each project' : 'a project'),
+    places.some(
+      (place, index) =>
+        place.projectId && places.findIndex((p) => p.projectId === place.projectId) !== index
+    ) && 'each project only once',
   ].filter(Boolean);
 
   const handleSave = () => {
@@ -230,6 +310,7 @@ export function AutomationEditorDialog({
     }
     const params = toSaveParams(automation, {
       ...current,
+      projectId,
       reasoningLevelId:
         multiple ||
         shownReasoningLevelsForRow(primary, presets).some((l) => l.id === reasoningLevelId)
@@ -253,7 +334,92 @@ export function AutomationEditorDialog({
         })),
       };
     } else if (automation?.team) params.team = null;
-    onSave(params);
+    if (!members && !isRoutine) {
+      onSave({ saves: [params], deletes: [] });
+      return;
+    }
+    onSave(routinePlan(params));
+  };
+
+  /** Saves for each project of the routine, from the editor's values in `params`. */
+  const routinePlan = (params: SaveAutomationParams): AutomationSavePlan => {
+    const routineId = isRoutine ? (automation?.routineId ?? crypto.randomUUID()) : null;
+    const agentsChanged = rows !== initialRows;
+    // Adding, removing or changing a project moves the later projects' places in the spacing.
+    const scheduleChanged =
+      (spacing !== null && places !== initialPlaces) ||
+      spacing !== initialSpacing ||
+      cron !== draftToCron(initial.draft) ||
+      timeZone !== initial.timeZone;
+    const agentFields = (member: Automation | undefined) =>
+      defined({
+        prompt: params.prompt,
+        presetId: params.presetId,
+        launchModeId: params.launchModeId,
+        reasoningLevelId: params.reasoningLevelId,
+        extraArguments: params.extraArguments,
+        team: multiple ? params.team : member?.team ? null : undefined,
+      });
+    const saves = places.map((place, index): SaveAutomationParams => {
+      const member = place.member;
+      const own = member ? automationSaveParams(member) : undefined;
+      const schedule = spacedCrons
+        ? { cron: spacedCrons[index], timeZone }
+        : (own?.schedule ?? params.schedule);
+      if (!own) {
+        // A project added here: a new automation like the others.
+        const { id: _id, previousTarget: _previous, revision: _revision, ...fresh } = params;
+        return defined({
+          ...fresh,
+          ...agentFields(undefined),
+          projectId: place.projectId,
+          startBranch: undefined,
+          schedule,
+          enabled: automation?.enabled ?? true,
+          routineId: routineId ?? undefined,
+        });
+      }
+      const {
+        prompt: _p,
+        presetId: _pr,
+        launchModeId: _l,
+        reasoningLevelId: _r,
+        extraArguments: _e,
+        ...kept
+      } = own;
+      const keepAgents = mixed.agents && !agentsChanged;
+      const keepGrace = mixed.grace && grace === initial.grace;
+      return defined({
+        ...kept,
+        ...(keepAgents
+          ? defined({
+              prompt: own.prompt,
+              presetId: own.presetId,
+              launchModeId: own.launchModeId,
+              reasoningLevelId: own.reasoningLevelId,
+              extraArguments: own.extraArguments,
+            })
+          : agentFields(member)),
+        name: params.name,
+        target: params.target,
+        projectId: place.projectId,
+        // Another project's branches differ, so it starts from its own target branch again.
+        startBranch:
+          place.projectId === member?.projectId
+            ? members
+              ? own.startBranch
+              : params.startBranch
+            : undefined,
+        schedule: scheduleChanged || !members ? schedule : own.schedule,
+        missedRunGraceMinutes: keepGrace ? own.missedRunGraceMinutes : params.missedRunGraceMinutes,
+        routineId,
+      });
+    });
+    const kept = new Set(places.map((place) => place.member?.id).filter(Boolean));
+    return {
+      saves,
+      deletes: (members ?? []).filter((member) => !kept.has(member.id)),
+    };
   };
 
   const requestClose = () => {
@@ -305,12 +471,13 @@ export function AutomationEditorDialog({
           <DialogHeader className="flex-row items-start justify-between gap-3 space-y-0">
             <div className="min-w-0 space-y-1.5">
               <DialogTitle className="text-base">
-                {isCreateMode ? 'New automation' : 'Edit automation'}
+                {members ? 'Edit routine' : isCreateMode ? 'New automation' : 'Edit automation'}
               </DialogTitle>
               <DialogDescription className="text-[13px]">
+                {isRoutine && `Runs in ${places.length} projects, each in its own new workspace. `}
                 {multiple
                   ? `${rows.length} agents in 1 workspace`
-                  : 'Each run starts an agent in a new workspace.'}
+                  : !isRoutine && 'Each run starts an agent in a new workspace.'}
                 {setupPrompts > 0 &&
                   ` + ${setupPrompts} project setup prompt${setupPrompts === 1 ? '' : 's'}`}
               </DialogDescription>
@@ -330,6 +497,8 @@ export function AutomationEditorDialog({
                   ref={nameInputRef}
                   value={name}
                   maxLength={200}
+                  // The routine's projects share one name.
+                  readOnly={routineProject}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="e.g., Nightly dependency check"
                   className="h-9"
@@ -338,6 +507,12 @@ export function AutomationEditorDialog({
             </div>
 
             <div className="grid gap-4">
+              {mixed.agents && rows === initialRows && (
+                <p className="text-xs text-muted-foreground">
+                  The projects have different prompts or agents. Each keeps its own unless you
+                  change them here, which gives every project these.
+                </p>
+              )}
               {multiple && (
                 <p className="text-xs text-muted-foreground">
                   Agents start together. The first gets focus.{' '}
@@ -501,43 +676,90 @@ export function AutomationEditorDialog({
                 )}
               </div>
             </div>
-            <AutomationScheduleSection
-              fieldId={fieldId}
-              draft={draft}
-              cron={cron}
-              timeZone={timeZone}
-              scheduleError={scheduleError}
-              onDraftChange={updateDraft}
-              onTimeZoneChange={setTimeZone}
-            />
+            <div className="grid gap-4">
+              <fieldset disabled={spacing === null} className="contents">
+                <AutomationScheduleSection
+                  fieldId={fieldId}
+                  draft={draft}
+                  cron={cron}
+                  timeZone={timeZone}
+                  scheduleError={scheduleError}
+                  onDraftChange={updateDraft}
+                  onTimeZoneChange={setTimeZone}
+                />
+              </fieldset>
+              {isRoutine && (
+                <RoutineSpacingField
+                  fieldId={fieldId}
+                  spacing={spacing}
+                  offerOwnTimes={initialSpacing === null}
+                  onChange={setSpacing}
+                  preview={
+                    spacedCrons && spacing
+                      ? places.map((place, index) => ({
+                          key: place.key,
+                          project:
+                            projects.find((candidate) => candidate.id === place.projectId)?.name ??
+                            place.member?.projectName ??
+                            'Choose a project',
+                          when: describeSchedule(spacedCrons[index]),
+                        }))
+                      : undefined
+                  }
+                />
+              )}
+            </div>
 
-            <ProjectTargetFields
-              fieldId={fieldId}
-              projects={eligibleProjects}
-              projectId={projectId}
-              scratch={scratch}
-              hosts={hosts}
-              target={target}
-              otherDeviceProjectName={!projectId && !scratch ? automation?.projectName : undefined}
-              onProjectChange={(nextProjectId) => {
-                // Another project's branches differ, so it starts from its own target again.
-                // Matching the project another device saved keeps the branch it chose.
-                if (projectId && nextProjectId !== projectId) setStartBranch('');
-                setProjectId(nextProjectId);
-                setScratch(false);
-              }}
-              onScratchChange={() => {
-                // A scratch folder isn't a repository, so it has no branch to start from.
-                setStartBranch('');
-                setProjectId('');
-                setScratch(true);
-              }}
-              onTargetChange={setTarget}
-            />
+            {routineProject && automation ? (
+              <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="shrink-0">One project of the {automation.name} routine:</span>
+                <AutomationPlace automation={automation} projects={projects} />
+                <span className="min-w-0 truncate">
+                  {target === LOCAL_TARGET_VALUE
+                    ? 'on this computer.'
+                    : `on ${hosts.find((host) => `ssh:${host.id}` === target)?.name ?? 'an SSH host'}.`}
+                </span>
+              </p>
+            ) : (
+              <ProjectTargetFields
+                fieldId={fieldId}
+                projects={eligibleProjects}
+                projectIds={places.map((place) => place.projectId)}
+                placeKeys={places.map((place) => place.key)}
+                scratch={scratch}
+                hosts={hosts}
+                target={target}
+                otherDeviceProjectName={
+                  !projectId && !scratch ? automation?.projectName : undefined
+                }
+                onProjectChange={(index, nextProjectId) => {
+                  // Another project's branches differ, so it starts from its own target again.
+                  // Matching the project another device saved keeps the branch it chose.
+                  if (index === 0 && projectId && nextProjectId !== projectId) setStartBranch('');
+                  updatePlace(index, nextProjectId);
+                  if (index === 0) setScratch(false);
+                }}
+                onScratchChange={() => {
+                  // A scratch folder isn't a repository, so it has no branch to start from.
+                  setStartBranch('');
+                  updatePlace(0, '');
+                  setScratch(true);
+                }}
+                onAddProject={() =>
+                  setPlaces((old) => [...old, { key: crypto.randomUUID(), projectId: '' }])
+                }
+                onRemoveProject={(index) => {
+                  // The first project's branch was chosen for it, not for the next one.
+                  if (index === 0) setStartBranch('');
+                  setPlaces((old) => old.filter((_, i) => i !== index));
+                }}
+                onTargetChange={setTarget}
+              />
+            )}
 
             <AdvancedFields
               fieldId={fieldId}
-              project={gitProject}
+              project={isRoutine ? undefined : gitProject}
               startBranch={startBranch}
               grace={grace}
               runsOnHost={runsOnHost}
@@ -861,47 +1083,87 @@ function AgentFields({
 interface ProjectTargetFieldsProps {
   fieldId: string;
   projects: Project[];
-  projectId: string;
+  /** One per project the runs start in; several make a routine. */
+  projectIds: string[];
+  /** A stable key for each of `projectIds`. */
+  placeKeys: string[];
   scratch: boolean;
   hosts: SshHost[];
   target: string;
   /** The project another device saved, when it isn't set up here. */
   otherDeviceProjectName: string | undefined;
-  onProjectChange: (projectId: string) => void;
+  onProjectChange: (index: number, projectId: string) => void;
   onScratchChange: () => void;
+  onAddProject: () => void;
+  onRemoveProject: (index: number) => void;
   onTargetChange: (target: string) => void;
 }
 
 function ProjectTargetFields({
   fieldId,
   projects,
-  projectId,
+  projectIds,
+  placeKeys,
   scratch,
   hosts,
   target,
   otherDeviceProjectName,
   onProjectChange,
   onScratchChange,
+  onAddProject,
+  onRemoveProject,
   onTargetChange,
 }: ProjectTargetFieldsProps) {
+  const several = projectIds.length > 1;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="grid content-start gap-1.5">
         <label htmlFor={`${fieldId}-project`} className="text-[13px] font-medium">
-          Project
+          {several ? 'Projects' : 'Project'}
         </label>
-        <ProjectPicker
-          id={`${fieldId}-project`}
-          projects={projects}
-          projectId={projectId}
-          scratch={scratch}
-          onChange={onProjectChange}
-          onScratchChange={onScratchChange}
-        />
+        {projectIds.map((projectId, index) => (
+          <div key={placeKeys[index]} className="flex min-w-0 items-center gap-1">
+            {index > 0 && (
+              <label htmlFor={`${fieldId}-project-${index}`} className="sr-only">
+                Project {index + 1}
+              </label>
+            )}
+            <div className="min-w-0 flex-1">
+              <ProjectPicker
+                id={index === 0 ? `${fieldId}-project` : `${fieldId}-project-${index}`}
+                projects={projects}
+                projectId={projectId}
+                scratch={index === 0 && scratch}
+                onChange={(next) => onProjectChange(index, next)}
+                onScratchChange={several ? undefined : onScratchChange}
+              />
+            </div>
+            {several && (
+              <IconButton
+                size="xs"
+                label={`Remove ${projects.find((p) => p.id === projectId)?.name ?? 'this project'}`}
+                onClick={() => onRemoveProject(index)}
+              >
+                <X className="size-3.5" />
+              </IconButton>
+            )}
+          </div>
+        ))}
         {otherDeviceProjectName && (
           <p className="text-xs text-muted-foreground">
             Saved for {otherDeviceProjectName} on another device.
           </p>
+        )}
+        {!scratch && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 justify-self-start text-muted-foreground"
+            onClick={onAddProject}
+          >
+            <Plus className="mr-1.5 size-3.5" />
+            Add project
+          </Button>
         )}
       </div>
       <div className="grid content-start gap-1.5">
@@ -916,15 +1178,72 @@ function ProjectTargetFields({
         />
       </div>
       <p className="text-xs text-muted-foreground sm:col-span-2">
+        {several && 'Each project gets its own run and workspace, and you edit them as one. '}
         {target === LOCAL_TARGET_VALUE
           ? 'Runs only while Komla is open and awake here.'
           : 'The host runs it, even while this computer is off.'}
         {!scratch &&
-        projects.find((p) => p.id === projectId)?.setupSteps?.length &&
+        projectIds.some((id) => projects.find((p) => p.id === id)?.setupSteps?.length) &&
         target !== LOCAL_TARGET_VALUE
           ? ' SSH automations skip Workspace Setup, including Secret files.'
           : ''}
       </p>
+    </div>
+  );
+}
+
+/** How far apart a routine's projects start, with when each one runs. */
+function RoutineSpacingField({
+  fieldId,
+  spacing,
+  offerOwnTimes,
+  preview,
+  onChange,
+}: {
+  fieldId: string;
+  spacing: number | null;
+  /** The projects were saved with schedules no spacing gives, which they can keep. */
+  offerOwnTimes: boolean;
+  preview: { key: string; project: string; when: string }[] | undefined;
+  onChange: (spacing: number | null) => void;
+}) {
+  const choices: (number | null)[] = [...(offerOwnTimes ? [null] : []), ...ROUTINE_SPACING_MINUTES];
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={`${fieldId}-spacing`} className="text-[13px] font-medium">
+        Between projects
+      </label>
+      <div className="sm:w-72">
+        <Select
+          id={`${fieldId}-spacing`}
+          value={spacing === null ? 'own' : String(spacing)}
+          className="h-9"
+          onChange={(event) =>
+            onChange(event.target.value === 'own' ? null : Number(event.target.value))
+          }
+        >
+          {choices.map((choice) => (
+            <option key={choice ?? 'own'} value={choice === null ? 'own' : choice}>
+              {spacingLabel(choice)}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {spacing === null ? (
+        <p className="text-xs text-muted-foreground">
+          Choose a spacing to give the projects one schedule.
+        </p>
+      ) : (
+        preview && (
+          <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+            {preview.map((entry) => (
+              <li key={entry.key}>
+                <span className="text-foreground">{entry.project}</span> · {entry.when}
+              </li>
+            ))}
+          </ul>
+        )
+      )}
     </div>
   );
 }

@@ -169,6 +169,8 @@ Quick Commands can be scoped to a project and are edited in Settings → Quick C
 
 Start an agent with the same prompt on a schedule from Settings → Automations: hourly, daily, weekly, or with a cron expression.
 Each run gets a new workspace, so you can open it and continue the conversation.
+Run the same automation in several projects as one routine: add projects in the editor and space their runs apart, such as 30 minutes. The list shows a routine as one row that opens to each project, and saving the routine changes every project at once. Automations with the same name in different projects can be combined into a routine.
+The status bar's automations list starts with what needs you: runs that failed, with Retry, and runs whose agent finished or is waiting, with Open.
 Automations run on this computer while Komla is open, or on an SSH host through cron, so they run even while every device is off.
 Templates cover dependency updates, CI fixes, issue triage, flaky test hunts, security audits, and daily summaries.
 

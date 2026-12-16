@@ -18,6 +18,7 @@ const localAutomationSchema = z.object({
   name: z.string(),
   prompt: z.string(),
   team: automationTeamSchema.optional(),
+  routineId: z.string().optional(),
   projectId: z.string().optional(),
   projectName: z.string().optional(),
   scratch: z.literal(true).optional(),

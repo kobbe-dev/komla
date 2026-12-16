@@ -404,6 +404,37 @@ describe('AutomationService', () => {
     });
   });
 
+  it('keeps an automation in its routine until a save takes it out', async () => {
+    const store = memoryStore({ automations: [localAutomation()] });
+    const { service } = setup({ store });
+
+    expect(await service.save(saveParams({ id: 'nightly', routineId: 'seo' }))).toMatchObject({
+      routineId: 'seo',
+    });
+    // A save that leaves it out, as `komla settings` and the agent switcher send, keeps it.
+    expect(await service.save(saveParams({ id: 'nightly', name: 'Renamed' }))).toMatchObject({
+      routineId: 'seo',
+    });
+    expect(store.state.automations[0]?.routineId).toBe('seo');
+    expect(await service.save(saveParams({ id: 'nightly', routineId: null }))).not.toHaveProperty(
+      'routineId'
+    );
+  });
+
+  it('saves a host automation’s routine on the host and lists it from there', async () => {
+    const hosts = hostClient();
+    const { service } = setup({ hosts });
+
+    await service.save(saveParams({ target: { kind: 'ssh', hostId: 'host-1' }, routineId: 'seo' }));
+
+    expect(hosts.save).toHaveBeenCalledWith(
+      'host-1',
+      expect.objectContaining({ routineId: 'seo' })
+    );
+    const [, host] = await service.list({ readHosts: 'in-use' });
+    expect(host?.automations).toEqual([expect.objectContaining({ routineId: 'seo' })]);
+  });
+
   it('saves runs that start in Scratch workspaces with no project or branch to start from', async () => {
     const { service, store } = setup();
 

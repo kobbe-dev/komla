@@ -61,7 +61,8 @@ export function ProjectPicker({
   projectId: string;
   scratch: boolean;
   onChange: (projectId: string) => void;
-  onScratchChange: () => void;
+  /** Absent where Scratch can't be chosen, such as for one project of several. */
+  onScratchChange?: () => void;
 }) {
   const selected = scratch ? undefined : projects.find((project) => project.id === projectId);
   return (
@@ -96,12 +97,16 @@ export function ProjectPicker({
             {project.id === selected?.id && <Check className="ml-auto" />}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onScratchChange}>
-          <Flask />
-          <span className="min-w-0 truncate">Scratch workspace</span>
-          {scratch && <Check className="ml-auto" />}
-        </DropdownMenuItem>
+        {onScratchChange && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onScratchChange}>
+              <Flask />
+              <span className="min-w-0 truncate">Scratch workspace</span>
+              {scratch && <Check className="ml-auto" />}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
