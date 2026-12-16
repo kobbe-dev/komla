@@ -167,6 +167,11 @@ const REMOTE_COLLAPSED_SECTIONS_KEY = 'komla.remote.collapsedSections.v2';
 /** Sections that fold away: what is finished. */
 const FOLDABLE_SECTIONS = new Set<WorkspaceSectionId>(['stopped', 'trash']);
 const REMOTE_REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * A host answers a new workspace only once it has fetched, cut the worktree and run setup: on
+ * the Komla repo that took 53 seconds. So creating waits far longer than other requests.
+ */
+const CREATE_WORKSPACE_TIMEOUT_MS = 180_000;
 const TERMINAL_ENTER = '\r';
 const PHONE_LAYOUT_QUERY = '(max-width: 760px)';
 // Superset Mobile's size: a few more columns on a phone, where width is what runs out.
@@ -971,6 +976,11 @@ class RemoteAppClient {
   private stoppedTerminalId: string | null = null;
   private pendingCreateRequestId: string | null = null;
   private pendingCreateWorkspace: RemoteWorkspaceSummary | null = null;
+  /** A create that ran out of time: its late answer still lands instead of showing as failed. */
+  private lateCreateRequestId: string | null = null;
+  /** The prompt box as that create sent it: a late answer leaves a prompt typed since alone. */
+  private lateCreatePromptText = '';
+  private createSlowTimer: number | undefined;
   /** The quick command whose input the New tab composer is collecting, if any. */
   private newTabActionId: string | null = null;
   private newTabPresetId: string | null = null;
@@ -1676,11 +1686,20 @@ class RemoteAppClient {
       terminals: [],
     };
     this.renderWorkspaces();
+    this.lateCreateRequestId = null;
+    this.lateCreatePromptText = this.els.initialPrompt.value;
     this.trackPendingRequest(
       requestId,
       this.pendingCreateWorkspace.id,
-      "Desktop didn't answer. Try again."
+      'No answer yet. It may still show up in the list.',
+      CREATE_WORKSPACE_TIMEOUT_MS
     );
+    window.clearTimeout(this.createSlowTimer);
+    this.createSlowTimer = window.setTimeout(() => {
+      if (this.pendingCreateRequestId !== requestId) return;
+      // Fetching and setting up a worktree takes a while: say so rather than look stuck.
+      this.els.createWorkspaceLabel.textContent = 'Setting up…';
+    }, REMOTE_REQUEST_TIMEOUT_MS);
     this.sendRemoteFrame(
       {
         type: 'app:workspace:create',
@@ -1768,12 +1787,23 @@ class RemoteAppClient {
         this.updateWorkspaceVoiceUi();
         return;
       case 'app:workspace:created':
-        this.setCreateWorkspacePending(false);
         this.clearPendingRequest(frame.requestId);
-        this.pendingCreateRequestId = null;
-        this.pendingCreateWorkspace = null;
-        this.els.initialPrompt.value = '';
-        this.els.createDialog.close();
+        if (
+          frame.requestId === this.pendingCreateRequestId ||
+          frame.requestId === this.lateCreateRequestId
+        ) {
+          const late = frame.requestId === this.lateCreateRequestId;
+          this.setCreateWorkspacePending(false);
+          this.pendingCreateRequestId = null;
+          this.pendingCreateWorkspace = null;
+          this.lateCreateRequestId = null;
+          this.els.createWorkspaceError.hidden = true;
+          // Late, the sheet may hold a new prompt the user is writing: leave that open.
+          if (!late || this.els.initialPrompt.value === this.lateCreatePromptText) {
+            this.els.initialPrompt.value = '';
+            this.els.createDialog.close();
+          }
+        }
         this.workspaces = sortWorkspaces([
           frame.workspace,
           ...this.workspaces.filter((w) => w.id !== frame.workspace.id),
@@ -1946,6 +1976,9 @@ class RemoteAppClient {
         // Desktop errors can lead with an uppercase code and a colon; show only the message.
         const message = frame.message.replace(/^[A-Z_]+:/, '').trim();
         let shownInSheet = false;
+        if (frame.requestId && frame.requestId === this.lateCreateRequestId) {
+          this.lateCreateRequestId = null;
+        }
         if (frame.requestId === this.pendingCreateRequestId) {
           this.setCreateWorkspacePending(false);
           this.pendingCreateRequestId = null;
@@ -3784,7 +3817,8 @@ class RemoteAppClient {
   private trackPendingRequest(
     requestId: string,
     workspaceId: string,
-    timeoutMessage: string
+    timeoutMessage: string,
+    timeoutMs = REMOTE_REQUEST_TIMEOUT_MS
   ): void {
     this.pendingRequestWorkspaces.set(requestId, workspaceId);
     const timer = window.setTimeout(() => {
@@ -3794,6 +3828,7 @@ class RemoteAppClient {
       if (this.pendingCreateRequestId === requestId) {
         this.pendingCreateRequestId = null;
         this.pendingCreateWorkspace = null;
+        this.lateCreateRequestId = requestId;
         this.els.createWorkspaceError.textContent = timeoutMessage;
         this.els.createWorkspaceError.hidden = false;
       }
@@ -3805,7 +3840,7 @@ class RemoteAppClient {
       this.setCreateWorkspacePending(false);
       this.renderWorkspaces();
       this.renderTerminalToolbar();
-    }, REMOTE_REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     this.pendingRequestTimers.set(requestId, timer);
   }
 
@@ -5134,6 +5169,8 @@ class RemoteAppClient {
     this.clearWorkspaceRefreshTimer();
     this.pendingAttachWorkspaceId = null;
     this.pendingTerminalSnapshot = null;
+    // The host may still be making it: its answer, after the reconnect, still finishes the sheet.
+    if (this.pendingCreateRequestId) this.lateCreateRequestId = this.pendingCreateRequestId;
     this.pendingCreateRequestId = null;
     this.pendingCreateWorkspace = null;
     for (const timer of this.pendingRequestTimers.values()) {
