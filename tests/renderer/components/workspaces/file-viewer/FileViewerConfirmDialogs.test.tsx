@@ -50,7 +50,7 @@ async function expectCancelFocused() {
 }
 
 describe('FileViewerConfirmDialogs destructive focus', () => {
-  it('focuses Delete in the delete dialog, since a local delete goes to the trash', async () => {
+  it('focuses Delete in the delete dialog', async () => {
     const onConfirmDelete = vi.fn();
     renderDialogs({ fileToDelete: { path: 'src/a.ts', isDirectory: false }, onConfirmDelete });
     const deleteButton = await screen.findByRole('button', { name: 'Delete' });
@@ -60,7 +60,7 @@ describe('FileViewerConfirmDialogs destructive focus', () => {
     expect(onConfirmDelete).toHaveBeenCalledOnce();
   });
 
-  it('focuses Cancel in the delete dialog when the delete is permanent', async () => {
+  it('focuses Delete in the delete dialog even when the delete is permanent', async () => {
     const onConfirmDelete = vi.fn();
     const onCancelDelete = vi.fn();
     renderDialogs({
@@ -69,11 +69,12 @@ describe('FileViewerConfirmDialogs destructive focus', () => {
       onConfirmDelete,
       onCancelDelete,
     });
-    await expectCancelFocused();
+    const deleteButton = await screen.findByRole('button', { name: 'Delete' });
+    await waitFor(() => expect(document.activeElement).toBe(deleteButton));
 
     await userEvent.keyboard('{Enter}');
-    expect(onCancelDelete).toHaveBeenCalled();
-    expect(onConfirmDelete).not.toHaveBeenCalled();
+    expect(onConfirmDelete).toHaveBeenCalledOnce();
+    expect(onCancelDelete).not.toHaveBeenCalled();
   });
 
   it('focuses Cancel in the restore dialog', async () => {

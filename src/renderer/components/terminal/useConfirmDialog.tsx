@@ -16,7 +16,7 @@ export interface ConfirmRequest {
   confirmLabel: string;
   /** Button style for the confirm action; defaults to destructive. */
   confirmVariant?: 'destructive' | 'default';
-  /** Focus the confirm button instead of Cancel, for actions that can be undone. */
+  /** Focus the confirm button instead of Cancel so Enter confirms immediately. */
   focusConfirm?: boolean;
 }
 

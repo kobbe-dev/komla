@@ -563,7 +563,6 @@ describe('InlineFileTreePanel', () => {
 
       const dialog = await screen.findByRole('dialog', { name: 'Delete' });
       expect(within(dialog).getByText('src/a.ts')).toBeInTheDocument();
-      // A local delete goes to the trash, so Enter may confirm it.
       expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveFocus();
       expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveClass('bg-destructive');
       expect(confirmSpy).not.toHaveBeenCalled();
@@ -577,7 +576,7 @@ describe('InlineFileTreePanel', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    it('focuses Cancel when a remote delete is permanent', async () => {
+    it('focuses Delete even when a remote delete is permanent', async () => {
       Object.assign(window.api, { deleteWorkspacePath: vi.fn().mockResolvedValue(undefined) });
       useWorkspacesStore.setState({
         workspaces: [
@@ -600,11 +599,13 @@ describe('InlineFileTreePanel', () => {
 
       const dialog = await screen.findByRole('dialog', { name: 'Delete' });
       expect(dialog).toHaveTextContent('deleted permanently');
-      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveFocus();
 
       await userEvent.keyboard('{Enter}');
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(window.api.deleteWorkspacePath).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(window.api.deleteWorkspacePath).toHaveBeenCalledWith('ws-1', 'src/a.ts')
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('names folders in the delete confirmation', async () => {

@@ -424,8 +424,7 @@ export function InlineFileTreePanel({
           </>
         ),
         confirmLabel: 'Delete',
-        // A local delete goes to the trash, so Enter may confirm it.
-        focusConfirm: !isRemoteWorkspace,
+        focusConfirm: true,
       });
       if (!confirmed) return;
       try {

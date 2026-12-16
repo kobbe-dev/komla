@@ -97,9 +97,8 @@ export function FileViewerConfirmDialogs({
   onKeepMyChanges,
   onReloadFromDisk,
 }: ConfirmDialogsProps) {
-  // Destructive dialogs focus Cancel so Delete-then-Enter can't confirm by accident,
-  // except a delete that goes to the trash.
-  const deleteCancelRef = useRef<HTMLButtonElement>(null);
+  // Destructive dialogs focus Cancel so a stray Enter can't confirm by accident,
+  // except the delete dialog where Enter confirms Delete directly.
   const deleteConfirmRef = useRef<HTMLButtonElement>(null);
   const restoreCancelRef = useRef<HTMLButtonElement>(null);
   const overwriteCancelRef = useRef<HTMLButtonElement>(null);
@@ -116,7 +115,7 @@ export function FileViewerConfirmDialogs({
         <DialogContent
           onOpenAutoFocus={(e) => {
             e.preventDefault();
-            (deletesPermanently ? deleteCancelRef : deleteConfirmRef).current?.focus();
+            deleteConfirmRef.current?.focus();
           }}
         >
           <DialogHeader>
@@ -136,7 +135,7 @@ export function FileViewerConfirmDialogs({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button ref={deleteCancelRef} variant="outline" onClick={onCancelDelete}>
+            <Button variant="outline" onClick={onCancelDelete}>
               Cancel
             </Button>
             <Button ref={deleteConfirmRef} variant="destructive" onClick={onConfirmDelete}>
