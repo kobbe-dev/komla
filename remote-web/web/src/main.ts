@@ -80,7 +80,7 @@ import {
   type PromptEnvironment,
 } from './passkey-sign-in';
 import { defaultLaunchProjectValue, launchProjectChoice, SCRATCH_CHOICE } from './launch-project';
-import { bindSelectPicker, colorDotMark, launchModeColor } from './select-picker';
+import { bindSelectPicker, colorDotMark, launchModeColor, projectMark } from './select-picker';
 import {
   currentPushEnvironment,
   isAppleTouchDevice,
@@ -2809,7 +2809,7 @@ class RemoteAppClient {
     const time = `<small class="workspace-time">${escapeHtml(activity)}</small>`;
     const project =
       workspace.projectName && this.rowsNameProjects
-        ? `<span class="workspace-project"><i aria-hidden="true"></i>${escapeHtml(workspace.projectName)}</span>`
+        ? `<span class="workspace-project">${this.renderProjectDot(workspace)}${escapeHtml(workspace.projectName)}</span>`
         : '';
     const tag =
       workspace.tag && !workspace.agentActive ? this.renderWorkspaceTag(workspace.tag) : '';
@@ -3136,6 +3136,14 @@ class RemoteAppClient {
     return `<i class="workspace-mark" aria-hidden="true">${escapeHtml(initial)}</i>`;
   }
 
+  /** The project's icon beside its name in a row, or its color dot. */
+  private renderProjectDot(workspace: RemoteWorkspaceSummary): string {
+    const icon = this.workspaceProjectOf(workspace)?.icon;
+    return icon
+      ? `<img class="workspace-project-icon" src="${escapeHtml(icon)}" alt="" aria-hidden="true">`
+      : '<i aria-hidden="true"></i>';
+  }
+
   private renderWorkspaceStats(workspace: RemoteWorkspaceSummary): string {
     const git = workspace.git;
     const badges: string[] = [];
@@ -3373,7 +3381,7 @@ class RemoteAppClient {
     // New workspace: remembered choices sit under the prompt as chips.
     bindSelectPicker(this.els.projectSelect, sheet, {
       label: 'Project',
-      mark: colorDotMark,
+      mark: projectMark,
       chip: true,
     });
     bindSelectPicker(this.els.presetSelect, sheet, { label: 'Agent', mark: agentMark, chip: true });
@@ -3432,7 +3440,7 @@ class RemoteAppClient {
     );
     this.els.projectSelect.replaceChildren(
       ...this.projects.map((project) =>
-        option(project.id, project.name, selectedProjectId, project.color)
+        withIcon(option(project.id, project.name, selectedProjectId, project.color), project.icon)
       ),
       ...(this.scratchOffered ? [option(SCRATCH_CHOICE, 'Scratch', selectedProjectId)] : [])
     );
@@ -5228,6 +5236,11 @@ function option(
   el.textContent = label;
   el.selected = value === selectedValue;
   if (color) el.dataset.color = color;
+  return el;
+}
+
+function withIcon(el: HTMLOptionElement, icon: string | undefined): HTMLOptionElement {
+  if (icon) el.dataset.icon = icon;
   return el;
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { bindSelectPicker, colorDotMark, launchModeColor } from '../select-picker';
+import { bindSelectPicker, colorDotMark, launchModeColor, projectMark } from '../select-picker';
 
 function makeSheet(): HTMLDialogElement {
   const sheet = document.createElement('dialog');
@@ -198,5 +198,26 @@ describe('color marks', () => {
     expect(launchModeColor(undefined, 5)).toBe('purple');
     expect(launchModeColor('cyan', 0)).toBe('cyan');
     expect(launchModeColor('mauve', 0)).toBe('amber');
+  });
+});
+
+describe('projectMark', () => {
+  it('shows the project icon, else its color dot', () => {
+    const withIcon = document.createElement('option');
+    withIcon.dataset.icon = 'data:image/png;base64,iVBORw0KGgo=';
+    withIcon.dataset.color = '#ff0000';
+    expect(projectMark(withIcon)).toContain(
+      '<img class="picker-icon" src="data:image/png;base64,iVBORw0KGgo="'
+    );
+
+    const colorOnly = document.createElement('option');
+    colorOnly.dataset.color = '#ff0000';
+    expect(projectMark(colorOnly)).toContain('picker-dot');
+  });
+
+  it('ignores an icon that is not an image data URL', () => {
+    const option = document.createElement('option');
+    option.dataset.icon = 'javascript:alert(1)" onerror="x';
+    expect(projectMark(option)).not.toContain('<img');
   });
 });

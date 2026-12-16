@@ -1016,6 +1016,19 @@ button.secondary:hover:not(:disabled) {
   background: var(--workspace-accent, var(--brand));
 }
 
+/* An image has no text baseline, so a project with an icon centers in the line instead. */
+.workspace-project:has(.workspace-project-icon) {
+  align-self: center;
+}
+
+.workspace-project-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 .workspace-environment,
 .workspace-tag {
   flex: none;
@@ -2798,6 +2811,14 @@ svg.agent-icon.generic {
 .sheet [role='menu'] svg.agent-icon {
   width: 18px;
   height: 18px;
+}
+
+.picker-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  object-fit: contain;
 }
 
 .picker-dot {

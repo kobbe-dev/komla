@@ -55,6 +55,16 @@ export function colorDotMark(option: HTMLOptionElement): string {
   return `<i class="picker-dot" style="background:${color}" aria-hidden="true"></i>`;
 }
 
+/** A project's icon, from the option's `data-icon` data URL, else its color dot. */
+export function projectMark(option: HTMLOptionElement): string {
+  const icon = option.dataset.icon ?? '';
+  // The frame schema allows only base64 image data URLs, so the value needs no escaping.
+  if (/^data:image\/[a-z+-]+;base64,[A-Za-z0-9+/]+={0,2}$/.test(icon)) {
+    return `<img class="picker-icon" src="${icon}" alt="" aria-hidden="true">`;
+  }
+  return colorDotMark(option);
+}
+
 /**
  * Hides `select` behind a picker row that opens `sheet` (a `<dialog>` holding an `h2` and a
  * `[role=menu]`). Choosing an option sets the select's value and fires `change`.
