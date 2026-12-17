@@ -68,6 +68,7 @@ LOCAL_TESTS=false
 SKIP_E2E=false
 SKIP_VM_SECURITY=false
 DRY_RUN=false
+APP_COMPILED=false
 FORCE_REBUILD=false
 VERIFY_UPLOADS=true
 NO_ROLLBACK=false
@@ -1640,6 +1641,7 @@ build_all_platforms() {
   info "Building Komla CLI and Remote Companion matrix..."
   npm run build:native:matrix
   npm run build
+  APP_COMPILED=true
 
   # Pre-install the per-platform native packages (ripgrep, @parcel/watcher,
   # sherpa-onnx) for all macOS and Windows targets. npm only installs the host
@@ -2146,6 +2148,20 @@ case "$SUBCOMMAND" in
       && [[ "$(git rev-parse HEAD)" == "$(git rev-parse "v${VERSION}^{commit}")" ]]; then
       git reset -q --hard HEAD^
       info "Dropped the local staging version commit (tag v${VERSION} kept)"
+    fi
+
+    if [[ "$STAGING" != "true" ]]; then
+      if command -v clanker-ops >/dev/null 2>&1; then
+        # A resumed release can reuse artifacts while out holds a different build.
+        if [[ "$APP_COMPILED" == "true" && -d out && -n "$(find out -type f -name '*.js.map' -print -quit)" ]]; then
+          clanker-ops sourcemaps upload out -project komla -release "komla@${VERSION}" ||
+            warn "Clanker Ops source map upload failed (non-fatal)"
+        fi
+        clanker-ops deploy "komla@${VERSION}" -project komla -service komla-app -env production -git ||
+          warn "Clanker Ops release reporting failed (non-fatal)"
+      else
+        warn "clanker-ops not installed, skipping release reporting"
+      fi
     fi
 
     # Clean up old versions from R2 (non-fatal)
