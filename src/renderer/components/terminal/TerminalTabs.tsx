@@ -99,6 +99,7 @@ import {
 } from '@/lib/workspace-attention';
 import { useWorkspacesExceptTitles } from '@/lib/workspace-except-titles';
 import { getWorkspaceHostId } from '@/lib/workspace-host';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { isWorkspaceLayoutPlaceholder } from '@/lib/workspace-layout-hydration';
 import { useAgentChatStore } from '@/stores/agent-chat.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
@@ -1455,7 +1456,7 @@ export const TerminalTabs = memo(function TerminalTabs({
   // Get workspaces array for initialization effect. Nothing read from it is a title, so the
   // spinners of agents working in other workspaces don't re-render the tabs.
   const workspaces = useWorkspacesStore(useWorkspacesExceptTitles((s) => s.workspaces));
-  const workspaceById = useMemo(() => new Map(workspaces.map((w) => [w.id, w])), [workspaces]);
+  const workspaceById = workspaceIndex(workspaces);
 
   // Get selected workspace terminals for getTabName
   const selectedWorkspaceTerminals = useWorkspacesStore((s) => {

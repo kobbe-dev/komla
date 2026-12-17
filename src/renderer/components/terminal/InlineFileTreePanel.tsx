@@ -26,6 +26,7 @@ import {
 } from '@/lib/pane-surfaces';
 import { useWorkspaceExceptTitles } from '@/lib/workspace-except-titles';
 import { isImportedFilePath } from '@/lib/workspace-file-paths';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { useConfigStore } from '@/stores/config.store';
 import { findRenameSource, useFileListStore } from '@/stores/file-list.store';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
@@ -70,7 +71,7 @@ export function InlineFileTreePanel({
   // Resolve target branch name (same pattern as TargetBranchSelector)
   // It shows no titles, so an agent's spinner doesn't re-render it.
   const workspace = useWorkspacesStore(
-    useWorkspaceExceptTitles((s) => s.workspaces.find((w) => w.id === workspaceId))
+    useWorkspaceExceptTitles((s) => workspaceIndex(s.workspaces).get(workspaceId))
   );
   const isRemoteWorkspace = workspace?.backend?.kind === 'ssh';
   const isReconnectingRemoteWorkspace = useWorkspacesStore((s) =>

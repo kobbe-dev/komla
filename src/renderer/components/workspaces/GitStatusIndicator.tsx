@@ -16,6 +16,7 @@ import { useActionLauncher } from '@/hooks/useActionLauncher';
 import { findActionForProject } from '@/lib/action-visibility';
 import { getGitTargetStatusScope } from '@/lib/git-target-status-scope';
 import { cn } from '@/lib/utils';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { useActionsStore } from '@/stores/actions.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useFileListStore } from '@/stores/file-list.store';
@@ -115,7 +116,7 @@ export function GitStatusIndicator({
   const isReconnectingRemoteWorkspace = useWorkspacesStore((s) =>
     s.reconnectingSshWorkspaceIds.has(workspaceId)
   );
-  const workspace = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspaceId));
+  const workspace = useWorkspacesStore((s) => workspaceIndex(s.workspaces).get(workspaceId));
   const sshBackend = workspace?.backend?.kind === 'ssh' ? workspace.backend : undefined;
   const observationConfirmation = useWorkspaceObservationStore(
     (state) => state.projections.get(workspaceId)?.confirmation

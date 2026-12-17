@@ -1114,6 +1114,33 @@ describe('WorkspaceList without grouping', () => {
   const cardIds = () =>
     screen.getAllByTestId(/^card-/).map((card) => card.dataset.testid?.replace('card-', ''));
 
+  it('skips unchanged card props on selection but picks up project renames', () => {
+    const name = vi.fn(() => 'Komla');
+    projectsState.projects = [
+      {
+        ...defaultProjects[0],
+        get name() {
+          return name();
+        },
+      },
+    ];
+    workspacesState.workspaces = Array.from({ length: 100 }, (_, i) =>
+      createWorktreeWorkspace({ id: String(i), projectId: 'project-1', windowId: 'window-1' })
+    );
+    workspacesState.selectedWorkspaceId = '0';
+    const { rerender } = render(<WorkspaceList />);
+    expect(screen.getAllByTestId(/^card-/)).toHaveLength(100);
+    name.mockClear();
+
+    workspacesState.selectedWorkspaceId = '99';
+    rerender(<WorkspaceList />);
+    expect(name).not.toHaveBeenCalled();
+
+    projectsState.projects = [{ ...defaultProjects[0], name: 'Renamed' }];
+    rerender(<WorkspaceList />);
+    expect(screen.getByTestId('card-50').dataset.project).toBe('Renamed');
+  });
+
   it('lists every workspace in its own order, naming its project', () => {
     render(<WorkspaceList />);
 

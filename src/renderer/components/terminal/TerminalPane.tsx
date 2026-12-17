@@ -74,6 +74,7 @@ import { DEFAULT_TERMINAL_THEME } from '@/lib/terminal-theme';
 import { cn } from '@/lib/utils';
 import { getWorkspaceAttentionAppearance } from '@/lib/workspace-attention';
 import { abbreviateRemoteHome, formatSshTarget } from '@/lib/workspace-host';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { openNewActionEditor } from '@/stores/action-editor.store';
 import { useActionsStore } from '@/stores/actions.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
@@ -257,11 +258,14 @@ export const TerminalPane = React.memo(function TerminalPane({
   const isOnline = useOnline();
   const isLayoutMutationDisabled = isLayoutLocked || isClosing;
 
+  const paneWorkspace = (s: ReturnType<typeof useWorkspacesStore.getState>) => {
+    const id = effectiveWorkspaceId || s.selectedWorkspaceId;
+    return id ? workspaceIndex(s.workspaces).get(id) : undefined;
+  };
+
   // Select stable values (not a fresh wrapper object) so unrelated store updates skip re-rendering.
   const terminal = useWorkspacesStore((s) =>
-    s.workspaces
-      .find((w) => w.id === (effectiveWorkspaceId || s.selectedWorkspaceId))
-      ?.terminals.find((t) => t.id === terminalId)
+    paneWorkspace(s)?.terminals.find((t) => t.id === terminalId)
   );
   // A sync's percent changes often, and only Local copy panes show it.
   const localCopySyncStatus = useLocalCopySyncStore((s) =>
@@ -270,9 +274,7 @@ export const TerminalPane = React.memo(function TerminalPane({
       : undefined
   );
   const isPrimary = useWorkspacesStore((s) => {
-    const workspace = s.workspaces.find(
-      (w) => w.id === (effectiveWorkspaceId || s.selectedWorkspaceId)
-    );
+    const workspace = paneWorkspace(s);
     if (!workspace?.terminals.some((t) => t.id === terminalId)) return false;
     return (
       workspace.primaryTerminalId === terminalId ||
@@ -287,9 +289,7 @@ export const TerminalPane = React.memo(function TerminalPane({
   // terminals changes, e.g. on each title an agent sets, which would re-render all its panes.
   const actionWorkspace = useWorkspacesStore(
     useShallow((s) => {
-      const workspace = s.workspaces.find(
-        (w) => w.id === (effectiveWorkspaceId || s.selectedWorkspaceId)
-      );
+      const workspace = paneWorkspace(s);
       if (!workspace) return undefined;
       const { id, backend, workingDirectory, projectId, defaultActionId, paneDefaultActionId } =
         workspace;
@@ -297,21 +297,14 @@ export const TerminalPane = React.memo(function TerminalPane({
     })
   );
   // One of a few fixed offers, so it changes only when the pane's offer does.
-  const offer = useWorkspacesStore((s) =>
-    paneOffer(
-      s.workspaces.find((w) => w.id === (effectiveWorkspaceId || s.selectedWorkspaceId)),
-      terminal
-    )
-  );
+  const offer = useWorkspacesStore((s) => paneOffer(paneWorkspace(s), terminal));
   const remoteWorkspace =
     actionWorkspace && isSshWorkspace(actionWorkspace) ? actionWorkspace : null;
   // Read as a boolean so new prompts re-render the pane only when the first one arrives. The
   // agent is found as main finds it: the workspace's own, else the active one.
   const retryResumes = useWorkspacesStore((s) => {
     if (offer.stopped !== 'restart') return false;
-    const workspace = s.workspaces.find(
-      (w) => w.id === (effectiveWorkspaceId || s.selectedWorkspaceId)
-    );
+    const workspace = paneWorkspace(s);
     if (!workspace) return false;
     const preset = presets.find((candidate) => candidate.id === workspace.presetId) ?? activePreset;
     return retryResumesAgent(workspace, terminalId, preset);

@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { summarizeWorkspaceAttention } from '@/lib/workspace-attention';
 import { useWorkspacesExceptTitles } from '@/lib/workspace-except-titles';
 import { isWorkspaceHostVisible } from '@/lib/workspace-host';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { useConfigStore } from '@/stores/config.store';
 import { openNewWorkspaceDialog } from '@/stores/dialogs.store';
 import { useProjectsStore } from '@/stores/projects.store';
@@ -508,7 +509,7 @@ function useOpenPlacement(
   hiddenWorkspaceTags: ReadonlySet<string>
 ): OpenPlacement {
   const open = workspaces.find((w) => w.id === selectedWorkspaceId);
-  const [placement, setPlacement] = useState<OpenPlacement>({
+  const previous = useRef<OpenPlacement>({
     id: null,
     hideWorking,
     hiddenTags: hiddenWorkspaceTags,
@@ -516,8 +517,12 @@ function useOpenPlacement(
     onWorkingShelf: false,
     onTaggedShelf: false,
   });
+  // Remember the committed placement without scheduling a second render of the whole list.
+  const placement = previous.current;
+  let next = placement;
+  const leftWorkingShelf = placement.onWorkingShelf && !!open && stoppedWorking(open);
   if (placement.id !== selectedWorkspaceId) {
-    const next = {
+    next = {
       id: selectedWorkspaceId,
       hideWorking,
       hiddenTags: hiddenWorkspaceTags,
@@ -525,27 +530,23 @@ function useOpenPlacement(
       onWorkingShelf: hideWorking && !!open && goesOnWorkingShelf(open),
       onTaggedShelf: !!open && goesOnTaggedShelf(open, hiddenWorkspaceTags),
     };
-    setPlacement(next);
-    return next;
+  } else {
+    if (placement.hideWorking !== hideWorking || leftWorkingShelf) {
+      next = { ...placement, hideWorking, onWorkingShelf: false };
+    }
+    if (placement.hiddenTags !== hiddenWorkspaceTags || placement.tag !== open?.tag) {
+      next = {
+        ...next,
+        hiddenTags: hiddenWorkspaceTags,
+        tag: open?.tag,
+        onTaggedShelf: false,
+      };
+    }
   }
-  // Its agents stopping is what the shelf waits for, so the open workspace leaves it then too.
-  const leftWorkingShelf = placement.onWorkingShelf && !!open && stoppedWorking(open);
-  if (placement.hideWorking !== hideWorking || leftWorkingShelf) {
-    const next = { ...placement, hideWorking, onWorkingShelf: false };
-    setPlacement(next);
-    return next;
-  }
-  if (placement.hiddenTags !== hiddenWorkspaceTags || placement.tag !== open?.tag) {
-    const next = {
-      ...placement,
-      hiddenTags: hiddenWorkspaceTags,
-      tag: open?.tag,
-      onTaggedShelf: false,
-    };
-    setPlacement(next);
-    return next;
-  }
-  return placement;
+  useLayoutEffect(() => {
+    previous.current = next;
+  }, [next]);
+  return next;
 }
 
 /**
@@ -867,10 +868,21 @@ function WorkspaceListEmptyState({
  */
 const TitledWorkspaceCard = React.memo(function TitledWorkspaceCard({
   workspace,
+  getProjectInfo,
   ...props
-}: React.ComponentProps<typeof WorkspaceCard>) {
-  const titled = useWorkspacesStore((s) => s.workspaces.find((w) => w.id === workspace.id));
-  return <WorkspaceCard workspace={titled ?? workspace} {...props} />;
+}: Omit<React.ComponentProps<typeof WorkspaceCard>, 'projectInfo'> & {
+  getProjectInfo:
+    | ((workspace: Workspace) => React.ComponentProps<typeof WorkspaceCard>['projectInfo'])
+    | null;
+}) {
+  const titled = useWorkspacesStore((s) => workspaceIndex(s.workspaces).get(workspace.id));
+  return (
+    <WorkspaceCard
+      workspace={titled ?? workspace}
+      projectInfo={getProjectInfo?.(workspace) ?? null}
+      {...props}
+    />
+  );
 });
 
 /**
@@ -1088,12 +1100,15 @@ export function WorkspaceList({
 
   const inboxEntries = useInboxEntries(inboxMode, workspaces, selectedWorkspaceId);
 
-  const openPlacement = useOpenPlacement(
+  const placement = useOpenPlacement(
     workspaces,
     selectedWorkspaceId,
     hideWorking,
     hiddenWorkspaceTags
   );
+
+  // Without either filter, selection cannot change the groups or their order.
+  const openPlacement = hideWorking || hiddenWorkspaceTags.size ? placement : null;
 
   // A working or tagged workspace comes back to the list once its agents need input, fail or
   // finish, and a tagged one also once its tag is shown again, changes or comes off.
@@ -1103,9 +1118,9 @@ export function WorkspaceList({
         sortedWorkspaces,
         (w) =>
           hideWorking &&
-          (w.id === openPlacement.id ? openPlacement.onWorkingShelf : goesOnWorkingShelf(w)),
+          (w.id === openPlacement?.id ? openPlacement.onWorkingShelf : goesOnWorkingShelf(w)),
         (w) =>
-          w.id === openPlacement.id
+          w.id === openPlacement?.id
             ? openPlacement.onTaggedShelf
             : goesOnTaggedShelf(w, hiddenWorkspaceTags)
       ),
@@ -1561,14 +1576,14 @@ export function WorkspaceList({
 
   const renderWorkspaceCard = (
     workspace: Workspace,
-    projectInfo: { name: string; color: string; icon?: string } | null,
+    resolveProject: typeof getProjectInfo | null,
     hideDirectoryPath?: boolean,
     dndEnabled = !selectionMode
   ) => (
     <TitledWorkspaceCard
       key={workspace.id}
       workspace={workspace}
-      projectInfo={projectInfo}
+      getProjectInfo={resolveProject}
       hideDirectoryPath={hideDirectoryPath}
       orderedWorkspaceIds={allOrderedIds}
       isDragging={dndEnabled ? draggedId === workspace.id : false}
@@ -1621,7 +1636,7 @@ export function WorkspaceList({
                 {pinnedExpanded && (
                   <div className="relative space-y-0.5 [clip-path:inset(-4px_-100vw)]">
                     {sections.pinned.map((workspace) =>
-                      renderWorkspaceCard(workspace, getProjectInfo(workspace))
+                      renderWorkspaceCard(workspace, getProjectInfo)
                     )}
                   </div>
                 )}
@@ -1643,12 +1658,7 @@ export function WorkspaceList({
                   >
                     <div className="relative space-y-0.5 [clip-path:inset(-4px_-100vw)]">
                       {renderGroupCards(group.workspaces, (workspace, dndEnabled) =>
-                        renderWorkspaceCard(
-                          workspace,
-                          getProjectInfo(workspace),
-                          undefined,
-                          dndEnabled
-                        )
+                        renderWorkspaceCard(workspace, getProjectInfo, undefined, dndEnabled)
                       )}
                     </div>
                   </div>
@@ -1736,9 +1746,7 @@ export function WorkspaceList({
         onToggle={(shelf) => setOpenShelf(shelf.open ? null : shelf.key)}
         onOpenOverview={() => void selectWorkspace(null)}
         onEmptyTrash={() => setEmptyTrashOpen(true)}
-        renderCard={(workspace) =>
-          renderWorkspaceCard(workspace, getProjectInfo(workspace), false, false)
-        }
+        renderCard={(workspace) => renderWorkspaceCard(workspace, getProjectInfo, false, false)}
       />
       <EmptyTrashDialog
         open={emptyTrashOpen}

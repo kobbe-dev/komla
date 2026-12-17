@@ -16,6 +16,7 @@ import { hasUnsavedFilePane } from '@/lib/pane-surfaces';
 import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { cn } from '@/lib/utils';
 import { useWorkspaceExceptTitles } from '@/lib/workspace-except-titles';
+import { workspaceIndex } from '@/lib/workspace-index';
 import { findRenameSource, useFileListStore } from '@/stores/file-list.store';
 import { useFileViewerStore } from '@/stores/file-viewer.store';
 import { usePaneSurfacesStore } from '@/stores/pane-surfaces.store';
@@ -114,7 +115,7 @@ export function InlineFilePreviewPanel({
   );
   // It shows no titles, so an agent's spinner doesn't re-render it.
   const workspace = useWorkspacesStore(
-    useWorkspaceExceptTitles((s) => s.workspaces.find((w) => w.id === workspaceId))
+    useWorkspaceExceptTitles((s) => workspaceIndex(s.workspaces).get(workspaceId))
   );
   const isRemoteWorkspace = workspace?.backend?.kind === 'ssh';
   // A note isn't a workspace file; its editor reads and saves it.
