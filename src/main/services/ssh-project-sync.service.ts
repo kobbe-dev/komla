@@ -13,6 +13,7 @@ import { settingsApprovalService } from './settings-approval.service';
 import { sshHostService } from './ssh-host.service';
 import { sshProjectSyncHost } from './ssh-project-sync/host';
 import { SshProjectSync } from './ssh-project-sync/ssh-project-sync';
+import { telemetryService } from './telemetry.service';
 import { workspaceService } from './workspace.service';
 
 import type { Project } from '../../shared/types';
@@ -43,6 +44,7 @@ export const sshProjectSync = new SshProjectSync({
         .list()
         .some((project) => project.name.trim().toLowerCase() === name?.trim().toLowerCase());
       const project = await projectService.createFromRemote(taken ? params : { ...params, name });
+      telemetryService.sendActivityEvent({ event: 'project_added', isGit: true, ssh: true });
       // The host's workspaces of this repository join it.
       await workspaceService.assignSshWorkspaceProjects();
       return project;

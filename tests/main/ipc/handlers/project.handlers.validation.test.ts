@@ -4,8 +4,13 @@ import { mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
+const mockSendActivityEvent = vi.fn();
+vi.mock('../../../../src/main/services/telemetry.service', () => ({
+  telemetryService: { sendActivityEvent: mockSendActivityEvent },
+}));
+
 const mockProjectService = {
-  create: vi.fn(),
+  create: vi.fn(async () => ({ kind: 'git' })),
   list: vi.fn(),
   get: vi.fn(),
   update: vi.fn(async (_id: string, updates: Record<string, unknown>) => ({
@@ -18,7 +23,7 @@ const mockProjectService = {
   findForFolder: vi.fn(),
   hasProjects: vi.fn(),
   getSettingsPath: vi.fn(),
-  createFromRemote: vi.fn(),
+  createFromRemote: vi.fn(async () => ({ kind: 'git' })),
   createFromNew: vi.fn(),
   clearPresetReferences: vi.fn(),
   clearLaunchModeReferences: vi.fn(),

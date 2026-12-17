@@ -6,6 +6,11 @@ import { mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
+const mockSendActivityEvent = vi.fn();
+vi.mock('../../../../src/main/services/telemetry.service', () => ({
+  telemetryService: { sendActivityEvent: mockSendActivityEvent },
+}));
+
 const mockProjectService = {
   create: vi.fn(),
   list: vi.fn(),
@@ -367,13 +372,18 @@ describe('project IPC behavior', () => {
     it('delegates to projectService.create', async () => {
       const ipcMain = await setup();
       const params = { repositoryPath: '/tmp/repo' };
-      const created = { id: 'p1', ...params };
+      const created = { id: 'p1', kind: 'directory', ...params };
       mockProjectService.create.mockResolvedValue(created);
 
       const result = await ipcMain._invoke('project:create', params);
 
       expect(mockProjectService.create).toHaveBeenCalledWith(params);
       expect(result).toEqual(created);
+      expect(mockSendActivityEvent).toHaveBeenCalledWith({
+        event: 'project_added',
+        isGit: false,
+        ssh: false,
+      });
       // SSH workspaces added from other devices may belong to the new project.
       expect(mockWorkspaceService.assignSshWorkspaceProjects).toHaveBeenCalled();
     });

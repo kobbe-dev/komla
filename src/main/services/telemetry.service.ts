@@ -26,6 +26,7 @@ const TELEMETRY_URL = `${API_BASE_URL}/api/v1/telemetry/install`;
 const HEARTBEAT_URL = `${API_BASE_URL}/api/v1/telemetry/heartbeat`;
 const USAGE_URL = `${API_BASE_URL}/api/v1/telemetry/usage-v2`;
 const AGENT_SELECTED_URL = `${API_BASE_URL}/api/v1/telemetry/agent-selected`;
+const EVENT_URL = `${API_BASE_URL}/api/v1/telemetry/event`;
 const MILESTONE_URL = `${API_BASE_URL}/api/v1/telemetry/milestone`;
 const SSH_HOST_ADDED_URL = `${API_BASE_URL}/api/v1/telemetry/ssh-host-added`;
 
@@ -78,6 +79,35 @@ function setTelemetryHeaders(request: TelemetryRequest): void {
   const locale = app.getLocale?.();
   if (locale) {
     request.setHeader('Accept-Language', locale);
+  }
+}
+
+type Activity =
+  | { event: 'project_added'; isGit: boolean; ssh: boolean }
+  | { event: 'workspace_created'; preset?: { name: string } | null; scratch: boolean; ssh: boolean }
+  | { event: 'onboarding_completed'; sshConfigured: boolean };
+
+// Build each payload explicitly so project, workspace and preset details stay local.
+function activityProps(activity: Activity) {
+  switch (activity.event) {
+    case 'project_added':
+      return {
+        kind: activity.isGit ? 'git' : 'folder',
+        environment: activity.ssh ? 'ssh' : 'local',
+        isGit: activity.isGit,
+      };
+    case 'workspace_created':
+      return {
+        agent: telemetryAgentName(activity.preset ?? undefined),
+        environment: activity.ssh ? 'ssh' : 'local',
+        kind: activity.scratch ? 'scratch' : 'project',
+      };
+    case 'onboarding_completed':
+      return {
+        agent: telemetryAgentName(agentPresetService.getActive()),
+        sshConfigured: activity.sshConfigured,
+        usageOptIn: true, // Only reached after the usage consent check.
+      };
   }
 }
 
@@ -185,18 +215,30 @@ class TelemetryService {
     }
 
     logger.info(`Sending agent-selected ping: ${agent}`);
-    void this.postAgentSelected(agent).catch((error) => {
+    void this.postUsageEvent(AGENT_SELECTED_URL, { agent }).catch((error) => {
       // Silently fail - telemetry should never interrupt the user
       logger.debug('Failed to send agent-selected ping:', error);
     });
   }
 
-  private postAgentSelected(agent: string): Promise<void> {
+  sendActivityEvent(activity: Activity): void {
+    try {
+      if (isDev() || !usageTelemetryOptedIn()) return;
+      void this.postUsageEvent(EVENT_URL, {
+        event: activity.event,
+        props: activityProps(activity),
+      }).catch((error) => logger.debug('Failed to send activity event:', error));
+    } catch (error) {
+      logger.debug('Failed to prepare activity event:', error);
+    }
+  }
+
+  private postUsageEvent(url: string, fields: Record<string, unknown>): Promise<void> {
     return new Promise((resolve, reject) => {
       try {
         const request = net.request({
           method: 'POST',
-          url: AGENT_SELECTED_URL,
+          url,
         });
 
         setTelemetryHeaders(request);
@@ -222,7 +264,7 @@ class TelemetryService {
             platform: process.platform,
             arch: process.arch,
             distribution: getBuildDistribution(),
-            agent,
+            ...fields,
             distinctId: configService.getTelemetryDistinctId(),
           })
         );

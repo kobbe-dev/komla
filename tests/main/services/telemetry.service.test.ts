@@ -155,6 +155,75 @@ describe('TelemetryService', () => {
     vi.unstubAllEnvs();
   });
 
+  describe('sendActivityEvent', () => {
+    it.each([
+      [
+        { event: 'project_added', ssh: false, isGit: false },
+        { kind: 'folder', environment: 'local', isGit: false },
+      ],
+      [
+        { event: 'project_added', ssh: true, isGit: true },
+        { kind: 'git', environment: 'ssh', isGit: true },
+      ],
+      [
+        { event: 'workspace_created', ssh: true, scratch: true, preset: { name: 'private' } },
+        { agent: 'Custom', kind: 'scratch', environment: 'ssh' },
+      ],
+      [
+        { event: 'workspace_created', ssh: false, scratch: false, preset: { name: 'test-agent' } },
+        { agent: 'test-agent', kind: 'project', environment: 'local' },
+      ],
+      [
+        { event: 'onboarding_completed', sshConfigured: true },
+        { agent: 'test-agent', sshConfigured: true, usageOptIn: true },
+      ],
+    ] as const)('posts only allowlisted fields for %o', async (activity, props) => {
+      const { net } = await import('electron');
+      const { telemetryService } = await import('../../../src/main/services/telemetry.service');
+      const mock = createMockNetRequest();
+      vi.mocked(net.request).mockReturnValueOnce(mock.request as never);
+      const input = { ...activity, repositoryPath: '/private', hostname: 'private' };
+      telemetryService.sendActivityEvent(input);
+      expect(net.request).toHaveBeenCalledWith({
+        method: 'POST',
+        url: 'https://test.komla.dev/api/v1/telemetry/event',
+      });
+      expect(mock.getRequestBody()).toEqual({
+        event: activity.event,
+        props,
+        appVersion: '1.0.0-test',
+        platform: process.platform,
+        arch: process.arch,
+        distribution: 'official',
+        distinctId: 'app_test-id',
+      });
+      mock.simulateResponse(200);
+    });
+
+    it.each(['dev', 'anonymous', 'off', 'environment'])(
+      'skips requests and ID lookup in %s mode',
+      async (mode) => {
+        const { net, app } = await import('electron');
+        const { configService } = await import('../../../src/main/services/config.service');
+        const { telemetryService } = await import('../../../src/main/services/telemetry.service');
+        mockConfig.usageTelemetryEnabled = mode === 'dev' || mode === 'environment';
+        mockConfig.anonymousTelemetryEnabled = mode !== 'off';
+        if (mode === 'environment') vi.stubEnv('DO_NOT_TRACK', '1');
+        Object.assign(app, { isPackaged: mode !== 'dev' });
+        try {
+          telemetryService.sendActivityEvent({
+            event: 'onboarding_completed',
+            sshConfigured: false,
+          });
+          expect(net.request).not.toHaveBeenCalled();
+          expect(configService.getTelemetryDistinctId).not.toHaveBeenCalled();
+        } finally {
+          Object.assign(app, { isPackaged: true });
+        }
+      }
+    );
+  });
+
   describe('turned off', () => {
     it('sends no install ping or heartbeat when anonymous telemetry is off', async () => {
       const { net } = await import('electron');

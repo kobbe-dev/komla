@@ -33,6 +33,7 @@ import { sshHostStatusService } from '../../services/ssh-host-status.service';
 import { sshHostService } from '../../services/ssh-host.service';
 import { sshPortForwardService } from '../../services/ssh-port-forward.service';
 import { sshWorkspaceService } from '../../services/ssh-workspace.service';
+import { telemetryService } from '../../services/telemetry.service';
 import { utilityInferenceService } from '../../services/utility-inference.service';
 import { utilitySecretService } from '../../services/utility-secret.service';
 import { windowService } from '../../services/window.service';
@@ -74,6 +75,8 @@ export function registerConfigHandlers(): void {
   });
 
   handleIpc(IPC.CONFIG_UPDATE, async (event, [updates]): Promise<AppConfig> => {
+    const completedSetup =
+      updates.agentSetupComplete === true && !configService.get().agentSetupComplete;
     const turnedOffBefore =
       updates.agentDisabledCapabilities === undefined
         ? undefined
@@ -84,6 +87,12 @@ export function registerConfigHandlers(): void {
         : { ...updates, usageTelemetryConsentAnswered: true }
     );
     broadcastConfigChanged(config, event.sender);
+    if (completedSetup) {
+      telemetryService.sendActivityEvent({
+        event: 'onboarding_completed',
+        sshConfigured: sshHostService.list().length > 0,
+      });
+    }
     if (updates.usageTelemetryEnabled === false) {
       metricsCollectorService.discard();
     }

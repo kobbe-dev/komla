@@ -30,6 +30,7 @@ import { recordOpenedFolder, refreshRecentFolders } from '../../services/recent-
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
 import { secretFileStore } from '../../services/secret-files.service';
 import { sshProjectSync } from '../../services/ssh-project-sync.service';
+import { telemetryService } from '../../services/telemetry.service';
 import { WorkspaceBusyError } from '../../services/workspace/deletion-error';
 import { workspaceService } from '../../services/workspace.service';
 import { handleIpc } from '../validation/ipc-validators';
@@ -119,6 +120,11 @@ export function registerProjectHandlers(): void {
   // Project handlers
   handleIpc(IPC.PROJECT_CREATE, async (_, [params]): Promise<Project> => {
     const project = await projectService.create(params);
+    telemetryService.sendActivityEvent({
+      event: 'project_added',
+      isGit: project.kind !== 'directory',
+      ssh: false,
+    });
     assignSshWorkspaceProjects();
     return project;
   });
@@ -239,6 +245,11 @@ export function registerProjectHandlers(): void {
         });
       }
     });
+    telemetryService.sendActivityEvent({
+      event: 'project_added',
+      isGit: project.kind !== 'directory',
+      ssh: false,
+    });
     assignSshWorkspaceProjects();
     return project;
   });
@@ -254,7 +265,9 @@ export function registerProjectHandlers(): void {
   );
 
   handleIpc(IPC.PROJECT_CREATE_FROM_NEW, async (_, [params]): Promise<Project> => {
-    return projectService.createFromNew(params);
+    const project = await projectService.createFromNew(params);
+    telemetryService.sendActivityEvent({ event: 'project_added', isGit: true, ssh: false });
+    return project;
   });
 
   handleIpc(IPC.PROJECT_GET_FOLDERS, async (_, [id]): Promise<ProjectFolders | null> =>

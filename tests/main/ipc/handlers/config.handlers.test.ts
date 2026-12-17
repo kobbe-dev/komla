@@ -4,6 +4,11 @@ import { createMockBrowserWindow, mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
+const mockSendActivityEvent = vi.fn();
+vi.mock('../../../../src/main/services/telemetry.service', () => ({
+  telemetryService: { sendActivityEvent: mockSendActivityEvent },
+}));
+
 const mockConfig = {
   agentSetupComplete: true,
   scrollbackLines: 10000,
@@ -233,6 +238,26 @@ describe('config IPC handlers', () => {
     mockSshWorkspaceService.enableIntegration.mockResolvedValue(undefined);
     mockSshWorkspaceService.disableIntegration.mockResolvedValue(undefined);
     mockWorkspaceService.deleteSshHost.mockResolvedValue({ deletedWorkspaceIds: [] });
+  });
+
+  it('reports setup once after saving the analytics choice', async () => {
+    const { registerConfigHandlers } =
+      await import('../../../../src/main/ipc/handlers/config.handlers');
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
+    };
+    registerConfigHandlers();
+    mockConfigService.get.mockReturnValueOnce({ ...mockConfig, agentSetupComplete: false });
+    await ipcMain._invoke('config:update', {
+      agentSetupComplete: true,
+      usageTelemetryEnabled: true,
+    });
+    await ipcMain._invoke('config:update', { agentSetupComplete: true });
+    expect(mockSendActivityEvent).toHaveBeenCalledExactlyOnceWith({
+      event: 'onboarding_completed',
+      sshConfigured: false,
+    });
+    expect(mockConfigService.update).toHaveBeenCalledBefore(mockSendActivityEvent);
   });
 
   it('discards collected usage metrics when analytics is disabled through config:update', async () => {

@@ -2,7 +2,7 @@
 
 ## Overview
 
-App telemetry goes to `/api/v1/telemetry/*` on Komla's API worker, which forwards it to Umami. The Worker forwards the client IP (`X-Forwarded-For`), `User-Agent`, and `Accept-Language` so Umami can derive sessions and location; Umami does not store raw IPs. The website's own analytics are documented with the site, outside this repo.
+Komla's API worker receives app telemetry at `/api/v1/telemetry/*` and forwards it to the `komla/app-activity` live feed in Clanker Ops. Website activity and GitHub events appear separately in `komla/web-activity` and `komla/github`.
 
 `src/main/services/telemetry.service.ts` sends every event; crash reports go through `src/main/services/error-reporting.service.ts`. Unpackaged builds (`npm run dev`) send no telemetry and no crash reports.
 
@@ -37,16 +37,21 @@ An `agent` field is a built-in agent preset's name; a preset the user made is se
 
 ### Active installs
 
-The heartbeat goes out at most once per install per UTC day, so daily active installs are the day's `heartbeat` events. `firstThisWeek` and `firstThisMonth` say whether it is the install's first heartbeat in that ISO week (Monday start, UTC) or calendar month (`src/main/lib/active-periods.ts`), so weekly and monthly active installs are the period's heartbeats with that flag set. Counting needs no install ID; the date of the previous heartbeat stays on the device. Count events, not Umami visitors: without an ID, Umami guesses visitors from IP and user agent.
+The heartbeat goes out at most once per install per UTC day, so daily active installs are the day's `heartbeat` events. `firstThisWeek` and `firstThisMonth` say whether it is the install's first heartbeat in that ISO week (Monday start, UTC) or calendar month (`src/main/lib/active-periods.ts`), so weekly and monthly active installs are the period's heartbeats with that flag set. Counting needs no install ID; the date of the previous heartbeat stays on the device. Use heartbeat event counts for these totals.
 
 **Usage level only (opt-in):**
 
 | Event                                | Source                                   | Notes                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `project_added` | Project added | `kind` (`git` or `folder`), `environment` (`local` or `ssh` for a host import), and `isGit` (boolean). |
+| `workspace_created` | Workspace added to the workspace list | `agent` (or `unknown` without a preset), `environment` (`local` or `ssh`), and `kind` (`project` or `scratch`). |
+| `onboarding_completed` | Setup marked complete after saving consent | `agent`, `sshConfigured` (whether a host is already saved), and `usageOptIn` (always true because opting out sends no event). |
 | `ssh_host_added`                     | SSH host added                           | `source`: where adding started — `tips` (Tips menu, or Settings opened from it), `new_workspace` (New Workspace's environment menu, or Settings opened from it), `onboarding` (picked “A machine I can SSH into” in the setup wizard) or `settings` (anything else). Never the host's name or address. |
 | `agent_selected`                     | Default agent chosen by the setup wizard | Carries the default agent's `agent` name: the first of the installed agents Komla found that was left ticked on the agent step, else the one picked on the agent picker, which only shows when none were found. A custom agent is sent as `Custom`. Fires once per wizard run.                         |
 | `integration_milestone`              | First time an integration is exercised   | Fires once ever per `milestone`: `notification:<kind>:<source>` (first notification hook received per kind per agent) and `mcp:tool-used` (first MCP tool call). The `agent` is the notification's `source`, falling back to the active preset. Also carries `notificationKind` / `tool`.              |
 | `usage_summary` / `usage_summary_v2` | Daily usage summary                      | Workspace/action/project counts plus a `utilityRequests` block — daily AI labeling utility counts by provider (`managed` / `custom`) plus `failuresByReason`.                                                                                                                                          |
+
+The first three events use `POST /api/v1/telemetry/event` with the event name in `event` and the listed properties in `props`. They exclude repository names, paths, hostnames and user text. Actions before opt-in are never replayed.
 
 ## Crash Reports
 
@@ -56,8 +61,7 @@ Each event carries the error, its full stack, the release (`komla@<version>`), s
 
 ## Privacy
 
-- No cookies are set by Komla's Umami analytics.
-- Nothing is stored in Komla's own database; IPs are forwarded to Umami but not stored by it.
+- The app sends its version and runtime information in the user agent and the app locale in `Accept-Language` when available.
 - The app sends a `distinctId` only after the user opts in to usage analytics.
 - Email addresses are not included in analytics event properties.
 - Keep the site's privacy policy (`privacy.html`) in sync when adding or changing app telemetry.

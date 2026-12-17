@@ -4,6 +4,11 @@ import { mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
+const mockSendActivityEvent = vi.fn();
+vi.mock('../../../../src/main/services/telemetry.service', () => ({
+  telemetryService: { sendActivityEvent: mockSendActivityEvent },
+}));
+
 const mockConfigService = {
   get: vi.fn(),
   update: vi.fn(() => ({
