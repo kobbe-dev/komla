@@ -398,7 +398,7 @@ fn does_not_drop_target_commits_made_while_comparing_it_with_the_source() {
     repo.assert_released();
 }
 #[test]
-fn preserves_dirty_active_target() {
+fn fast_forwards_dirty_active_target_without_conflicts() {
     let repo = Repo::new();
     let target = repo.seed.parent().unwrap().join("active");
     git(
@@ -406,12 +406,76 @@ fn preserves_dirty_active_target() {
         &["worktree", "add", target.to_str().unwrap(), "main"],
     );
     fs::write(target.join("untracked"), "keep me").unwrap();
+    fs::write(target.join("shared.txt"), "local edit\n").unwrap();
     let result = repo.run("merge-source");
-    assert_eq!(result["success"], false);
-    assert!(result["message"]
-        .as_str()
-        .unwrap()
-        .contains("uncommitted changes"));
+    assert_eq!(result["success"], true, "{result}");
+    assert_eq!(
+        git(&repo.bare, &["rev-parse", "main"]),
+        git(&repo.bare, &["rev-parse", "feature"])
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("untracked")).unwrap(),
+        "keep me"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("shared.txt")).unwrap(),
+        "local edit\n"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join("feature.txt")).unwrap(),
+        "feature\n"
+    );
+}
+#[test]
+fn preserves_conflicting_dirty_active_target() {
+    let repo = Repo::new();
+    let target = repo.seed.parent().unwrap().join("active");
+    git(
+        &repo.bare,
+        &["worktree", "add", target.to_str().unwrap(), "main"],
+    );
+    fs::write(target.join("feature.txt"), "keep me").unwrap();
+    let result = repo.run("merge-source");
+    assert_eq!(result["success"], false, "{result}");
+    let message = result["message"].as_str().unwrap();
+    assert!(message.contains("uncommitted changes"), "{message}");
+    assert!(message.contains(&target.display().to_string()), "{message}");
+    assert_eq!(
+        fs::read_to_string(target.join("feature.txt")).unwrap(),
+        "keep me"
+    );
+}
+#[test]
+fn reports_active_target_path_for_other_merge_failures() {
+    let repo = Repo::new();
+    let target = repo.seed.parent().unwrap().join("active");
+    git(
+        &repo.bare,
+        &["worktree", "add", target.to_str().unwrap(), "main"],
+    );
+    let git_dir = PathBuf::from(git(&target, &["rev-parse", "--git-dir"]));
+    let main_sha = git(&target, &["rev-parse", "HEAD"]);
+    fs::write(git_dir.join("MERGE_HEAD"), format!("{main_sha}\n")).unwrap();
+    let result = repo.run("merge-source");
+    assert_eq!(result["success"], false, "{result}");
+    let message = result["message"].as_str().unwrap();
+    assert!(message.contains(&target.display().to_string()), "{message}");
+    assert!(message.contains("MERGE_HEAD"), "{message}");
+}
+#[test]
+fn pull_rejects_dirty_active_target() {
+    let repo = Repo::new();
+    let target = repo.seed.parent().unwrap().join("active");
+    git(
+        &repo.bare,
+        &["worktree", "add", target.to_str().unwrap(), "main"],
+    );
+    fs::write(target.join("untracked"), "keep me").unwrap();
+    let result = repo.run("pull");
+    assert_eq!(result["success"], false, "{result}");
+    let message = result["message"].as_str().unwrap();
+    assert!(message.contains("uncommitted changes"), "{message}");
+    assert!(message.contains(&target.display().to_string()), "{message}");
     assert_eq!(
         fs::read_to_string(target.join("untracked")).unwrap(),
         "keep me"

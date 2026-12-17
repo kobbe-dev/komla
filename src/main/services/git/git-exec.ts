@@ -67,6 +67,15 @@ export function buildGitEnv(extraEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     .filter(Boolean)
     .join(' ');
 
+  // Keep git's diagnostic messages in English so error matchers work regardless
+  // of the user's locale, while preserving LC_CTYPE for UTF-8 path handling.
+  if (env.LC_ALL) {
+    env.LC_CTYPE = env.LC_ALL;
+  }
+  delete env.LC_ALL;
+  delete env.LANGUAGE;
+  env.LC_MESSAGES = 'C';
+
   return env;
 }
 

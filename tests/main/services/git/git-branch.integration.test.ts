@@ -1,5 +1,13 @@
 import { execFile } from 'child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -1150,6 +1158,92 @@ describe('GitBranchService integration', () => {
       );
     } finally {
       rmSync(remotePath, { recursive: true, force: true });
+    }
+  });
+
+  it('fast-forwards a checked-out target worktree when its uncommitted changes do not collide', async () => {
+    const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
+    const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
+    rmSync(featurePath, { recursive: true, force: true });
+    try {
+      await runGit(repoPath, ['worktree', 'add', '-b', 'feature', featurePath, baseBranch]);
+      writeFileSync(join(featurePath, 'feature.txt'), 'from feature\n');
+      await runGit(featurePath, ['add', 'feature.txt']);
+      await runGit(featurePath, ['commit', '-m', 'add feature']);
+
+      // Target worktree (repoPath) has both an untracked file and an unrelated local edit.
+      writeFileSync(join(repoPath, 'scratch.txt'), 'untracked\n');
+      writeFileSync(join(repoPath, 'local.txt'), 'edited locally\n');
+
+      const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
+      const result = await gitBranchService.mergeToTargetBranch(featurePath);
+
+      expect(result).toEqual({
+        success: true,
+        message: `Fast-forwarded ${baseBranch} to feature`,
+      });
+      expect(await runGit(repoPath, ['rev-parse', baseBranch])).toBe(
+        await runGit(featurePath, ['rev-parse', 'feature'])
+      );
+      expect(readFileSync(join(repoPath, 'scratch.txt'), 'utf8')).toBe('untracked\n');
+      expect(readFileSync(join(repoPath, 'local.txt'), 'utf8')).toBe('edited locally\n');
+      expect(readFileSync(join(repoPath, 'feature.txt'), 'utf8')).toBe('from feature\n');
+    } finally {
+      rmSync(featurePath, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to fast-forward a checked-out target worktree when uncommitted changes would be overwritten', async () => {
+    const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
+    const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
+    rmSync(featurePath, { recursive: true, force: true });
+    try {
+      await runGit(repoPath, ['worktree', 'add', '-b', 'feature', featurePath, baseBranch]);
+      writeFileSync(join(featurePath, 'feature.txt'), 'from feature\n');
+      await runGit(featurePath, ['add', 'feature.txt']);
+      await runGit(featurePath, ['commit', '-m', 'add feature']);
+
+      // Target worktree (repoPath) has a colliding untracked file.
+      writeFileSync(join(repoPath, 'feature.txt'), 'keep local\n');
+
+      const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
+      const result = await gitBranchService.mergeToTargetBranch(featurePath);
+
+      const expectedRepoPath = realpathSync(repoPath).replace(/\\/g, '/');
+      expect(result.success).toBe(false);
+      expect(result.message).toContain(`Cannot fast-forward ${baseBranch}: uncommitted changes in`);
+      expect(result.message).toContain(expectedRepoPath);
+      expect(readFileSync(join(repoPath, 'feature.txt'), 'utf8')).toBe('keep local\n');
+    } finally {
+      rmSync(featurePath, { recursive: true, force: true });
+    }
+  });
+
+  it('names the target worktree for other fast-forward failures such as an in-progress merge', async () => {
+    const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
+    const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
+    rmSync(featurePath, { recursive: true, force: true });
+    const gitDir = await runGit(repoPath, ['rev-parse', '--git-dir']);
+    const mergeHeadPath = join(repoPath, gitDir, 'MERGE_HEAD');
+    try {
+      await runGit(repoPath, ['worktree', 'add', '-b', 'feature', featurePath, baseBranch]);
+      writeFileSync(join(featurePath, 'feature.txt'), 'from feature\n');
+      await runGit(featurePath, ['add', 'feature.txt']);
+      await runGit(featurePath, ['commit', '-m', 'add feature']);
+
+      const headSha = await runGit(repoPath, ['rev-parse', 'HEAD']);
+      writeFileSync(mergeHeadPath, `${headSha}\n`);
+
+      const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
+      const result = await gitBranchService.mergeToTargetBranch(featurePath);
+
+      const expectedRepoPath = realpathSync(repoPath).replace(/\\/g, '/');
+      expect(result.success).toBe(false);
+      expect(result.message).toContain(`Cannot fast-forward ${baseBranch} in ${expectedRepoPath}:`);
+      expect(result.message).toContain('MERGE_HEAD');
+    } finally {
+      rmSync(mergeHeadPath, { force: true });
+      rmSync(featurePath, { recursive: true, force: true });
     }
   });
 });

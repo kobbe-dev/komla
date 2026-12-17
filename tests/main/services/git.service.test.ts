@@ -1396,7 +1396,7 @@ branch refs/heads/feature/branch`,
       expect(result.message).toContain('Not possible to fast-forward');
     });
 
-    it('should fail when target worktree has uncommitted changes', async () => {
+    it('should fail when target worktree uncommitted changes would be overwritten', async () => {
       execFileMock.mockCommand(/git rev-parse --verify main/, { stdout: 'abc123' });
       execFileMock.mockCommand(/git rev-parse --verify master/, {
         error: 'fatal',
@@ -1415,14 +1415,20 @@ branch refs/heads/feature/branch`,
       });
       execFileMock.mockCommand(/git rev-list --count feature-branch\.\.main/, { stdout: '0' });
       execFileMock.mockCommand(/git rev-list --count main\.\.feature-branch/, { stdout: '3' });
-      // Target worktree is dirty
-      execFileMock.mockCommand(/git status --porcelain/, { stdout: ' M dirty-file.ts' });
+      // Target worktree has colliding uncommitted changes
+      execFileMock.mockCommand(/git merge --ff-only feature-branch/, {
+        error:
+          'error: Your local changes to the following files would be overwritten by merge:\n\tdirty-file.ts\nPlease commit your changes or stash them before you merge.\nAborting',
+        exitCode: 1,
+      });
 
       const { gitService } = await import('../../../src/main/services/git.service');
       const result = await gitService.mergeToTargetBranch('/path/to/repo');
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('uncommitted changes');
+      expect(result.message).toBe(
+        'Cannot fast-forward main: uncommitted changes in /other/worktree would be overwritten'
+      );
     });
 
     it('should fail when rev-list comparison fails during sync', async () => {

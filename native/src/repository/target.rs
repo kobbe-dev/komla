@@ -86,8 +86,17 @@ fn git_to_completion(cwd: &Path, args: &[&str]) -> anyhow::Result<String> {
     run_git(cwd, args, || false)
 }
 fn run_git(cwd: &Path, args: &[&str], cancelled: impl Fn() -> bool) -> anyhow::Result<String> {
+    let mut command = Command::new("git");
+    command.current_dir(cwd).args(args);
+    if let Some(lc_all) = std::env::var_os("LC_ALL").filter(|v| !v.is_empty()) {
+        command.env("LC_CTYPE", lc_all);
+    }
+    command
+        .env_remove("LC_ALL")
+        .env_remove("LANGUAGE")
+        .env("LC_MESSAGES", "C");
     let output = command_output_cancellable(
-        Command::new("git").current_dir(cwd).args(args),
+        &mut command,
         Duration::from_secs(120),
         1024 * 1024,
         cancelled,
@@ -539,10 +548,13 @@ fn execute(
         )?;
     }
     if let Some(active) = &active {
-        if action != TargetAction::Push
+        if matches!(action, TargetAction::Pull | TargetAction::MergeRemote)
             && !git(active, &["status", "--porcelain", "-uall"])?.is_empty()
         {
-            bail!("Cannot sync {target}: uncommitted changes in active workspace");
+            bail!(
+                "Cannot sync {target}: uncommitted changes in {}",
+                active.display()
+            );
         }
     }
     if action == TargetAction::Push {
@@ -641,7 +653,24 @@ fn execute(
         )));
     }
     if let Some(active) = &active {
-        git(active, &["merge", "--ff-only", &new])?;
+        if let Err(error) = git(active, &["merge", "--ff-only", &new]) {
+            let detail = format!("{error:#}");
+            if detail.contains("would be overwritten by merge")
+                || detail.contains("would be removed by merge")
+                || detail.contains("would lose untracked files")
+                || detail.contains("not uptodate")
+            {
+                bail!(
+                    "Cannot fast-forward {target}: uncommitted changes in {} would be overwritten",
+                    active.display()
+                );
+            }
+            bail!(
+                "Cannot fast-forward {target} in {}: {}",
+                active.display(),
+                detail.trim()
+            );
+        }
     } else if !move_reserved_target(cwd, common, target, &old, &new)? {
         bail!("Could not fast-forward {target}: it changed, or another worktree started using it");
     }

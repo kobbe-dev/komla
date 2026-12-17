@@ -78,6 +78,19 @@ describe.skipIf(process.platform === 'win32')('buildGitEnv', () => {
       expect(buildGitEnv().PATH).toBe('/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin');
     });
   });
+
+  it('forces English git diagnostics while preserving LC_CTYPE', async () => {
+    const { buildGitEnv } = await import('../../../../src/main/services/git/git-exec');
+    vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
+    vi.stubEnv('LANGUAGE', 'de');
+    vi.stubEnv('LC_CTYPE', 'C');
+
+    const env = buildGitEnv();
+    expect(env.LC_MESSAGES).toBe('C');
+    expect(env.LC_ALL).toBeUndefined();
+    expect(env.LANGUAGE).toBeUndefined();
+    expect(env.LC_CTYPE).toBe('de_DE.UTF-8');
+  });
 });
 
 describe('GitExec.execGitWithProgress', () => {

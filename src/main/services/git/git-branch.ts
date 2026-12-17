@@ -851,8 +851,6 @@ class GitBranchService {
 
       // If target is checked out in another worktree, run merge there directly
       if (targetWorktreePath) {
-        const cleanCheck = await this.ensureWorktreeIsClean(targetWorktreePath, mainBranch);
-        if (!cleanCheck.success) return cleanCheck;
         return this.mergeInWorktree(targetWorktreePath, mainBranch, sourceRef, sourceLabel);
       }
 
@@ -879,8 +877,6 @@ class GitBranchService {
         sourceRef
       );
       if (result.status === 'checked-out') {
-        const cleanCheck = await this.ensureWorktreeIsClean(result.worktreePath, targetBranch);
-        if (!cleanCheck.success) return cleanCheck;
         return this.mergeInWorktree(result.worktreePath, targetBranch, sourceRef, sourceLabel);
       }
       return { success: true, message: `Fast-forwarded ${targetBranch} to ${sourceLabel}` };
@@ -972,6 +968,24 @@ class GitBranchService {
     }
   }
 
+  private formatFastForwardWorktreeError(
+    error: unknown,
+    targetBranch: string,
+    worktreePath: string,
+    fallback: string
+  ): string {
+    const detail = extractGitError(error, fallback).trim();
+    if (
+      detail.includes('would be overwritten by merge') ||
+      detail.includes('would be removed by merge') ||
+      detail.includes('would lose untracked files') ||
+      detail.includes('not uptodate')
+    ) {
+      return `Cannot fast-forward ${targetBranch}: uncommitted changes in ${worktreePath} would be overwritten`;
+    }
+    return `Cannot fast-forward ${targetBranch} in ${worktreePath}: ${detail}`;
+  }
+
   /**
    * Fast-forward merge a branch into a target branch that is already checked out
    * in another worktree. Runs the merge command directly in that worktree.
@@ -986,7 +1000,15 @@ class GitBranchService {
       await gitExec.execGitAsync(targetWorktreePath, ['merge', '--ff-only', sourceRef]);
       return { success: true, message: `Fast-forwarded ${targetBranch} to ${sourceLabel}` };
     } catch (error) {
-      return { success: false, message: extractGitError(error, 'Fast-forward merge failed') };
+      return {
+        success: false,
+        message: this.formatFastForwardWorktreeError(
+          error,
+          targetBranch,
+          targetWorktreePath,
+          'Fast-forward merge failed'
+        ),
+      };
     }
   }
 
@@ -1083,8 +1105,6 @@ class GitBranchService {
         mergeWorktreePath = result.worktreePath;
       }
 
-      const cleanCheck = await this.ensureWorktreeIsClean(mergeWorktreePath, targetBranch);
-      if (!cleanCheck.success) return cleanCheck;
       await gitExec.execGitAsync(mergeWorktreePath, [
         'merge',
         '--ff-only',
@@ -1094,7 +1114,14 @@ class GitBranchService {
     } catch (error) {
       return {
         success: false,
-        message: extractGitError(error, `Failed to fast-forward ${targetBranch}`),
+        message: mergeWorktreePath
+          ? this.formatFastForwardWorktreeError(
+              error,
+              targetBranch,
+              mergeWorktreePath,
+              `Failed to fast-forward ${targetBranch}`
+            )
+          : extractGitError(error, `Failed to fast-forward ${targetBranch}`),
       };
     }
   }
