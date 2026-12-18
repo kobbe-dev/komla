@@ -194,8 +194,9 @@ Settings history lists every change to the settings files, whether made in Komla
 
 ## Voice Dictation
 
-Dictate prompts instead of typing them; speech is transcribed on this computer by a downloaded NVIDIA Parakeet model.
-Double-tap Cmd (Ctrl on Windows and Linux) to start and stop recording, or use the mic in the new workspace dialog.
+Dictate prompts instead of typing them, with [Hex](https://anoma.ly/hex). When it isn't installed, Settings → Voice shows the command that installs it, and so does a press of the built-in shortcut.
+With Hex, its own shortcut dictates into a terminal or any other field, and the mic in the new workspace dialog starts Hex with the prompt focused, so Hex pastes the text there; auto-record starts it as the dialog opens once Hex is installed, typing in the prompt cancels it, and Enter stops it and launches with the text Hex pastes. Komla opens Hex if it isn't running.
+Komla's built-in engine, on the way out, is offered only to those with one of its NVIDIA Parakeet models downloaded: Settings → Voice then picks between the two, using Hex once it is installed. It transcribes on this computer; double-tap Cmd (Ctrl on Windows and Linux) to start and stop recording, or use the mic in the new workspace dialog. Dictating from a phone uses its model, so it needs one downloaded.
 
 ## Keyboard Shortcuts
 

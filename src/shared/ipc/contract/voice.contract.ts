@@ -5,9 +5,12 @@ import {
   voiceTranscribeArgsSchema,
   voiceTranscribeCancelArgsSchema,
   voiceRecordingStateArgsSchema,
+  voiceHexDictationArgsSchema,
 } from '../schemas/voice-ipc.schemas';
 
 import { invoke } from './define';
+
+import type { HexDictationResult, HexStatus } from '../../types/hex';
 
 export const voiceContract = {
   [IPC.VOICE_MODEL_STATUS]: invoke().returns<string>(),
@@ -31,4 +34,6 @@ export const voiceContract = {
   [IPC.VOICE_TRANSCRIBE_CANCEL]: invoke(voiceTranscribeCancelArgsSchema).returns<void>(),
   [IPC.VOICE_RECORDING_STATE]: invoke(voiceRecordingStateArgsSchema).returns<void>(),
   [IPC.VOICE_REQUEST_MIC_ACCESS]: invoke().returns<boolean>(),
+  [IPC.VOICE_HEX_STATUS]: invoke().returns<HexStatus>(),
+  [IPC.VOICE_HEX_DICTATION]: invoke(voiceHexDictationArgsSchema).returns<HexDictationResult>(),
 } as const;

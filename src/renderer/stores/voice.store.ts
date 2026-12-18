@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import type { HexStatus } from '../../shared/types/hex';
+
 type ModelStatus = 'unknown' | 'not-downloaded' | 'downloading' | 'extracting' | 'ready' | 'error';
 
 interface DownloadProgress {
@@ -25,6 +27,10 @@ interface VoiceState {
   downloadProgress: DownloadProgress | null;
   isRecording: boolean;
   isStarting: boolean;
+  /** Null until first checked. */
+  hexStatus: HexStatus | null;
+  /** Whether a built-in model is downloaded or on its way; null until models load. */
+  builtinModelDownloaded: boolean | null;
 
   loadModelStatus: () => Promise<void>;
   loadModels: () => Promise<void>;
@@ -35,7 +41,11 @@ interface VoiceState {
   transcribe: (audio: Float32Array, requestId?: string) => Promise<string>;
   setRecording: (recording: boolean) => void;
   setStarting: (starting: boolean) => void;
+  /** Checks again whether Hex is installed and what it is doing. */
+  loadHexStatus: () => Promise<HexStatus>;
 }
+
+let hexStatusLoad: Promise<HexStatus> | null = null;
 
 export const useVoiceStore = create<VoiceState>((set, get) => ({
   modelStatus: 'unknown',
@@ -44,6 +54,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   downloadProgress: null,
   isRecording: false,
   isStarting: false,
+  hexStatus: null,
+  builtinModelDownloaded: null,
 
   loadModelStatus: async () => {
     const status = await window.api.voiceGetModelStatus();
@@ -56,6 +68,9 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
     set({
       models: models as VoiceModel[],
       modelStatus: (currentModel?.status as ModelStatus) ?? 'unknown',
+      builtinModelDownloaded: models.some((m) =>
+        ['ready', 'downloading', 'extracting'].includes(m.status)
+      ),
     });
   },
 
@@ -136,5 +151,19 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   setStarting: (starting: boolean) => {
     set({ isStarting: starting });
+  },
+
+  loadHexStatus: () => {
+    // Started in a then, so a failure to call it rejects rather than throws.
+    hexStatusLoad ??= Promise.resolve()
+      .then(() => window.api.voiceHexStatus())
+      .then((hexStatus) => {
+        set({ hexStatus });
+        return hexStatus;
+      })
+      .finally(() => {
+        hexStatusLoad = null;
+      });
+    return hexStatusLoad;
   },
 }));

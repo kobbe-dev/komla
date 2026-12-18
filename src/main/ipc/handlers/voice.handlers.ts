@@ -1,6 +1,7 @@
 import { systemPreferences } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { hexDictationService } from '../../services/hex-dictation.service';
 import { voiceTranscriptionService } from '../../services/voice-transcription.service';
 import { windowService } from '../../services/window.service';
 import { handleIpc } from '../validation/ipc-validators';
@@ -97,6 +98,10 @@ export function registerVoiceHandlers(): void {
   handleIpc(IPC.VOICE_RECORDING_STATE, (_, [active]) => {
     voiceTranscriptionService.setRecordingState(active);
   });
+
+  handleIpc(IPC.VOICE_HEX_STATUS, () => hexDictationService.getStatus());
+
+  handleIpc(IPC.VOICE_HEX_DICTATION, (_, [action]) => hexDictationService.dictation(action));
 
   handleIpc(IPC.VOICE_REQUEST_MIC_ACCESS, async () => {
     if (process.platform !== 'darwin') return true;

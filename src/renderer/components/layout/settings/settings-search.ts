@@ -261,8 +261,8 @@ const SETTINGS_SEARCH_INDEX: Record<string, readonly SettingsSearchEntry[]> = {
     ...rows('Editor & preview', 'Open search results in', 'Vim mode', 'Auto reload previews'),
   ],
   voice: [
-    card('Voice input', 'dictation speech microphone'),
-    ...rows('Voice input', 'Auto-record in workspace dialog'),
+    card('Voice input', 'dictation speech microphone hex'),
+    ...rows('Voice input', 'Engine', 'Auto-record in workspace dialog'),
     card('Transcription model', 'parakeet download'),
   ],
   shortcuts: shortcutEntries.flatMap((entry) => rows(entry.group, entry.label)),
@@ -338,7 +338,7 @@ const PAGE_KEYWORDS: Record<string, string> = {
   appearance: 'theme colors',
   terminal: 'shell',
   files: 'diff file tree editor',
-  voice: 'dictation speech microphone transcription',
+  voice: 'dictation speech microphone transcription hex',
   shortcuts: 'keyboard keybindings hotkeys reset',
 };
 

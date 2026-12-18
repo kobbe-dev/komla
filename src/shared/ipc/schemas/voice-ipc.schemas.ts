@@ -17,3 +17,4 @@ export const voiceTranscribeArgsSchema = z.tuple([
 ]);
 export const voiceTranscribeCancelArgsSchema = z.tuple([idSchema]);
 export const voiceRecordingStateArgsSchema = z.tuple([z.boolean()]);
+export const voiceHexDictationArgsSchema = z.tuple([z.enum(['start', 'stop', 'toggle', 'cancel'])]);

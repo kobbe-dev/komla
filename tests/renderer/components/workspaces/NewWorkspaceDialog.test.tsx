@@ -387,6 +387,29 @@ vi.mock('../../../../src/renderer/hooks/useVoiceInput', () => ({
   },
 }));
 
+const mockHexVoice = vi.hoisted(() => ({
+  engine: 'builtin' as 'builtin' | 'hex',
+  isRecording: false,
+  isStarting: false,
+  isTranscribing: false,
+  levels: [],
+  duration: 0,
+  remainingSeconds: null,
+  startRecording: vi.fn(),
+  stopAndTranscribe: vi.fn(),
+  cancelRecording: vi.fn(),
+  cancelTranscription: vi.fn(),
+}));
+
+vi.mock('../../../../src/renderer/hooks/useVoiceEngine', () => ({
+  useVoiceEngine: () => ({ engine: mockHexVoice.engine, offersBuiltin: true }),
+  refreshVoiceEngine: () => mockRefreshVoiceEngine(),
+}));
+
+vi.mock('../../../../src/renderer/hooks/useHexDictation', () => ({
+  useHexDictation: () => mockHexVoice,
+}));
+
 vi.mock('../../../../src/renderer/components/workspaces/VoiceRecordingIndicator', () => ({
   VoiceRecordingIndicator: ({
     onNavigateToSettings,
@@ -406,6 +429,8 @@ vi.mock('../../../../src/renderer/components/workspaces/VoiceRecordingIndicator'
   ),
 }));
 
+const mockRefreshVoiceEngine = vi.hoisted(() => vi.fn());
+
 const mockVoiceStoreGetState = vi.hoisted(() =>
   vi.fn(() => ({
     modelStatus: 'not-downloaded' as string,
@@ -419,6 +444,21 @@ vi.mock('../../../../src/renderer/stores/voice.store', () => ({
     { getState: mockVoiceStoreGetState }
   ),
 }));
+
+// What Komla last heard from `hex status`, until the test ends.
+function hexInstalled(installed: boolean) {
+  mockVoiceStoreGetState.mockReturnValue({
+    modelStatus: 'not-downloaded',
+    loadModelStatus: vi.fn().mockResolvedValue(undefined),
+    hexStatus: { installed, running: false, capture: 'idle' },
+  } as unknown as ReturnType<typeof mockVoiceStoreGetState>);
+  onTestFinished(() => {
+    mockVoiceStoreGetState.mockReturnValue({
+      modelStatus: 'not-downloaded',
+      loadModelStatus: vi.fn().mockResolvedValue(undefined),
+    });
+  });
+}
 
 const mockPresetStore = vi.hoisted(() => ({
   activePreset: {
@@ -575,6 +615,10 @@ describe('NewWorkspaceDialog', () => {
     mockPresetStore.presets = [];
     mockVoiceInput.isRecording = false;
     mockVoiceInput.isTranscribing = false;
+    mockHexVoice.engine = 'builtin';
+    mockRefreshVoiceEngine.mockImplementation(() => Promise.resolve(mockHexVoice.engine));
+    mockHexVoice.isRecording = false;
+    mockHexVoice.isTranscribing = false;
     mockCreateWorkspace.mockResolvedValue({ id: 'ws-new' });
     mockCreateWorkspaces.mockResolvedValue([{ id: 'ws-new-1' }, { id: 'ws-new-2' }]);
     mockProjects[0].managed = false;
@@ -3952,6 +3996,78 @@ describe('NewWorkspaceDialog', () => {
       } finally {
         mockVoiceInput.isTranscribing = false;
       }
+    });
+
+    it('starts Hex on open with auto-record, with the prompt focused for its paste', async () => {
+      mockHexVoice.engine = 'hex';
+      mockConfigHolder.value = { ...mockConfigHolder.value, voice: { autoRecord: true } };
+      hexInstalled(true);
+      mockHexVoice.startRecording.mockImplementation(() => {
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText(/what should the agent work on/i)
+        );
+      });
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() => expect(mockHexVoice.startRecording).toHaveBeenCalled());
+      expect(mockVoiceInput.startRecording).not.toHaveBeenCalled();
+    });
+
+    it('keeps a built-in recording’s controls after Hex becomes the engine', async () => {
+      mockHexVoice.engine = 'hex';
+      mockVoiceInput.isRecording = true;
+      const user = userEvent.setup();
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      const branchInput = await screen.findByPlaceholderText('komla/swift-fox');
+      await waitFor(() => expect(branchInput).toHaveValue('komla/swift-fox'));
+
+      await user.click(getLaunchButton());
+      expect(mockVoiceInput.stopAndTranscribe).toHaveBeenCalled();
+      expect(mockHexVoice.stopAndTranscribe).not.toHaveBeenCalled();
+    });
+
+    it('leaves auto-record alone until Hex is installed', async () => {
+      mockHexVoice.engine = 'hex';
+      mockConfigHolder.value = { ...mockConfigHolder.value, voice: { autoRecord: true } };
+      hexInstalled(false);
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() => expect(mockRefreshVoiceEngine).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mockHexVoice.startRecording).not.toHaveBeenCalled();
+    });
+
+    it('launches with the text Hex pastes when Create is clicked while it records', async () => {
+      mockHexVoice.engine = 'hex';
+      mockHexVoice.isRecording = true;
+      const user = userEvent.setup();
+      const { rerender } = render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      const branchInput = await screen.findByPlaceholderText('komla/swift-fox');
+      await waitFor(() => expect(branchInput).toHaveValue('komla/swift-fox'));
+
+      await user.click(getLaunchButton());
+      expect(mockHexVoice.stopAndTranscribe).toHaveBeenCalled();
+      // Hex pastes into what has focus, which the click had moved to Launch.
+      expect(document.activeElement).toBe(
+        screen.getByPlaceholderText(/what should the agent work on/i)
+      );
+      expect(mockCreateWorkspace).not.toHaveBeenCalled();
+
+      // Hex transcribes, then pastes into the prompt.
+      mockHexVoice.isRecording = false;
+      mockHexVoice.isTranscribing = true;
+      rerender(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      const textarea = screen.getByPlaceholderText(/what should the agent work on/i);
+      textarea.focus();
+      await user.paste('fix the login bug');
+      mockHexVoice.isTranscribing = false;
+      rerender(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() =>
+        expect(mockCreateWorkspace).toHaveBeenCalledWith(
+          expect.objectContaining({ initialPrompt: 'fix the login bug' })
+        )
+      );
     });
 
     /**

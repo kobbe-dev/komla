@@ -61,6 +61,8 @@ import { VoiceRecordingIndicator } from '@/components/workspaces/VoiceRecordingI
 import { NEW_WORKSPACE_SHORTCUTS_GROUP } from '@/constants/shortcut-entries';
 import { useAgentSkills } from '@/hooks/useAgentSkills';
 import { useDetectedMainBranch } from '@/hooks/useDetectedMainBranch';
+import { useHexDictation } from '@/hooks/useHexDictation';
+import { refreshVoiceEngine, useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useVoiceInput } from '@/hooks/useVoiceInput';
 import { getActionPreview } from '@/lib/action-menu-order';
 import {
@@ -149,6 +151,7 @@ import {
 
 import type { NewWorkspaceDialogAction } from '../../../shared/constants/shortcut-scopes';
 import type { AgentSkill, AgentSkillFamily } from '../../../shared/types/agent-skill';
+import type { VoiceEngine } from '../../../shared/types/hex';
 import type { BranchPickerMeta } from '@/components/workspaces/WorkspaceBranchPicker';
 import type { LevelHistory } from '@/lib/level-history';
 import type {
@@ -365,18 +368,10 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     [updateConfig]
   );
 
-  const {
-    isRecording: isVoiceRecording,
-    isStarting: isVoiceStarting,
-    isTranscribing,
-    levels: audioLevels,
-    duration: recordingDuration,
-    remainingSeconds: recordingRemainingSeconds,
-    startRecording: startVoiceRecording,
-    stopAndTranscribe: rawStopVoiceAndTranscribe,
-    cancelRecording: cancelVoiceRecording,
-    cancelTranscription: rawCancelVoiceTranscription,
-  } = useVoiceInput({
+  const { engine: voiceEngine } = useVoiceEngine();
+  // Hex pastes its text into the focused prompt itself, so it needs no onTranscription.
+  const hexVoice = useHexDictation();
+  const builtinVoice = useVoiceInput({
     onTranscription: useCallback((text: string, _target: undefined, { morePending }) => {
       const ta = promptTextareaRef.current;
       let nextPrompt: string;
@@ -411,6 +406,28 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
       }
     }, []),
   });
+  // A dictation in progress keeps its engine, even if the chosen one changes meanwhile, such
+  // as when Hex turns out to be installed: Stop, Esc and Enter still reach it.
+  const voiceBusy = (voice: typeof hexVoice) =>
+    voice.isStarting || voice.isRecording || voice.isTranscribing;
+  const activeVoice = voiceBusy(builtinVoice)
+    ? builtinVoice
+    : voiceBusy(hexVoice) || voiceEngine === 'hex'
+      ? hexVoice
+      : builtinVoice;
+  const activeVoiceEngine: VoiceEngine = activeVoice === hexVoice ? 'hex' : 'builtin';
+  const {
+    isRecording: isVoiceRecording,
+    isStarting: isVoiceStarting,
+    isTranscribing,
+    levels: audioLevels,
+    duration: recordingDuration,
+    remainingSeconds: recordingRemainingSeconds,
+    startRecording: startVoiceRecording,
+    stopAndTranscribe: rawStopVoiceAndTranscribe,
+    cancelRecording: cancelVoiceRecording,
+    cancelTranscription: rawCancelVoiceTranscription,
+  } = activeVoice;
 
   // Wrap stopAndTranscribe so a submit queued behind an earlier transcription
   // is cleared at the moment a new one is initiated.
@@ -1123,20 +1140,31 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
         // getUserMedia + audioWorklet.addModule (especially first-time in dev mode)
         // compete with Radix's mount animation and React's first reconciliation,
         // making the dialog feel sluggish to open.
-        voiceTimer = window.setTimeout(() => {
+        voiceTimer = window.setTimeout(async () => {
           if (cancelled) return;
+          const engine = await refreshVoiceEngine();
+          if (cancelled) return;
+          if (engine === 'hex') {
+            // Not installed yet: the mic's popover says where to get it, without a toast each time.
+            if (useVoiceStore.getState().hexStatus?.installed !== true) return;
+            // Hex pastes into whatever has focus: the prompt.
+            promptTextareaRef.current?.focus();
+            autoStartedRecordingRef.current = true;
+            hexVoice.startRecording();
+            return;
+          }
           const cachedStatus = useVoiceStore.getState().modelStatus;
 
           if (cachedStatus === 'ready') {
             autoStartedRecordingRef.current = true;
-            startVoiceRecording();
+            builtinVoice.startRecording();
           } else if (cachedStatus !== 'not-downloaded' && cachedStatus !== 'error') {
             void loadModels()
               .then(() => {
                 if (cancelled) return;
                 if (useVoiceStore.getState().modelStatus === 'ready') {
                   autoStartedRecordingRef.current = true;
-                  startVoiceRecording();
+                  builtinVoice.startRecording();
                 }
               })
               .catch(() => {});
@@ -1889,6 +1917,9 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
     // was captured so far, and queue the submission so it fires from
     // onTranscription once the text arrives. Order matters — the wrapper
     // clears the queued-submit flag, so set it after the wrapper call.
+    // Hex pastes into whatever has focus, which the click moved to Launch.
+    if (isVoiceRecording || isTranscribing) promptTextareaRef.current?.focus();
+
     if (isVoiceRecording) {
       stopVoiceAndTranscribe();
       submitAfterTranscriptionRef.current = true;
@@ -2955,6 +2986,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
                 )}
                 <HeaderToolbar
                   hasAgent={hasAgent}
+                  voiceEngine={activeVoiceEngine}
                   isVoiceRecording={isVoiceRecording}
                   isVoiceStarting={isVoiceStarting}
                   isTranscribing={isTranscribing}
@@ -2969,7 +3001,11 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
                     // Enter, Esc and typing control dictation from the prompt.
                     promptTextareaRef.current?.focus();
                   }}
-                  onStopRecording={stopVoiceAndTranscribe}
+                  onStopRecording={() => {
+                    // Hex pastes into whatever has focus, which the click moved to the button.
+                    promptTextareaRef.current?.focus();
+                    stopVoiceAndTranscribe();
+                  }}
                   onCancelRecording={cancelVoiceRecording}
                   onCancelTranscription={cancelVoiceTranscription}
                   onCloseDialog={() => handleOpenChange(false)}
@@ -2986,6 +3022,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
 
 interface HeaderToolbarProps {
   hasAgent: boolean;
+  voiceEngine: VoiceEngine;
   isVoiceRecording: boolean;
   isVoiceStarting: boolean;
   isTranscribing: boolean;
@@ -3004,6 +3041,7 @@ interface HeaderToolbarProps {
 
 function HeaderToolbar({
   hasAgent,
+  voiceEngine,
   isVoiceRecording,
   isVoiceStarting,
   isTranscribing,
@@ -3027,6 +3065,7 @@ function HeaderToolbar({
   return (
     <div className="ml-auto flex shrink-0 items-center gap-1.5 pr-1">
       <VoiceRecordingIndicator
+        engine={voiceEngine}
         isRecording={isVoiceRecording}
         isStarting={isVoiceStarting}
         isTranscribing={isTranscribing}

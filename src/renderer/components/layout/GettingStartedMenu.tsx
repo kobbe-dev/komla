@@ -26,6 +26,7 @@ import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { currentVoiceEngine } from '@/hooks/useVoiceEngine';
 import { openCustomizeAgent } from '@/lib/customize-agent';
 import { openKomlaGitHub } from '@/lib/komla-github';
 import { openPromptDraft } from '@/lib/prompt-draft';
@@ -40,6 +41,7 @@ import { useProjectsStore } from '@/stores/projects.store';
 import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
 import { useStatusBarCustomizeStore } from '@/stores/status-bar-customize.store';
 import { useToastStore } from '@/stores/toast.store';
+import { useVoiceStore } from '@/stores/voice.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { TRASH_RETENTION_DAYS } from '@/types';
 import { listAgentNames } from '@/utils/agent-name';
@@ -319,6 +321,7 @@ export function GettingStartedMenu({
         selectedWorkspaceId
           ? window.api.listSidebarPanels(selectedWorkspaceId)
           : Promise.resolve({ panels: [] }),
+        useVoiceStore.getState().loadHexStatus(),
       ]);
 
       const isOk = <R extends PromiseSettledResult<unknown>>(
@@ -339,6 +342,11 @@ export function GettingStartedMenu({
 
       const voiceResult = results[5];
       if (isOk(voiceResult) && voiceResult.value === 'ready') done.add('dictation');
+      // Hex dictates on its own once it's installed and chosen.
+      const hexResult = results[11];
+      if (isOk(hexResult) && hexResult.value.installed && currentVoiceEngine() === 'hex') {
+        done.add('dictation');
+      }
 
       const sshHostsResult = results[6];
       if (isOk(sshHostsResult) && sshHostsResult.value.length > 0) done.add('ssh');

@@ -308,6 +308,7 @@ const appConfigUpdateSchema = z
         enabled: z.boolean(),
         autoRecord: z.boolean(),
         transcribeAction: z.enum(['fill', 'launch']),
+        engine: z.enum(['builtin', 'hex']).optional(),
       })
       .strip()
       .optional(),

@@ -31,6 +31,15 @@ vi.mock('../../../../src/main/services/voice-transcription.service', () => ({
   voiceTranscriptionService: mockVoiceService,
 }));
 
+const mockHexService = {
+  getStatus: vi.fn(),
+  dictation: vi.fn(),
+};
+
+vi.mock('../../../../src/main/services/hex-dictation.service', () => ({
+  hexDictationService: mockHexService,
+}));
+
 vi.mock('../../../../src/main/services/window.service', () => ({
   windowService: mockWindowService,
 }));
@@ -288,8 +297,31 @@ describe('voice IPC handlers', () => {
     });
   });
 
+  describe('voice:hex-status', () => {
+    it('reports what Hex is doing', async () => {
+      const status = { installed: true, running: true, capture: 'idle' };
+      mockHexService.getStatus.mockResolvedValue(status);
+      const { ipcMain } = await setup();
+      await expect(ipcMain._invoke('voice:hex-status')).resolves.toEqual(status);
+    });
+  });
+
+  describe('voice:hex-dictation', () => {
+    it('passes the action to Hex', async () => {
+      mockHexService.dictation.mockResolvedValue({ ok: true, changed: true });
+      const { ipcMain } = await setup();
+      await expect(ipcMain._invoke('voice:hex-dictation', 'start')).resolves.toEqual({
+        ok: true,
+        changed: true,
+      });
+      expect(mockHexService.dictation).toHaveBeenCalledWith('start');
+    });
+  });
+
   describe('argument validation', () => {
     it.each([
+      ['voice:hex-dictation', ['launch-missiles']],
+      ['voice:hex-dictation', []],
       ['voice:model-select', [42]],
       ['voice:model-select', []],
       ['voice:model-select', ['']],

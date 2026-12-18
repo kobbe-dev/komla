@@ -132,18 +132,29 @@ vi.mock('../../../src/renderer/hooks/useShortcuts', () => ({
   useShortcuts: vi.fn(),
   useDoubleTapShortcuts: vi.fn(),
 }));
+const voiceEngine = vi.hoisted(() => ({ current: 'builtin' as 'builtin' | 'hex' }));
+const builtinVoice = vi.hoisted(() => ({
+  isRecording: false,
+  stopAndTranscribe: vi.fn(),
+  startRecording: vi.fn(),
+}));
+vi.mock('../../../src/renderer/hooks/useVoiceEngine', () => ({
+  useVoiceEngine: () => voiceEngine.current,
+  currentVoiceEngine: () => voiceEngine.current,
+  refreshVoiceEngine: () => Promise.resolve(voiceEngine.current),
+}));
 vi.mock('../../../src/renderer/hooks/useVoiceInput', () => ({
   useVoiceInput: (options: typeof voiceInputOptions.current) => {
     voiceInputOptions.current = options;
     return {
       isStarting: false,
-      isRecording: false,
+      isRecording: builtinVoice.isRecording,
       isTranscribing: false,
       levels: [],
       duration: 0,
       remainingSeconds: null,
-      startRecording: vi.fn(),
-      stopAndTranscribe: vi.fn(),
+      startRecording: builtinVoice.startRecording,
+      stopAndTranscribe: builtinVoice.stopAndTranscribe,
       cancelRecording: vi.fn(),
       cancelTranscription: vi.fn(),
     };
@@ -821,6 +832,98 @@ describe('ShortcutProvider failure feedback', () => {
       expect(openSettings).toHaveBeenCalledWith(expect.objectContaining({ detail: 'voice' }));
     } finally {
       window.removeEventListener('open-settings', openSettings);
+    }
+  });
+
+  it('leaves dictation to Hex’s own shortcut when Hex is the engine', () => {
+    voiceEngine.current = 'hex';
+    const toggle = vi.fn();
+    window.addEventListener('komla:voice-toggle', toggle);
+    try {
+      renderProvider();
+
+      shortcutActions.get('voice.record')?.();
+
+      expect(toggle).not.toHaveBeenCalled();
+      expect(addToast).not.toHaveBeenCalled();
+    } finally {
+      voiceEngine.current = 'builtin';
+      window.removeEventListener('komla:voice-toggle', toggle);
+    }
+  });
+
+  it('stops a built-in recording even after Hex became the engine', () => {
+    voiceEngine.current = 'hex';
+    builtinVoice.isRecording = true;
+    try {
+      renderProvider();
+
+      shortcutActions.get('voice.record')?.();
+
+      expect(builtinVoice.stopAndTranscribe).toHaveBeenCalled();
+    } finally {
+      voiceEngine.current = 'builtin';
+      builtinVoice.isRecording = false;
+    }
+  });
+
+  it('hands the shortcut to a dialog’s built-in recording after Hex became the engine', () => {
+    voiceEngine.current = 'hex';
+    Object.assign(voiceState, { isRecording: true });
+    const toggle = vi.fn();
+    window.addEventListener('komla:voice-toggle', toggle);
+    try {
+      renderProvider();
+
+      shortcutActions.get('voice.record')?.();
+
+      expect(toggle).toHaveBeenCalled();
+    } finally {
+      voiceEngine.current = 'builtin';
+      Object.assign(voiceState, { isRecording: false });
+      window.removeEventListener('komla:voice-toggle', toggle);
+    }
+  });
+
+  it.each([
+    [1, true],
+    [2, false],
+  ])(
+    'answers %i press(es) made before the model check is done as one toggle each',
+    async (presses, starts) => {
+      Object.assign(voiceState, { builtinModelDownloaded: null, modelStatus: 'ready' });
+      try {
+        renderProvider();
+
+        for (let i = 0; i < presses; i++) shortcutActions.get('voice.record')?.();
+        await act(async () => {});
+
+        expect(builtinVoice.startRecording).toHaveBeenCalledTimes(starts ? 1 : 0);
+      } finally {
+        Object.assign(voiceState, {
+          builtinModelDownloaded: undefined,
+          modelStatus: 'not-downloaded',
+        });
+      }
+    }
+  );
+
+  it('says where to get Hex when the shortcut fires before it is installed', () => {
+    voiceEngine.current = 'hex';
+    Object.assign(voiceState, { hexStatus: { installed: false } });
+    try {
+      renderProvider();
+
+      shortcutActions.get('voice.record')?.();
+
+      expect(addToast).toHaveBeenCalledWith(
+        'Dictation uses Hex, which isn’t installed.',
+        'info',
+        expect.objectContaining({ action: expect.objectContaining({ label: 'Set up' }) })
+      );
+    } finally {
+      voiceEngine.current = 'builtin';
+      Object.assign(voiceState, { hexStatus: undefined });
     }
   });
 

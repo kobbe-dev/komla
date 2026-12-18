@@ -1,15 +1,27 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { SettingsCard } from '@/components/layout/settings/SettingsCard';
 import { SettingsRow } from '@/components/layout/settings/SettingsRow';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useConfigStore } from '@/stores/config.store';
 import { getDoubleTapKey, isDoubleTapShortcut, useShortcutsStore } from '@/stores/shortcuts.store';
+import { useToastStore } from '@/stores/toast.store';
 import { useVoiceStore } from '@/stores/voice.store';
+
+import { HEX_DOWNLOAD_URL, type VoiceEngine } from '../../../../shared/types/hex';
+
+/** The command that installs Hex here, if one does. */
+function hexInstallCommand(platform: string): string | null {
+  if (platform === 'darwin') return 'brew install --cask anomalyco/tap/hex';
+  if (platform === 'linux') return 'curl -fsSL https://anoma.ly/hex/install-linux.sh | sh';
+  return null;
+}
 
 export function VoiceTab() {
   const config = useConfigStore((s) => s.config);
@@ -28,9 +40,36 @@ export function VoiceTab() {
     cancelDownload,
   } = useVoiceStore();
 
+  const { engine, offersBuiltin } = useVoiceEngine();
+  // Phone dictation still runs on a built-in model, so its list stays a click away.
+  const [showPhoneModels, setShowPhoneModels] = useState(false);
+  const hexInstalled = useVoiceStore((s) => s.hexStatus?.installed ?? null);
+  const loadHexStatus = useVoiceStore((s) => s.loadHexStatus);
+
   useEffect(() => {
     void loadModels();
   }, [loadModels]);
+
+  // Check for Hex again on open and on coming back, as after installing it.
+  useEffect(() => {
+    const check = () => void loadHexStatus().catch(() => {});
+    check();
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [loadHexStatus]);
+
+  const updateVoice = (changes: Partial<NonNullable<NonNullable<typeof config>['voice']>>) =>
+    void updateConfig({
+      voice: {
+        ...config?.voice,
+        modelId: config?.voice?.modelId ?? 'parakeet-tdt-0.6b-v3-int8',
+        modelPath: config?.voice?.modelPath ?? null,
+        enabled: config?.voice?.enabled ?? false,
+        autoRecord: config?.voice?.autoRecord ?? false,
+        transcribeAction: 'fill',
+        ...changes,
+      },
+    });
 
   // Dictation uses the current model, so another downloaded model doesn't make it ready.
   const hasReadyModel = models.some((model) => model.isCurrent && model.status === 'ready');
@@ -41,19 +80,40 @@ export function VoiceTab() {
         title="Voice input"
         description="Dictate prompts in any terminal or the new workspace dialog"
       >
+        {offersBuiltin && (
+          <SettingsRow label="Engine">
+            {({ labelId }) => (
+              <SegmentedControl<VoiceEngine>
+                aria-labelledby={labelId}
+                size="md"
+                value={engine}
+                onValueChange={(next) => updateVoice({ engine: next })}
+                options={[
+                  { value: 'hex', label: 'Hex' },
+                  { value: 'builtin', label: 'Built-in' },
+                ]}
+              />
+            )}
+          </SettingsRow>
+        )}
+        {engine === 'hex' && hexInstalled === false && <HexInstallRow />}
         <SettingsRow label="Record shortcut">
-          <div className="flex items-center gap-3">
-            <VoiceShortcutKeys raw={voiceShortcutRaw} display={voiceShortcutDisplay} />
-            <button
-              type="button"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent('open-settings', { detail: 'shortcuts' }))
-              }
-              className="text-xs font-medium text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground"
-            >
-              Change shortcut
-            </button>
-          </div>
+          {engine === 'hex' ? (
+            <span className="text-xs text-muted-foreground">Hex’s own shortcut</span>
+          ) : (
+            <div className="flex items-center gap-3">
+              <VoiceShortcutKeys raw={voiceShortcutRaw} display={voiceShortcutDisplay} />
+              <button
+                type="button"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent('open-settings', { detail: 'shortcuts' }))
+                }
+                className="text-xs font-medium text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground"
+              >
+                Change shortcut
+              </button>
+            </div>
+          )}
         </SettingsRow>
         <SettingsRow
           label="Auto-record in workspace dialog"
@@ -61,44 +121,95 @@ export function VoiceTab() {
         >
           <Switch
             checked={config?.voice?.autoRecord === true}
-            onCheckedChange={(checked) =>
-              void updateConfig({
-                voice: {
-                  ...config?.voice,
-                  modelId: config?.voice?.modelId ?? 'parakeet-tdt-0.6b-v3-int8',
-                  modelPath: config?.voice?.modelPath ?? null,
-                  enabled: config?.voice?.enabled ?? false,
-                  autoRecord: checked,
-                  transcribeAction: 'fill',
-                },
-              })
-            }
+            onCheckedChange={(checked) => updateVoice({ autoRecord: checked })}
           />
         </SettingsRow>
       </SettingsCard>
 
-      <SettingsCard
-        title="Transcription model"
-        description={
-          hasReadyModel
-            ? 'Runs on this computer; memory use is approximate'
-            : 'Download a model to start dictating, on this computer'
-        }
-      >
-        {models.length === 0 && (
-          <p className="text-[13px] text-muted-foreground">Loading models…</p>
-        )}
-        <VoiceModelList
-          models={models}
-          downloadingModelId={downloadingModelId}
-          downloadProgress={downloadProgress}
-          onDownload={downloadModel}
-          onCancelDownload={cancelDownload}
-          onSelect={selectModel}
-          onDelete={deleteModel}
-        />
-      </SettingsCard>
+      {!offersBuiltin && !showPhoneModels && (
+        <SettingsCard
+          title="Phone dictation"
+          description="Dictating from your phone uses a model on this computer"
+        >
+          <SettingsRow label="No model downloaded">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => setShowPhoneModels(true)}
+            >
+              Choose a model
+            </Button>
+          </SettingsRow>
+        </SettingsCard>
+      )}
+
+      {(offersBuiltin || showPhoneModels) && (
+        <SettingsCard
+          title="Transcription model"
+          description={
+            engine === 'hex'
+              ? 'For dictating from your phone; runs on this computer'
+              : hasReadyModel
+                ? 'Runs on this computer; memory use is approximate'
+                : 'Download a model to start dictating, on this computer'
+          }
+        >
+          {models.length === 0 && (
+            <p className="text-[13px] text-muted-foreground">Loading models…</p>
+          )}
+          <VoiceModelList
+            models={models}
+            downloadingModelId={downloadingModelId}
+            downloadProgress={downloadProgress}
+            onDownload={downloadModel}
+            onCancelDownload={cancelDownload}
+            onSelect={selectModel}
+            onDelete={deleteModel}
+          />
+        </SettingsCard>
+      )}
     </div>
+  );
+}
+
+function HexInstallRow() {
+  const command = hexInstallCommand(window.api.platform);
+  return (
+    <SettingsRow
+      label="Hex isn’t installed"
+      description={
+        command ? (
+          <code className="font-mono text-2xs break-all select-text">{command}</code>
+        ) : (
+          'Install it, then dictate with its shortcut'
+        )
+      }
+    >
+      <div className="flex items-center gap-1.5">
+        {command && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => {
+              window.api.copyToClipboard(command);
+              useToastStore.getState().addToast('Install command copied', 'success');
+            }}
+          >
+            Copy command
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 text-xs"
+          onClick={() => void window.api.openExternal(HEX_DOWNLOAD_URL)}
+        >
+          Download Hex
+        </Button>
+      </div>
+    </SettingsRow>
   );
 }
 

@@ -303,6 +303,8 @@ export interface AppConfig {
     enabled: boolean;
     autoRecord: boolean;
     transcribeAction: 'fill' | 'launch';
+    /** Unset uses Hex once it is installed. */
+    engine?: 'builtin' | 'hex';
   };
   notificationSounds?: {
     enabled: boolean;

@@ -235,8 +235,20 @@ vi.mock('../../../../src/renderer/components/workspaces/VoiceRecordingIndicator'
 
 vi.mock('../../../../src/renderer/stores/voice.store', () => ({
   useVoiceStore: Object.assign(
-    (selector: (state: { loadModels: () => void }) => unknown) => selector({ loadModels: vi.fn() }),
-    { getState: () => ({ modelStatus: 'not-downloaded', loadModelStatus: vi.fn() }) }
+    (selector: (state: Record<string, unknown>) => unknown) =>
+      selector({
+        loadModels: vi.fn(),
+        hexStatus: null,
+        loadHexStatus: () => new Promise(() => {}),
+      }),
+    {
+      getState: () => ({
+        modelStatus: 'not-downloaded',
+        loadModelStatus: vi.fn(),
+        hexStatus: null,
+        loadHexStatus: () => new Promise(() => {}),
+      }),
+    }
   ),
 }));
 

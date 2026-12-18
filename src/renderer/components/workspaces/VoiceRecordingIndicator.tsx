@@ -9,12 +9,14 @@ import { VoiceWaveform } from '@/components/VoiceWaveform';
 import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useVoiceStore } from '@/stores/voice.store';
 
+import type { VoiceEngine } from '../../../shared/types/hex';
 import type { LevelHistory } from '@/lib/level-history';
 
 // The dialog header is narrow: show the last 0.6 seconds.
 const WAVEFORM_BARS = 12;
 
 interface VoiceRecordingIndicatorProps {
+  engine: VoiceEngine;
   isRecording: boolean;
   isStarting: boolean;
   isTranscribing: boolean;
@@ -29,6 +31,7 @@ interface VoiceRecordingIndicatorProps {
 }
 
 export function VoiceRecordingIndicator({
+  engine,
   isRecording,
   isStarting,
   isTranscribing,
@@ -42,18 +45,23 @@ export function VoiceRecordingIndicator({
   remainingSeconds,
 }: VoiceRecordingIndicatorProps) {
   const modelStatus = useVoiceStore((s) => s.modelStatus);
-  const voiceShortcut = useShortcutsStore((s) => s.getDisplayShortcut('voice.record'));
+  const hexInstalled = useVoiceStore((s) => s.hexStatus?.installed ?? null);
+  const builtinShortcut = useShortcutsStore((s) => s.getDisplayShortcut('voice.record'));
+  // Hex's own shortcut works here too, but Komla doesn't know which keys it is.
+  const voiceShortcut = engine === 'hex' ? undefined : builtinShortcut;
   const [downloadPopoverOpen, setDownloadPopoverOpen] = useState(false);
 
-  const modelNotReady =
-    modelStatus === 'not-downloaded' ||
-    modelStatus === 'unknown' ||
-    modelStatus === 'downloading' ||
-    modelStatus === 'extracting' ||
-    modelStatus === 'error';
+  const notReady =
+    engine === 'hex'
+      ? hexInstalled === false
+      : modelStatus === 'not-downloaded' ||
+        modelStatus === 'unknown' ||
+        modelStatus === 'downloading' ||
+        modelStatus === 'extracting' ||
+        modelStatus === 'error';
 
-  // State: model not ready — show mic icon, popover on click to prompt download
-  if (modelNotReady) {
+  // State: not ready — show mic icon, popover on click to point to setup
+  if (notReady) {
     return (
       <Popover open={downloadPopoverOpen} onOpenChange={setDownloadPopoverOpen}>
         <PopoverTrigger asChild>
@@ -67,7 +75,9 @@ export function VoiceRecordingIndicator({
         </PopoverTrigger>
         <PopoverContent side="bottom" align="end" className="w-56 p-3">
           <p className="text-xs text-muted-foreground">
-            Voice input requires downloading a transcription model.
+            {engine === 'hex'
+              ? 'Dictation uses Hex, which isn’t installed.'
+              : 'Voice input requires downloading a transcription model.'}
           </p>
           <button
             type="button"
@@ -77,7 +87,7 @@ export function VoiceRecordingIndicator({
               onNavigateToSettings();
             }}
           >
-            Download in Settings
+            {engine === 'hex' ? 'Set up in Settings' : 'Download in Settings'}
           </button>
         </PopoverContent>
       </Popover>
@@ -88,7 +98,7 @@ export function VoiceRecordingIndicator({
   if (isStarting) {
     return (
       <span className="flex items-center justify-center p-0.5 text-muted-foreground-60">
-        <Spinner size="sm" label="Preparing microphone" />
+        <Spinner size="sm" label={engine === 'hex' ? 'Starting Hex' : 'Preparing microphone'} />
       </span>
     );
   }
@@ -97,7 +107,15 @@ export function VoiceRecordingIndicator({
   if (isRecording) {
     return (
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <VoiceWaveform levels={levels} bars={WAVEFORM_BARS} className="text-error" />
+        {engine === 'hex' ? (
+          // Named, so it's clear Hex is the one listening.
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-error" />
+            Hex
+          </span>
+        ) : (
+          <VoiceWaveform levels={levels} bars={WAVEFORM_BARS} className="text-error" />
+        )}
         <RecordingDuration duration={duration} remainingSeconds={remainingSeconds} />
         <IconButton
           label="Done"
@@ -124,7 +142,7 @@ export function VoiceRecordingIndicator({
     return (
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Spinner size="sm" />
-        Transcribing...
+        {engine === 'hex' ? 'Hex is transcribing…' : 'Transcribing...'}
         <IconButton
           label="Cancel transcription"
           onClick={onCancelTranscription}
@@ -138,7 +156,7 @@ export function VoiceRecordingIndicator({
 
   return (
     <IconButton
-      label="Dictate"
+      label={engine === 'hex' ? 'Dictate with Hex' : 'Dictate'}
       shortcut={voiceShortcut}
       onClick={onStartRecording}
       className="size-auto p-0.5 text-muted-foreground-60 hover:bg-border/50 hover:text-muted-foreground"

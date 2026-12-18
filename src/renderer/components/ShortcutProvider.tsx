@@ -11,6 +11,7 @@ import {
 } from '@/components/workspaces/BulkTrashDialog';
 import { matchesWorkspaceListFiltersExceptHost } from '@/components/workspaces/workspace-list-filtering';
 import { useShortcuts, useDoubleTapShortcuts } from '@/hooks/useShortcuts';
+import { currentVoiceEngine, refreshVoiceEngine, useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useVoiceInput } from '@/hooks/useVoiceInput';
 import { resolveDefaultLaunchTarget } from '@/lib/agent-launch';
 import { getFocusedPromptTerminalId } from '@/lib/focused-terminal';
@@ -38,6 +39,8 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { canStop, showsRunning, Workspace } from '@/types';
 
 import { isPaneSurfaceId } from '../../shared/lib/pane-surface-id';
+
+import type { VoiceEngine } from '../../shared/types/hex';
 
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift']);
 
@@ -501,9 +504,11 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
     if (shownId && toastStore.toasts.some((toast) => toast.id === shownId)) return;
     const downloading = modelStatus === 'downloading' || modelStatus === 'extracting';
     voiceSetupToastId.current = toastStore.addToast(
-      downloading
-        ? 'The voice model is still downloading.'
-        : 'Voice input needs a transcription model.',
+      modelStatus === 'hex-missing'
+        ? 'Dictation uses Hex, which isn’t installed.'
+        : downloading
+          ? 'The voice model is still downloading.'
+          : 'Voice input needs a transcription model.',
       'info',
       {
         action: { label: downloading ? 'View progress' : 'Set up', onClick: openVoiceSettings },
@@ -512,7 +517,10 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
     );
   }, []);
 
-  const toggleVoiceRecording = useCallback(() => {
+  // Checks for Hex and built-in models at startup, so the shortcut knows which engine to use.
+  useVoiceEngine();
+
+  const toggleBuiltinRecording = useCallback(() => {
     // Let a modal dialog (e.g. NewWorkspaceDialog) intercept the shortcut
     // by calling preventDefault on a cancellable custom event.
     const event = new CustomEvent('komla:voice-toggle', { cancelable: true });
@@ -543,6 +551,48 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
       voiceInput.startRecording();
     }
   }, [voiceInput, showVoiceSetupToast]);
+
+  // The latest toggle, for presses answered after Komla finishes looking for built-in models.
+  const toggleBuiltinRef = useRef(toggleBuiltinRecording);
+  toggleBuiltinRef.current = toggleBuiltinRecording;
+  // Presses made while that look is in flight; an even number cancel out.
+  const pendingVoicePresses = useRef(0);
+
+  const toggleVoiceRecording = useCallback(() => {
+    // A built-in recording in progress, here or in a dialog, stops with this shortcut,
+    // whatever the engine is now.
+    const { isRecording, isStarting, builtinModelDownloaded } = useVoiceStore.getState();
+    if (isRecording || isStarting || voiceInput.isStarting || voiceInput.isRecording) {
+      toggleBuiltinRecording();
+      return;
+    }
+    // Hex has its own shortcut, which pastes into the focused terminal or field; until it's
+    // installed, this one says where to get it.
+    const forEngine = (engine: VoiceEngine) => {
+      if (engine === 'builtin') {
+        toggleBuiltinRef.current();
+      } else if (useVoiceStore.getState().hexStatus?.installed === false) {
+        showVoiceSetupToast('hex-missing');
+      }
+    };
+    // Which engine isn't known until Komla has looked for built-in models.
+    if (builtinModelDownloaded === null) {
+      pendingVoicePresses.current += 1;
+      if (pendingVoicePresses.current > 1) return;
+      void refreshVoiceEngine().then(
+        (engine) => {
+          const presses = pendingVoicePresses.current;
+          pendingVoicePresses.current = 0;
+          if (presses % 2 === 1) forEngine(engine);
+        },
+        () => {
+          pendingVoicePresses.current = 0;
+        }
+      );
+      return;
+    }
+    forEngine(currentVoiceEngine());
+  }, [voiceInput, toggleBuiltinRecording, showVoiceSetupToast]);
 
   // Escape key exits overview and returns to previous workspace
   useEffect(() => {

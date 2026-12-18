@@ -143,6 +143,7 @@ import type { CommitGraph, CommitGraphQuery } from '../shared/types/commit-graph
 import type { VirtualDesktopStartedEvent } from '../shared/types/dev-preview';
 import type { GitIdentityStatus } from '../shared/types/git-identity';
 import type { GitSyncResult } from '../shared/types/git-sync';
+import type { HexDictationAction, HexDictationResult, HexStatus } from '../shared/types/hex';
 import type { KomlaEvent } from '../shared/types/komla-events';
 import type { KomlaSkillStatus } from '../shared/types/komla-skill';
 import type { NoteSummary } from '../shared/types/notes';
@@ -2987,6 +2988,11 @@ const api = {
 
   voiceSetRecordingState: (active: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC.VOICE_RECORDING_STATE, active),
+
+  voiceHexStatus: (): Promise<HexStatus> => ipcRenderer.invoke(IPC.VOICE_HEX_STATUS),
+
+  voiceHexDictation: (action: HexDictationAction): Promise<HexDictationResult> =>
+    ipcRenderer.invoke(IPC.VOICE_HEX_DICTATION, action),
 
   onVoiceDownloadProgress: (
     callback: (progress: {

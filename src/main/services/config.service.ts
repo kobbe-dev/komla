@@ -210,6 +210,7 @@ function normalizeVoice(
     enabled: raw?.enabled ?? defaults.enabled,
     autoRecord: raw?.autoRecord ?? defaults.autoRecord,
     transcribeAction: raw?.transcribeAction ?? defaults.transcribeAction,
+    ...(raw?.engine === 'builtin' || raw?.engine === 'hex' ? { engine: raw.engine } : {}),
   };
 }
 
@@ -360,6 +361,8 @@ export interface AppConfig {
     enabled: boolean;
     autoRecord: boolean;
     transcribeAction: 'fill' | 'launch';
+    /** Unset uses Hex once it is installed. */
+    engine?: 'builtin' | 'hex';
   };
   notificationSounds?: {
     enabled: boolean;

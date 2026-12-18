@@ -575,6 +575,8 @@ export const IPC = {
   VOICE_WARMUP: 'voice:warmup',
   VOICE_REQUEST_MIC_ACCESS: 'voice:request-mic-access',
   VOICE_RECORDING_STATE: 'voice:recording-state',
+  VOICE_HEX_STATUS: 'voice:hex-status',
+  VOICE_HEX_DICTATION: 'voice:hex-dictation',
 
   // Status bar items
   STATUS_ITEMS_LIST: 'status-items:list',
