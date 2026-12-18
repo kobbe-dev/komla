@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TerminalInputWatch, writeQueue } from '../../../src/main/lib/terminal-input-watch';
+import { TerminalInputWatch } from '../../../src/main/lib/terminal-input-watch';
+import type { PtyInputState } from '../../../src/main/lib/pty-input';
 import { terminalInputReportSchema } from '../../../src/shared/ipc/schemas/terminal-ipc.schemas';
 
 const report = { terminalTarget: true, rendererKey: true, xtermData: false, inputSent: false };
@@ -8,7 +9,7 @@ const report = { terminalTarget: true, rendererKey: true, xtermData: false, inpu
 function setup() {
   const logger = { warn: vi.fn(), info: vi.fn() };
   const probe = vi.fn();
-  const state = { seq: 1, queue: 'empty' as ReturnType<typeof writeQueue>, paused: false };
+  const state = { seq: 1, input: { queue: 'empty' } as PtyInputState, paused: false };
   const watch = new TerminalInputWatch(() => state, probe, logger);
   function type(id?: string) {
     for (const key of 'private') {
@@ -82,19 +83,25 @@ describe('terminal input diagnostics', () => {
     );
   });
 
-  it('reports a pending node-pty queue even if output continues', () => {
+  it('reports a pending input queue, with its age, even if output continues', () => {
     const { watch, type, state, logger } = setup();
     const started = Date.now();
     type('a');
     watch.input('a', true);
     state.seq++;
-    state.queue = 'pending';
+    state.input = { queue: 'pending', oldestMs: 7000, retries: 3 };
     vi.advanceTimersByTime(5000);
     watch.report(started, { ...report, xtermData: true, inputSent: true });
     vi.advanceTimersByTime(2000);
     expect(logger.warn).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ writeQueue: 'pending', outputAdvanced: true, inputReceived: true })
+      expect.objectContaining({
+        writeQueue: 'pending',
+        writeQueueAgeMs: 7000,
+        writeRetries: 3,
+        outputAdvanced: true,
+        inputReceived: true,
+      })
     );
   });
 
@@ -142,12 +149,5 @@ describe('terminal input diagnostics', () => {
     vi.advanceTimersByTime(7000);
     expect(probe).not.toHaveBeenCalled();
     expect(logger.warn).not.toHaveBeenCalled();
-  });
-
-  it('reads only queue occupancy and tolerates other node-pty versions', () => {
-    expect(writeQueue({ _writeStream: { _writeQueue: [{}] } })).toBe('pending');
-    expect(writeQueue({ _writeStream: { _writeQueue: [] } })).toBe('empty');
-    expect(writeQueue({ _agent: { inSocket: { writableLength: 1 } } })).toBe('pending');
-    expect(writeQueue({})).toBe('unknown');
   });
 });

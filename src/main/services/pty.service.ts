@@ -29,6 +29,7 @@ import {
   extractProgramResumeBodies,
   verifyProgramResumeReport,
 } from '../lib/program-resume-osc';
+import { createPtyInput, type PtyInput } from '../lib/pty-input';
 import {
   exitWaiters,
   isCurrent,
@@ -50,7 +51,6 @@ import {
   extractRemoteReadyOsc,
   extractSshTerminalPoolAssignmentOsc,
 } from '../lib/terminal-control';
-import { writeQueue } from '../lib/terminal-input-watch';
 import {
   emitTerminalOscNotification,
   emitTerminalProgramStatus,
@@ -133,6 +133,8 @@ export type { TerminalStatus };
 
 interface PtyProcess {
   pty: pty.IPty;
+  /** Where its input goes: on macOS and Linux, straight to the PTY rather than node-pty's write. */
+  input: PtyInput;
   // The size last given to pty.resize() or spawn. Windows' node-pty updates its own cols/rows only
   // once ConPTY is ready, so a resize before then can't be checked against those.
   appliedSize: { cols: number; rows: number };
@@ -429,7 +431,7 @@ class PtyService {
 
   private writeToPty(proc: PtyProcess, data: string | Buffer): boolean {
     try {
-      proc.pty.write(data);
+      proc.input.write(data);
       return true;
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
@@ -724,6 +726,13 @@ class PtyService {
     };
     const processInfo: PtyProcess = {
       pty: ptyProcess,
+      input: createPtyInput(ptyProcess, (error) =>
+        logger.warn('PTY input write failed; dropping queued input', {
+          terminalId,
+          code: error.code,
+          message: error.message,
+        })
+      ),
       appliedSize: { cols: initialSize.cols, rows: initialSize.rows },
       terminalId,
       lastOutput: '',
@@ -1091,6 +1100,7 @@ class PtyService {
     if (status !== reportedStatus(previous)) this.reportStatus(proc.terminalId, status);
     if (isCurrent(next)) return true;
     beforeLetGo?.();
+    proc.input.dispose();
     this.processes.delete(proc.terminalId);
     return true;
   }
@@ -1253,7 +1263,7 @@ class PtyService {
   inputSnapshot(terminalId: string) {
     const proc = this.processes.get(terminalId);
     if (!proc) return undefined;
-    return { seq: proc.seq, queue: writeQueue(proc.pty), paused: !!proc.flowStallTimer };
+    return { seq: proc.seq, input: proc.input.state(), paused: !!proc.flowStallTimer };
   }
 
   write(terminalId: string, data: string | { mouseReport: string }): boolean {

@@ -1,21 +1,12 @@
 import type { Logger } from './logger';
+import type { PtyInputState } from './pty-input';
 import type { terminalInputReportSchema } from '../../shared/ipc/schemas/terminal-ipc.schemas';
 import type { Input } from 'electron';
 import type { z } from 'zod';
 
 type Report = z.infer<typeof terminalInputReportSchema>;
-type Snapshot = { seq: number; queue: 'pending' | 'empty' | 'unknown'; paused: boolean };
-
-// IPty.write returns before the OS write finishes. Inspect only queue occupancy, never buffers.
-// These are private node-pty fields. A version without them still gets the other diagnostics.
-export function writeQueue(pty: object): Snapshot['queue'] {
-  const { _writeStream, _agent } = pty as {
-    _writeStream?: { _writeQueue?: unknown[] };
-    _agent?: { inSocket?: { writableLength?: number } };
-  };
-  const length = _writeStream?._writeQueue?.length ?? _agent?.inSocket?.writableLength;
-  return typeof length === 'number' ? (length ? 'pending' : 'empty') : 'unknown';
-}
+// A write returns before its program reads it. Inspect only queue occupancy, never buffers.
+type Snapshot = { seq: number; input: PtyInputState; paused: boolean };
 
 interface Sample {
   started: number;
@@ -85,7 +76,7 @@ export class TerminalInputWatch {
       current &&
       s.seq !== undefined &&
       current.seq !== s.seq &&
-      current.queue !== 'pending'
+      current.input.queue !== 'pending'
     )
       return this.reset();
     s.waiting = true;
@@ -105,7 +96,7 @@ export class TerminalInputWatch {
     if (!s.terminalId && !report?.terminalTarget) return;
     const current = s.terminalId ? this.snapshot(s.terminalId) : undefined;
     const output = current && s.seq !== undefined ? current.seq !== s.seq : undefined;
-    if (s.writeAccepted && output && current?.queue !== 'pending') return;
+    if (s.writeAccepted && output && current?.input.queue !== 'pending') return;
     this.nextReport = Date.now() + 60000;
     const details = {
       terminalFocused: !!s.terminalId,
@@ -114,12 +105,14 @@ export class TerminalInputWatch {
       inputReceived: s.writeAccepted !== undefined,
       writeAccepted: s.writeAccepted,
       ptyPresent: !!current,
-      writeQueue: current?.queue,
+      writeQueue: current?.input.queue,
+      writeQueueAgeMs: current?.input.oldestMs,
+      writeRetries: current?.input.retries,
       outputAdvanced: output,
       outputPaused: current?.paused,
     };
     // Password prompts and other programs can legitimately produce no echo.
-    if (s.writeAccepted && current && current.queue !== 'pending') {
+    if (s.writeAccepted && current && current.input.queue !== 'pending') {
       this.logger.info('Terminal input received without observed output', details);
     } else {
       this.logger.warn('Possible terminal input stall', details);
