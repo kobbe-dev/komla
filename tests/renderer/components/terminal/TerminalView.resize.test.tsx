@@ -605,7 +605,8 @@ describe('TerminalView resize repair', () => {
       />
     );
     resizeObserverCallback?.([], {} as ResizeObserver);
-    act(() => vi.runOnlyPendingTimers());
+    // Flush resize work without also expiring the hidden WebGL context after two minutes.
+    act(() => vi.advanceTimersByTime(500));
 
     expect(fit).not.toHaveBeenCalled();
 

@@ -1,3 +1,4 @@
+import { hasShownTerminalRenderer } from '@/lib/terminal-renderer-runtime';
 import { useLayoutStore } from '@/stores/layout.store';
 import { flashPanes } from '@/stores/pane-flash.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
@@ -82,6 +83,7 @@ export function openWorkspaceFromCard(workspace: Workspace, currentWindowId: str
   if (
     pane &&
     pane.type === 'leaf' &&
+    hasShownTerminalRenderer(pane.terminalId) &&
     workspace.terminals.some(
       (terminal) => terminal.id === pane.terminalId && terminal.status === 'running'
     )

@@ -144,6 +144,7 @@ interface TerminalRendererEntry {
   webglLastUsed: number;
   webglExpiry?: ReturnType<typeof setTimeout>;
   webglRecovery: WebGLRecoveryState;
+  awaitingWebglSize?: boolean;
   visibleRepairCleanup?: () => void;
   hoveredLink: TerminalDetectedLink | null;
   sendRightClickToPrograms: boolean;
@@ -385,7 +386,7 @@ export class TerminalRendererRuntime {
         if (attachedEntry.visible) this.fit(attachedEntry);
       }
     );
-    this.setVisible(request.terminalId, request.visible);
+    this.setVisible(request.terminalId, request.visible, true);
   }
 
   /**
@@ -464,7 +465,13 @@ export class TerminalRendererRuntime {
     if (entry && !entry.disposed) entry.context = context;
   }
 
-  setVisible(terminalId: string, visible: boolean): void {
+  /** Hidden panes can have a running PTY long before their first visible layout. */
+  hasShown(terminalId: string): boolean {
+    const entry = this.entries.get(terminalId);
+    return !!entry && entry.ptySized && entry.webglLastUsed > 0;
+  }
+
+  setVisible(terminalId: string, visible: boolean, attaching = false): void {
     const entry = this.entries.get(terminalId);
     if (!entry || entry.disposed) return;
     if (!visible) {
@@ -485,10 +492,11 @@ export class TerminalRendererRuntime {
     const shown = !entry.visible && !entry.movingWhileShown;
     entry.visible = true;
     entry.webglLastUsed = ++this.webglUseSequence;
-    // When cycling through more terminals than fit, evicting and recreating a context
-    // on every switch blocks focus. Let brief visits draw in the DOM. With room, load
-    // WebGL before resuming so xterm doesn't draw the whole screen twice.
-    const deferWebgl = !entry.webglAddon && this.entries.size > this.webglContextLimit;
+    // Switching to a mounted pane should never wait for GPU setup. Draw in the DOM until
+    // the user settles on it. A newly created visible pane can still draw just once.
+    const deferWebgl =
+      !entry.webglAddon &&
+      ((!attaching && entry.ptySized) || this.entries.size > this.webglContextLimit);
     if (!entry.webglAddon && !deferWebgl) this.initWebgl(entry);
     resumeTerminalRendering(entry.terminal);
     this.restoreVisibleScroll(entry);
@@ -1274,7 +1282,7 @@ export class TerminalRendererRuntime {
 
   private syncPtySize(entry: TerminalRendererEntry, force: boolean): void {
     this.cancelPtyResize(entry);
-    if (!entry.ptySized) return;
+    if (!entry.ptySized || entry.awaitingWebglSize) return;
     if (!force && this.resizeDragActive) {
       entry.pendingPtyResize = true;
       return;
@@ -1306,6 +1314,9 @@ export class TerminalRendererRuntime {
     deferWebgl: boolean
   ): void {
     entry.visibleRepairCleanup?.();
+    // DOM and WebGL round cell widths differently. Keep an existing PTY at its
+    // last size through the temporary DOM fit, including ResizeObserver repairs.
+    entry.awaitingWebglSize = deferWebgl && entry.ptySized;
     this.repair(entry, forcePtyResize);
     let cancelled = false;
     const firstFrame = requestAnimationFrame(() => {
@@ -1321,12 +1332,22 @@ export class TerminalRendererRuntime {
     }, VISIBLE_REPAIR_DELAY_MS);
     const promotion = deferWebgl
       ? setTimeout(() => {
-          // The two renderers round cell dimensions differently.
-          if (!entry.webglAddon && this.initWebgl(entry)) this.repair(entry);
+          // A reset during promotion needs the size even if the old PTY had it.
+          const syncHeldSize = entry.awaitingWebglSize;
+          entry.awaitingWebglSize = false;
+          this.initWebgl(entry);
+          // Settle on the DOM size too if no context was available.
+          this.repair(entry, syncHeldSize);
         }, WEBGL_PROMOTION_DELAY_MS)
       : undefined;
     entry.visibleRepairCleanup = () => {
       clearTimeout(promotion);
+      if (entry.awaitingWebglSize) {
+        this.cancelPtyResize(entry);
+        this.cancelColumnResize(entry);
+        entry.pendingPtyResize = false;
+      }
+      entry.awaitingWebglSize = false;
       cancelled = true;
       cancelAnimationFrame(firstFrame);
       cancelAnimationFrame(secondFrame);

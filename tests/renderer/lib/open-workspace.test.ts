@@ -7,6 +7,7 @@ import {
   openWorkspaceFromCard,
   revealTerminal,
 } from '../../../src/renderer/lib/open-workspace';
+import * as renderers from '../../../src/renderer/lib/terminal-renderer-runtime';
 import { useLayoutStore } from '../../../src/renderer/stores/layout.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
 import { createTerminal, createWorkspace } from '../../factories';
@@ -99,7 +100,23 @@ describe('openWorkspaceFromCard', () => {
     useLayoutStore.setState(initialLayout, true);
   });
 
-  it('opens a running single pane immediately and cancels a queued step', () => {
+  it('lets a running pane paint its card first if it has never been shown', () => {
+    tabsArrive();
+    const workspace = {
+      ...here('ws'),
+      terminals: [createTerminal({ id: 'term-shell', status: 'running' })],
+    };
+    useWorkspacesStore.setState({ workspaces: [workspace, here('second')] });
+    openWorkspaceFromCard(workspace, 'window-1');
+    expect(useWorkspacesStore.getState().highlightedWorkspaceId).toBe('ws');
+    expect(selectWorkspace).not.toHaveBeenCalled();
+    openWorkspaceFromCard(here('second'), 'window-1');
+    vi.runAllTimers();
+    expect(selectWorkspace).toHaveBeenCalledExactlyOnceWith('second');
+  });
+
+  it('opens a warm single pane immediately and cancels a queued step', () => {
+    vi.spyOn(renderers, 'hasShownTerminalRenderer').mockReturnValueOnce(true);
     tabsArrive();
     const step = vi.fn();
     highlightThenOpen('second', step);

@@ -34,6 +34,8 @@ export const updateTerminalRendererContext = (
   terminalId: string,
   context: TerminalRendererContext
 ): void => runtime.setContext(terminalId, context);
+export const hasShownTerminalRenderer = (terminalId: string): boolean =>
+  runtime.hasShown(terminalId);
 export const setTerminalRendererVisible = (terminalId: string, visible: boolean): void =>
   runtime.setVisible(terminalId, visible);
 export const focusTerminalRenderer = (terminalId: string): void => runtime.focus(terminalId);

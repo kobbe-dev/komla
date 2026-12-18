@@ -908,7 +908,7 @@ describe('TerminalRendererRuntime', () => {
 
     runtime.setVisible('term-visible', false);
     resizeState.callbacks[0]?.([], {} as ResizeObserver);
-    vi.runOnlyPendingTimers();
+    vi.advanceTimersByTime(500);
 
     expect(xtermState.fit).not.toHaveBeenCalled();
     expect(terminal.refresh).not.toHaveBeenCalled();
@@ -1784,6 +1784,71 @@ describe('TerminalRendererRuntime', () => {
 
     runtime.disposeAll([...terminalIds, 'term-budget-new']);
     expect(runtime.diagnostics().activeWebglContexts).toBe(0);
+  });
+
+  it.each([true, false])(
+    'sizes a shown PTY only after WebGL settles (available: %s)',
+    async (available) => {
+      const runtime = new TerminalRendererRuntime();
+      attach(runtime, 'cold', makeHost(), false);
+      await vi.advanceTimersByTimeAsync(10);
+      api.resizePty.mockClear();
+      if (!available) runtime.setWebglContextLimit(0);
+      const terminal = xtermState.terminals[0];
+      xtermState.fit.mockImplementation(() =>
+        terminal.resize(xtermState.webglInstances.length ? 101 : 100, 24)
+      );
+      runtime.setVisible('cold', true);
+      resizeState.callbacks.at(-1)?.([], {} as ResizeObserver);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(api.resizePty).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(api.resizePty).toHaveBeenCalledExactlyOnceWith('cold', available ? 101 : 100, 24);
+      runtime.dispose('cold');
+    }
+  );
+
+  it('discards temporary DOM dimensions when a brief visit ends during resize', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'brief', makeHost(), false);
+    await vi.advanceTimersByTimeAsync(10);
+    api.resizePty.mockClear();
+    xtermState.fit.mockImplementation(() => xtermState.terminals[0].resize(100, 24));
+    runtime.setVisible('brief', true);
+    resizeState.callbacks.at(-1)?.([], {} as ResizeObserver);
+    await vi.advanceTimersByTimeAsync(16);
+    runtime.setVisible('brief', false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.resizePty).not.toHaveBeenCalled();
+    runtime.dispose('brief');
+  });
+
+  it('sends the settled size to a replacement PTY even at the previous width', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'restart', makeHost(), false);
+    await vi.advanceTimersByTimeAsync(10);
+    api.resizePty.mockClear();
+    runtime.setVisible('restart', true);
+    runtime.reset('restart');
+    expect(api.resizePty).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.resizePty).toHaveBeenCalledExactlyOnceWith('restart', 80, 24);
+    runtime.dispose('restart');
+  });
+
+  it('skips GPU setup on a brief first visit even with free contexts', async () => {
+    const runtime = new TerminalRendererRuntime();
+    attach(runtime, 'cold', makeHost(), false);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(runtime.hasShown('cold')).toBe(false);
+    runtime.setVisible('cold', true);
+    expect(runtime.hasShown('cold')).toBe(true);
+    runtime.setVisible('cold', false);
+    vi.advanceTimersByTime(500);
+    expect(xtermState.webglInstances).toHaveLength(0);
+    runtime.setVisible('cold', true);
+    vi.advanceTimersByTime(500);
+    expect(xtermState.webglInstances).toHaveLength(1);
   });
 
   it('waits to allocate even a free context when oversubscribed, then refits the pane', () => {

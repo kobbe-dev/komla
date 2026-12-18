@@ -44,6 +44,7 @@ import { QuickLookDialog } from '@/components/terminal/QuickLookDialog';
 import { PaneCloseConfirmHost } from '@/components/terminal/surfaces/PaneCloseConfirmHost';
 import { TerminalTabs } from '@/components/terminal/TerminalTabs';
 import { DeferredDialog } from '@/components/ui/DeferredDialog';
+import { Spinner } from '@/components/ui/spinner';
 import { ToastContainer } from '@/components/ui/toast';
 import { OpenFolderDialogHost } from '@/components/workspaces/OpenFolderDialogHost';
 import { SshCommandExecutionLocationDialogHost } from '@/components/workspaces/SshCommandExecutionLocationDialogHost';
@@ -97,6 +98,19 @@ const loadNewWorkspaceDialog = () => import('@/components/workspaces/NewWorkspac
 const NewWorkspaceDialog = lazy(() =>
   loadNewWorkspaceDialog().then((module) => ({ default: module.NewWorkspaceDialog }))
 );
+
+/** Subscribe here so highlighting a card doesn't re-render the workspace tree. */
+function WorkspaceSwitchIndicator() {
+  const pending = useWorkspacesStore(
+    (s) => !!s.highlightedWorkspaceId && s.highlightedWorkspaceId !== s.selectedWorkspaceId
+  );
+  if (!pending) return null;
+  return (
+    <div className="absolute inset-0 z-30 grid place-items-center bg-[oklch(var(--chrome))] text-muted-foreground animate-in fade-in-0">
+      <Spinner size="lg" label="Loading workspace" />
+    </div>
+  );
+}
 
 type WorkspacesState = ReturnType<typeof useWorkspacesStore.getState>;
 
@@ -408,13 +422,14 @@ export default function App() {
                       onOpenCommandCenter={openCommandCenter}
                     />
                   </TitleBarSlot>
-                  <main ref={setMainElement} className="min-h-0 flex-1 overflow-hidden">
+                  <main ref={setMainElement} className="relative min-h-0 flex-1 overflow-hidden">
                     <ErrorBoundary>
                       <TerminalTabs
                         onNewWorkspaceDialogChange={setNewWorkspaceDialogOpen}
                         renderCollapsedSidebarControls={renderCollapsedSidebarControls}
                       />
                     </ErrorBoundary>
+                    <WorkspaceSwitchIndicator />
                   </main>
                 </WorkArea>
                 {!statusBarAtTop && statusBar}
