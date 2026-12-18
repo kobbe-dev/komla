@@ -1,7 +1,7 @@
 import { realpathSync } from 'fs';
 import { dirname } from 'path';
 
-import * as watcher from '@parcel/watcher';
+import * as watcher from '../lib/parcel-watcher';
 
 /**
  * FileWatcher provides a simple API for watching single files with debouncing.

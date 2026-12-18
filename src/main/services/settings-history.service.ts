@@ -2,10 +2,9 @@ import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { basename, dirname, join } from 'path';
 
-import * as watcher from '@parcel/watcher';
-
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { createLogger } from '../lib/logger';
+import * as watcher from '../lib/parcel-watcher';
 
 import { getKomlaBasePath } from './paths';
 

@@ -33,7 +33,7 @@ function isDevelopment(): boolean {
 declare const __KOMLA_ENV__: string;
 
 // Get the logs directory path
-function getLogsPath(): string {
+export function getLogsPath(): string {
   const isStaging = typeof __KOMLA_ENV__ !== 'undefined' && __KOMLA_ENV__ === 'staging';
   const basePath =
     process.env.KOMLA_DATA_DIR ||

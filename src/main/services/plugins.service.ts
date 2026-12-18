@@ -3,7 +3,6 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'fs'
 import { lstat, readdir, readFile, realpath, stat } from 'fs/promises';
 import { join, posix, relative, sep } from 'path';
 
-import * as parcelWatcher from '@parcel/watcher';
 import { z } from 'zod';
 
 import { HOOK_EVENT_LABELS } from '../../shared/types/hooks';
@@ -19,6 +18,7 @@ import {
 import { runsOnThisComputer, STATUS_ITEM_ID_PATTERN } from '../../shared/types/status-items';
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { createLogger } from '../lib/logger';
+import * as parcelWatcher from '../lib/parcel-watcher';
 import { parseSettingsFile } from '../lib/settings-file';
 
 import { FileWatcher } from './file-watcher';

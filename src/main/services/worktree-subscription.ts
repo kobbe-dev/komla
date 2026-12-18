@@ -1,6 +1,6 @@
 import { createLogger } from '../lib/logger';
 
-import type * as watcher from '@parcel/watcher';
+import type * as watcher from '../lib/parcel-watcher';
 
 const logger = createLogger('WorktreeSubscription');
 const STABLE_MS = 30_000;

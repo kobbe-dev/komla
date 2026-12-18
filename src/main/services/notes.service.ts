@@ -1,12 +1,12 @@
 import { lstat, mkdir, open, readdir, readFile, realpath, rmdir, unlink } from 'fs/promises';
 import { join, relative, sep } from 'path';
 
-import * as watcher from '@parcel/watcher';
 import { shell } from 'electron';
 
 import { getNoteTitle, NOTE_NAME_PATTERN, NOTES_SCOPE_PATTERN } from '../../shared/lib/notes';
 import { writeFileAtomic } from '../lib/atomic-write';
 import { createLogger } from '../lib/logger';
+import * as watcher from '../lib/parcel-watcher';
 
 import { getKomlaBasePath } from './paths';
 

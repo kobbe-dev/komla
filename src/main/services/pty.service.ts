@@ -1266,6 +1266,21 @@ class PtyService {
     return { seq: proc.seq, input: proc.input.state(), paused: !!proc.flowStallTimer };
   }
 
+  /** How many terminals have input their programs haven't taken yet, and the oldest wait. */
+  inputQueues(): { pending: number; oldestMs?: number; maxRetries?: number } {
+    let pending = 0;
+    let oldestMs: number | undefined;
+    let maxRetries: number | undefined;
+    for (const proc of this.processes.values()) {
+      const state = proc.input.state();
+      if (state.queue !== 'pending') continue;
+      pending++;
+      if (state.oldestMs !== undefined) oldestMs = Math.max(oldestMs ?? 0, state.oldestMs);
+      if (state.retries !== undefined) maxRetries = Math.max(maxRetries ?? 0, state.retries);
+    }
+    return { pending, oldestMs, maxRetries };
+  }
+
   write(terminalId: string, data: string | { mouseReport: string }): boolean {
     const proc = this.processes.get(terminalId);
     if (!proc) {

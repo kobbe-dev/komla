@@ -32,10 +32,12 @@ import { createHoldToQuit } from './lib/hold-to-quit';
 import { installBundledSkills } from './lib/install-skills';
 import { installKomlaCli } from './lib/komla-cli';
 import { followHookEventsAsKomlaEvents } from './lib/komla-events';
-import { createLogger } from './lib/logger';
+import { createLogger, getLogsPath } from './lib/logger';
 import { MAIN_BUNDLE_DIR } from './lib/module-path';
+import { watcherCallsInFlight } from './lib/parcel-watcher';
 import { reportChildProcessGone } from './lib/process-gone-reporter';
 import { createQuitSequence, type QuitPhase } from './lib/quit-sequence';
+import { captureThreads } from './lib/thread-capture';
 import { watchWorkerPool } from './lib/worker-pool-watch';
 import { actionService, registerActionUsageTracker } from './services/action.service';
 import { agentChatService } from './services/agent-chat/agent-chat.service';
@@ -901,8 +903,18 @@ void app.whenReady().then(async () => {
   // Periodic performance snapshots to diagnose long-running sluggishness.
   diagnosticsService.start();
 
-  // Logs when the worker pool that carries keystrokes to terminals is stuck, and what holds it.
-  watchWorkerPool(createLogger('WorkerPool'));
+  // Logs when Node's worker pool is stuck, what holds it, and captures the threads holding it.
+  const workerPoolLogger = createLogger('WorkerPool');
+  watchWorkerPool(workerPoolLogger, {
+    details: () => ({
+      watcherCalls: watcherCallsInFlight(),
+      terminalInput: ptyService.inputQueues(),
+    }),
+    capture: (reason) =>
+      captureThreads(getLogsPath(), reason, (file, exitCode) =>
+        workerPoolLogger.warn('Thread capture wrote nothing', { file, exitCode })
+      ),
+  });
 
   // Watches for disks running out of space, here and on SSH hosts with workspaces.
   diskSpaceService.start();

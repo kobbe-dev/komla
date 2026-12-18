@@ -3,13 +3,13 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
 import { lstat, readFile } from 'fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, relative, sep } from 'path';
 
-import * as watcher from '@parcel/watcher';
 import { BrowserWindow } from 'electron';
 import ignore, { Ignore } from 'ignore';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { publishWorkingTreeEvents } from '../lib/komla-events';
 import { createLogger } from '../lib/logger';
+import * as watcher from '../lib/parcel-watcher';
 import { isCaseInsensitiveFileSystem } from '../lib/same-path';
 
 import { localBranchesReadByBranchStatus } from './git/branch-status-refs';
