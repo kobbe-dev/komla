@@ -39,7 +39,6 @@ import { sshHostService } from '../ssh-host.service';
 import { sshWorkspaceBasePath } from '../ssh-workspace-base-path';
 import { sshWorkspaceProvisioningService } from '../ssh-workspace-provisioning.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
-import { telemetryService } from '../telemetry.service';
 import { workspaceSetupService } from '../workspace-setup.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
@@ -506,7 +505,7 @@ export class WorkspaceCreation {
     }
     workspaceStore.workspaces.set(workspace.id, workspace);
     workspaceStore.saveWorkspaces();
-    this.onWorkspaceCreated(workspace, activePreset);
+    this.armProjectIconPrompt(workspace);
 
     if (workspace.baseBranch && !isSshWorkspace(workspace)) {
       gitService.registerTargetBranch(workspace.workingDirectory, workspace.baseBranch);
@@ -527,19 +526,6 @@ export class WorkspaceCreation {
       command,
       !chatAgent && startsWorkingOnPrompt(params, activePreset)
     );
-  }
-
-  private onWorkspaceCreated(
-    workspace: Workspace,
-    preset: ReturnType<typeof resolveLaunchPreset>
-  ): void {
-    telemetryService.sendActivityEvent({
-      event: 'workspace_created',
-      preset,
-      scratch: workspace.scratch === true,
-      ssh: isSshWorkspace(workspace),
-    });
-    this.armProjectIconPrompt(workspace);
   }
 
   // Its files, here or on its SSH host, are where the project's icons are found.
@@ -716,7 +702,7 @@ export class WorkspaceCreation {
     workspaceStore.workspaces.set(workspace.id, workspace);
     workspaceStore.saveWorkspaces();
     metricsCollectorService.increment('workspacesCreated');
-    this.onWorkspaceCreated(workspace, placeholderPreset);
+    this.armProjectIconPrompt(workspace);
     if (startsWorkingOnPrompt(params, placeholderPreset)) {
       this.deps.attention.agentLaunching(workspace.id);
     }
@@ -878,7 +864,7 @@ export class WorkspaceCreation {
     workspaceStore.workspaces.set(workspace.id, workspace);
     workspaceStore.saveWorkspaces();
     metricsCollectorService.increment('workspacesCreated');
-    this.onWorkspaceCreated(workspace, placeholderPreset);
+    this.armProjectIconPrompt(workspace);
     if (startsWorkingOnPrompt(params, placeholderPreset)) {
       this.deps.attention.agentLaunching(workspace.id);
     }

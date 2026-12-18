@@ -411,7 +411,6 @@ vi.mock('../../../src/main/services/worktree-watcher.service', () => ({
 
 const mockTelemetryService = {
   sendIntegrationMilestone: vi.fn(),
-  sendActivityEvent: vi.fn(),
 };
 vi.mock('../../../src/main/services/telemetry.service', () => ({
   telemetryService: mockTelemetryService,

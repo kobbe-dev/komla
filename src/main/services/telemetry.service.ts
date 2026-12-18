@@ -84,10 +84,9 @@ function setTelemetryHeaders(request: TelemetryRequest): void {
 
 type Activity =
   | { event: 'project_added'; isGit: boolean; ssh: boolean }
-  | { event: 'workspace_created'; preset?: { name: string } | null; scratch: boolean; ssh: boolean }
   | { event: 'onboarding_completed'; sshConfigured: boolean };
 
-// Build each payload explicitly so project, workspace and preset details stay local.
+// Build each payload explicitly so project and preset details stay local.
 function activityProps(activity: Activity) {
   switch (activity.event) {
     case 'project_added':
@@ -95,12 +94,6 @@ function activityProps(activity: Activity) {
         kind: activity.isGit ? 'git' : 'folder',
         environment: activity.ssh ? 'ssh' : 'local',
         isGit: activity.isGit,
-      };
-    case 'workspace_created':
-      return {
-        agent: telemetryAgentName(activity.preset ?? undefined),
-        environment: activity.ssh ? 'ssh' : 'local',
-        kind: activity.scratch ? 'scratch' : 'project',
       };
     case 'onboarding_completed':
       return {

@@ -166,14 +166,6 @@ describe('TelemetryService', () => {
         { kind: 'git', environment: 'ssh', isGit: true },
       ],
       [
-        { event: 'workspace_created', ssh: true, scratch: true, preset: { name: 'private' } },
-        { agent: 'Custom', kind: 'scratch', environment: 'ssh' },
-      ],
-      [
-        { event: 'workspace_created', ssh: false, scratch: false, preset: { name: 'test-agent' } },
-        { agent: 'test-agent', kind: 'project', environment: 'local' },
-      ],
-      [
         { event: 'onboarding_completed', sshConfigured: true },
         { agent: 'test-agent', sshConfigured: true, usageOptIn: true },
       ],
