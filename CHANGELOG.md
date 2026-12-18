@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.11.0]
+
+### New
+
+- **Multi-project automation routines.** Run one automation across several projects with optional spacing between runs, edit or run them together from Settings, and combine matching automations into a routine. The status bar automations list now surfaces failed runs and agents waiting on you first under Needs you.
+- **Multi-agent automations in a shared workspace.** Schedule a team of agents with separate prompts and terminals in one shared workspace, both locally and on offline SSH hosts.
+- **Launch one prompt across projects and Scratch.** Select multiple projects and Scratch together in New Workspace to launch a separate workspace for each destination and agent in one step.
+- **Komla skill in onboarding.** Turn on the Komla skill for all agents directly during setup, and let agents use the `komla` CLI even outside a Komla terminal.
+
+### Improvements
+
+- Switching between workspaces is faster when many workspaces are open.
+- Phone and remote web views now display project icons in the workspace list and New Workspace project picker.
+
+### Fixes
+
+- Unread completion badges now persist across restarts and connecting terminals, and clear across desktop and phone once opened.
+- Fast-forwarding a target branch now succeeds even when its checked-out worktree has unrelated local edits or untracked files.
+- Quick Look can now preview standalone HTML files larger than 5 MiB both locally and over SSH.
+- Creating a workspace from remote web now waits up to 3 minutes for SSH setup instead of timing out after 15 seconds.
+- Delete dialogs in the file tree, diff tree and File Viewer now focus Delete by default so Enter confirms immediately.
+- Trashing, listing or moving a workspace via the CLI now matches shared Codex processes to the active terminal and protects busy workspaces when the caller is unknown.
+
 ## [1.10.0]
 
 ### New
