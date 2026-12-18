@@ -3246,6 +3246,83 @@ describe('WorkspaceService', () => {
       expect(marked).toEqual(['running']);
     });
 
+    it('keeps an unread badge when restarting local terminals in place', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([localWorkspace('running', 0)])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const terminal = workspaceService.addTerminal('running', 'Agent');
+      await hookTerminal(workspaceService, terminal.id, {
+        kind: 'turn-complete',
+        source: 'codex',
+      });
+      await workspaceService.restart('running');
+      const workspace = workspaceService.get('running')!;
+      expect(workspace.attention?.kind).toBe('turn-complete');
+      expect(workspace.attention?.terminalId).toBeUndefined();
+      workspaceService.attention.workspaceSeen('running');
+      await workspaceService.restart('running');
+      expect(workspace.attention).toBeUndefined();
+    });
+
+    it('keeps a pending workspace request through a local restart but leaves it out of the save', async () => {
+      vfs.setFile(
+        '/mock/home/.komla/workspaces.json',
+        JSON.stringify([localWorkspace('running', 0)])
+      );
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      workspaceService.attention.secretAsked(
+        'request',
+        'running',
+        undefined,
+        'Agent needs API_KEY'
+      );
+      await workspaceService.restart('running');
+      const workspace = workspaceService.get('running')!;
+      expect(workspace.attention?.kind).toBe('input-required');
+      await workspaceService.saveWorkspacesImmediate();
+      expect(lastSaved()[0]).not.toHaveProperty('attention');
+      workspaceService.attention.secretSettled('request');
+      expect(workspace.attention).toBeUndefined();
+    });
+
+    it('keeps the local card badge through quit and Restart All until opened', async () => {
+      mockPtyService.isRunning.mockReturnValue(true);
+      const path = '/mock/home/.komla/workspaces.json';
+      vfs.setFile(path, JSON.stringify([localWorkspace('running', 0)]));
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const agent = workspaceService.addTerminal('running', 'Agent');
+      const shell = workspaceService.addTerminal('running', 'Shell');
+      await hookTerminal(workspaceService, agent.id, {
+        kind: 'turn-complete',
+        source: 'codex',
+      });
+      // A newer notice in another pane ranks below Done on the card.
+      await hookTerminal(workspaceService, shell.id, {
+        kind: 'generic',
+        source: 'shell',
+      });
+      workspaceService.rememberRunningAtQuit();
+      await workspaceService.dispose();
+
+      vfs.setFile(path, workspaceFileWrites().at(-1)![1]);
+      vi.resetModules();
+      const { workspaceService: restored } =
+        await import('../../../src/main/services/workspace.service');
+      expect(restored.listRunningAtLastQuit()).toEqual(['running']);
+      await restored.restart('running');
+      const workspace = restored.get('running')!;
+      expect(workspace.attention).toMatchObject({
+        kind: 'turn-complete',
+        source: 'codex',
+      });
+      expect(workspace.attention?.terminalId).toBeUndefined();
+      expect(workspace.needsAttention).toBe(true);
+      restored.attention.workspaceSeen('running');
+      expect(workspace.attention).toBeUndefined();
+    });
+
     it('lists the marked local workspaces at the next launch, until forgotten', async () => {
       vfs.setFile(
         '/mock/home/.komla/workspaces.json',

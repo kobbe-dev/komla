@@ -22,6 +22,8 @@ import { STATUS_ITEM_ID_PATTERN } from '../../../shared/types/status-items';
 import { isLocalTerminalExecutionLocation } from '../../../shared/types/terminal';
 import {
   isSshWorkspace,
+  needsAttention,
+  pickWorkspaceAttention,
   SECRET_REQUEST_ATTENTION_SOURCE,
   type WorkspaceBackend,
   type WorkspaceCustomNameSource,
@@ -572,6 +574,23 @@ function persistedAgentActivity(
 export type PersistedTerminalSources = ReturnType<TerminalAttention['persistedSources']>;
 
 /**
+ * Local panes disappear on restart. Keep the badge the card showed, which may outrank
+ * the latest notification, without tying it to a pane that no longer exists.
+ */
+export function localRestartAttention(
+  workspace: Workspace,
+  restart: 'app' | 'workspace'
+): WorkspaceAttention | undefined {
+  const attention = pickWorkspaceAttention(
+    [...workspace.terminals.map((terminal) => terminal.attention), workspace.attention].filter(
+      // A pending request lives until this app quits, even if its workspace restarts.
+      (item) => restart === 'workspace' || item?.source !== SECRET_REQUEST_ATTENTION_SOURCE
+    )
+  );
+  return attention?.terminalId ? { ...attention, terminalId: undefined } : attention;
+}
+
+/**
  * What is saved of a workspace; `persistedSources` gives a Terminal's saved spinner sources, and
  * `runningAtQuit` marks a local workspace to offer to restart at the next launch.
  */
@@ -580,6 +599,7 @@ export function serializeWorkspace(
   persistedSources: (workspaceId: string, terminalId: string) => PersistedTerminalSources,
   runningAtQuit = false
 ): PersistedWorkspace {
+  const attention = isSshWorkspace(w) ? w.attention : localRestartAttention(w, 'app');
   const persistedTerminals = isSshWorkspace(w)
     ? w.terminals.filter((terminal) => isResumable(w, terminal))
     : [];
@@ -650,8 +670,8 @@ export function serializeWorkspace(
     pullRequestState: w.pullRequestState,
     snoozedUntil: w.snoozedUntil,
     wakesOnNotification: w.wakesOnNotification,
-    needsAttention: w.needsAttention || undefined,
-    attention: w.attention,
+    needsAttention: (isSshWorkspace(w) ? w.needsAttention : needsAttention(attention)) || undefined,
+    attention,
     status: w.status,
     trashedAt: w.trashedAt,
     movedToWorkspaceId: w.movedToWorkspaceId,

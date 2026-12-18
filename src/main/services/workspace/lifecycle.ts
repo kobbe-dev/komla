@@ -12,6 +12,7 @@ import {
   canDeleteWorkspaceBranch,
   isSshWorkspace,
   isSshWorktreeWorkspace,
+  needsAttention,
 } from '../../../shared/types/workspace';
 import { createLogger } from '../../lib/logger';
 import { deleteReleasingOpenCodeLocation } from '../../lib/opencode-service';
@@ -45,6 +46,7 @@ import {
   resolvePreset,
 } from './agent-launch';
 import { WorkspaceBusyError } from './deletion-error';
+import { localRestartAttention } from './persisted-workspace';
 import {
   isResumableProgram,
   planRestoredTerminals,
@@ -375,6 +377,10 @@ export class WorkspaceLifecycle {
       terminal.status = 'stopped';
     }
 
+    if (!isSshWorkspace(workspace)) {
+      workspace.attention = localRestartAttention(workspace, 'workspace');
+      workspace.needsAttention = needsAttention(workspace.attention);
+    }
     // Clear old terminals to avoid stale references
     workspace.terminals = [];
     workspace.terminalLayout = undefined;
@@ -384,9 +390,9 @@ export class WorkspaceLifecycle {
     if (workspace.status !== 'active') {
       workspace.status = 'active';
       moveFolderIntoProject(workspace);
-      this.deps.attention.workspaceStatusChanged();
       workspaceStore.saveWorkspaces();
     }
+    this.deps.attention.workspaceStatusChanged();
 
     // Start file watcher (stopped when workspace was stopped)
     if (!isSshWorkspace(workspace)) {
