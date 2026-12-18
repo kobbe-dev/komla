@@ -1,13 +1,5 @@
 import { execFile } from 'child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -1209,7 +1201,7 @@ describe('GitBranchService integration', () => {
       const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
       const result = await gitBranchService.mergeToTargetBranch(featurePath);
 
-      const expectedRepoPath = realpathSync(repoPath).replace(/\\/g, '/');
+      const expectedRepoPath = await runGit(repoPath, ['rev-parse', '--show-toplevel']);
       expect(result.success).toBe(false);
       expect(result.message).toContain(`Cannot fast-forward ${baseBranch}: uncommitted changes in`);
       expect(result.message).toContain(expectedRepoPath);
@@ -1237,7 +1229,7 @@ describe('GitBranchService integration', () => {
       const { gitBranchService } = await import('../../../../src/main/services/git/git-branch');
       const result = await gitBranchService.mergeToTargetBranch(featurePath);
 
-      const expectedRepoPath = realpathSync(repoPath).replace(/\\/g, '/');
+      const expectedRepoPath = await runGit(repoPath, ['rev-parse', '--show-toplevel']);
       expect(result.success).toBe(false);
       expect(result.message).toContain(`Cannot fast-forward ${baseBranch} in ${expectedRepoPath}:`);
       expect(result.message).toContain('MERGE_HEAD');

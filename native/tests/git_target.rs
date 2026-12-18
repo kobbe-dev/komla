@@ -63,6 +63,7 @@ impl Repo {
         );
         git(&bare, &["config", "user.name", "Komla Test"]);
         git(&bare, &["config", "user.email", "komla@example.com"]);
+        git(&bare, &["config", "core.autocrlf", "false"]);
         git(
             &bare,
             &[
@@ -438,8 +439,9 @@ fn preserves_conflicting_dirty_active_target() {
     let result = repo.run("merge-source");
     assert_eq!(result["success"], false, "{result}");
     let message = result["message"].as_str().unwrap();
+    let target_display = git(&target, &["rev-parse", "--show-toplevel"]);
     assert!(message.contains("uncommitted changes"), "{message}");
-    assert!(message.contains(&target.display().to_string()), "{message}");
+    assert!(message.contains(&target_display), "{message}");
     assert_eq!(
         fs::read_to_string(target.join("feature.txt")).unwrap(),
         "keep me"
@@ -459,7 +461,8 @@ fn reports_active_target_path_for_other_merge_failures() {
     let result = repo.run("merge-source");
     assert_eq!(result["success"], false, "{result}");
     let message = result["message"].as_str().unwrap();
-    assert!(message.contains(&target.display().to_string()), "{message}");
+    let target_display = git(&target, &["rev-parse", "--show-toplevel"]);
+    assert!(message.contains(&target_display), "{message}");
     assert!(message.contains("MERGE_HEAD"), "{message}");
 }
 #[test]
@@ -474,8 +477,9 @@ fn pull_rejects_dirty_active_target() {
     let result = repo.run("pull");
     assert_eq!(result["success"], false, "{result}");
     let message = result["message"].as_str().unwrap();
+    let target_display = git(&target, &["rev-parse", "--show-toplevel"]);
     assert!(message.contains("uncommitted changes"), "{message}");
-    assert!(message.contains(&target.display().to_string()), "{message}");
+    assert!(message.contains(&target_display), "{message}");
     assert_eq!(
         fs::read_to_string(target.join("untracked")).unwrap(),
         "keep me"
