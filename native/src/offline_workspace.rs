@@ -472,10 +472,88 @@ pub(crate) fn create_scratch_workspace(
         .name
         .clone()
         .unwrap_or_else(|| title_from_branch(folder_name));
+    let backend = json!({"remoteDirectory": directory, "scratch": true});
+    let started = start_in_folder(
+        caller,
+        launch,
+        &workspace_id,
+        &terminal_id,
+        &directory,
+        &name,
+        backend,
+        request,
+        launcher,
+        now_ms,
+    );
+    if let Err(error) = started {
+        let _ = fs::remove_dir_all(&directory);
+        return Err(error);
+    }
+    Ok(CreatedScratchWorkspace {
+        workspace_id,
+        path: directory,
+    })
+}
+
+/// Starts a workspace in `folder`, a folder of the user's on this host that a run starts in each
+/// time, as it is: nothing is made or deleted there. Like a Scratch workspace's, its manifest asks
+/// the next installation to add it, and it has no branch.
+pub(crate) fn create_folder_workspace(
+    caller: &OfflineCaller,
+    launch: &ManifestLaunch,
+    folder: &Path,
+    request: &OfflineLaunchRequest,
+    launcher: &mut dyn SessionLauncher,
+    now_ms: u64,
+) -> anyhow::Result<String> {
+    if !folder.is_dir() {
+        bail!("{} isn't a folder on this host.", folder.display());
+    }
+    let workspace_id = random_workspace_id()?;
+    let terminal_id = launcher.new_terminal_id()?;
+    let name = request.name.clone().unwrap_or_else(|| {
+        folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| folder.display().to_string())
+    });
+    // `basePath` says where this host's Komla folder is, which a scratch or worktree folder's
+    // path says by where it is.
+    let backend = json!({"remoteDirectory": folder, "scratch": true, "folder": true, "basePath": caller.base});
+    start_in_folder(
+        caller,
+        launch,
+        &workspace_id,
+        &terminal_id,
+        folder,
+        &name,
+        backend,
+        request,
+        launcher,
+        now_ms,
+    )?;
+    Ok(workspace_id)
+}
+
+/// Starts the agent in `directory`, a folder that isn't a repository, and publishes the manifest
+/// that asks the next installation to add its workspace.
+#[allow(clippy::too_many_arguments)]
+fn start_in_folder(
+    caller: &OfflineCaller,
+    launch: &ManifestLaunch,
+    workspace_id: &str,
+    terminal_id: &str,
+    directory: &Path,
+    name: &str,
+    backend: Value,
+    request: &OfflineLaunchRequest,
+    launcher: &mut dyn SessionLauncher,
+    now_ms: u64,
+) -> anyhow::Result<()> {
     let session = TerminalSession {
-        terminal_id: terminal_id.clone(),
-        directory: directory.clone(),
-        environment: terminal_environment(caller, &workspace_id, &terminal_id, &directory, None),
+        terminal_id: terminal_id.to_owned(),
+        directory: directory.to_owned(),
+        environment: terminal_environment(caller, workspace_id, terminal_id, directory, None),
         command: match &request.prompt {
             Some(prompt) => launch
                 .prompt_command
@@ -491,7 +569,7 @@ pub(crate) fn create_scratch_workspace(
         "name": name,
         "customName": request.name,
         "customDescription": request.description,
-        "backend": {"remoteDirectory": directory, "scratch": true},
+        "backend": backend,
         "terminals": [{"id": terminal_id, "name": launch.agent_name, "createdAt": now_ms}],
         "primaryTerminalId": terminal_id,
         "createdAt": now_ms,
@@ -500,15 +578,7 @@ pub(crate) fn create_scratch_workspace(
         "adoptOnConnect": true,
     });
 
-    let started = launcher.publish_workspace(&caller.base, &workspace_id, &session, &manifest);
-    if let Err(error) = started {
-        let _ = fs::remove_dir_all(&directory);
-        return Err(error);
-    }
-    Ok(CreatedScratchWorkspace {
-        workspace_id,
-        path: directory,
-    })
+    launcher.publish_workspace(&caller.base, workspace_id, &session, &manifest)
 }
 
 fn find_source_manifest(caller: &OfflineCaller) -> anyhow::Result<SourceManifest> {

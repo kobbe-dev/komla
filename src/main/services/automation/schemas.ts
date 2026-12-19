@@ -73,6 +73,7 @@ export const hostAutomationSchema = z
       })
       .optional(),
     scratch: z.literal(true).optional(),
+    folder: text(4096).optional(),
     startBranch: text(4096).optional(),
     launch: templateSchema,
     desktop: z

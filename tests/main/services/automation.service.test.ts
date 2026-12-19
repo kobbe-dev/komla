@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IPC } from '../../../src/shared/constants/ipc-channels';
@@ -155,9 +159,57 @@ describe('an automation run on this computer', () => {
     expect(params).not.toHaveProperty('projectId');
     expect(params).not.toHaveProperty('branchName');
   });
+
+  it('starts each run in the folder itself, as Open Folder opens it', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'komla-automation-folder-'));
+    const inFolder = { ...automation, projectId: undefined, folder } as Automation;
+
+    await launchLocal(inFolder, { trigger: 'manual', startedAt: Date.UTC(2026, 9, 15, 7) });
+
+    const params = create.mock.calls[0]?.[0];
+    expect(params).toMatchObject({ mode: 'directory', directoryPath: folder });
+    expect(params).not.toHaveProperty('projectId');
+    expect(params).not.toHaveProperty('scratch');
+    expect(params).not.toHaveProperty('branchName');
+  });
+
+  it('fails a run while its folder is missing', async () => {
+    const folder = join(tmpdir(), 'komla-automation-missing-folder');
+    const inFolder = { ...automation, projectId: undefined, folder } as Automation;
+
+    await expect(
+      launchLocal(inFolder, { trigger: 'manual', startedAt: Date.UTC(2026, 9, 15, 7) })
+    ).rejects.toThrow('isn’t a folder');
+    expect(create).not.toHaveBeenCalled();
+  });
 });
 
 describe('an automation run on an SSH host', () => {
+  it('has the host start each run of a folder automation in that folder', async () => {
+    await import('../../../src/main/services/automation.service');
+    const compileForHost = dependencies.compileForHost as (
+      automation: Automation
+    ) => Promise<HostAutomation>;
+
+    const compiled = await compileForHost({
+      id: 'summary',
+      name: 'Daily summary',
+      prompt: 'Summarize yesterday.',
+      folder: '~/notes',
+      target: { kind: 'ssh', hostId: 'host-1' },
+      presetId: 'codex',
+      schedule: { cron: '0 9 * * *', timeZone: 'Europe/Oslo' },
+      enabled: true,
+      missedRunGraceMinutes: 720,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+
+    expect(compiled).toMatchObject({ folder: '~/notes', desktop: { presetId: 'codex' } });
+    expect(compiled).not.toHaveProperty('scratch');
+    expect(compiled).not.toHaveProperty('project');
+  });
+
   it('has the host start each run of a scratch automation in a Scratch workspace', async () => {
     await import('../../../src/main/services/automation.service');
     const compileForHost = dependencies.compileForHost as (

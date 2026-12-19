@@ -2,6 +2,8 @@
  * Routines: one task run in several projects, kept as one automation per project that share a
  * `routineId`. The list shows them as one row, and the editor changes them together.
  */
+import { automationPlaceParams, runsOutsideProject } from '../../shared/types/automation';
+
 import { cronToDraft, draftToCron, type ScheduleDraft } from './automation-schedule-draft';
 
 import type { Automation, SaveAutomationParams } from '../../shared/types/automation';
@@ -80,7 +82,7 @@ export function routineCandidates(automations: Automation[]): Automation[][] {
   for (const automation of automations) {
     // Saving it again must not change its agent, so one saved on a device whose agent isn't
     // here is left out, as is one whose project isn't here.
-    if (automation.routineId || automation.team || automation.scratch) continue;
+    if (automation.routineId || automation.team || runsOutsideProject(automation)) continue;
     if (savedOnAnotherDevice(automation)) continue;
     const key = automation.name.trim().toLowerCase();
     const group = groups.get(key) ?? [];
@@ -183,7 +185,7 @@ export function describeRoutineSchedule(
  */
 export function savedOnAnotherDevice(automation: Automation): boolean {
   return (
-    (!automation.scratch && !automation.projectId) ||
+    (!runsOutsideProject(automation) && !automation.projectId) ||
     (!automation.presetId && Boolean(automation.agentName))
   );
 }
@@ -219,7 +221,7 @@ export function automationSaveParams(automation: Automation): SaveAutomationPara
     previousTarget: automation.target,
     name: automation.name,
     prompt: automation.prompt,
-    ...(automation.scratch ? { scratch: true } : { projectId: automation.projectId }),
+    ...automationPlaceParams(automation),
     target: automation.target,
     ...(automation.presetId ? { presetId: automation.presetId } : {}),
     ...(automation.presetId && automation.launchModeId

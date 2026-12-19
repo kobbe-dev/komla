@@ -448,6 +448,30 @@ describe('AutomationService', () => {
     expect(saved).not.toHaveProperty('startBranch');
   });
 
+  it('saves runs that start in a folder with no project or branch to start from', async () => {
+    const { service, store } = setup();
+
+    await service.save(
+      saveParams({ projectId: undefined, folder: ' /srv/notes ', startBranch: 'release/1.x' })
+    );
+
+    const [saved] = store.state.automations;
+    expect(saved).toMatchObject({ folder: '/srv/notes' });
+    expect(saved).not.toHaveProperty('projectId');
+    expect(saved).not.toHaveProperty('scratch');
+    expect(saved).not.toHaveProperty('startBranch');
+  });
+
+  it('refuses a folder that is no full path, or one given with a project', async () => {
+    const { service, store } = setup();
+
+    await expect(
+      service.save(saveParams({ projectId: undefined, folder: 'notes' }))
+    ).rejects.toThrow('full path');
+    await expect(service.save(saveParams({ folder: '/srv/notes' }))).rejects.toThrow('folder');
+    expect(store.state.automations).toEqual([]);
+  });
+
   it('refuses runs with neither a project nor a Scratch workspace, or both', async () => {
     const { service, store } = setup();
 

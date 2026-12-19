@@ -190,12 +190,19 @@ impl Editable {
             .filter(Value::is_object)
             .context("This workspace is not on this host.")?;
         let scratch = manifest["backend"]["scratch"] == true;
+        // A folder of the user's an automation's run started in, wherever it is.
+        let folder = scratch && manifest["backend"]["folder"] == true;
         let scratch_root = base.join(SCRATCH_DIRECTORY);
         let directory = manifest["backend"]["remoteDirectory"]
             .as_str()
             .map(PathBuf::from)
             .filter(|directory| {
-                let in_place = if scratch {
+                let in_place = if folder {
+                    directory.is_absolute()
+                        && !directory
+                            .components()
+                            .any(|c| matches!(c, std::path::Component::ParentDir))
+                } else if scratch {
                     directory.parent() == Some(scratch_root.as_path())
                         && inside(directory, &scratch_root)
                 } else {

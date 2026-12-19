@@ -539,11 +539,18 @@ export class SshWorkspaceSync {
       return;
     }
     if (store.isDeleting(workspaceId)) return;
-    const { remoteDirectory } = manifest.backend;
-    if (!isRemoteScratchFolder(await host.basePath(hostId), remoteDirectory)) {
+    const { remoteDirectory, folder } = manifest.backend;
+    const basePath = await host.basePath(hostId);
+    if (folder) {
+      // Its manifest is where this host's Komla folder says, so it's the one the host wrote.
+      if (manifest.backend.basePath !== basePath) {
+        throw new Error("That workspace's Komla folder isn't this host's.");
+      }
+    } else if (!isRemoteScratchFolder(basePath, remoteDirectory)) {
       throw new Error("That workspace's folder isn't in this host's scratch folder.");
     }
-    if (this.workspaceInDirectory(hostId, remoteDirectory)) {
+    // Each run in a folder of the user's is a workspace of its own, however many share it.
+    if (!folder && this.workspaceInDirectory(hostId, remoteDirectory)) {
       // Its folder is already a workspace here, so no installation should add it again.
       await host.removeManifest(backend, workspaceId);
       return;

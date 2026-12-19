@@ -367,7 +367,8 @@ export class SshWorkspaceAdoption {
 
   /**
    * Adds a Scratch workspace an automation's run or a phone started on its SSH host. Like one made
-   * here, it belongs to no project, and deleting it for good deletes its folder there.
+   * here, it belongs to no project, and deleting it for good deletes its folder there. One in a
+   * folder of the user's belongs to no project either, but deleting it leaves the folder.
    */
   addAdoptedSshScratchWorkspace(hostId: string, manifest: SshScratchWorkspaceManifest): Workspace {
     const { workspace, agentSources } = hydrateWorkspace({
@@ -382,8 +383,10 @@ export class SshWorkspaceAdoption {
         hostId,
         remoteDirectory: manifest.backend.remoteDirectory,
         scratch: true,
+        ...(manifest.backend.folder ? { folder: true, basePath: manifest.backend.basePath } : {}),
       },
-      scratch: true,
+      // A folder of the user's isn't Komla's to delete; only a Scratch folder goes with it.
+      ...(manifest.backend.folder ? {} : { scratch: true }),
       isWorktree: false,
       projectId: null,
       primaryTerminalId: manifest.primaryTerminalId,

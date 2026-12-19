@@ -2656,6 +2656,19 @@ describe('SettingsManagementService', () => {
           createdAt: 1,
           updatedAt: 1,
         },
+        {
+          id: 'in-folder',
+          name: 'Tidy notes',
+          prompt: 'Tidy the notes',
+          folder: '/home/me/notes',
+          target: { kind: 'local' },
+          presetId: 'preset-1',
+          schedule: { cron: '0 11 * * *', timeZone: 'UTC' },
+          enabled: true,
+          missedRunGraceMinutes: 60,
+          createdAt: 1,
+          updatedAt: 1,
+        },
       ]);
 
       const read = await service.readAllAutomations();
@@ -2684,8 +2697,15 @@ describe('SettingsManagementService', () => {
             id: 'remote-only',
             projectName: 'remote-repo',
           }),
+          expect.objectContaining({
+            id: 'in-folder',
+            folder: '/home/me/notes',
+          }),
         ])
       );
+      const inFolder = read.automations.find(({ id }) => id === 'in-folder');
+      expect(inFolder).not.toHaveProperty('project');
+      expect(inFolder).not.toHaveProperty('projectName');
     });
 
     it('reads and targets another project when context.project is provided', async () => {

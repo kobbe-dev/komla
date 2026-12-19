@@ -12,7 +12,11 @@ import {
   automationScheduleError,
   dueAutomationOccurrence,
 } from '../../../shared/lib/automation-schedule';
-import { automationAgents, automationExtraArgumentsError } from '../../../shared/types/automation';
+import {
+  automationAgents,
+  automationExtraArgumentsError,
+  automationFolderError,
+} from '../../../shared/types/automation';
 import { createLogger } from '../../lib/logger';
 import { createWorkspaceId } from '../../lib/workspace-id';
 
@@ -111,18 +115,25 @@ function savedAgent(
   };
 }
 
+const CHOOSE_PLACE = 'Choose a project for the runs, a Scratch workspace or a folder.';
+
 /**
- * Where runs start as saved: a project, from its branch if one is chosen, or a new Scratch
- * workspace, which isn't a repository and so has no branch to start from.
+ * Where runs start as saved: a project, from its branch if one is chosen, a new Scratch
+ * workspace or a folder, which have no branch to start from.
  */
 function savedPlace(
   params: SaveAutomationParams
-): Pick<Automation, 'projectId' | 'scratch' | 'startBranch'> {
-  if (params.scratch) {
-    if (params.projectId) throw new Error('Choose a project for the runs, or a Scratch workspace.');
-    return { scratch: true };
+): Pick<Automation, 'projectId' | 'scratch' | 'folder' | 'startBranch'> {
+  const places = [!!params.projectId, !!params.scratch, params.folder !== undefined];
+  if (places.filter(Boolean).length !== 1) throw new Error(CHOOSE_PLACE);
+  if (params.scratch) return { scratch: true };
+  if (params.folder !== undefined) {
+    const folder = params.folder.trim();
+    const error = automationFolderError(folder, params.target);
+    if (error) throw new Error(error);
+    return { folder };
   }
-  if (!params.projectId) throw new Error('Choose a project for the runs, or a Scratch workspace.');
+  if (!params.projectId) throw new Error(CHOOSE_PLACE);
   const startBranch = params.startBranch?.trim();
   return { projectId: params.projectId, ...(startBranch ? { startBranch } : {}) };
 }
@@ -732,6 +743,7 @@ export class AutomationService {
         ...(automation.team ? { team: automation.team } : {}),
         ...(automation.startBranch ? { startBranch: automation.startBranch } : {}),
         ...(automation.scratch ? { scratch: true } : {}),
+        ...(automation.folder ? { folder: automation.folder } : {}),
         ...(automation.project?.projectName ? { projectName: automation.project.projectName } : {}),
         target,
         agentName: automation.launch.agentName,

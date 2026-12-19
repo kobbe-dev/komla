@@ -81,8 +81,13 @@ export interface SshScratchWorkspaceManifest {
   name: string;
   customName?: string;
   customDescription?: string;
-  /** A folder directly in the host's scratch folder. */
-  backend: { remoteDirectory: string; scratch: true };
+  /**
+   * A folder directly in the host's scratch folder, or with `folder`, a folder of the user's an
+   * automation's runs start in, which Komla never deletes, and the host's Komla folder.
+   */
+  backend:
+    | { remoteDirectory: string; scratch: true; folder?: undefined; basePath?: undefined }
+    | { remoteDirectory: string; scratch: true; folder: true; basePath: string };
   terminals: Array<{ id: string; name: string; createdAt: number; layoutHint?: 'tab' }>;
   primaryTerminalId?: string;
   createdAt: number;

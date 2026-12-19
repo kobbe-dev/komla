@@ -76,12 +76,16 @@ pub(crate) struct HostAutomation {
     pub(crate) enabled: bool,
     pub(crate) schedule: AutomationSchedule,
     pub(crate) missed_run_grace_minutes: i64,
-    /// The repository runs start in. Absent when runs start in Scratch workspaces instead.
+    /// The repository runs start in. Absent when runs start in Scratch workspaces or a folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) project: Option<AutomationProject>,
     /// Each run starts in a new Scratch workspace, outside any project.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) scratch: bool,
+    /// Each run starts in this folder of the user's, outside any project: a full path, or one
+    /// starting with `~/` for the home folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<String>,
     /// The branch runs start from instead of the project's, which stays their target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) start_branch: Option<String>,
@@ -197,15 +201,22 @@ fn validate(
     if !launch.prompt_command.contains("{{prompt}}") || launch.open_command.trim().is_empty() {
         bail!("This automation's agent can't be started with a prompt.");
     }
-    let project = match (&automation.project, automation.scratch) {
-        (Some(project), false) => project,
-        (None, true) => {
+    let project = match (&automation.project, automation.scratch, &automation.folder) {
+        (Some(project), false, None) => project,
+        (None, true, None) => {
             if automation.start_branch.is_some() {
                 bail!("A scratch folder has no branch for runs to start from.");
             }
             return Ok(());
         }
-        _ => bail!("Choose a project for this automation's runs, or a scratch workspace."),
+        (None, false, Some(folder)) => {
+            if automation.start_branch.is_some() {
+                bail!("Runs in a folder start on its own branch, not from another.");
+            }
+            run_folder(folder, None)?;
+            return Ok(());
+        }
+        _ => bail!("Choose a project for this automation's runs, a scratch workspace or a folder."),
     };
     if !inside(&project.remote_repo_path, &base.join("repos"))
         || !inside(&project.remote_project_root, &base.join("worktrees"))
@@ -228,6 +239,30 @@ fn validate(
         bail!("Start one workspace for this project on this host first, so Komla can set up its repository here.");
     }
     Ok(())
+}
+
+/// The folder `folder` names: a full path, or one in `home` (else `$HOME`) when it starts with
+/// `~/`. Paths with `..` are refused, so the path says plainly where runs start.
+pub(crate) fn run_folder(folder: &str, home: Option<&Path>) -> anyhow::Result<PathBuf> {
+    let path = if folder == "~" || folder.starts_with("~/") {
+        let home = match home {
+            Some(home) => home.to_owned(),
+            None => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .context("This host has no home folder for ~ to stand for.")?,
+        };
+        home.join(folder.trim_start_matches('~').trim_start_matches('/'))
+    } else {
+        PathBuf::from(folder)
+    };
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        bail!("{folder:?} isn't a full path to a folder.");
+    }
+    Ok(path)
 }
 
 /// The branch runs target: the project's, else the repository's default.
@@ -294,7 +329,21 @@ fn create_run_workspace(
         cwd: None,
     };
     let now = u64::try_from(now_ms).unwrap_or_default();
-    // validate() checked that it has a project unless it runs in scratch workspaces.
+    if let Some(folder) = &automation.folder {
+        let workspace_id = offline_workspace::create_folder_workspace(
+            caller,
+            &automation.launch,
+            &run_folder(folder, None)?,
+            &request,
+            launcher,
+            now,
+        )?;
+        return Ok(RunWorkspace {
+            workspace_id,
+            branch: None,
+        });
+    }
+    // validate() checked that it has a project unless it runs in scratch workspaces or a folder.
     let Some(project) = automation.project.as_ref() else {
         let created = offline_workspace::create_scratch_workspace(
             caller,
@@ -893,6 +942,7 @@ pub(crate) mod tests {
                 branch_prefix: Some("devuser/".to_owned()),
             }),
             scratch: false,
+            folder: None,
             start_branch: None,
             launch: ManifestLaunch {
                 agent_name: "Claude Code".to_owned(),
@@ -1316,11 +1366,135 @@ pub(crate) mod tests {
             start_branch: Some("dev".to_owned()),
             ..scratch_automation(&base)
         };
-        for automation in [both, neither, branched] {
+        let folder_and_scratch = HostAutomation {
+            folder: Some("/srv/notes".to_owned()),
+            ..scratch_automation(&base)
+        };
+        let branched_folder = HostAutomation {
+            start_branch: Some("dev".to_owned()),
+            ..folder_automation(&base, "/srv/notes")
+        };
+        let relative_folder = folder_automation(&base, "notes");
+        let climbing_folder = folder_automation(&base, "/srv/../etc");
+        for automation in [
+            both,
+            neither,
+            branched,
+            folder_and_scratch,
+            branched_folder,
+            relative_folder,
+            climbing_folder,
+        ] {
             let input = serde_json::to_vec(&automation).unwrap();
             assert!(save(&base, &input, &mut crontab, Path::new("/k"), 0).is_err());
         }
         assert!(store::read_all(&base).is_empty());
+    }
+
+    #[cfg(unix)]
+    fn folder_automation(base: &Path, folder: &str) -> HostAutomation {
+        HostAutomation {
+            project: None,
+            folder: Some(folder.to_owned()),
+            ..automation(base)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_automation_runs_each_time_in_the_same_folder_and_leaves_it_as_it_was() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join(".komla");
+        let folder = temp.path().join("notes");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("todo.md"), "keep me").unwrap();
+        let input =
+            serde_json::to_vec(&folder_automation(&base, folder.to_str().unwrap())).unwrap();
+        let mut crontab = FakeCrontab::default();
+        save(&base, &input, &mut crontab, Path::new("/k"), 0).unwrap();
+        let caller = OfflineCaller {
+            base: base.clone(),
+            cwd: base.clone(),
+            ..OfflineCaller::default()
+        };
+        let mut launcher = RecordingLauncher {
+            started: Vec::new(),
+        };
+
+        let runs: Vec<_> = ["2026-10-15T07:00:20Z", "2026-10-15T07:00:40Z"]
+            .into_iter()
+            .map(|time| run_now(&base, "auto-1", &caller, &mut launcher, at(time)).unwrap())
+            .collect();
+
+        for run in &runs {
+            assert_eq!(run.status, RunStatus::Started, "{:?}", run.message);
+            assert_eq!(run.branch, None);
+        }
+        assert_ne!(runs[0].workspace_id, runs[1].workspace_id);
+        for started in &launcher.started {
+            assert_eq!(started.directory, folder);
+            assert!(!started
+                .environment
+                .iter()
+                .any(|(name, _)| name == "KOMLA_TARGET_BRANCH"));
+        }
+        assert_eq!(
+            fs::read_to_string(folder.join("todo.md")).unwrap(),
+            "keep me"
+        );
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        let workspace_id = runs[0].workspace_id.as_deref().unwrap();
+        let manifest: Value = serde_json::from_slice(
+            &fs::read(base.join(format!("workspaces/{workspace_id}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["adoptOnConnect"], true);
+        assert_eq!(
+            manifest["backend"],
+            json!({"remoteDirectory": folder, "scratch": true, "folder": true, "basePath": base})
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_run_fails_while_its_folder_is_missing() {
+        let (temp, base, caller) = host();
+        let missing = temp.path().join("gone");
+        store::write(&base, &folder_automation(&base, missing.to_str().unwrap())).unwrap();
+        let mut launcher = RecordingLauncher {
+            started: Vec::new(),
+        };
+
+        let run = run_now(
+            &base,
+            "auto-1",
+            &caller,
+            &mut launcher,
+            at("2026-10-15T07:00:20Z"),
+        )
+        .unwrap();
+
+        assert_eq!(run.status, RunStatus::Failed);
+        assert!(run.message.unwrap().contains("isn't a folder"));
+        assert!(launcher.started.is_empty());
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn a_folder_starting_with_a_tilde_is_in_the_home_folder() {
+        let home = Path::new("/home/dev");
+        assert_eq!(
+            run_folder("~/code/notes", Some(home)).unwrap(),
+            home.join("code/notes")
+        );
+        assert_eq!(run_folder("~", Some(home)).unwrap(), home);
+        assert_eq!(
+            run_folder("/srv/notes", Some(home)).unwrap(),
+            PathBuf::from("/srv/notes")
+        );
+        assert!(run_folder("notes", Some(home)).is_err());
+        assert!(run_folder("~/../root", Some(home)).is_err());
+        assert!(run_folder("~dev/notes", Some(home)).is_err());
     }
 
     // Automations run on Linux and macOS hosts; store.rs refuses them elsewhere.

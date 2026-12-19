@@ -330,12 +330,19 @@ export interface SshWorktreeBackend {
   startPoint?: string;
 }
 
-/** A Scratch workspace's empty folder, which Komla makes on the host outside any project. */
+/**
+ * A folder on the host outside any project: a Scratch workspace's empty folder, which Komla makes,
+ * or with `folder`, one of the user's that an automation's runs start in, which Komla never deletes.
+ */
 export interface SshScratchBackend {
   kind: 'ssh';
   hostId: string;
   remoteDirectory: string;
   scratch: true;
+  /** The folder is the user's, anywhere on the host, rather than one Komla made. */
+  folder?: true;
+  /** The host's Komla folder, for a `folder`, whose path doesn't say where that is. */
+  basePath?: string;
   // A scratch folder has no repository, project or branch.
   projectId?: undefined;
   projectName?: undefined;

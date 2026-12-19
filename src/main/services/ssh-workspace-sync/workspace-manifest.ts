@@ -402,13 +402,30 @@ export function validSshWorkspaceManifest(value: unknown): SshWorkspaceManifest 
   return parsed.success ? parsed.data : undefined;
 }
 
+const remoteFullPath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((path) => path.startsWith('/') && !path.split('/').includes('..'));
+
 const scratchManifestSchema = z.object({
   schema: z.literal(1),
   workspaceId: z.string().regex(WORKSPACE_ID_PATTERN),
   name: z.string().max(4096),
   customName: optionalString,
   customDescription: optionalString,
-  backend: z.object({ remoteDirectory: z.string().min(1).max(4096), scratch: z.literal(true) }),
+  backend: z.union([
+    z.object({ remoteDirectory: z.string().min(1).max(4096), scratch: z.literal(true) }).strict(),
+    // A folder of the user's an automation's runs start in, which says where Komla's folder is.
+    z
+      .object({
+        remoteDirectory: remoteFullPath,
+        scratch: z.literal(true),
+        folder: z.literal(true),
+        basePath: remoteFullPath,
+      })
+      .strict(),
+  ]),
   terminals: z
     .array(
       z.object({

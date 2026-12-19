@@ -53,10 +53,11 @@ import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
 import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
+import { automationPlaceParams, runsOutsideProject } from '../../../../shared/types/automation';
 
 import { AutomationEditorDialog } from './AutomationEditorDialog';
 import { AgentPickerMenuContent, agentPickerPresets } from './AutomationPickers';
-import { AutomationPlace } from './AutomationPlace';
+import { AutomationPlace, folderName } from './AutomationPlace';
 import { SettingsCard } from './SettingsCard';
 
 import type {
@@ -100,7 +101,7 @@ function routineOf(automation: Automation, all: Automation[]): Automation[] | un
 function canQuickSwitchAgent(automation: Automation, projectIds: ReadonlySet<string>): boolean {
   if (automation.team) return false;
   return Boolean(
-    automation.scratch || (automation.projectId && projectIds.has(automation.projectId))
+    runsOutsideProject(automation) || (automation.projectId && projectIds.has(automation.projectId))
   );
 }
 
@@ -126,7 +127,7 @@ function toAgentChangeParams(
     previousTarget: automation.target,
     name: automation.name,
     prompt: automation.prompt,
-    ...(automation.scratch ? { scratch: true } : { projectId: automation.projectId }),
+    ...automationPlaceParams(automation),
     target: automation.target,
     ...(presetId ? { presetId } : {}),
     ...(presetId && launchModeId ? { launchModeId } : {}),
@@ -561,7 +562,7 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
                     );
                     return;
                   }
-                  if (!automation.scratch && !automation.projectId) {
+                  if (!runsOutsideProject(automation) && !automation.projectId) {
                     addToast(
                       `This project of ${automation.name} is set up only on another device. Edit it there.`,
                       'info'
@@ -928,9 +929,11 @@ function AutomationRow({
   // In a routine every row has its name, so the project tells them apart.
   const label = nested
     ? `${automation.name} in ${
-        projects.find((project) => project.id === automation.projectId)?.name ??
-        automation.projectName ??
-        'Scratch'
+        automation.folder !== undefined
+          ? folderName(automation.folder)
+          : (projects.find((project) => project.id === automation.projectId)?.name ??
+            automation.projectName ??
+            'Scratch')
       }`
     : automation.name;
   const details = [

@@ -1,4 +1,4 @@
-import { CaretDown, Check, Cloud, Desktop, Flask } from '@phosphor-icons/react';
+import { CaretDown, Check, Cloud, Desktop, Flask, Folder } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 
 import { ProjectMark } from '@/components/projects/ProjectMark';
@@ -17,6 +17,8 @@ import { getLaunchModeColor, LAUNCH_MODE_PILL_CLASSES } from '@/lib/launch-mode-
 import { cn } from '@/lib/utils';
 
 import { canStartWithPrompt } from '../../../../shared/lib/agent-preset-prompt';
+
+import { folderName } from './AutomationPlace';
 
 import type { ActivePresetEntry, AgentPreset, Project, SshHost } from '@/types';
 
@@ -47,24 +49,31 @@ export function FieldTrigger({
 export const FIELD_MENU_CLASS =
   'max-h-72 w-(--radix-dropdown-menu-trigger-width) min-w-0 overflow-y-auto';
 
-/** Where runs start: one of the projects, or a new Scratch workspace each time. */
+/** Where runs start: one of the projects, a new Scratch workspace each time, or a folder. */
 export function ProjectPicker({
   id,
   projects,
   projectId,
   scratch,
+  folder = null,
   onChange,
   onScratchChange,
+  onFolderChange,
 }: {
   id: string;
   projects: Project[];
   projectId: string;
   scratch: boolean;
+  /** The folder runs start in, empty while it's not chosen yet; null when they don't. */
+  folder?: string | null;
   onChange: (projectId: string) => void;
   /** Absent where Scratch can't be chosen, such as for one project of several. */
   onScratchChange?: () => void;
+  /** Absent where a folder can't be chosen, such as for one project of several. */
+  onFolderChange?: () => void;
 }) {
-  const selected = scratch ? undefined : projects.find((project) => project.id === projectId);
+  const selected =
+    scratch || folder !== null ? undefined : projects.find((project) => project.id === projectId);
   return (
     <DropdownMenu>
       <FieldTrigger id={id}>
@@ -72,6 +81,11 @@ export function ProjectPicker({
           <>
             <Flask className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">Scratch workspace</span>
+          </>
+        ) : folder !== null ? (
+          <>
+            <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{folder ? folderName(folder) : 'Folder'}</span>
           </>
         ) : selected ? (
           <>
@@ -97,15 +111,20 @@ export function ProjectPicker({
             {project.id === selected?.id && <Check className="ml-auto" />}
           </DropdownMenuItem>
         ))}
+        {(onScratchChange || onFolderChange) && <DropdownMenuSeparator />}
         {onScratchChange && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onScratchChange}>
-              <Flask />
-              <span className="min-w-0 truncate">Scratch workspace</span>
-              {scratch && <Check className="ml-auto" />}
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem onSelect={onScratchChange}>
+            <Flask />
+            <span className="min-w-0 truncate">Scratch workspace</span>
+            {scratch && <Check className="ml-auto" />}
+          </DropdownMenuItem>
+        )}
+        {onFolderChange && (
+          <DropdownMenuItem onSelect={onFolderChange}>
+            <Folder />
+            <span className="min-w-0 truncate">Folder…</span>
+            {folder !== null && <Check className="ml-auto" />}
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

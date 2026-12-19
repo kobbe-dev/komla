@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { automationExtraArgumentsError } from '../../types/automation';
+import { automationExtraArgumentsError, automationFolderError } from '../../types/automation';
 
 import { BRANCH_NAME_PATTERN, idSchema, nonEmptyStringSchema } from './primitives';
 
@@ -51,6 +51,7 @@ const saveAutomationSchema = z
     prompt: z.string().max(32_000),
     projectId: idSchema.optional(),
     scratch: z.literal(true).optional(),
+    folder: z.string().max(4096).optional(),
     target: automationTargetSchema,
     presetId: idSchema.optional(),
     launchModeId: idSchema.optional(),
@@ -72,14 +73,21 @@ const saveAutomationSchema = z
       .max(7 * 24 * 60),
   })
   .strict()
-  // Runs start in a project, or in a new Scratch workspace, which has no branch to start from.
-  .refine((params) => (params.scratch ? !params.projectId : !!params.projectId), {
-    message: 'needs a project or scratch, not both',
-    path: ['projectId'],
-  })
-  .refine((params) => !params.scratch || params.startBranch === undefined, {
-    message: 'a scratch workspace has no branch to start from',
+  // Runs start in a project, a new Scratch workspace or a folder; only a project has branches.
+  .refine(
+    (params) =>
+      [!!params.projectId, !!params.scratch, params.folder !== undefined].filter(Boolean).length ===
+      1,
+    { message: 'needs one of a project, scratch or a folder', path: ['projectId'] }
+  )
+  .refine((params) => !!params.projectId || params.startBranch === undefined, {
+    message: 'only a project has a branch to start from',
     path: ['startBranch'],
+  })
+  .superRefine((params, context) => {
+    const error =
+      params.folder !== undefined && automationFolderError(params.folder, params.target);
+    if (error) context.addIssue({ code: 'custom', message: error, path: ['folder'] });
   });
 
 export const automationListArgsSchema = z.tuple([

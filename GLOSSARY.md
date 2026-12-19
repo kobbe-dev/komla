@@ -16,7 +16,8 @@ as the Trash does after seven days, deletes the folder too, unless the user chos
 makes it an opened folder like any other. A folder on an SSH host can't be kept, since only folders
 on this computer open as workspaces of their own, and it stays with the installation that made it,
 or for one an automation's run started there, the first installation to connect. An automation can
-start each of its runs in a new one instead of in a project.
+start each of its runs in a new one instead of in a project, or in a folder of the user's, here or
+on an SSH host, which each run works in as it is and which Komla never deletes.
 _Avoid_: Temp workspace, sandbox
 
 **Open Existing Branch**:

@@ -51,6 +51,7 @@ import { shouldRunSetupStep } from '../../../../shared/lib/setup-target';
 import {
   AUTOMATION_MISSED_RUN_GRACE_MINUTES,
   automationExtraArgumentsError,
+  automationFolderError,
   automationAgents,
   type AutomationAgent,
   DEFAULT_AUTOMATION_MISSED_RUN_GRACE_MINUTES,
@@ -229,6 +230,8 @@ export function AutomationEditorDialog({
     };
   });
   const [scratch, setScratch] = useState(initial.scratch);
+  // The folder runs start in, empty until it's chosen; null while they start elsewhere.
+  const [folder, setFolder] = useState<string | null>(initial.folder);
   const [target, setTarget] = useState(initial.target);
   const [startBranch, setStartBranch] = useState(initial.startBranch);
   const [draft, setDraft] = useState<ScheduleDraft>(initial.draft);
@@ -242,6 +245,7 @@ export function AutomationEditorDialog({
     name,
     prompt,
     scratch,
+    folder,
     target,
     presetId,
     launchModeId,
@@ -263,7 +267,10 @@ export function AutomationEditorDialog({
     ? projects.filter((project) => project.kind !== 'directory')
     : projects;
 
-  const project = scratch ? undefined : projects.find((candidate) => candidate.id === projectId);
+  const project =
+    scratch || folder !== null
+      ? undefined
+      : projects.find((candidate) => candidate.id === projectId);
   const gitProject = project?.kind === 'directory' ? undefined : project;
 
   const setupPrompts = runsOnHost
@@ -286,6 +293,9 @@ export function AutomationEditorDialog({
   const extraArgumentsError = rows.some((r) =>
     automationExtraArgumentsError(r.extraArguments?.trim() ?? '')
   );
+  const folderError = folder?.trim()
+    ? automationFolderError(folder.trim(), targetFromValue(target))
+    : undefined;
   const missingFields = [
     !name.trim() && 'a name',
     rows.some((r) => !r.prompt.trim()) && (multiple ? 'a prompt for each agent' : 'a prompt'),
@@ -293,7 +303,9 @@ export function AutomationEditorDialog({
       (rows.some((r) => !r.name.trim()) ||
         new Set(rows.map((r) => r.name.trim().toLowerCase())).size !== rows.length) &&
       'a unique name for each agent',
+    folder !== null && !folder.trim() && 'a folder',
     !scratch &&
+      folder === null &&
       places.some((place) => !place.projectId) &&
       (isRoutine ? 'each project' : 'a project'),
     places.some(
@@ -304,7 +316,7 @@ export function AutomationEditorDialog({
 
   const handleSave = () => {
     if (isSaving) return;
-    if (missingFields.length > 0 || scheduleError || extraArgumentsError) {
+    if (missingFields.length > 0 || scheduleError || extraArgumentsError || folderError) {
       setShowMissing(true);
       return;
     }
@@ -516,7 +528,7 @@ export function AutomationEditorDialog({
               {multiple && (
                 <p className="text-xs text-muted-foreground">
                   Agents start together. The first gets focus.{' '}
-                  {project?.kind === 'directory'
+                  {project?.kind === 'directory' || folder !== null
                     ? 'Every run edits the same folder.'
                     : gitProject
                       ? 'Agents share files and the Git index.'
@@ -727,24 +739,41 @@ export function AutomationEditorDialog({
                 projectIds={places.map((place) => place.projectId)}
                 placeKeys={places.map((place) => place.key)}
                 scratch={scratch}
+                folder={folder}
+                folderError={folderError}
                 hosts={hosts}
                 target={target}
                 otherDeviceProjectName={
-                  !projectId && !scratch ? automation?.projectName : undefined
+                  !projectId && !scratch && folder === null ? automation?.projectName : undefined
                 }
                 onProjectChange={(index, nextProjectId) => {
                   // Another project's branches differ, so it starts from its own target again.
                   // Matching the project another device saved keeps the branch it chose.
                   if (index === 0 && projectId && nextProjectId !== projectId) setStartBranch('');
                   updatePlace(index, nextProjectId);
-                  if (index === 0) setScratch(false);
+                  if (index === 0) {
+                    setScratch(false);
+                    setFolder(null);
+                  }
                 }}
                 onScratchChange={() => {
                   // A scratch folder isn't a repository, so it has no branch to start from.
                   setStartBranch('');
                   updatePlace(0, '');
                   setScratch(true);
+                  setFolder(null);
                 }}
+                onFolderChange={
+                  members
+                    ? undefined
+                    : (next) => {
+                        // Runs start in the folder itself, on whatever branch it has checked out.
+                        setStartBranch('');
+                        updatePlace(0, '');
+                        setScratch(false);
+                        setFolder(next);
+                      }
+                }
                 onAddProject={() =>
                   setPlaces((old) => [...old, { key: crypto.randomUUID(), projectId: '' }])
                 }
@@ -817,7 +846,11 @@ function toSaveParams(
     ...(automation ? { id: automation.id, previousTarget: automation.target } : {}),
     name: values.name.trim(),
     prompt: values.prompt.trim(),
-    ...(values.scratch ? { scratch: true } : { projectId: values.projectId }),
+    ...(values.scratch
+      ? { scratch: true }
+      : values.folder !== null
+        ? { folder: values.folder.trim() }
+        : { projectId: values.projectId }),
     target: targetFromValue(values.target),
     ...(values.presetId ? { presetId: values.presetId } : {}),
     ...(values.presetId && values.launchModeId ? { launchModeId: values.launchModeId } : {}),
@@ -867,8 +900,11 @@ function initialValues({
   return {
     name: automation?.name ?? template?.label ?? '',
     prompt: automation?.prompt ?? template?.prompt ?? '',
-    projectId: automation?.projectId ?? (automation?.scratch ? '' : onlyProjectId),
+    projectId:
+      automation?.projectId ??
+      (automation?.scratch || automation?.folder !== undefined ? '' : onlyProjectId),
     scratch: automation?.scratch === true,
+    folder: automation?.folder ?? null,
     target: targetValue(automation?.target ?? defaultTarget),
     presetId: automation ? (automation.presetId ?? '') : (agent?.presetId ?? ''),
     launchModeId: automation ? (automation.launchModeId ?? '') : (agent?.launchModeId ?? ''),
@@ -1088,12 +1124,18 @@ interface ProjectTargetFieldsProps {
   /** A stable key for each of `projectIds`. */
   placeKeys: string[];
   scratch: boolean;
+  /** The folder runs start in, empty until it's chosen; null while they start elsewhere. */
+  folder: string | null;
+  /** Why the folder can't be saved. */
+  folderError: string | undefined;
   hosts: SshHost[];
   target: string;
   /** The project another device saved, when it isn't set up here. */
   otherDeviceProjectName: string | undefined;
   onProjectChange: (index: number, projectId: string) => void;
   onScratchChange: () => void;
+  /** Absent while editing a routine, which runs in each of its projects, never in a folder. */
+  onFolderChange: ((folder: string) => void) | undefined;
   onAddProject: () => void;
   onRemoveProject: (index: number) => void;
   onTargetChange: (target: string) => void;
@@ -1105,16 +1147,25 @@ function ProjectTargetFields({
   projectIds,
   placeKeys,
   scratch,
+  folder,
+  folderError,
   hosts,
   target,
   otherDeviceProjectName,
   onProjectChange,
   onScratchChange,
+  onFolderChange,
   onAddProject,
   onRemoveProject,
   onTargetChange,
 }: ProjectTargetFieldsProps) {
   const several = projectIds.length > 1;
+  const local = target === LOCAL_TARGET_VALUE;
+  // On this computer the system's picker chooses it; an SSH host's folder is typed.
+  const browse = async () => {
+    const picked = await window.api.selectAnyDirectory();
+    if (picked) onFolderChange?.(picked);
+  };
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="grid content-start gap-1.5">
@@ -1134,8 +1185,17 @@ function ProjectTargetFields({
                 projects={projects}
                 projectId={projectId}
                 scratch={index === 0 && scratch}
+                folder={index === 0 ? folder : null}
                 onChange={(next) => onProjectChange(index, next)}
                 onScratchChange={several ? undefined : onScratchChange}
+                onFolderChange={
+                  several || !onFolderChange
+                    ? undefined
+                    : () => {
+                        onFolderChange(folder ?? '');
+                        if (local) void browse();
+                      }
+                }
               />
             </div>
             {several && (
@@ -1154,7 +1214,37 @@ function ProjectTargetFields({
             Saved for {otherDeviceProjectName} on another device.
           </p>
         )}
-        {!scratch && (
+        {folder !== null && (
+          <div className="grid gap-1">
+            <div className="flex min-w-0 items-center gap-1">
+              {/* Named here, not by an sr-only label: absolutely placed, one escapes the scroller. */}
+              <Input
+                id={`${fieldId}-folder`}
+                aria-label="Folder path"
+                value={folder}
+                placeholder={local ? 'Choose a folder' : '~/code/notes'}
+                spellCheck={false}
+                aria-invalid={folderError ? true : undefined}
+                className="h-8 min-w-0 flex-1 font-mono text-xs"
+                onChange={(event) => onFolderChange?.(event.target.value)}
+              />
+              {local && (
+                <Button variant="outline" size="sm" onClick={() => void browse()}>
+                  Browse…
+                </Button>
+              )}
+            </div>
+            <p
+              className={cn('text-xs', folderError ? 'text-destructive' : 'text-muted-foreground')}
+            >
+              {folderError ??
+                (local
+                  ? 'Each run starts in this folder itself, with no branch of its own.'
+                  : 'A folder on the host. Each run starts in it, with no branch of its own.')}
+            </p>
+          </div>
+        )}
+        {!scratch && folder === null && (
           <Button
             variant="ghost"
             size="sm"
@@ -1183,6 +1273,7 @@ function ProjectTargetFields({
           ? 'Runs only while Komla is open and awake here.'
           : 'The host runs it, even while this computer is off.'}
         {!scratch &&
+        folder === null &&
         projectIds.some((id) => projects.find((p) => p.id === id)?.setupSteps?.length) &&
         target !== LOCAL_TARGET_VALUE
           ? ' SSH automations skip Workspace Setup, including Secret files.'

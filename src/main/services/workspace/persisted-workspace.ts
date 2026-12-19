@@ -352,6 +352,10 @@ export function isValidPersistedWorkspace(obj: unknown): obj is PersistedWorkspa
   );
 }
 
+function isRemoteFullPath(path: unknown): boolean {
+  return typeof path === 'string' && path.startsWith('/') && !path.split('/').includes('..');
+}
+
 function normalizeWorkspaceBackend(value: unknown): WorkspaceBackend | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const backend = value as Record<string, unknown>;
@@ -362,11 +366,13 @@ function normalizeWorkspaceBackend(value: unknown): WorkspaceBackend | undefined
     typeof backend.hostId === 'string' &&
     typeof backend.remoteDirectory === 'string'
   ) {
+    const folder = backend.folder === true && isRemoteFullPath(backend.basePath);
     return {
       kind: 'ssh',
       hostId: backend.hostId,
       remoteDirectory: backend.remoteDirectory,
       scratch: true,
+      ...(folder ? { folder: true, basePath: backend.basePath as string } : {}),
     };
   }
   if (

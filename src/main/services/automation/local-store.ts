@@ -22,6 +22,7 @@ const localAutomationSchema = z.object({
   projectId: z.string().optional(),
   projectName: z.string().optional(),
   scratch: z.literal(true).optional(),
+  folder: z.string().optional(),
   target: z.object({ kind: z.literal('local') }),
   presetId: z.string().optional(),
   launchModeId: z.string().optional(),

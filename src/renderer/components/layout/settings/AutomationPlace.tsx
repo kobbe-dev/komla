@@ -1,4 +1,4 @@
-import { Flask } from '@phosphor-icons/react';
+import { Flask, Folder } from '@phosphor-icons/react';
 
 import { ProjectMark } from '@/components/projects/ProjectMark';
 import { getProjectColor } from '@/lib/project-colors';
@@ -7,8 +7,14 @@ import { cn } from '@/lib/utils';
 import type { Automation } from '../../../../shared/types/automation';
 import type { Project } from '@/types';
 
+/** A folder's last name, as `~/code/notes` reads `notes`. */
+export function folderName(folder: string): string {
+  return folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
+}
+
 /**
- * Where an automation's runs start, set beside its name: its project's mark and name, or Scratch.
+ * Where an automation's runs start, set beside its name: its project's mark and name, its folder,
+ * or Scratch.
  * Alike automations in different projects read the same otherwise.
  */
 export function AutomationPlace({
@@ -16,7 +22,7 @@ export function AutomationPlace({
   projects,
   className,
 }: {
-  automation: Pick<Automation, 'scratch' | 'projectId' | 'projectName'>;
+  automation: Pick<Automation, 'scratch' | 'folder' | 'projectId' | 'projectName'>;
   projects: readonly Pick<Project, 'id' | 'name' | 'color' | 'kind' | 'icon'>[];
   className?: string;
 }) {
@@ -33,6 +39,14 @@ export function AutomationPlace({
           style={{ color: getProjectColor('Scratch') }}
         />
         <span className="truncate">Scratch</span>
+      </span>
+    );
+  }
+  if (automation.folder !== undefined) {
+    return (
+      <span className={classes} title={`Runs in ${automation.folder}`}>
+        <Folder aria-hidden="true" className="size-3 shrink-0" />
+        <span className="truncate">{folderName(automation.folder)}</span>
       </span>
     );
   }

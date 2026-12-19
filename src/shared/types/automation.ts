@@ -47,6 +47,20 @@ export function automationAgents(
   ];
 }
 
+/** Whether the runs start outside any project: in new Scratch workspaces or in a folder. */
+export function runsOutsideProject(a: Pick<Automation, 'scratch' | 'folder'>): boolean {
+  return !!a.scratch || a.folder !== undefined;
+}
+
+/** Where the automation's runs start, as saving it again sends it. */
+export function automationPlaceParams(
+  a: Pick<Automation, 'scratch' | 'folder' | 'projectId'>
+): Pick<SaveAutomationParams, 'scratch' | 'folder' | 'projectId'> {
+  if (a.scratch) return { scratch: true };
+  if (a.folder !== undefined) return { folder: a.folder };
+  return { projectId: a.projectId };
+}
+
 export interface AutomationDispatch {
   id: string;
   name: string;
@@ -68,12 +82,17 @@ export interface Automation {
   name: string;
   prompt: string;
   /**
-   * This installation's project; undefined for one whose runs start in Scratch workspaces, and for
-   * an SSH automation whose repository no project here uses.
+   * This installation's project; undefined for one whose runs start in Scratch workspaces or in a
+   * folder, and for an SSH automation whose repository no project here uses.
    */
   projectId?: string;
   /** Each run starts in a new Scratch workspace, outside any project, instead of in a project. */
   scratch?: true;
+  /**
+   * Each run starts in this folder itself, an absolute path on the machine the runs start on,
+   * instead of in a project: no branch, and the folder is the user's, so Komla never deletes it.
+   */
+  folder?: string;
   /** Shown when the project isn't on this installation, e.g. one saved by another device. */
   projectName?: string;
   target: AutomationTarget;
@@ -157,9 +176,13 @@ export interface SaveAutomationParams {
   previousTarget?: AutomationTarget;
   name: string;
   prompt: string;
-  /** Where runs start: a project here, or with `scratch`, a new Scratch workspace each time. */
+  /**
+   * Where runs start: a project here, with `scratch` a new Scratch workspace each time, or with
+   * `folder` that folder on the machine the runs start on.
+   */
   projectId?: string;
   scratch?: true;
+  folder?: string;
   target: AutomationTarget;
   presetId?: string;
   launchModeId?: string;
@@ -219,7 +242,7 @@ export interface HostAutomation {
   missedRunGraceMinutes: number;
   /**
    * The repository and worktree root new run workspaces use, like a workspace manifest's backend.
-   * Absent for one whose runs start in Scratch workspaces.
+   * Absent for one whose runs start in Scratch workspaces or in a folder.
    */
   project?: {
     remoteRepoPath: string;
@@ -232,6 +255,8 @@ export interface HostAutomation {
   };
   /** Each run starts in a new Scratch workspace in the host's scratch folder, outside any project. */
   scratch?: true;
+  /** Each run starts in this folder on the host, an absolute path, outside any project. */
+  folder?: string;
   /**
    * The branch runs start from instead of `project.baseBranch`, which stays their target. Absent,
    * runs follow the project's target branch, which each device that changes it saves again.
@@ -254,3 +279,26 @@ export const AUTOMATION_MISSED_RUN_GRACE_MINUTES = [0, 30, 60, 180, 720, 1440] a
 export const DEFAULT_AUTOMATION_MISSED_RUN_GRACE_MINUTES = 720;
 /** Runs kept per automation, newest first, besides the newest scheduled one. */
 export const MAX_AUTOMATION_RUNS = 50;
+
+/**
+ * Why `folder` can't be where an automation's runs start. It's a full path; on an SSH host it may
+ * start with `~/` for the home folder there, which the host resolves when a run starts.
+ */
+export function automationFolderError(
+  folder: string,
+  target: AutomationTarget
+): string | undefined {
+  if (!folder.trim()) return 'Choose a folder.';
+  if (folder.length > 4096) return 'The folder path is too long.';
+  // oxlint-disable-next-line no-control-regex -- a path with a control character is no folder
+  if (/[\x00-\x1f\x7f]/.test(folder)) return 'Put the folder path on one line.';
+  if (target.kind === 'ssh') {
+    if (!(folder.startsWith('/') || folder === '~' || folder.startsWith('~/')))
+      return 'Enter the folder’s full path, starting with / or ~/.';
+    if (folder.split('/').includes('..')) return 'Leave .. out of the folder path.';
+    return undefined;
+  }
+  const absolute =
+    folder.startsWith('/') || /^[A-Za-z]:[\\/]/.test(folder) || folder.startsWith('\\\\');
+  return absolute ? undefined : 'Enter the folder’s full path.';
+}

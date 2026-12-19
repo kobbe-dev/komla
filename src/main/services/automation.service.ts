@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { statSync } from 'fs';
 import { join } from 'path';
 
 import { IPC } from '../../shared/constants/ipc-channels';
@@ -133,19 +134,37 @@ export function compileTeam(automation: Automation) {
   });
 }
 
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function launchLocal(
   automation: Automation,
   request: AutomationRunRequest
 ): Promise<{ workspaceId: string; branch?: string }> {
-  const project = automation.projectId ? projectService.get(automation.projectId) : undefined;
-  if (!automation.scratch && !project) throw new Error('Its project is no longer in Komla.');
+  const { folder } = automation;
+  const project =
+    !folder && automation.projectId ? projectService.get(automation.projectId) : undefined;
+  if (folder && !isDirectory(folder)) throw new Error(`${folder} isn’t a folder on this computer.`);
+  if (!folder && !automation.scratch && !project) {
+    throw new Error('Its project is no longer in Komla.');
+  }
   const instant = request.scheduledFor ?? request.startedAt;
   const { timeZone } = automation.schedule;
   const isFolder = project?.kind === 'directory';
   const commands = request.group ? compileTeam(automation) : undefined;
   const created = await workspaceService.create({
     mode: !project || isFolder ? 'directory' : 'worktree',
-    ...(project ? { projectId: project.id } : { scratch: true }),
+    // A folder opens as its folder project, as Open Folder opens it.
+    ...(folder
+      ? { directoryPath: folder }
+      : project
+        ? { projectId: project.id }
+        : { scratch: true }),
     ...(!project || isFolder
       ? {}
       : {
@@ -302,7 +321,7 @@ async function compilePrimary(
   automation: SshAutomation,
   compiled?: HostAutomation['launch'] & { presetId?: string }
 ): Promise<HostAutomation> {
-  if (automation.scratch) {
+  if (automation.scratch || automation.folder) {
     const { presetId, ...launch } = compiled ?? compileLaunchForHost(automation);
     return {
       schema: 1,
@@ -312,7 +331,7 @@ async function compilePrimary(
       enabled: automation.enabled,
       schedule: automation.schedule,
       missedRunGraceMinutes: automation.missedRunGraceMinutes,
-      scratch: true,
+      ...(automation.folder ? { folder: automation.folder } : { scratch: true }),
       launch,
       desktop: {
         presetId,

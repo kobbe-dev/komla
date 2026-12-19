@@ -2040,6 +2040,51 @@ describe('Scratch workspaces automations start on an SSH host', () => {
     );
   });
 
+  const folderBackend = {
+    remoteDirectory: '/srv/notes',
+    scratch: true as const,
+    folder: true as const,
+    basePath: '/home/dev/.komla',
+  };
+
+  it('adds each run in a folder of the user’s, however many share it', async () => {
+    const { manifests, read, store, hold, claimManifest } = service();
+    hold(
+      sshWorkspace({
+        id: 'ws-earlier-run',
+        backend: { kind: 'ssh', hostId: 'host-a', ...folderBackend },
+      })
+    );
+    read.mockResolvedValue([runManifest({ backend: folderBackend })]);
+
+    await manifests.syncSoon('host-a', { now: true });
+    await flush();
+
+    expect(store.addScratch).toHaveBeenCalledTimes(1);
+    expect(claimManifest).toHaveBeenCalledWith(
+      expect.objectContaining({ remoteDirectory: '/srv/notes', basePath: '/home/dev/.komla' }),
+      'ws-run'
+    );
+  });
+
+  it('refuses a folder run whose Komla folder isn’t the host’s', async () => {
+    const { manifests, read, store, inspect, claimManifest } = service();
+    read.mockResolvedValue([
+      runManifest({ backend: { ...folderBackend, basePath: '/tmp/elsewhere' } }),
+      runManifest({
+        workspaceId: 'ws-relative',
+        backend: { ...folderBackend, remoteDirectory: 'notes' },
+      }),
+    ]);
+
+    await manifests.syncSoon('host-a', { now: true });
+    await flush();
+
+    expect(store.addScratch).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
+    expect(claimManifest).not.toHaveBeenCalled();
+  });
+
   it('leaves one without adoptOnConnect, which isn’t an automation’s run', async () => {
     const { manifests, read, store } = service();
     read.mockResolvedValue([runManifest({ adoptOnConnect: undefined as unknown as true })]);

@@ -7,9 +7,11 @@ export const SSH_SCRATCH_DIRECTORY = 'scratch';
 
 /**
  * The host's Komla folder that holds a workspace's files, helpers and manifests: the parent of
- * `worktrees/<project>` for a worktree, or of `scratch/` for a scratch workspace's folder.
+ * `worktrees/<project>` for a worktree, of `scratch/` for a scratch workspace's folder, or the one
+ * saved with a folder of the user's.
  */
 export function sshWorkspaceBasePath(backend: SshWorkspaceBackend): string {
+  if (backend.scratch && backend.basePath) return backend.basePath;
   const parent = backend.scratch ? backend.remoteDirectory : backend.remoteProjectRoot;
   return pathPosix.dirname(pathPosix.dirname(parent));
 }

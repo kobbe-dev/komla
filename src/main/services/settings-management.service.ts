@@ -195,6 +195,8 @@ export interface AllAutomationsRepresentation {
       /** Shown for an SSH automation whose repository isn't a project on this computer. */
       projectName?: string;
       scratch?: true;
+      /** The folder of the user's each run works in, here or on the SSH host. Shown, never taken. */
+      folder?: string;
     }
   >;
   agents: AutomationsRepresentation['agents'];
@@ -873,6 +875,9 @@ export class SettingsManagementService {
         const base = toSettingsAutomation(automation);
         if (automation.scratch === true) {
           return { ...base, scratch: true as const };
+        }
+        if (automation.folder !== undefined) {
+          return { ...base, folder: automation.folder };
         }
         if (automation.projectId) {
           const project = this.deps.projects.get(automation.projectId);
