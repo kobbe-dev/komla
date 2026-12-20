@@ -1800,7 +1800,9 @@ describe('TerminalRendererRuntime', () => {
       );
       runtime.setVisible('cold', true);
       resizeState.callbacks.at(-1)?.([], {} as ResizeObserver);
+      expect(terminal.cols).toBe(80);
       await vi.advanceTimersByTimeAsync(250);
+      expect(terminal.cols).toBe(80);
       expect(api.resizePty).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(500);
       expect(api.resizePty).toHaveBeenCalledExactlyOnceWith('cold', available ? 101 : 100, 24);
@@ -1819,6 +1821,7 @@ describe('TerminalRendererRuntime', () => {
     await vi.advanceTimersByTimeAsync(16);
     runtime.setVisible('brief', false);
     await vi.advanceTimersByTimeAsync(500);
+    expect(xtermState.terminals[0].cols).toBe(80);
     expect(api.resizePty).not.toHaveBeenCalled();
     runtime.dispose('brief');
   });
@@ -2007,6 +2010,8 @@ describe('TerminalRendererRuntime', () => {
     expect(xtermState.fit).toHaveBeenCalledOnce();
 
     runtime.setVisible('term-hidden-attach', true);
+    expect(xtermState.fit).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
     expect(xtermState.fit).toHaveBeenCalledTimes(2);
   });
 

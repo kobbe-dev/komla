@@ -1188,6 +1188,9 @@ export class TerminalRendererRuntime {
       }
       return;
     }
+    // Keep parsing output at the PTY width until the renderer settles. A temporary
+    // narrower grid wraps full-width rules and shifts relative cursor movements.
+    if (entry.awaitingWebglSize) return;
     if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
     try {
       const viewportY = terminal.buffer.active.viewportY;
@@ -1314,8 +1317,8 @@ export class TerminalRendererRuntime {
     deferWebgl: boolean
   ): void {
     entry.visibleRepairCleanup?.();
-    // DOM and WebGL round cell widths differently. Keep an existing PTY at its
-    // last size through the temporary DOM fit, including ResizeObserver repairs.
+    // DOM and WebGL round cell widths differently. Hold both grids at their
+    // previous size during the temporary DOM render, including ResizeObserver repairs.
     entry.awaitingWebglSize = deferWebgl && entry.ptySized;
     this.repair(entry, forcePtyResize);
     let cancelled = false;
