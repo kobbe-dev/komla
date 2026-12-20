@@ -634,6 +634,18 @@ fn shared_agent_link_fails_over_when_a_terminal_exits_or_disconnects() {
     );
     assert!(!pty_dir.join(format!("{id2}.agent")).is_symlink());
 
+    // Losing the socket alone must also fail over, even with both viewers attached.
+    let _reattached = attach(&run2.id, "61023", &agent2);
+    assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent2);
+    std::fs::remove_file(&agent2).unwrap();
+    for _ in 0..500 {
+        if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent1);
+
     // Stop terminal 2 and terminal 1; once no forwarding terminals remain, shared link is removed.
     assert!(run2.stop());
     assert_eq!(
@@ -693,7 +705,7 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
     // 1. Two forwarding viewers on the same terminal: disconnecting the active
     //    viewer fails over to the remaining viewer and updates inspect output.
     let run1 = start_fwd(&id1);
-    let _v1a = attach(&run1.id, "61031", Some(&agent1));
+    let mut v1a = attach(&run1.id, "61031", Some(&agent1));
     let mut v1b = attach(&run1.id, "61032", Some(&agent2));
     assert_eq!(
         std::fs::read_link(&shared_link).ok().as_deref(),
@@ -718,6 +730,24 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
     let info: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(info["route"]["agent"], agent1.to_str().unwrap());
 
+    // A vanished socket must not redirect notifications to the older desktop.
+    let _v1c = attach(&run1.id, "61036", Some(&agent2));
+    assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent2);
+    std::fs::remove_file(&agent2).unwrap();
+    for _ in 0..500 {
+        if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent1);
+    let out = command(&["inspect", &run1.id])
+        .env("KOMLA_PTY_DIR", &pty_dir)
+        .output()
+        .unwrap();
+    let info: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["route"]["port"], 61036);
+
     // 2. Two terminals sharing the exact same live SSH_AUTH_SOCK path: stopping
     //    terminal 2 must keep the shared link pointing at that live socket.
     let run2 = start_fwd(&id2);
@@ -741,6 +771,17 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
         std::fs::read_link(&shared_link).ok().as_deref(),
         Some(agent1.as_path())
     );
+    // The backup viewer leaves, but its listener remains reachable.
+    drop(v1a.child.stdin.take());
+    let _ = v1a.child.wait();
+    for _ in 0..100 {
+        if !shared_link.is_symlink() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!shared_link.is_symlink());
+    assert!(!pty_dir.join(format!("{id1}.agent")).is_symlink());
     assert!(run1.stop());
     assert!(!shared_link.is_symlink());
 }

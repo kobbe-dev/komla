@@ -18,6 +18,16 @@ struct AgentLinks {
     shared: std::path::PathBuf,
 }
 
+impl AgentLinks {
+    // The registered provider may differ from the active desktop after failover.
+    fn clear_locked(&self) -> io::Result<()> {
+        let previous = std::fs::read_link(&self.terminal).ok();
+        point_agent(&self.terminal, None)?;
+        refresh_shared_agent_locked(&self.shared, previous.as_deref().and_then(Path::to_str));
+        Ok(())
+    }
+}
+
 fn spawn(
     args: &[String],
     agent_links: Option<&AgentLinks>,
@@ -299,12 +309,6 @@ impl Terminal {
         if self.session.route.as_ref() == Some(route) {
             return Ok(());
         }
-        let previous_agent = self
-            .session
-            .route
-            .as_ref()
-            .and_then(|r| r.agent.as_deref())
-            .map(str::to_owned);
         if let Some(links) = &self.agent_links {
             let _lock = lock_shared_agent(&links.shared);
             if let Some(socket) = route.agent.as_deref() {
@@ -313,14 +317,67 @@ impl Terminal {
                 point_agent(&links.shared, Some(socket))?;
                 point_agent(&links.terminal, Some(socket))?;
             } else {
-                point_agent(&links.terminal, None)?;
-                refresh_shared_agent_locked(&links.shared, previous_agent.as_deref());
+                links.clear_locked()?;
             }
         }
         self.session.installation.clone_from(&route.installation);
         self.session.route = Some(route.clone());
         self.hello = response(HELLO, 0, &serde_json::to_vec(&self.session)?);
         Ok(())
+    }
+
+    fn clear_detached_provider(&self) {
+        let Some(links) = &self.agent_links else {
+            return;
+        };
+        let Ok(provider) = std::fs::read_link(&links.terminal) else {
+            return;
+        };
+        if !self.clients.iter().any(|c| {
+            c.route
+                .as_ref()
+                .and_then(|r| r.agent.as_deref())
+                .map(Path::new)
+                == Some(&provider)
+        }) {
+            let _lock = lock_shared_agent(&links.shared);
+            let _ = links.clear_locked();
+        }
+    }
+
+    fn repair_missing_agent(&self) {
+        let Some(links) = &self.agent_links else {
+            return;
+        };
+        if self
+            .session
+            .route
+            .as_ref()
+            .and_then(|r| r.agent.as_ref())
+            .is_none()
+            || !matches!(links.shared.try_exists(), Ok(false))
+        {
+            return;
+        }
+        // Only the active viewer is registered. An older viewer can still
+        // supply a socket without taking over the desktop notification route.
+        let _lock = lock_shared_agent(&links.shared);
+        if links.shared.exists() {
+            return;
+        }
+        let Some(socket) = self
+            .clients
+            .iter()
+            .rev()
+            .filter(|c| c.size.is_some() && !c.hung_up)
+            .filter_map(|c| c.route.as_ref()?.agent.as_deref())
+            .find(|socket| is_live_agent_socket(Path::new(socket)))
+        else {
+            return;
+        };
+        if point_agent(&links.terminal, Some(socket)).is_ok() {
+            let _ = point_agent(&links.shared, Some(socket));
+        }
     }
 
     fn on_active_viewer_disconnected(&mut self) {
@@ -339,12 +396,6 @@ impl Terminal {
             let _ = self.activate(next);
             return;
         }
-        let previous_agent = self
-            .session
-            .route
-            .as_ref()
-            .and_then(|r| r.agent.as_deref())
-            .map(str::to_owned);
         if let Some(route) = &mut self.session.route {
             route.agent = None;
             if let Ok(info) = serde_json::to_vec(&self.session) {
@@ -353,8 +404,7 @@ impl Terminal {
         }
         if let Some(links) = &self.agent_links {
             let _lock = lock_shared_agent(&links.shared);
-            let _ = point_agent(&links.terminal, None);
-            refresh_shared_agent_locked(&links.shared, previous_agent.as_deref());
+            let _ = links.clear_locked();
         }
     }
 
@@ -468,6 +518,7 @@ impl Terminal {
         let mut buf = [0; 16384];
         let mut eof = false;
         let mut wait_for_viewer = std::env::var_os("KOMLA_WAIT_FOR_VIEWER").is_some();
+        let mut last_agent_check = Instant::now();
         let mut exited = None;
         loop {
             let mut fds = vec![
@@ -493,6 +544,12 @@ impl Terminal {
             // still be buffered. Let Client::poll drain it before closing.
             for (client, fd) in self.clients.iter_mut().zip(&fds[2..]) {
                 client.hung_up = fd.revents & (libc::POLLHUP | libc::POLLERR) != 0;
+            }
+            // sshd can unlink a forwarded socket before the viewer disconnects.
+            // Only probe connections under the lock when the shared path is gone.
+            if last_agent_check.elapsed() >= Duration::from_secs(2) {
+                last_agent_check = Instant::now();
+                self.repair_missing_agent();
             }
             let extra = self.reports.tick(self.master.as_raw_fd());
             self.output(&extra);
@@ -553,6 +610,7 @@ impl Terminal {
             }
             self.recover_viewers(false);
             let mut lost_active_route = false;
+            let mut lost_provider = false;
             self.clients.retain(|c| {
                 if c.closed
                     && c.size.is_some()
@@ -561,10 +619,17 @@ impl Terminal {
                 {
                     lost_active_route = true;
                 }
+                if c.closed && c.route.as_ref().is_some_and(|r| r.agent.is_some()) {
+                    lost_provider = true;
+                }
                 !c.closed
             });
+            // Switch active viewers atomically before retiring a detached backup.
             if lost_active_route {
                 self.on_active_viewer_disconnected();
+            }
+            if lost_provider {
+                self.clear_detached_provider();
             }
             if fds[0].revents != 0 {
                 if let Ok((socket, _)) = listener.accept() {
@@ -842,14 +907,8 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
     if let Some(links) = &terminal.agent_links {
-        let previous = terminal
-            .session
-            .route
-            .as_ref()
-            .and_then(|r| r.agent.as_deref());
         let _lock = lock_shared_agent(&links.shared);
-        let _ = point_agent(&links.terminal, None);
-        refresh_shared_agent_locked(&links.shared, previous);
+        let _ = links.clear_locked();
     }
     let stop = result?;
     drop(registration);
