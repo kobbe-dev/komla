@@ -57,8 +57,9 @@ describe('findFolderTrustPrompt', () => {
     expect(findFolderTrustPrompt(CODEX_TRUST_SCREEN)).toBe('codex');
   });
 
-  it("finds Codex's prompt with the quit shortcut until the shell returns", () => {
-    const screen = `${CODEX_TRUST_SCREEN} · ^c quit`;
+  // Codex 0.179 on macOS uses the control symbol in place of the ASCII caret.
+  it.each(['^c', '⌃c'])("finds Codex's prompt with %s quit until the shell returns", (key) => {
+    const screen = `${CODEX_TRUST_SCREEN} · ${key} quit`;
     expect(findFolderTrustPrompt(screen)).toBe('codex');
     expect(findFolderTrustPrompt(`${screen}\n$`)).toBeUndefined();
   });
@@ -131,6 +132,73 @@ describe('FolderTrustWatch', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  const blocked = { state: 'blocked', app: 'codex', kind: 'permission', id: 'startup/trust' };
+
+  it('handles Codex startup trust even after both agents ran in the project', async () => {
+    const { watch, deps, done, shows } = harness();
+    done.set('p1', new Set(['claude-code', 'codex']));
+    watch.started('t1');
+    watch.programStatus('t1', blocked);
+    await shows('t1', CODEX_TRUST_SCREEN);
+    watch.programStatus('t1', blocked);
+    expect(deps.asked).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
+    expect(deps.answered).not.toHaveBeenCalled();
+    watch.programStatus('t1', { state: 'clear', id: 'subagent' });
+    expect(deps.answered).not.toHaveBeenCalled();
+    watch.programStatus('t1', { state: 'clear', id: 'startup/trust' });
+    expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
+  });
+
+  it('clears a reported prompt when Codex dies and the shell returns without a clear', async () => {
+    const { watch, deps, shows } = harness();
+    watch.started('t1');
+    watch.programStatus('t1', blocked);
+    await shows('t1', CODEX_TRUST_SCREEN);
+    expect(deps.answered).not.toHaveBeenCalled();
+    await shows('t1', `${CODEX_TRUST_SCREEN}\nzsh: killed codex\n$ `);
+    expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
+  });
+
+  it.each(['➜  project git:(main)', `${CODEX_TRUST_SCREEN}\ncustom prompt`])(
+    'recognizes a custom shell after Codex exits without clearing its report (%#)',
+    async (screen) => {
+      const { watch, deps, shows } = harness();
+      watch.programStatus('t1', blocked);
+      await shows('t1', screen);
+      expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
+    }
+  );
+
+  it('keeps a reported prompt when a short pane hides the trust option', async () => {
+    const { watch, deps, shows } = harness();
+    watch.programStatus('t1', blocked);
+    await shows('t1', '  2. Back to Agent Command Center\n  enter continue · esc back · ⌃c quit');
+    expect(deps.answered).not.toHaveBeenCalled();
+  });
+
+  it('reads queued shell output even when the previous read failed', async () => {
+    const { watch, deps } = harness();
+    const pending = Promise.withResolvers<string | undefined>();
+    deps.readScreen.mockReturnValueOnce(pending.promise).mockResolvedValueOnce('me@host % ');
+    watch.programStatus('t1', blocked);
+    watch.output('t1', 'redraw');
+    await vi.advanceTimersByTimeAsync(FOLDER_TRUST_QUIET_MS);
+    watch.output('t1', 'me@host % ');
+    pending.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(FOLDER_TRUST_QUIET_MS);
+    expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
+  });
+
+  it('takes over a detected prompt without asking twice and clears on exit', async () => {
+    const { watch, deps, shows } = harness();
+    watch.started('t1');
+    await shows('t1', CODEX_TRUST_SCREEN);
+    watch.programStatus('t1', blocked);
+    expect(deps.asked).toHaveBeenCalledOnce();
+    watch.ended('t1');
+    expect(deps.answered).toHaveBeenCalledExactlyOnceWith('t1', 'codex');
   });
 
   it('asks once the prompt shows and the Terminal goes quiet', async () => {

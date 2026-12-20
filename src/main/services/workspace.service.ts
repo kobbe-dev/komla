@@ -378,9 +378,10 @@ class WorkspaceService {
       if (title === null) this.attention.attachmentEnded(terminalId);
       else this.attention.titleChanged(terminalId, title);
     });
-    onTerminalProgramStatus((terminalId, status) =>
-      this.attention.programStatusChanged(terminalId, status)
-    );
+    onTerminalProgramStatus((terminalId, status) => {
+      this.folderTrust.programStatus(terminalId, status);
+      this.attention.programStatusChanged(terminalId, status);
+    });
     onTerminalOscNotification((alert) => this.attention.alertRaised(alert));
     configureSshWorkspaceProvisioning({
       listWorkspaces: () => Array.from(workspaceStore.workspaces.values()),

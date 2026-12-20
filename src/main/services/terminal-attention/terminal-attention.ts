@@ -781,8 +781,7 @@ export class TerminalAttention {
   }
 
   /**
-   * The Terminal's agent asks the user to trust its folder before it starts. It runs no hook and
-   * reports no status until the user answers, so Komla read the prompt off the Terminal's screen.
+   * The Terminal's agent asks the user to trust its folder before it starts.
    */
   folderTrustAsked(terminalId: string, agent: FolderTrustAgent): void {
     const workspace = this.findWorkspaceByTerminalId(terminalId);

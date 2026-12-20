@@ -1,3 +1,4 @@
+import type { TerminalProgramStatus } from '../../../shared/lib/terminal-escape';
 import type { FolderTrustAgent } from '../../../shared/types';
 
 /** How long after a Terminal starts Komla looks for a folder trust prompt on its screen. */
@@ -19,7 +20,7 @@ const FOLDER_TRUST_AGENTS = Object.keys(FOLDER_TRUST_AGENT_NAMES) as FolderTrust
  */
 const FOLDER_TRUST_PROMPTS: Record<FolderTrustAgent, { option: string; keys: RegExp }> = {
   'claude-code': { option: 'Yes, I trust this folder', keys: /Enter to confirm · Esc to cancel$/ },
-  codex: { option: 'Trust and continue', keys: /enter continue · esc back(?: · \^c quit)?$/ },
+  codex: { option: 'Trust and continue', keys: /enter continue · esc back(?: · [⌃^]c quit)?$/ },
 };
 
 function isFolderTrustAgent(source: string | undefined): source is FolderTrustAgent {
@@ -58,6 +59,8 @@ interface Watch {
   look?: ReturnType<typeof setTimeout>;
   /** The agent whose prompt the Terminal shows, as asked. */
   shown?: FolderTrustAgent;
+  /** A partial redraw alone cannot dismiss an explicit startup/trust report. */
+  reported?: boolean;
   /** The agents done in the project as the Terminal started, whose prompts it doesn't look for. */
   done: Set<FolderTrustAgent>;
   reading: boolean;
@@ -70,10 +73,8 @@ interface Watch {
 }
 
 /**
- * Claude Code and Codex ask whether the user trusts a folder before they start in it. They run no
- * hook and report no status until the user answers, so the workspace would show nothing while they
- * wait. For a while after each Terminal starts, Komla reads its screen for that prompt, until the
- * agent has started once in the project.
+ * Newer Codex reports folder trust directly. For agents without that signal, look for the
+ * prompt on screen during startup until the agent has started once in the project.
  */
 export class FolderTrustWatch {
   private readonly watches = new Map<string, Watch>();
@@ -100,6 +101,31 @@ export class FolderTrustWatch {
       if (!watch.shown) this.stop(terminalId, watch);
     }, FOLDER_TRUST_LOOK_MS);
     this.watches.set(terminalId, watch);
+  }
+
+  /** Codex 0.179 reports this prompt even when a previous worktree was trusted. */
+  programStatus(terminalId: string, status: TerminalProgramStatus): void {
+    if (status.id !== 'startup/trust') return;
+    const watch = this.watches.get(terminalId);
+    if (status.state === 'clear' && (!status.app || status.app === 'codex')) {
+      // The clear normally omits the app.
+      if (watch?.shown === 'codex') this.ended(terminalId);
+      return;
+    }
+    if (status.app !== 'codex' || status.state !== 'blocked') return;
+    // Invalidate any pending read. Keep watching for a shell returning if Codex dies
+    // without clearing the prompt, even in a project where startup scanning ended.
+    if (watch) this.stop(terminalId, watch);
+    this.watches.set(terminalId, {
+      shown: 'codex',
+      reported: true,
+      reading: false,
+      readAgain: false,
+      mentionedTrust: true,
+      tail: '',
+      done: new Set(),
+    });
+    if (watch?.shown !== 'codex') this.deps.asked(terminalId, 'codex');
   }
 
   /** The Terminal printed `data`. */
@@ -159,8 +185,25 @@ export class FolderTrustWatch {
     const screen = await this.deps.readScreen(terminalId).catch(() => undefined);
     watch.reading = false;
     if (this.watches.get(terminalId) !== watch) return;
+    if (watch.readAgain) {
+      watch.readAgain = false;
+      this.readWhenQuiet(terminalId, watch);
+      return;
+    }
+    if (screen === undefined) return;
+    // A short pane can hide the option. Look for output below the footer or a
+    // shell prompt when Codex died without clearing its report.
+    if (watch.reported) {
+      const lines = screen.trimEnd().split('\n');
+      const last = lines.pop()?.trim() ?? '';
+      const shell = /^([➜❯]\s|.*[$%#>❯➜]$)/.test(last);
+      const belowFooter = FOLDER_TRUST_PROMPTS.codex.keys.test(
+        lines.join(' ').replace(/\s+/g, ' ').trim()
+      );
+      if (!shell && !belowFooter) return;
+    }
 
-    let agent = screen === undefined ? undefined : findFolderTrustPrompt(screen);
+    let agent = findFolderTrustPrompt(screen);
     // Another Terminal's agent starting since doesn't answer this one's prompt.
     if (agent && watch.done.has(agent)) agent = undefined;
     if (agent !== watch.shown) {
@@ -172,10 +215,6 @@ export class FolderTrustWatch {
       }
       watch.shown = agent;
       this.deps.asked(terminalId, agent);
-    }
-    if (watch.readAgain && this.watches.get(terminalId) === watch) {
-      watch.readAgain = false;
-      this.readWhenQuiet(terminalId, watch);
     }
   }
 
