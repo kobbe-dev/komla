@@ -182,6 +182,36 @@ describe('workspaceCwdResolutionService', () => {
     expect(calls.filter((path) => path === normalize('/projects/b'))).toHaveLength(1);
   });
 
+  it('keeps a Trash retry inside the deepest folder and prefers a replacement at that path', () => {
+    const parent = createDirectoryWorkspace({ id: 'parent', workingDirectory: '/projects' });
+    const child = createTrashedWorkspace({ id: 'child', workingDirectory: '/projects/app' });
+    const context = {
+      workspaces: [parent, child],
+      getProject: () => undefined,
+      komlaBasePath: '/mock/home/.komla',
+    };
+    const resolve = (forTrash: boolean) =>
+      workspaceCwdResolutionService.resolveWorkspaceByCwd('/projects/app/src', context, {
+        rejectAmbiguousMatches: true,
+        forTrash,
+      }).workspace?.id;
+    expect(resolve(false)).toBe('parent');
+    expect(resolve(true)).toBe('child');
+    context.workspaces.push(
+      createDirectoryWorkspace({ id: 'replacement', workingDirectory: '/projects/app' })
+    );
+    expect(resolve(true)).toBe('replacement');
+    child.trashedAt = 10;
+    context.workspaces[2] = createTrashedWorkspace({
+      id: 'replacement',
+      workingDirectory: '/projects/app',
+      trashedAt: 20,
+    });
+    expect(resolve(true)).toBe('replacement');
+    context.workspaces.reverse();
+    expect(resolve(true)).toBe('replacement');
+  });
+
   it('leaves trashed workspaces out of cwd matches', () => {
     const trashed = createTrashedWorkspace({ id: 'ws-trashed', workingDirectory: '/projects/app' });
     const active = createDirectoryWorkspace({ id: 'ws-active', workingDirectory: '/projects/app' });

@@ -127,9 +127,13 @@ class WorkspaceCwdResolutionService {
     return { project, sourceWorkspace };
   }
 
-  findCandidatesByCwd(cwd: string, context: WorkspaceCwdResolutionContext): Workspace[] {
+  findCandidatesByCwd(
+    cwd: string,
+    context: WorkspaceCwdResolutionContext,
+    forTrash = false
+  ): Workspace[] {
     const comparableCwd = this.comparableCwd(cwd);
-    const directories = this.workspaceDirectories(context.workspaces);
+    const directories = this.workspaceDirectories(context.workspaces, forTrash);
 
     const exactMatches = this.findExactMatches(comparableCwd, directories);
     if (exactMatches.length > 0) return exactMatches;
@@ -144,33 +148,18 @@ class WorkspaceCwdResolutionService {
   resolveWorkspaceByCwd(
     cwd: string,
     context: WorkspaceCwdResolutionContext,
-    options: { rejectAmbiguousMatches?: boolean } = {}
+    options: { rejectAmbiguousMatches?: boolean; forTrash?: boolean } = {}
   ): WorkspaceCwdResolution {
-    const comparableCwd = this.comparableCwd(cwd);
-    const directories = this.workspaceDirectories(context.workspaces);
-
-    const exactMatches = this.findExactMatches(comparableCwd, directories);
-    let matchingWorkspace: Workspace | undefined = exactMatches[0];
-    if (options.rejectAmbiguousMatches && exactMatches.length > 0) {
-      const resolution = this.resolveObviousWorkspaceMatch(cwd, exactMatches);
-      if (!resolution.workspace || exactMatches.length > 1) return resolution;
+    const matches = this.findCandidatesByCwd(cwd, context, options.forTrash);
+    // A retry inside a trashed folder must not stop its active parent. At the same depth,
+    // prefer active workspaces because a new workspace can reuse the directory.
+    const active = options.forTrash ? matches.filter((w) => w.status !== 'trashed') : matches;
+    if (active.length === 0 && matches.length > 0) {
+      const latest = matches.reduce((a, b) => ((b.trashedAt ?? 0) > (a.trashedAt ?? 0) ? b : a));
+      return { workspace: latest };
     }
-
-    if (!matchingWorkspace) {
-      const bestMatches = this.findDeepestDirectoryMatches(comparableCwd, directories);
-
-      if (options.rejectAmbiguousMatches && bestMatches.length > 0) {
-        const resolution = this.resolveObviousWorkspaceMatch(cwd, bestMatches);
-        if (!resolution.workspace || bestMatches.length > 1) return resolution;
-      }
-      matchingWorkspace = bestMatches[0];
-    }
-
-    if (!matchingWorkspace) {
-      matchingWorkspace = this.findWorktreePathMatch(comparableCwd, context);
-    }
-
-    return matchingWorkspace ? { workspace: matchingWorkspace } : { error: NO_MATCHING_WORKSPACE };
+    if (options.rejectAmbiguousMatches) return this.resolveObviousWorkspaceMatch(cwd, active);
+    return active.length ? { workspace: active[0] } : { error: NO_MATCHING_WORKSPACE };
   }
 
   private comparableCwd(cwd: string): ComparableCwd {
@@ -181,9 +170,9 @@ class WorkspaceCwdResolutionService {
    * The directories of the workspaces a cwd may belong to, each resolved once per lookup. Trashed
    * workspaces run nothing, and their directory may be a new workspace's.
    */
-  private workspaceDirectories(workspaces: Workspace[]): WorkspaceDirectory[] {
+  private workspaceDirectories(workspaces: Workspace[], forTrash: boolean): WorkspaceDirectory[] {
     return workspaces
-      .filter((workspace) => workspace.status !== 'trashed')
+      .filter((workspace) => forTrash || workspace.status !== 'trashed')
       .map((workspace) => {
         // An SSH workspace's directory is on its host. Resolving it on this machine's disk finds
         // nothing, and on macOS a path under /home waits on the automounter for each workspace.

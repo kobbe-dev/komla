@@ -30,7 +30,7 @@ komla tag "Blocked"                       # says on its card what it waits on; k
 komla snooze 2h                           # hides this workspace until then; komla wake ends it
 komla snooze --until-notified             # until its next notification, such as your turn's end
 komla workspace list --json               # every workspace's id, branch and tag, dont do unless user wants this
-komla trash                               # moves this workspace to the Trash when your turn ends
+komla trash                               # run last, stops all tabs even if agents are working
 komla trash --workspace <id>              # moves another workspace to the Trash
 komla trash --permanently --workspace <id>  # DESTRUCTIVE: deletes a workspace already in the Trash for good; only when the user asks
 komla workspace move --host build-box     # when the user asks to move the work: continues it there, this conversation too, when your turn ends

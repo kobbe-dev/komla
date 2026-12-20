@@ -546,7 +546,7 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     .object({ type: z.literal('workspace.trash') })
     .strict()
     .describe(
-      "Moves the calling workspace to the Trash once the agent's turn ends, or the target workspace in a moment."
+      'Moves the calling or target workspace to the Trash, stopping all terminals even if agents are working.'
     ),
   z
     .object({ type: z.literal('workspace.delete') })

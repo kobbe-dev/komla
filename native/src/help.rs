@@ -183,10 +183,9 @@ const COMMANDS: &[Command] = &[
         name: "trash",
         index: "",
         usages: &["[--workspace <id>] [--json]", "--permanently --workspace <id> [--json]"],
-        summary: "Move it to the Trash once your turn ends",
+        summary: "Move a workspace to the Trash",
         description: &[
-            "Moves the current workspace to the Trash once the agent's turn finishes, stopping its terminals; the user can restore it for 7 days. It stays when the turn is interrupted or fails, or when another tab's agent works, waits for input or failed. With --workspace <id> it moves that workspace instead, in a moment, unless an agent there is working, waiting for input or failed.",
-            "Run it last: when Komla can't follow the agent's turns, it moves a second later.",
+            "Moves the current workspace or the one named by --workspace to the Trash, stopping all terminals even if agents are working. Run it last. The user can restore the workspace for 7 days.",
             "--permanently is destructive and can't be undone: it deletes a workspace that is already in the Trash for good, named with --workspace, as emptying the Trash does. Its worktree and Komla's data for it go, and so does its branch unless it has commits found nowhere else. Use it only when the user asks. `komla workspace list --all --json` shows the ids.",
         ],
         options: &[

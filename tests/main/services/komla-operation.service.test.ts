@@ -4,8 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   TERMINAL_SEND_APPROVAL_MS,
-  TRASH_TURN_LIMIT_MS,
-  TRASH_WITHOUT_TURN_DELAY_MS,
+  COMMAND_REPLY_DELAY_MS,
   komlaCommandContext,
   KomlaOperationService,
   type KomlaOperation,
@@ -3138,7 +3137,7 @@ describe('KomlaOperationService', () => {
         { type: 'workspace.trash' }
       )
     ).resolves.toEqual({ trash: { workspaceId: 'workspace-2', afterTurn: false } });
-    // Naming its own workspace waits for its turn, as plain `komla trash` does.
+    // Naming its own workspace also skips turn detection, as plain `komla trash` does.
     workspaces['workspace-3'] = {
       id: 'workspace-3',
       terminals: [{ id: 'own', agentActive: true }],
@@ -3155,7 +3154,7 @@ describe('KomlaOperationService', () => {
         { workspaceId: 'workspace-3', terminalId: 'own', targeted: true },
         { type: 'workspace.trash' }
       )
-    ).resolves.toEqual({ trash: { workspaceId: 'workspace-3', afterTurn: true } });
+    ).resolves.toEqual({ trash: { workspaceId: 'workspace-3', afterTurn: false } });
     // An SSH host's tunnel still reaches only that host's workspaces.
     await expect(
       service.execute(
@@ -3846,277 +3845,90 @@ describe('KomlaOperationService', () => {
   });
 
   describe('workspace.trash', () => {
-    type TrashTerminal = {
-      id: string;
-      agentActive?: boolean;
-      attention?: {
-        kind: 'turn-complete' | 'input-required' | 'error';
-        source: string;
-        updatedAt: number;
+    function trashSetup() {
+      const workspace: KomlaOperationWorkspace = {
+        id: 'workspace-1',
+        status: 'active',
+        agentActive: true,
+        terminals: [
+          { id: 'terminal-1', agentActive: true },
+          { id: 'terminal-2', agentActive: true },
+          {
+            id: 'terminal-3',
+            attention: { kind: 'input-required', source: 'codex', updatedAt: 1 },
+          },
+        ],
       };
-    };
-    type TrashWorkspace = {
-      id: string;
-      status: 'active' | 'trashed';
-      agentActive?: boolean;
-      terminals: TrashTerminal[];
-    };
-
-    /** A service whose calling agent in terminal-1 is mid-turn until `endTurn` is called. */
-    function trashSetup(terminals: TrashTerminal[] = [{ id: 'terminal-1', agentActive: true }]) {
-      const workspace: TrashWorkspace = { id: 'workspace-1', status: 'active', terminals };
-      const turnEnds = new Map<string, (end: 'done' | 'stopped') => void>();
-      const stopWatching = vi.fn();
       const requestTrash = vi.fn();
-      const watchAgentTurnEnd = vi.fn(
-        (_workspaceId: string, terminalId: string, ended: (end: 'done' | 'stopped') => void) => {
-          turnEnds.set(terminalId, ended);
-          return stopWatching;
-        }
-      );
+      const isAgentTurnActive = vi.fn(() => true);
+      const watchAgentTurnEnd = vi.fn();
       const service = new KomlaOperationService(
         createDependencies({
-          hasCodexTurn: (_workspace, terminal, thread) =>
-            thread === terminal || thread === 'ambiguous',
           findWorkspaceByTerminalId: () => workspace,
           getWorkspace: () => workspace,
-          isAgentTurnActive: (terminalId) =>
-            workspace.terminals.some((t) => t.id === terminalId && t.agentActive),
+          isAgentTurnActive,
           watchAgentTurnEnd,
           requestTrash,
         })
       );
-      return {
-        service,
-        workspace,
-        watchAgentTurnEnd,
-        stopWatching,
-        requestTrash,
-        trash: (terminalId = 'terminal-1') =>
-          service.execute({ terminalId }, { type: 'workspace.trash' }),
-        endTurn: (end: 'done' | 'stopped' = 'done', terminalId = 'terminal-1') => {
-          const terminal = workspace.terminals.find((t) => t.id === terminalId);
-          if (terminal) terminal.agentActive = false;
-          turnEnds.get(terminalId)!(end);
-        },
-      };
+      return { workspace, service, requestTrash, isAgentTurnActive, watchAgentTurnEnd };
     }
 
-    it('recognizes the shared Codex caller and waits for its turn', async () => {
-      const setup = trashSetup();
-      const context = {
-        workspaceId: 'workspace-1',
-        codexThreadId: 'terminal-1',
-      };
-      await expect(
-        setup.service.execute(context, { type: 'terminal.list' })
-      ).resolves.toMatchObject({
-        terminals: [{ id: 'terminal-1', current: true }],
-      });
-      await expect(
-        setup.service.execute(context, { type: 'workspace.trash' })
-      ).resolves.toMatchObject({
-        trash: { afterTurn: true },
-      });
-      expect(setup.requestTrash).not.toHaveBeenCalled();
-      setup.endTurn();
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-        workspaceId: 'workspace-1',
-      });
-    });
-
-    it.each([undefined, 'unknown', 'ambiguous', 'terminal-1'])(
-      'keeps other tabs safe for thread %s',
-      async (codexThreadId) => {
-        const setup = trashSetup([
-          { id: 'terminal-1', agentActive: true },
-          { id: 'terminal-2', agentActive: true },
-        ]);
-        await expect(
-          setup.service.execute(
-            { workspaceId: 'workspace-1', codexThreadId },
-            { type: 'workspace.trash' }
-          )
-        ).rejects.toMatchObject({
-          code: 'WORKSPACE_BUSY',
-          message: expect.stringContaining(
-            codexThreadId === 'terminal-1' ? 'Another tab' : "couldn't identify"
-          ),
-        });
-        expect(setup.watchAgentTurnEnd).not.toHaveBeenCalled();
-        expect(setup.requestTrash).not.toHaveBeenCalled();
-      }
-    );
-
-    it('never assumes that a lone working tab is the caller', async () => {
+    it('replies before stopping busy tabs without checking or waiting for a turn', async () => {
+      vi.useFakeTimers();
       const setup = trashSetup();
       await expect(
-        setup.service.execute(
-          { workspaceId: 'workspace-1', codexThreadId: 'unrelated' },
-          { type: 'workspace.trash' }
-        )
-      ).rejects.toThrow("couldn't identify");
-    });
-
-    it('trashes the current workspace once the calling agent finishes its turn', async () => {
-      const setup = trashSetup([{ id: 'terminal-1', agentActive: true }, { id: 'terminal-2' }]);
-
-      await expect(setup.trash()).resolves.toEqual({
-        trash: { workspaceId: 'workspace-1', afterTurn: true },
-      });
-      // Asking again while it waits doesn't trash twice.
-      await setup.trash();
-      expect(setup.watchAgentTurnEnd).toHaveBeenCalledExactlyOnceWith(
-        'workspace-1',
-        'terminal-1',
-        expect.any(Function)
+        setup.service.execute({ terminalId: 'terminal-1' }, { type: 'workspace.trash' })
+      ).resolves.toEqual({ trash: { workspaceId: 'workspace-1', afterTurn: false } });
+      await setup.service.execute(
+        { workspaceId: 'workspace-1', targeted: true },
+        { type: 'workspace.trash' }
       );
       expect(setup.requestTrash).not.toHaveBeenCalled();
-
-      setup.endTurn('done');
+      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
       expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
+      expect(setup.isAgentTurnActive).not.toHaveBeenCalled();
+      expect(setup.watchAgentTurnEnd).not.toHaveBeenCalled();
     });
 
-    it('keeps the workspace when the turn is interrupted', async () => {
-      const setup = trashSetup();
-
-      await setup.trash();
-      setup.endTurn('stopped');
-
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-        workspaceId: 'workspace-1',
-        refusal: 'Its turn was interrupted before it finished.',
+    it('includes trashed folders when only the calling directory identifies the workspace', async () => {
+      vi.useFakeTimers();
+      const requestTrash = vi.fn();
+      const service = new KomlaOperationService(
+        createDependencies({
+          resolveWorkspaceByCwd: (_cwd, _host, forTrash) => ({
+            workspace: forTrash
+              ? { id: 'child', status: 'trashed' }
+              : { id: 'parent', status: 'active' },
+          }),
+          requestTrash,
+        })
+      );
+      await expect(
+        service.execute({ cwd: '/projects/app' }, { type: 'workspace.trash' })
+      ).resolves.toEqual({
+        trash: { workspaceId: 'child', afterTurn: false },
       });
+      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
+      expect(requestTrash).not.toHaveBeenCalled();
     });
 
-    it('keeps the workspace when the turn ends in a failure or a question', async () => {
-      for (const kind of ['error', 'input-required'] as const) {
-        const setup = trashSetup();
-        await setup.trash();
-        setup.workspace.terminals[0].attention = { kind, source: 'claude-code', updatedAt: 1 };
-        setup.endTurn('stopped');
-
-        expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-          workspaceId: 'workspace-1',
-          refusal: 'Its turn ended with an error or a question for you.',
-        });
-      }
-    });
-
-    it('gives up on a turn that runs longer than the limit', async () => {
+    it('succeeds without repeating cleanup if the workspace is already in the Trash', async () => {
       vi.useFakeTimers();
       const setup = trashSetup();
-
-      await setup.trash();
-      vi.advanceTimersByTime(TRASH_TURN_LIMIT_MS);
-
-      expect(setup.stopWatching).toHaveBeenCalledOnce();
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-        workspaceId: 'workspace-1',
-        refusal: 'Its turn ran longer than 30 minutes.',
-      });
-      // A pending trash no longer folds in the next request.
-      await setup.trash();
-      expect(setup.watchAgentTurnEnd).toHaveBeenCalledTimes(2);
-    });
-
-    it('trashes once the last of several agents that asked finishes', async () => {
-      const setup = trashSetup([
-        { id: 'terminal-1', agentActive: true },
-        { id: 'terminal-2', agentActive: true },
-      ]);
-      // Each agent asks while the other works; neither refuses, as both asked.
-      setup.workspace.terminals[1].agentActive = false;
-      await setup.trash('terminal-1');
-      setup.workspace.terminals[1].agentActive = true;
-      setup.workspace.terminals[0].agentActive = false;
-      await setup.trash('terminal-2');
-      setup.workspace.terminals[0].agentActive = true;
-
-      setup.endTurn('done', 'terminal-1');
-      expect(setup.requestTrash).not.toHaveBeenCalled();
-      setup.endTurn('done', 'terminal-2');
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
-    });
-
-    it('trashes a little later when no agent turn runs in the calling terminal', async () => {
-      vi.useFakeTimers();
-      const setup = trashSetup([{ id: 'terminal-1' }]);
-
-      await expect(setup.trash()).resolves.toEqual({
+      const trash = () =>
+        setup.service.execute(
+          { workspaceId: 'workspace-1', targeted: true },
+          { type: 'workspace.trash' }
+        );
+      await trash();
+      setup.workspace.status = 'trashed';
+      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
+      await expect(trash()).resolves.toEqual({
         trash: { workspaceId: 'workspace-1', afterTurn: false },
       });
-      // The command's reply reaches it before its terminal stops.
+      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
       expect(setup.requestTrash).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(TRASH_WITHOUT_TURN_DELAY_MS);
-      expect(setup.watchAgentTurnEnd).not.toHaveBeenCalled();
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
-    });
-
-    it('refuses to trash while another tab works or waits for input', async () => {
-      const busy = trashSetup([
-        { id: 'terminal-1', agentActive: true },
-        { id: 'terminal-2', agentActive: true },
-      ]);
-      await expect(busy.trash()).rejects.toMatchObject({
-        code: 'WORKSPACE_BUSY',
-        statusCode: 409,
-        message: expect.stringContaining('still working'),
-      });
-
-      const waiting = trashSetup([
-        { id: 'terminal-1', agentActive: true },
-        {
-          id: 'terminal-2',
-          attention: { kind: 'input-required', source: 'codex', updatedAt: 1 },
-        },
-      ]);
-      await expect(waiting.trash()).rejects.toMatchObject({
-        code: 'WORKSPACE_BUSY',
-        message: expect.stringContaining('input'),
-      });
-      expect(busy.watchAgentTurnEnd).not.toHaveBeenCalled();
-      expect(waiting.watchAgentTurnEnd).not.toHaveBeenCalled();
-    });
-
-    it('keeps the workspace when work no tab owns runs as the turn ends', async () => {
-      const setup = trashSetup();
-
-      await setup.trash();
-      setup.workspace.agentActive = true;
-      setup.endTurn('done');
-
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-        workspaceId: 'workspace-1',
-        refusal: expect.stringContaining('still working'),
-      });
-    });
-
-    it('says why it keeps a workspace whose other tab started working during the turn', async () => {
-      const setup = trashSetup([{ id: 'terminal-1', agentActive: true }, { id: 'terminal-2' }]);
-
-      await setup.trash();
-      setup.workspace.terminals[1].agentActive = true;
-      setup.endTurn('done');
-
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({
-        workspaceId: 'workspace-1',
-        refusal: expect.stringContaining('still working'),
-      });
-    });
-
-    it('drops the request when the user trashed the workspace during the turn', async () => {
-      const setup = trashSetup();
-
-      await setup.trash();
-      setup.workspace.status = 'trashed';
-      setup.endTurn('done');
-      expect(setup.requestTrash).not.toHaveBeenCalled();
-
-      await expect(setup.trash()).rejects.toMatchObject({
-        code: 'WORKSPACE_NOT_ACTIVE',
-        statusCode: 409,
-      });
     });
 
     it('refuses when the user turned the capability off', async () => {

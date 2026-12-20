@@ -508,7 +508,7 @@ directories created in steps 3, 4 and 5. Preserve the user's original workspace 
 Then list what else the CLI does, one line each with its command, without running them. For agents
 in their own workspace:
 
-- `komla trash` as an agent's last step moves its workspace to the Trash once its turn ends.
+- `komla trash` as an agent's last step moves its workspace to the Trash and stops all terminals even if agents are working.
 - `komla tags` lists the user's tags, so an agent reuses one before making another.
 - `komla desktop run -- <app>` runs a GUI app from an SSH host or a machine without a display on a
   virtual desktop, which opens from the globe button.

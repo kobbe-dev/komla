@@ -2910,17 +2910,15 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     }
   },
 
-  trashWorkspaceForAgent: async ({ workspaceId, refusal }) => {
+  trashWorkspaceForAgent: async ({ workspaceId }) => {
     const workspace = get().workspaces.find((w) => w.id === workspaceId);
     if (!workspace || workspace.status !== 'active') return;
     const toastStore = useToastStore.getState();
     const title = getWorkspaceDisplayTitle(workspace);
     const unsaved = getUnsavedFileNames([workspaceId]);
-    const reason =
-      refusal ?? (unsaved.length > 0 ? `It has unsaved files: ${unsaved.join(', ')}.` : undefined);
-    if (reason) {
+    if (unsaved.length > 0) {
       toastStore.addToast(
-        `An agent asked to move "${title}" to the Trash, but it stays. ${reason}`,
+        `An agent asked to move "${title}" to the Trash, but it stays. It has unsaved files: ${unsaved.join(', ')}.`,
         'info'
       );
       return;

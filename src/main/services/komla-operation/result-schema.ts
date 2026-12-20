@@ -378,7 +378,7 @@ export const komlaOperationResultSchemas = {
       trash: z
         .object({ workspaceId: z.string(), afterTurn: z.boolean() })
         .strict()
-        .describe("`afterTurn`: it moves once the calling agent's turn ends."),
+        .describe('`afterTurn` is always false.'),
     })
     .strict(),
   'workspace.delete': z

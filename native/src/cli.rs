@@ -4536,7 +4536,7 @@ fn write_operation_result(
                 "The workspace will move to the Trash when this turn ends."
             )?;
         } else {
-            writeln!(output, "The workspace will move to the Trash in a moment.")?;
+            writeln!(output, "Trash request accepted.")?;
         }
         return Ok(());
     }
@@ -7753,7 +7753,7 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             ),
             (
                 json!({"trash": {"workspaceId": "w", "afterTurn": false}}),
-                "The workspace will move to the Trash in a moment.\n",
+                "Trash request accepted.\n",
             ),
         ] {
             let mut output = Vec::new();

@@ -118,10 +118,10 @@ const MAX_SNOOZE_MS = 365 * 24 * 60 * 60 * 1000;
 type ProgressResult = KomlaOperationResults['workspace.progress']['progress'];
 type MarkerResult = NonNullable<KomlaOperationResults['workspace.mark']['marker']>;
 
-/** Lets `komla trash` reply before the Trash stops the terminal it runs in. */
-export const TRASH_WITHOUT_TURN_DELAY_MS = 1000;
+/** Lets trash and move commands reply before stopping their terminal. */
+export const COMMAND_REPLY_DELAY_MS = 1000;
 /** A turn that runs longer, as with a spinner no Stop turns off, keeps its workspace. */
-export const TRASH_TURN_LIMIT_MS = 30 * 60 * 1000;
+export const MOVE_TURN_LIMIT_MS = 30 * 60 * 1000;
 /** How long `komla wait` and `send --wait` wait by default before checking in. */
 export const TERMINAL_WAIT_DEFAULT_MS = 180_000;
 /** How long a sent message's turn may take to start before `send --wait` says it hasn't. */
@@ -137,15 +137,11 @@ export const TERMINAL_READ_DEFAULT_HISTORY = 50;
 
 type OperationTerminal = NonNullable<KomlaOperationWorkspace['terminals']>[number];
 
-/**
- * Why moving to the Trash would cut work short, if it would: another tab's, or work no tab owns. Once the
- * caller's turn ended, also a failure or question it ended with.
- */
-function trashBlocker(
+/** Whether moving to another machine would interrupt work or lose a pending question. */
+function moveTurnBlocker(
   workspace: KomlaOperationWorkspace,
   callerTerminalId: string | undefined,
-  turnEnded: boolean,
-  action = 'the Trash'
+  turnEnded: boolean
 ): string | undefined {
   const terminals = workspace.terminals ?? [];
   const caller = terminals.find((t) => t.id === callerTerminalId);
@@ -157,13 +153,13 @@ function trashBlocker(
     if (!caller) {
       return "Komla couldn't identify the calling tab. A tab is still working, so the workspace will stay here.";
     }
-    return `Another tab in this workspace is still working, and ${action} would stop it.`;
+    return `Another tab in this workspace is still working, and the move would stop it.`;
   }
   if (others.some((terminal) => isWorkspaceAttentionActionable(terminal.attention))) {
     return 'An agent in another tab of this workspace is waiting for input or failed.';
   }
   if (workspace.agentActive && !terminals.some((terminal) => terminal.agentActive)) {
-    return `An agent in this workspace is still working, and ${action} would stop it.`;
+    return `An agent in this workspace is still working, and the move would stop it.`;
   }
   return undefined;
 }
@@ -521,7 +517,8 @@ export interface KomlaOperationDependencies {
   getProjectRemoteUrl(id: string): Promise<string | null>;
   resolveWorkspaceByCwd(
     cwd: string,
-    sshHostId?: string
+    sshHostId?: string,
+    forTrash?: boolean
   ): {
     workspace?: KomlaOperationWorkspace;
     error?: string;
@@ -1134,8 +1131,7 @@ function matchesHostAddress(
 }
 
 export class KomlaOperationService {
-  /** The terminals ('' for none) whose agents asked to trash each workspace, by its id. */
-  private readonly pendingTrashes = new Map<string, Set<string>>();
+  private readonly pendingTrashes = new Set<string>();
   /** The machine each workspace waits to move to, as the caller's answer named it. */
   private readonly pendingMoves = new Map<string, string>();
   /**
@@ -1823,44 +1819,20 @@ export class KomlaOperationService {
     return matches?.length === 1 ? matches[0].id : undefined;
   }
 
-  /**
-   * Moves the current workspace, or the one named with `--workspace`, to the Trash. The caller's
-   * own goes once its turn ends, so its last reply and done notification aren't cut off. Other
-   * tabs' agents would stop with it, so a busy one keeps it.
-   */
   private trashWorkspace(context: KomlaOperationContext): KomlaOperationResults['workspace.trash'] {
-    const workspace = this.requireWorkspace(context);
+    const workspace = this.requireWorkspace(context, { forTrash: true });
     if (context.targeted) this.requireInScope(context, workspace);
-    if (workspace.status !== undefined && workspace.status !== 'active') {
-      throw new KomlaOperationError(
-        'WORKSPACE_NOT_ACTIVE',
-        'This workspace is already in the Trash.',
-        409
-      );
+    const workspaceId = workspace.id;
+    if (workspace.status !== 'trashed' && !this.pendingTrashes.has(workspaceId)) {
+      this.pendingTrashes.add(workspaceId);
+      setTimeout(() => {
+        this.pendingTrashes.delete(workspaceId);
+        const current = this.dependencies.getWorkspace(workspaceId);
+        if (current && current.status !== 'trashed')
+          this.dependencies.requestTrash({ workspaceId });
+      }, COMMAND_REPLY_DELAY_MS);
     }
-    // An agent trashing another workspace isn't in it, so no turn of its own holds it. One that
-    // names its own waits for its turn, as plain `komla trash` does.
-    const caller = this.workspaceCaller(context, workspace);
-    const terminalId = !context.targeted
-      ? caller
-      : workspace.terminals?.some((terminal) => terminal.id === caller)
-        ? caller
-        : undefined;
-    const blocker = trashBlocker(workspace, terminalId, false);
-    if (blocker) throw new KomlaOperationError('WORKSPACE_BUSY', blocker, 409);
-
-    const afterTurn = terminalId !== undefined && this.dependencies.isAgentTurnActive(terminalId);
-    const pending = this.pendingTrashes.get(workspace.id) ?? new Set<string>();
-    if (!pending.has(terminalId ?? '')) {
-      pending.add(terminalId ?? '');
-      this.pendingTrashes.set(workspace.id, pending);
-      if (afterTurn && terminalId !== undefined) {
-        this.trashAfterTurn(workspace.id, terminalId);
-      } else {
-        setTimeout(() => this.finishTrash(workspace.id, terminalId), TRASH_WITHOUT_TURN_DELAY_MS);
-      }
-    }
-    return { trash: { workspaceId: workspace.id, afterTurn } };
+    return { trash: { workspaceId, afterTurn: false } };
   }
 
   /** A caller limited to some projects, or to SSH workspaces, can't name one outside them. */
@@ -1969,8 +1941,8 @@ export class KomlaOperationService {
       }
       const blocker = this.dependencies.moveBlocker(current.id, target);
       if (blocker) throw new KomlaOperationError('WORKSPACE_NOT_MOVABLE', blocker, 409);
-      // The move stops every tab and resumes only the caller's conversation, as the Trash would.
-      const busy = trashBlocker(current, terminalId, false, 'the move');
+      // The move stops every tab and resumes only the caller's conversation.
+      const busy = moveTurnBlocker(current, terminalId, false);
       if (busy) throw new KomlaOperationError('WORKSPACE_BUSY', busy, 409);
     };
     checkMovable(workspace);
@@ -2020,7 +1992,7 @@ export class KomlaOperationService {
         }
       }
       // Another tab may have started working while this one finished its turn.
-      turnStopped ??= trashBlocker(now, terminalId, afterTurn, 'the move');
+      turnStopped ??= moveTurnBlocker(now, terminalId, afterTurn);
       // The workspace's windows show why a move failed or didn't start.
       void this.dependencies
         .moveWorkspace(workspace.id, target, afterTurn, turnStopped)
@@ -2030,13 +2002,13 @@ export class KomlaOperationService {
       const limit = setTimeout(() => {
         stopWatching();
         start('Its turn ran longer than 30 minutes.');
-      }, TRASH_TURN_LIMIT_MS);
+      }, MOVE_TURN_LIMIT_MS);
       const stopWatching = this.dependencies.watchAgentTurnEnd(workspace.id, terminalId, (end) => {
         clearTimeout(limit);
         start(end === 'done' ? undefined : 'Its turn was interrupted before it finished.');
       });
     } else {
-      setTimeout(start, TRASH_WITHOUT_TURN_DELAY_MS);
+      setTimeout(start, COMMAND_REPLY_DELAY_MS);
     }
     return { move: { workspaceId: workspace.id, host: shown, afterTurn } };
   }
@@ -2362,40 +2334,6 @@ export class KomlaOperationService {
       throw new KomlaOperationError('FOLDER_NOT_FOUND', `${folder} is not a folder.`, 404);
     }
     return { folder: { path: folder } };
-  }
-
-  /** Trashes it once the turn finishes; one interrupted, failed or running too long keeps it. */
-  private trashAfterTurn(workspaceId: string, terminalId: string): void {
-    const limit = setTimeout(() => {
-      stopWatching();
-      this.finishTrash(workspaceId, terminalId, 'Its turn ran longer than 30 minutes.');
-    }, TRASH_TURN_LIMIT_MS);
-    const stopWatching = this.dependencies.watchAgentTurnEnd(workspaceId, terminalId, (end) => {
-      clearTimeout(limit);
-      this.finishTrash(
-        workspaceId,
-        terminalId,
-        end === 'done' ? undefined : 'Its turn was interrupted before it finished.'
-      );
-    });
-  }
-
-  private finishTrash(
-    workspaceId: string,
-    callerTerminalId: string | undefined,
-    turnStopped?: string
-  ): void {
-    const pending = this.pendingTrashes.get(workspaceId);
-    pending?.delete(callerTerminalId ?? '');
-    if (pending?.size === 0) this.pendingTrashes.delete(workspaceId);
-    // Another agent here asked too; the last one to finish trashes it.
-    if (pending && pending.size > 0) return;
-    const workspace = this.dependencies.getWorkspace(workspaceId);
-    // The user may have trashed or deleted it meanwhile.
-    if (!workspace || (workspace.status !== undefined && workspace.status !== 'active')) return;
-    const refusal =
-      trashBlocker(workspace, callerTerminalId, callerTerminalId !== undefined) ?? turnStopped;
-    this.dependencies.requestTrash({ workspaceId, ...(refusal ? { refusal } : {}) });
   }
 
   private updateAndPublish(workspaceId: string, updates: Record<string, unknown>): void {
@@ -3987,7 +3925,10 @@ export class KomlaOperationService {
     return { tags };
   }
 
-  private resolveWorkspace(context: KomlaOperationContext): KomlaOperationWorkspace | undefined {
+  private resolveWorkspace(
+    context: KomlaOperationContext,
+    forTrash = false
+  ): KomlaOperationWorkspace | undefined {
     if (context.terminalId) {
       const workspace = this.dependencies.findWorkspaceByTerminalId(context.terminalId);
       if (workspace) return this.requireTrustedSshHost(workspace, context.sshHostId);
@@ -3997,7 +3938,7 @@ export class KomlaOperationService {
       if (workspace) return this.requireTrustedSshHost(workspace, context.sshHostId);
     }
     return context.cwd
-      ? this.dependencies.resolveWorkspaceByCwd(context.cwd, context.sshHostId).workspace
+      ? this.dependencies.resolveWorkspaceByCwd(context.cwd, context.sshHostId, forTrash).workspace
       : undefined;
   }
 
@@ -4534,11 +4475,14 @@ export class KomlaOperationService {
     );
   }
 
-  private requireWorkspace(context: KomlaOperationContext): KomlaOperationWorkspace {
-    const workspace = this.resolveWorkspace(context);
+  private requireWorkspace(
+    context: KomlaOperationContext,
+    { forTrash = false } = {}
+  ): KomlaOperationWorkspace {
+    const workspace = this.resolveWorkspace(context, forTrash);
     if (!workspace) {
       const fallback = context.cwd
-        ? this.dependencies.resolveWorkspaceByCwd(context.cwd, context.sshHostId)
+        ? this.dependencies.resolveWorkspaceByCwd(context.cwd, context.sshHostId, forTrash)
         : undefined;
       if (context.targeted) {
         throw new KomlaOperationError(

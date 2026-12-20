@@ -34,7 +34,7 @@ export const AGENT_CAPABILITIES = [
   {
     id: 'workspace.trash',
     command: 'komla trash',
-    description: `Move the current workspace to the Trash once the agent’s turn ends, stopping its terminals. The user can restore it for ${TRASH_RETENTION_DAYS} days.`,
+    description: `Move the current workspace to the Trash, stopping all terminals even if agents are working. The user can restore it for ${TRASH_RETENTION_DAYS} days.`,
   },
   {
     id: 'workspace.delete',

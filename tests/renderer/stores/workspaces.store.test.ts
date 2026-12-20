@@ -5232,23 +5232,6 @@ describe('workspaces.store', () => {
       await moving;
     });
 
-    it('keeps a workspace its agent asked to trash when Komla says why not', async () => {
-      const ws = createWorkspace({ id: 'ws-1', name: 'Fix login', terminals: [] });
-      const api = createApiMock({ updateWorkspace: vi.fn().mockResolvedValue(undefined) });
-      (globalThis as { window: { api: ApiMock } }).window = { api };
-      useWorkspacesStore.setState({ workspaces: [ws] });
-
-      await useWorkspacesStore.getState().trashWorkspaceForAgent({
-        workspaceId: 'ws-1',
-        refusal: 'Another tab in this workspace is still working, and the Trash would stop it.',
-      });
-
-      expect(api.updateWorkspace).not.toHaveBeenCalled();
-      expect(useToastStore.getState().toasts.at(-1)?.message).toBe(
-        'An agent asked to move "Fix login" to the Trash, but it stays. Another tab in this workspace is still working, and the Trash would stop it.'
-      );
-    });
-
     it('leaves a workspace active when main cannot move it to the Trash', async () => {
       const ws = createWorkspace({ id: 'ws-1', name: 'Busy', terminals: [] });
       const api = createApiMock({

@@ -8,7 +8,7 @@ export const KOMLA_CAPABILITIES = [
   { id: 'workspace.title', description: 'Set the title and description shown for the current workspace.' },
   { id: 'workspace.snooze', description: 'Snooze the current workspace until a time or its next notification. Waking it stays allowed.' },
   { id: 'workspace.tag', description: 'Tag the current workspace to say what it waits on, such as "Waiting for review", mark it with anything else a script shows there, such as a pull request\'s number (komla mark), or show work under way, such as CI running (komla progress), or take any of them off.' },
-  { id: 'workspace.trash', description: 'Move the current workspace to the Trash once the agent’s turn ends, stopping its terminals. The user can restore it for 7 days.' },
+  { id: 'workspace.trash', description: 'Move the current workspace to the Trash, stopping all terminals even if agents are working. The user can restore it for 7 days.' },
   { id: 'workspace.delete', description: 'Permanently delete a workspace already in the Trash, as emptying the Trash does. It can’t be undone; its branch stays only if it has commits found nowhere else.' },
   { id: 'workspace.move', description: 'Move the current workspace to this computer or an SSH host once the agent’s turn ends, with its branch, uncommitted changes and the agent’s conversation, and resume the agent there.' },
   { id: 'workspace.link', description: 'Link the current workspace to other workspaces, so agents can read and edit their files through its linked-workspaces folder, or unlink them.' },
@@ -428,7 +428,7 @@ export interface WorkspaceNotifyRequest {
   source?: string;
 }
 
-/** Moves the calling workspace to the Trash once the agent's turn ends, or the target workspace in a moment. */
+/** Moves the calling or target workspace to the Trash, stopping all terminals even if agents are working. */
 export interface WorkspaceTrashRequest {
   type: 'workspace.trash';
 }
@@ -1031,7 +1031,7 @@ export interface WorkspaceNotifyResult {
 
 /** What `workspace.trash` resolves to. */
 export interface WorkspaceTrashResult {
-  /** `afterTurn`: it moves once the calling agent's turn ends. */
+  /** `afterTurn` is always false. */
   trash: {
     workspaceId: string;
     afterTurn: boolean;

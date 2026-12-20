@@ -1821,7 +1821,7 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.WORKSPACE_MOVE_PROGRESS, handler);
   },
 
-  /** An agent ran `komla trash` and its turn ended. */
+  /** An agent ran `komla trash`. */
   onWorkspaceTrashRequested: (callback: (request: WorkspaceTrashRequest) => void): (() => void) => {
     const handler = (_: Electron.IpcRendererEvent, request: WorkspaceTrashRequest): void => {
       callback(request);

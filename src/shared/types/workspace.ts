@@ -298,11 +298,9 @@ export interface WorkspaceMoveProgress {
   error?: string;
 }
 
-/** An agent's `komla trash`, sent to the window showing its workspace once its turn ends. */
+/** An agent's `komla trash`, sent to the window showing its workspace. */
 export interface WorkspaceTrashRequest {
   workspaceId: string;
-  /** Why it stays after all, such as another tab having started working meanwhile. */
-  refusal?: string;
 }
 
 export type WorkspaceCustomNameSource = 'generated' | 'manual';

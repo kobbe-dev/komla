@@ -92,7 +92,7 @@ const productionDependencies: KomlaOperationDependencies = {
     if (!repoPath) return null;
     return gitService.getRemoteUrl(repoPath).catch(() => null);
   },
-  resolveWorkspaceByCwd: (cwd, sshHostId) =>
+  resolveWorkspaceByCwd: (cwd, sshHostId, forTrash) =>
     workspaceCwdResolutionService.resolveWorkspaceByCwd(
       cwd,
       {
@@ -106,7 +106,7 @@ const productionDependencies: KomlaOperationDependencies = {
         getProject: (id) => projectService.get(id),
         komlaBasePath: getKomlaBasePath(),
       },
-      { rejectAmbiguousMatches: true }
+      { rejectAmbiguousMatches: true, forTrash }
     ),
   resolveProjectByCwd: (cwd, sshHostId) => {
     const resolution = workspaceCwdResolutionService.findProjectByCwd(cwd, {
