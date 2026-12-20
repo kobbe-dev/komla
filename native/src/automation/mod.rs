@@ -1480,6 +1480,7 @@ pub(crate) mod tests {
         assert!(!missing.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_folder_starting_with_a_tilde_is_in_the_home_folder() {
         let home = Path::new("/home/dev");
