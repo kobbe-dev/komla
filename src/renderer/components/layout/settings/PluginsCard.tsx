@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
 import { useToastStore } from '@/stores/toast.store';
 
+import { ASK_FOR_PANEL, buildCustomizePrompt } from '../../../../shared/constants/customize-prompt';
 import { PanelPin } from '../PanelPin';
 import {
   isStatusBarItemShown,
@@ -38,6 +39,7 @@ import {
   statusBarItemVisibilityUpdate,
 } from '../status-bar/status-bar-items';
 
+import { AgentSetupButton } from './AgentSetupButton';
 import { pluginCardId } from './plugin-card';
 import { PluginSettingsForm } from './PluginSettingsForm';
 import { settingsCardId } from './settings-search';
@@ -132,18 +134,27 @@ export function PluginsCard() {
       id={settingsCardId('Plugins')}
       description="Review commands before enabling a plugin. Arrange its items here."
       action={
-        // The empty state offers it itself.
-        plugins?.length === 0 ? undefined : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => void window.api.openPluginsFolder()}
-          >
-            <FolderOpen className="size-3.5" />
-            Open plugins folder
-          </Button>
-        )
+        <div className="flex items-center gap-2">
+          <AgentSetupButton
+            prompt={buildCustomizePrompt(ASK_FOR_PANEL)}
+            label="Build with an agent"
+            description="An agent builds a sidebar panel or a plugin of your own, such as a CI run's jobs or your issues, through the komla CLI."
+          />
+          {
+            // The empty state offers it itself.
+            plugins?.length !== 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => void window.api.openPluginsFolder()}
+              >
+                <FolderOpen className="size-3.5" />
+                Open plugins folder
+              </Button>
+            )
+          }
+        </div>
       }
     >
       {plugins?.length === 0 && (

@@ -52,9 +52,14 @@ import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import {
+  ASK_FOR_AUTOMATION,
+  buildCustomizePrompt,
+} from '../../../../shared/constants/customize-prompt';
 import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
 import { automationPlaceParams, runsOutsideProject } from '../../../../shared/types/automation';
 
+import { AgentSetupButton } from './AgentSetupButton';
 import { AutomationEditorDialog } from './AutomationEditorDialog';
 import { AgentPickerMenuContent, agentPickerPresets } from './AutomationPickers';
 import { AutomationPlace, folderName } from './AutomationPlace';
@@ -74,6 +79,8 @@ function ipcErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }
+
+const AUTOMATION_AGENT_PROMPT = buildCustomizePrompt(ASK_FOR_AUTOMATION);
 
 interface AutomationsTabProps {
   onClose: () => void;
@@ -483,26 +490,30 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
             {automationCount} automation{automationCount !== 1 ? 's' : ''}
             {stillLoading && <Spinner className="size-3" />}
           </h3>
-          {automationCount > 0 && (
-            <div className="flex items-center gap-2">
-              {switchableAutomations.length > 1 && (
-                <BulkAgentSwitcher
-                  automations={switchableAutomations}
-                  presets={bulkPickerPresets}
-                  busy={isBulkSwitching}
-                  disabled={isBulkSwitching || busyIds.size > 0}
-                  getPreferredLaunchModeId={getPreferredLaunchModeId}
-                  onSelect={(presetId, launchModeId) =>
-                    void handleSwitchAllAgents(presetId, launchModeId)
-                  }
-                />
-              )}
+          <div className="flex items-center gap-2">
+            <AgentSetupButton
+              prompt={AUTOMATION_AGENT_PROMPT}
+              description="Describe what should run and when. An agent sets it up through the komla CLI and shows you each change first."
+            />
+            {switchableAutomations.length > 1 && (
+              <BulkAgentSwitcher
+                automations={switchableAutomations}
+                presets={bulkPickerPresets}
+                busy={isBulkSwitching}
+                disabled={isBulkSwitching || busyIds.size > 0}
+                getPreferredLaunchModeId={getPreferredLaunchModeId}
+                onSelect={(presetId, launchModeId) =>
+                  void handleSwitchAllAgents(presetId, launchModeId)
+                }
+              />
+            )}
+            {automationCount > 0 && (
               <Button variant="outline" size="sm" onClick={() => setEditing({ automation: null })}>
                 <Plus className="mr-1.5 size-3.5" />
                 New automation
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {unreadTargets.map((snapshot) =>

@@ -1,5 +1,4 @@
-import { Check, Copy, FolderOpen, RocketLaunch } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { FolderOpen, RocketLaunch } from '@phosphor-icons/react';
 
 import { Button } from '@/components/ui/button';
 import { useBasePath } from '@/hooks/useBasePath';
@@ -7,19 +6,14 @@ import { openNewWorkspaceDialog } from '@/stores/dialogs.store';
 
 import { buildAppearancePrompt } from '../../../../shared/constants/appearance-prompt';
 
+import { CopyPromptButton } from './AgentSetupButton';
+
 export function ThemeAgentCallout() {
   const basePath = useBasePath();
-  const [copied, setCopied] = useState(false);
 
   const prompt = buildAppearancePrompt();
   const separator = window.api.platform === 'win32' ? '\\' : '/';
   const themePath = basePath && [basePath, 'settings', 'theme.json'].join(separator);
-
-  const handleCopy = () => {
-    window.api.copyToClipboard(prompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -39,16 +33,7 @@ export function ThemeAgentCallout() {
           <RocketLaunch className="mr-1.5 size-3.5" />
           Customize with an agent
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="size-7 p-0"
-          aria-label={copied ? 'Copied' : 'Copy prompt'}
-          title={copied ? 'Copied' : 'Copy prompt'}
-          onClick={handleCopy}
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-        </Button>
+        <CopyPromptButton prompt={prompt} />
         <Button
           variant="ghost"
           size="sm"

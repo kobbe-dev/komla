@@ -9,6 +9,11 @@ export const ASK_FOR_STATUS_ITEM =
 export const ASK_FOR_PANEL =
   "Then run `komla skill integrations` for sidebar panels and plugins, and ask me what I'd like to see beside my work, such as a CI run's jobs, the issues on my plate or a deploy board.";
 
+export const ASK_FOR_AUTOMATION =
+  "Then run `komla skill automations` and ask me what I'd like agents to do on a schedule, when, and in which project.";
+
+export const ASK_FOR_SHORTCUT = "Then ask me which keyboard shortcuts I'd like to change or add.";
+
 export const SUGGEST_STATUS_ITEMS =
   "Then run `komla skill integrations`, which lists Komla's built-in status bar items and how to make your own look good. Tell me that Komla has many built-in status bar items I can turn on by right-clicking the status bar, and above all that you can make me my own here, such as status bar items, hooks and shortcuts. Suggest a few that would help in this project and ask me what I'd like to change.";
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ASK_FOR_AUTOMATION,
   ASK_FOR_PANEL,
   ASK_FOR_STATUS_ITEM,
   SUGGEST_STATUS_ITEMS,
@@ -21,4 +22,10 @@ describe('buildCustomizePrompt', () => {
       expect(prompt.indexOf('komla skill integrations')).toBeLessThan(prompt.indexOf('ask me'));
     }
   );
+
+  it('reads the automations guide before asking what to schedule', () => {
+    const prompt = buildCustomizePrompt(ASK_FOR_AUTOMATION);
+    expect(prompt).toContain('Run `komla skill customize` and follow it.');
+    expect(prompt.indexOf('komla skill automations')).toBeLessThan(prompt.indexOf('ask me'));
+  });
 });

@@ -1,3 +1,4 @@
+import { AgentSetupButton } from '@/components/layout/settings/AgentSetupButton';
 import { SettingsCard } from '@/components/layout/settings/SettingsCard';
 import { SettingsRow } from '@/components/layout/settings/SettingsRow';
 import {
@@ -19,6 +20,11 @@ import { Switch } from '@/components/ui/switch';
 import { useConfigStore } from '@/stores/config.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 
+import {
+  ASK_FOR_STATUS_ITEM,
+  buildCustomizePrompt,
+} from '../../../../shared/constants/customize-prompt';
+
 /**
  * Turns the status bar back on once its own menu has hidden it. The bar's menu picks its items;
  * Resource usage shows here too, as it is off by default and has a choice of its own.
@@ -33,7 +39,16 @@ export function StatusBarSettingsCard() {
   const sshHosts = useSshHostsStore((s) => s.hosts);
   const resourceUsageBarSource = useResourceUsageBarSource();
   return (
-    <SettingsCard title="Status bar">
+    <SettingsCard
+      title="Status bar"
+      action={
+        <AgentSetupButton
+          prompt={buildCustomizePrompt(ASK_FOR_STATUS_ITEM)}
+          label="Add an item with an agent"
+          description="An agent makes a status bar item of your own, such as the last test run or whether staging answers, through the komla CLI."
+        />
+      }
+    >
       <SettingsRow
         label="Show status bar"
         description="Right-click the bar to choose what it shows"

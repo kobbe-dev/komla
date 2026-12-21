@@ -1,6 +1,7 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { AgentSetupButton } from '@/components/layout/settings/AgentSetupButton';
 import { SettingsCard } from '@/components/layout/settings/SettingsCard';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,6 +33,10 @@ import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useToastStore } from '@/stores/toast.store';
 
 import {
+  ASK_FOR_SHORTCUT,
+  buildCustomizePrompt,
+} from '../../../../shared/constants/customize-prompt';
+import {
   isGlobalShortcut,
   isNewWorkspaceDialogShortcut,
   takesDoubleTap,
@@ -61,6 +66,8 @@ interface Conflict {
 }
 
 // Go to workspace 1–9 changes only as a range.
+const SHORTCUTS_AGENT_PROMPT = buildCustomizePrompt(ASK_FOR_SHORTCUT);
+
 const isRangeAction = (action: string) => action.startsWith('workspace.select.');
 
 export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
@@ -273,8 +280,8 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
     <>
       <div className="space-y-6">
         {/* Search */}
-        <div>
-          <div className="relative">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
             <MagnifyingGlass className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground-60" />
             <input
               type="text"
@@ -290,6 +297,11 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
               className="h-8 w-full rounded-md border border-border/60 bg-muted/40 pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground-50 focus:border-primary/50 focus:outline-hidden"
             />
           </div>
+          <AgentSetupButton
+            prompt={SHORTCUTS_AGENT_PROMPT}
+            label="Change with an agent"
+            description="Tell an agent which keys you want, and it changes them through the komla CLI, showing you each change first."
+          />
         </div>
 
         {/* Grouped shortcut list */}
