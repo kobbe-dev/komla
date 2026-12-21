@@ -346,10 +346,16 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
           )
           .toBe(true);
 
-        ptyService.write(
-          setupTerminal.id,
-          'printf interactive > .komla-visible-setup-interactive\r'
-        );
+        await expect
+          .poll(
+            () =>
+              ptyService.write(
+                setupTerminal.id,
+                'printf interactive > .komla-visible-setup-interactive\r'
+              ),
+            { timeout: 10_000 }
+          )
+          .toBe(true);
         await waitForContainerCondition([
           'test',
           '-f',
