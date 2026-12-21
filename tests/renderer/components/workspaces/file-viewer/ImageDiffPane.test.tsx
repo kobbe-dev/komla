@@ -49,8 +49,8 @@ describe('ImageDiffPane', () => {
   it('fits each side on its own and shows the new side’s zoom', () => {
     const { oldImage, newImage } = renderDiff();
 
-    expect(oldImage.style.transform).toBe('translate(0px, 0px) scale(0.5)');
-    expect(newImage.style.transform).toBe('translate(0px, 0px) scale(0.25)');
+    expect(oldImage.style.transform).toBe('translate(0px) scale(0.5)');
+    expect(newImage.style.transform).toBe('translate(0px) scale(0.25)');
     expect(screen.getByText('25%')).toBeInTheDocument();
     expect(screen.getByText('800 x 600')).toBeInTheDocument();
     expect(screen.getByText('1600 x 1200')).toBeInTheDocument();
@@ -72,6 +72,6 @@ describe('ImageDiffPane', () => {
     expect(newImage.style.transform).toBe('translate(-700px, -450px) scale(1)');
 
     await user.click(screen.getByRole('button', { name: 'Fit' }));
-    expect(newImage.style.transform).toBe('translate(0px, 0px) scale(0.25)');
+    expect(newImage.style.transform).toBe('translate(0px) scale(0.25)');
   });
 });

@@ -199,11 +199,22 @@ describe('AppearanceTab', () => {
     };
 
     function systemIsLight() {
-      window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches: false }))
+      );
     }
 
+    // jsdom reports a light system; unless a test says otherwise, the system is dark.
+    beforeEach(() => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches: true }))
+      );
+    });
+
     afterEach(() => {
-      Reflect.deleteProperty(window, 'matchMedia');
+      vi.unstubAllGlobals();
     });
 
     it('is off unless turned on', async () => {

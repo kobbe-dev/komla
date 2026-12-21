@@ -133,9 +133,9 @@ describe('AgentLaunchPickerMatrix', () => {
       );
 
       // Claude Code's Default and two launch modes match two agents and "Manage agents…".
-      expect(document.querySelector('[data-agent-launch-matrix]')).toHaveStyle({
-        minHeight: '5.5rem',
-      });
+      expect(
+        document.querySelector<HTMLElement>('[data-agent-launch-matrix]')?.style.minHeight
+      ).toBe('5.5rem');
     });
 
     it('keeps that height when multi-select lists fewer agents and no "Manage agents…"', () => {
@@ -157,9 +157,9 @@ describe('AgentLaunchPickerMatrix', () => {
       );
 
       // Three agents and "Manage agents…", as the single-select menu shows them.
-      expect(document.querySelector('[data-agent-launch-matrix]')).toHaveStyle({
-        minHeight: '7.375rem',
-      });
+      expect(
+        document.querySelector<HTMLElement>('[data-agent-launch-matrix]')?.style.minHeight
+      ).toBe('7.375rem');
       expect(screen.queryByRole('menuitem', { name: 'Manage agents…' })).toBeNull();
     });
   });

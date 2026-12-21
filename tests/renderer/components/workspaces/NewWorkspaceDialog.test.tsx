@@ -1865,15 +1865,15 @@ describe('NewWorkspaceDialog', () => {
     expect(codexAgent).toHaveClass('bg-foreground/8');
     const matrix = screen
       .getByRole('button', { name: /^Codex, Codex Mode$/i })
-      .closest('[data-agent-launch-matrix]');
+      .closest<HTMLElement>('[data-agent-launch-matrix]');
     expect(matrix).toHaveAttribute('data-agent-launch-layout', 'matrix');
-    expect(matrix).toHaveStyle({ minHeight: '7.375rem' });
+    expect(matrix?.style.minHeight).toBe('7.375rem');
     expect(screen.queryByText(/^Launch mode$/i)).not.toBeInTheDocument();
 
     await user.hover(claudeAgent);
     expect(claudeAgent).toHaveClass('bg-foreground/8');
     expect(screen.getByRole('button', { name: /^Claude Code, Claude Plan$/i })).toBeInTheDocument();
-    expect(matrix).toHaveStyle({ minHeight: '7.375rem' });
+    expect(matrix?.style.minHeight).toBe('7.375rem');
 
     await user.click(picker);
     await user.click(picker);

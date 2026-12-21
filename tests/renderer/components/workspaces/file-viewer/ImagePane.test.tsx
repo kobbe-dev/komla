@@ -94,11 +94,11 @@ describe('ImagePane', () => {
 
     fireEvent.pointerDown(viewer, { button: 0, clientX: 500, clientY: 300 });
     fireEvent.pointerMove(viewer, { clientX: 300, clientY: 300 });
-    expect(image.style.transform).toBe('translate(-200px, 0px) scale(1)');
+    expect(image.style.transform).toBe('translate(-200px) scale(1)');
 
     fireEvent.pointerMove(viewer, { clientX: -5000, clientY: 300 });
     fireEvent.pointerUp(viewer);
-    expect(image.style.transform).toBe('translate(-800px, 0px) scale(1)');
+    expect(image.style.transform).toBe('translate(-800px) scale(1)');
   });
 
   it('toggles fit and actual size with double-click, buttons and keys', async () => {

@@ -286,11 +286,14 @@ describe('following the system appearance', () => {
   const following = theme({ palette: 'nord', followSystem: true, lightPalette: 'frost' });
 
   function systemIs(appearance: 'dark' | 'light') {
-    window.matchMedia = vi.fn(() => ({
-      matches: appearance === 'dark',
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })) as unknown as typeof window.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: appearance === 'dark',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
   }
 
   beforeEach(() => {
@@ -301,7 +304,7 @@ describe('following the system appearance', () => {
   });
 
   afterEach(() => {
-    Reflect.deleteProperty(window, 'matchMedia');
+    vi.unstubAllGlobals();
   });
 
   it('shows the light theme while the system is light and the dark one while it is dark', () => {

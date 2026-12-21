@@ -326,7 +326,10 @@ describe('palette runtime', () => {
 
   it('calls back when the system appearance switches, until unsubscribed', () => {
     const query = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-    window.matchMedia = vi.fn(() => query) as unknown as typeof window.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => query)
+    );
     const listener = vi.fn();
 
     const unsubscribe = subscribeSystemAppearance(listener);
@@ -335,7 +338,7 @@ describe('palette runtime', () => {
 
     unsubscribe();
     expect(query.removeEventListener).toHaveBeenCalledWith('change', listener);
-    Reflect.deleteProperty(window, 'matchMedia');
+    vi.unstubAllGlobals();
   });
 
   it('falls back to Default for a cached id that is no palette', () => {
