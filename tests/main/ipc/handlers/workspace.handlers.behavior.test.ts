@@ -601,6 +601,43 @@ describe('workspace IPC behavior', () => {
       expect(mockWorkspaceService.update).not.toHaveBeenCalled();
     });
 
+    it('stops both workspaces immediately but serializes their cleanup across CLI and IPC', async () => {
+      const ipcMain = await setup();
+      const { updateWorkspace } = await import('../../../../src/main/services/update-workspace');
+      mockProjectService.get.mockReturnValue({
+        id: 'proj',
+        trashCleanupScript: 'rm -rf node_modules',
+      });
+      mockWorkspaceService.get.mockImplementation((id) => ({
+        id,
+        projectId: 'proj',
+        status: 'active',
+        workingDirectory: '/tmp/repo',
+        isWorktree: true,
+        terminals: [],
+      }));
+      mockWorkspaceService.update.mockImplementation((id) => ({ id, status: 'trashed' }));
+      let finish!: () => void;
+      mockRm.mockReturnValueOnce(
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        })
+      );
+      const first = updateWorkspace('one', { status: 'trashed' });
+      const again = updateWorkspace('one', { status: 'trashed' });
+      const second = ipcMain._invoke('workspace:update', 'two', { status: 'trashed' });
+      await vi.waitFor(() => expect(mockWorkspaceService.stop).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(mockRm).toHaveBeenCalledOnce());
+      // A custom script can itself invoke komla trash. It must not hold or wait on the disk queue.
+      mockProjectService.get.mockReturnValue({ id: 'proj', trashCleanupScript: 'npm run cleanup' });
+      await updateWorkspace('custom', { status: 'trashed' });
+      expect(mockExecFile).toHaveBeenCalledOnce();
+      finish();
+      await Promise.all([first, again, second]);
+      expect(mockRm).toHaveBeenCalledTimes(2);
+      expect(mockWorkspaceService.update).toHaveBeenCalledTimes(3);
+    });
+
     it('stops a terminal that started while Trash cleanup ran', async () => {
       const ipcMain = await setup();
       mockProjectService.get.mockReturnValue({
@@ -808,8 +845,10 @@ describe('workspace IPC behavior', () => {
       expect(mockProjectService.get).toHaveBeenCalledWith('proj-1');
       expect(mockExecFile).not.toHaveBeenCalled();
       // The handler resolves each path, which on Windows puts it on the current drive.
-      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'node_modules'));
-      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'dist'));
+      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'node_modules'), {
+        timeoutMs: 15 * 60_000,
+      });
+      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'dist'), { timeoutMs: 15 * 60_000 });
       expect(mockWorkspaceService.update).toHaveBeenCalledWith('ws-1', {
         status: 'trashed',
       });
@@ -1303,8 +1342,12 @@ describe('workspace IPC behavior', () => {
       await ipcMain._invoke('workspace:update', 'ws-1', { status: 'trashed' });
 
       // node_modules deletes normally; ghost/missing is silently skipped.
-      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'node_modules'));
-      expect(mockRm).not.toHaveBeenCalledWith(resolve('/tmp/repo', 'ghost', 'missing'));
+      expect(mockRm).toHaveBeenCalledWith(resolve('/tmp/repo', 'node_modules'), {
+        timeoutMs: 15 * 60_000,
+      });
+      expect(mockRm).not.toHaveBeenCalledWith(resolve('/tmp/repo', 'ghost', 'missing'), {
+        timeoutMs: 15 * 60_000,
+      });
     });
 
     it('falls back to shell when the rm script contains shell metacharacters', async () => {

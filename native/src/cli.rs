@@ -4728,13 +4728,15 @@ fn write_operation_result(
         return Ok(());
     }
     if let Some(trash) = result.get("trash") {
-        if trash.get("afterTurn").and_then(Value::as_bool) == Some(true) {
+        if trash.get("trashed").and_then(Value::as_bool) == Some(true) {
+            writeln!(output, "Workspace is in the Trash.")?;
+        } else if trash.get("afterTurn").and_then(Value::as_bool) == Some(true) {
             writeln!(
                 output,
                 "The workspace will move to the Trash when this turn ends."
             )?;
         } else {
-            writeln!(output, "Trash request accepted.")?;
+            writeln!(output, "Trash requested. Completion is unconfirmed. Check komla workspace list --all --json.")?;
         }
         return Ok(());
     }
@@ -7946,12 +7948,16 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
     fn trash_results_read_as_sentences() {
         for (result, expected) in [
             (
+                json!({"trash": {"workspaceId": "w", "afterTurn": false, "trashed": true}}),
+                "Workspace is in the Trash.\n",
+            ),
+            (
                 json!({"trash": {"workspaceId": "w", "afterTurn": true}}),
                 "The workspace will move to the Trash when this turn ends.\n",
             ),
             (
                 json!({"trash": {"workspaceId": "w", "afterTurn": false}}),
-                "Trash request accepted.\n",
+                "Trash requested. Completion is unconfirmed. Check komla workspace list --all --json.\n",
             ),
         ] {
             let mut output = Vec::new();

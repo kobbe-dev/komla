@@ -1248,6 +1248,7 @@ export interface WorkspaceTrashResult {
   trash: {
     workspaceId: string;
     afterTurn: boolean;
+    trashed?: true;
   };
 }
 

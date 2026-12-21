@@ -298,10 +298,7 @@ export interface WorkspaceMoveProgress {
   error?: string;
 }
 
-/** An agent's `komla trash`, sent to the window showing its workspace. */
-export interface WorkspaceTrashRequest {
-  workspaceId: string;
-}
+export type AgentTrashResult = { workspace: UpdatedWorkspace } | { error: string };
 
 export type WorkspaceCustomNameSource = 'generated' | 'manual';
 

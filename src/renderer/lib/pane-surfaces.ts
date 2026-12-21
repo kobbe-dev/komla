@@ -590,18 +590,25 @@ export async function confirmMoveWithoutSession(
  * workspaces or of all this window shows.
  */
 export function getUnsavedFileNames(workspaceIds?: readonly string[]): string[] {
-  const includes = (workspaceId: string) => !workspaceIds || workspaceIds.includes(workspaceId);
+  return unsavedFiles()
+    .filter((file) => !workspaceIds || workspaceIds.includes(file.workspaceId))
+    .map((file) => file.name);
+}
+
+function unsavedFiles() {
   const paneFiles = Object.values(usePaneSurfacesStore.getState().surfaces).flatMap((surface) =>
-    surface.kind === 'file' && surface.dirty && includes(surface.workspaceId) ? [surface.path] : []
+    surface.kind === 'file' && surface.dirty
+      ? [{ workspaceId: surface.workspaceId, name: getFileName(surface.path) }]
+      : []
   );
   const panelFiles = Object.entries(
     useFileViewerStore.getState().inlineFilePreviewByWorkspace
   ).flatMap(([workspaceId, preview]) =>
-    preview.open && preview.isDirty && preview.filePath && includes(workspaceId)
-      ? [preview.filePath]
+    preview.open && preview.isDirty && preview.filePath
+      ? [{ workspaceId, name: getFileName(preview.filePath) }]
       : []
   );
-  return [...paneFiles, ...panelFiles].map(getFileName);
+  return [...paneFiles, ...panelFiles];
 }
 
 /**
@@ -611,11 +618,11 @@ export function getUnsavedFileNames(workspaceIds?: readonly string[]): string[] 
 export function reportUnsavedFiles(): () => void {
   let reported: string | null = null;
   const report = () => {
-    const names = getUnsavedFileNames();
-    const key = names.join('\n');
+    const files = unsavedFiles();
+    const key = JSON.stringify(files);
     if (key === reported) return;
     reported = key;
-    window.api.setUnsavedFiles(names);
+    window.api.setUnsavedFiles(files);
   };
   report();
   const stopWatchingPanes = usePaneSurfacesStore.subscribe((state, previous) => {

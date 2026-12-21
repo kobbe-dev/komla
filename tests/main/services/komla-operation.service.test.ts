@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   TERMINAL_SEND_APPROVAL_MS,
-  COMMAND_REPLY_DELAY_MS,
   komlaCommandContext,
   KomlaOperationService,
   type KomlaOperation,
@@ -74,7 +73,7 @@ function createDependencies(
     isWorkspaceShown: () => true,
     isAgentTurnActive: () => false,
     watchAgentTurnEnd: vi.fn(() => () => {}),
-    requestTrash: vi.fn(),
+    requestTrash: vi.fn().mockResolvedValue(undefined),
     deleteTrashedWorkspace: vi.fn(async () => ({ branchDeleted: false })),
     requestOpenFolder: vi.fn(() => true),
     openInVncApp: vi.fn(),
@@ -3136,7 +3135,7 @@ describe('KomlaOperationService', () => {
         { workspaceId: 'workspace-2', terminalId: 'caller', targeted: true },
         { type: 'workspace.trash' }
       )
-    ).resolves.toEqual({ trash: { workspaceId: 'workspace-2', afterTurn: false } });
+    ).resolves.toEqual({ trash: { workspaceId: 'workspace-2', afterTurn: false, trashed: true } });
     // Naming its own workspace also skips turn detection, as plain `komla trash` does.
     workspaces['workspace-3'] = {
       id: 'workspace-3',
@@ -3154,7 +3153,7 @@ describe('KomlaOperationService', () => {
         { workspaceId: 'workspace-3', terminalId: 'own', targeted: true },
         { type: 'workspace.trash' }
       )
-    ).resolves.toEqual({ trash: { workspaceId: 'workspace-3', afterTurn: false } });
+    ).resolves.toEqual({ trash: { workspaceId: 'workspace-3', afterTurn: false, trashed: true } });
     // An SSH host's tunnel still reaches only that host's workspaces.
     await expect(
       service.execute(
@@ -3859,7 +3858,7 @@ describe('KomlaOperationService', () => {
           },
         ],
       };
-      const requestTrash = vi.fn();
+      const requestTrash = vi.fn().mockResolvedValue(undefined);
       const isAgentTurnActive = vi.fn(() => true);
       const watchAgentTurnEnd = vi.fn();
       const service = new KomlaOperationService(
@@ -3874,25 +3873,40 @@ describe('KomlaOperationService', () => {
       return { workspace, service, requestTrash, isAgentTurnActive, watchAgentTurnEnd };
     }
 
-    it('replies before stopping busy tabs without checking or waiting for a turn', async () => {
-      vi.useFakeTimers();
+    it('acknowledges SSH outbox delivery while a live retry waits for the actual move', async () => {
       const setup = trashSetup();
-      await expect(
-        setup.service.execute({ terminalId: 'terminal-1' }, { type: 'workspace.trash' })
-      ).resolves.toEqual({ trash: { workspaceId: 'workspace-1', afterTurn: false } });
-      await setup.service.execute(
-        { workspaceId: 'workspace-1', targeted: true },
-        { type: 'workspace.trash' }
+      let finish!: () => void;
+      setup.requestTrash.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
       );
-      expect(setup.requestTrash).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
-      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'workspace-1' });
+      const op = { type: 'workspace.trash' } as const;
+      const context = { terminalId: 'terminal-1' };
+      await expect(
+        setup.service.execute({ ...context, requestedAt: Date.now() }, op)
+      ).resolves.toEqual({ trash: { workspaceId: 'workspace-1', afterTurn: false } });
+      const retry = setup.service.execute(context, op);
+      expect(setup.requestTrash).toHaveBeenCalledOnce();
+      finish();
+      await expect(retry).resolves.toMatchObject({ trash: { trashed: true } });
+    });
+
+    it('shares one move without waiting for busy tabs', async () => {
+      const setup = trashSetup();
+      const trash = () =>
+        setup.service.execute({ terminalId: 'terminal-1' }, { type: 'workspace.trash' });
+      const results = await Promise.all([trash(), trash()]);
+      expect(results[0]).toEqual({
+        trash: { workspaceId: 'workspace-1', afterTurn: false, trashed: true },
+      });
+      expect(results[1]).toEqual(results[0]);
+      expect(setup.requestTrash).toHaveBeenCalledExactlyOnceWith('workspace-1');
       expect(setup.isAgentTurnActive).not.toHaveBeenCalled();
       expect(setup.watchAgentTurnEnd).not.toHaveBeenCalled();
     });
 
     it('includes trashed folders when only the calling directory identifies the workspace', async () => {
-      vi.useFakeTimers();
       const requestTrash = vi.fn();
       const service = new KomlaOperationService(
         createDependencies({
@@ -3907,27 +3921,26 @@ describe('KomlaOperationService', () => {
       await expect(
         service.execute({ cwd: '/projects/app' }, { type: 'workspace.trash' })
       ).resolves.toEqual({
-        trash: { workspaceId: 'child', afterTurn: false },
+        trash: { workspaceId: 'child', afterTurn: false, trashed: true },
       });
-      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
       expect(requestTrash).not.toHaveBeenCalled();
     });
 
     it('succeeds without repeating cleanup if the workspace is already in the Trash', async () => {
-      vi.useFakeTimers();
       const setup = trashSetup();
       const trash = () =>
         setup.service.execute(
           { workspaceId: 'workspace-1', targeted: true },
           { type: 'workspace.trash' }
         );
+      setup.requestTrash.mockRejectedValueOnce(new Error('Stop failed'));
+      await expect(trash()).rejects.toThrow('Stop failed');
       await trash();
+      setup.requestTrash.mockClear();
       setup.workspace.status = 'trashed';
-      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
       await expect(trash()).resolves.toEqual({
-        trash: { workspaceId: 'workspace-1', afterTurn: false },
+        trash: { workspaceId: 'workspace-1', afterTurn: false, trashed: true },
       });
-      vi.advanceTimersByTime(COMMAND_REPLY_DELAY_MS);
       expect(setup.requestTrash).not.toHaveBeenCalled();
     });
 

@@ -37,9 +37,9 @@ export function registerWindowHandlers(): void {
   });
 
   // The files this window has unsaved edits to, which closing it or quitting asks about first
-  onIpc(IPC.WINDOW_SET_UNSAVED_FILES, (event, [names]) => {
+  onIpc(IPC.WINDOW_SET_UNSAVED_FILES, (event, [files]) => {
     const windowId = windowService.getWindowId(event.sender.id);
-    if (windowId) windowService.setUnsavedFiles(windowId, names);
+    if (windowId) windowService.setUnsavedFiles(windowId, files);
   });
 
   // The workspace this window shows, whose git status refreshes faster than the others'

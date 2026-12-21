@@ -378,7 +378,11 @@ export const komlaOperationResultSchemas = {
   'workspace.trash': z
     .object({
       trash: z
-        .object({ workspaceId: z.string(), afterTurn: z.boolean() })
+        .object({
+          workspaceId: z.string(),
+          afterTurn: z.boolean(),
+          trashed: z.literal(true).optional(),
+        })
         .strict()
         .describe('`afterTurn` is always false.'),
     })

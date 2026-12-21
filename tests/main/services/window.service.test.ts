@@ -554,7 +554,9 @@ describe('WindowService', () => {
       const { windowId } = windowService.createWindow();
       createdWindows[0].emitWindow('closed');
 
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
+      expect(windowService.hasUnsavedEdits('ws')).toBe(true);
+      expect(windowService.hasUnsavedEdits('another')).toBe(false);
       showMessageBoxSync.mockReturnValueOnce(CANCEL);
       expect(close(createdWindows[1]).preventDefault).toHaveBeenCalled();
       windowService.hasLocalAgentWork = () => true;
@@ -575,7 +577,7 @@ describe('WindowService', () => {
       windowService.forgetQuitConfirmed();
 
       warnOnQuit = true;
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
       showMessageBoxSync.mockReturnValueOnce(0).mockReturnValueOnce(CANCEL);
       expect(windowService.confirmQuit()).toBe(false);
       expect(showMessageBoxSync).toHaveBeenLastCalledWith(
@@ -590,7 +592,7 @@ describe('WindowService', () => {
     it('asks before a window with unsaved edits closes, and keeps it open on Cancel', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
 
       showMessageBoxSync.mockReturnValueOnce(CANCEL);
       expect(close(createdWindows[0]).preventDefault).toHaveBeenCalled();
@@ -606,7 +608,7 @@ describe('WindowService', () => {
     it('closes a window without unsaved edits without asking', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
       windowService.setUnsavedFiles(windowId, []);
 
       expect(close(createdWindows[0]).preventDefault).not.toHaveBeenCalled();
@@ -617,8 +619,8 @@ describe('WindowService', () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const first = windowService.createWindow();
       const second = windowService.createWindow();
-      windowService.setUnsavedFiles(first.windowId, ['app.ts']);
-      windowService.setUnsavedFiles(second.windowId, ['README.md']);
+      windowService.setUnsavedFiles(first.windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
+      windowService.setUnsavedFiles(second.windowId, [{ workspaceId: 'ws', name: 'README.md' }]);
 
       showMessageBoxSync.mockReturnValueOnce(CANCEL);
       expect(windowService.confirmQuit()).toBe(false);
@@ -639,7 +641,7 @@ describe('WindowService', () => {
     it('asks once for an update restart and the quit that follows, and again once it failed', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
 
       showMessageBoxSync.mockReturnValueOnce(DISCARD);
       expect(windowService.confirmQuit()).toBe(true);
@@ -656,7 +658,7 @@ describe('WindowService', () => {
     it('quits without asking when nothing is unsaved', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
       createdWindows[0].emitWindow('closed');
 
       expect(windowService.confirmQuit()).toBe(true);
@@ -666,7 +668,7 @@ describe('WindowService', () => {
     it('forgets the unsaved files of a reloaded renderer', async () => {
       const { windowService } = await import('../../../src/main/services/window.service');
       const { windowId } = windowService.createWindow();
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
       createdWindows[0].emitWebContents('did-start-navigation', mainFrameNavigation);
 
       expect(windowService.confirmQuit()).toBe(true);
@@ -875,7 +877,7 @@ describe('WindowService', () => {
       const double = createdWindows[0];
       const wc = double.window.webContents;
       windowService.markRendererReady(windowId);
-      windowService.setUnsavedFiles(windowId, ['app.ts']);
+      windowService.setUnsavedFiles(windowId, [{ workspaceId: 'ws', name: 'app.ts' }]);
       windowService.setTerminalFocus(wc.id, 'terminal-1', true);
 
       // Status item popovers and browser previews load iframes in the window.

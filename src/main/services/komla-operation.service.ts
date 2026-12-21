@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { normalizeWorkspaceTags } from '../../shared/lib/workspace-tags';
+import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
 import { createLogger } from '../lib/logger';
 
 import { agentPresetService } from './agent-preset.service';
@@ -25,6 +26,7 @@ import { sshHostService } from './ssh-host.service';
 import { statusCommandsService } from './status-commands.service';
 import { statusItemsService } from './status-items.service';
 import { approveTerminalSend } from './terminal-send-approval';
+import { updateWorkspace } from './update-workspace';
 import { getVncAppName, openInVncApp } from './virtual-desktop.service';
 import { windowService } from './window.service';
 import {
@@ -37,7 +39,7 @@ import { unsavedFilesBlocker, workspaceMoveService } from './workspace-move.serv
 import { deleteTrashedWorkspace } from './workspace-trash.service';
 import { workspaceService } from './workspace.service';
 
-import type { NewWorkspaceDraft } from '../../shared/types/workspace';
+import type { AgentTrashResult, NewWorkspaceDraft } from '../../shared/types/workspace';
 
 const logger = createLogger('KomlaOperationService');
 
@@ -334,12 +336,32 @@ const productionDependencies: KomlaOperationDependencies = {
       ...(refusal ? { refusal } : {}),
     });
   },
-  requestTrash: (request) =>
-    windowService.sendToWindowOrNext(
-      workspaceService.get(request.workspaceId)?.windowId,
-      IPC.WORKSPACE_TRASH_REQUESTED,
-      request
-    ),
+  requestTrash: async (workspaceId) => {
+    const current = workspaceService.get(workspaceId);
+    const notify = (result: AgentTrashResult) => {
+      windowService.sendToWindowOrNext(current?.windowId, IPC.AGENT_TRASH_RESULT, result);
+    };
+    let workspace;
+    try {
+      if (!current)
+        throw new KomlaOperationError('WORKSPACE_NOT_FOUND', 'Workspace no longer exists.', 404);
+      if (windowService.hasUnsavedEdits(workspaceId)) {
+        throw new KomlaOperationError(
+          'UNSAVED_FILES',
+          'Save or close unsaved files in this workspace before trashing it.',
+          409
+        );
+      }
+      workspace = await updateWorkspace(workspaceId, { status: 'trashed' });
+    } catch (error) {
+      const message = `Failed to move "${current ? getWorkspaceDisplayTitle(current) : workspaceId}" to the Trash: ${error instanceof Error ? error.message : String(error)}`;
+      logger.warn(message);
+      notify({ error: message });
+      throw error;
+    }
+    workspaceService.broadcastWorkspaceUpdate(workspace);
+    notify({ workspace });
+  },
   deleteTrashedWorkspace,
   openInVncApp,
 };

@@ -121,7 +121,7 @@ workspaces only. `komla projects [--json]` lists the projects in Komla (`id` and
 `snooze`, `status set`, `notify`, `launch`, `context` and the rest) act on that one in
 place of the calling terminal's, so one script can keep every workspace current. It never
 reaches past the SSH host a request came from. `komla trash` stops all terminals and moves the workspace to
-the Trash after a one-second delay, even if agents are working. Run it last. Repeating it for a
+the Trash even if agents are working. Run it last. It stops its own terminal too, so you may not see a reply. Repeating it for a
 workspace in the Trash succeeds without doing anything. With `--workspace <id>` it never queues. `notify -- <command>` refuses it, since it shows the terminal it runs in working.
 
 `komla trash --permanently --workspace <id>` is destructive and can't be undone: it deletes a

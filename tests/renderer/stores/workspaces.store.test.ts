@@ -4746,7 +4746,7 @@ describe('workspaces.store', () => {
       ).toBeUndefined();
     });
 
-    it('trashes a workspace its agent asked to and offers to undo it', async () => {
+    it('offers Undo after main trashes a workspace without repeating the stop or move', async () => {
       const ws = createWorkspace({
         id: 'ws-1',
         name: 'fix-login',
@@ -4760,7 +4760,10 @@ describe('workspaces.store', () => {
       (globalThis as { window: { api: ApiMock } }).window = { api };
       useWorkspacesStore.setState({ workspaces: [ws] });
 
-      await useWorkspacesStore.getState().trashWorkspaceForAgent({ workspaceId: 'ws-1' });
+      await useWorkspacesStore.getState().loadWorkspaces();
+      useWorkspacesStore.getState().offerAgentTrashUndo({ ...ws, status: 'trashed' });
+      expect(api.stopWorkspace).not.toHaveBeenCalled();
+      expect(api.updateWorkspace).not.toHaveBeenCalled();
 
       expect(useWorkspacesStore.getState().workspaces[0].status).toBe('trashed');
       const toast = useToastStore.getState().toasts.at(-1);
@@ -5584,14 +5587,6 @@ describe('unsaved edits in file panes', () => {
 
     expect(confirm).toHaveBeenCalled();
     expect(api().restartWorkspace).not.toHaveBeenCalled();
-  });
-
-  it('keeps the workspace an agent asked to trash without asking about the edits', async () => {
-    await useWorkspacesStore.getState().trashWorkspaceForAgent({ workspaceId: 'ws-1' });
-
-    expect(confirm).not.toHaveBeenCalled();
-    expect(api().stopWorkspace).not.toHaveBeenCalled();
-    expect(useToastStore.getState().toasts.at(-1)?.message).toContain('unsaved files: app.ts');
   });
 
   it('keeps the workspace when trashing asks and the edits stay', async () => {

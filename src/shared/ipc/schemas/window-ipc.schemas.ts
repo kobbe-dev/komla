@@ -16,7 +16,9 @@ export const setPaneSurfaceWorkspacesArgsSchema = z.tuple([z.array(idSchema).max
 export const setShownWorkspaceArgsSchema = z.tuple([idSchema.nullable()]);
 
 // File names, shown in the dialog that asks before closing or quitting.
-export const setUnsavedFilesArgsSchema = z.tuple([z.array(z.string().max(1024)).max(1000)]);
+export const setUnsavedFilesArgsSchema = z.tuple([
+  z.array(z.object({ workspaceId: idSchema, name: z.string().max(1024) }).strict()).max(1000),
+]);
 
 // The renderer only ever sends 6-digit lowercase hex (oklchTripletToHex output).
 // Keep this tight rather than accepting arbitrary CSS color strings.

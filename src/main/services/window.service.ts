@@ -100,7 +100,7 @@ class WindowService {
 
   private focusedTerminals: Map<number, string> = new Map();
   // The files each window has unsaved edits to, as its renderer last reported.
-  private unsavedFiles: Map<string, string[]> = new Map();
+  private unsavedFiles = new Map<string, { workspaceId: string; name: string }[]>();
   // The workspace each window shows, as its renderer last reported; null for none in particular.
   private shownWorkspaces: Map<string, string | null> = new Map();
   private readonly closingWindows = new Set<string>();
@@ -277,8 +277,11 @@ class WindowService {
       // Close All can send every close before the first closed. Keep the last
       // window available for Cancel while earlier windows finish unloading.
       const last = this.windows.size === this.closingWindows.size + 1;
-      const names = this.unsavedFiles.get(windowId);
-      if ((last && !this.confirmAgentWork(window)) || (names && !confirmDiscard(names, window))) {
+      const names = this.unsavedFilesIn(windowId);
+      if (
+        (last && !this.confirmAgentWork(window)) ||
+        (names.length > 0 && !confirmDiscard(names, window))
+      ) {
         event.preventDefault();
         return;
       }
@@ -326,11 +329,17 @@ class WindowService {
 
   /** Names of files with unsaved edits in the window's editors. */
   unsavedFilesIn(windowId: string): string[] {
-    return this.unsavedFiles.get(windowId) ?? [];
+    return this.unsavedFiles.get(windowId)?.map((file) => file.name) ?? [];
   }
 
-  setUnsavedFiles(windowId: string, names: string[]): void {
-    if (names.length > 0) this.unsavedFiles.set(windowId, names);
+  hasUnsavedEdits(workspaceId: string): boolean {
+    return Array.from(this.unsavedFiles.values()).some((files) =>
+      files.some((file) => file.workspaceId === workspaceId)
+    );
+  }
+
+  setUnsavedFiles(windowId: string, files: { workspaceId: string; name: string }[]): void {
+    if (files.length > 0) this.unsavedFiles.set(windowId, files);
     else this.unsavedFiles.delete(windowId);
   }
 
@@ -397,7 +406,7 @@ class WindowService {
       if (!this.confirmAgentWork(undefined, forcePrompt)) return false;
     }
     const names = [...this.unsavedFiles].flatMap(([id, files]) =>
-      this.closingWindows.has(id) ? [] : files
+      this.closingWindows.has(id) ? [] : files.map((file) => file.name)
     );
     if (names.length > 0 && !confirmDiscard(names)) return false;
     this.quitConfirmed = true;

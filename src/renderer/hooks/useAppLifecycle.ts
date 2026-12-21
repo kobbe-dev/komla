@@ -489,8 +489,9 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
         void reloadWorkspaces();
       }),
 
-      window.api.onWorkspaceTrashRequested((request) => {
-        void useWorkspacesStore.getState().trashWorkspaceForAgent(request);
+      window.api.onAgentTrashResult((result) => {
+        if ('error' in result) useToastStore.getState().addToast(result.error, 'error');
+        else useWorkspacesStore.getState().offerAgentTrashUndo(result.workspace);
       }),
 
       window.api.onWorkspaceMoveProgress((progress) => {

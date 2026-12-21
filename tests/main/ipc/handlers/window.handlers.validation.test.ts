@@ -147,8 +147,10 @@ describe('window IPC validation', () => {
     listener?.(event, 'app.ts');
     expect(mockWindowService.setUnsavedFiles).not.toHaveBeenCalled();
 
-    listener?.(event, ['app.ts']);
-    expect(mockWindowService.setUnsavedFiles).toHaveBeenCalledWith('window-1', ['app.ts']);
+    listener?.(event, [{ workspaceId: 'ws', name: 'app.ts' }]);
+    expect(mockWindowService.setUnsavedFiles).toHaveBeenCalledWith('window-1', [
+      { workspaceId: 'ws', name: 'app.ts' },
+    ]);
   });
 
   it('records the workspace a window shows, dropping bad ids', async () => {

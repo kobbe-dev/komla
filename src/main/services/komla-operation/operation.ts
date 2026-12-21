@@ -110,7 +110,6 @@ import type {
   SshWorktreeBackend,
   Workspace,
   WorkspaceVirtualDesktop,
-  WorkspaceTrashRequest,
   WorkspaceAttention,
   NOTIFY_KINDS,
 } from '../../../shared/types/workspace';
@@ -120,8 +119,8 @@ const MAX_SNOOZE_MS = 365 * 24 * 60 * 60 * 1000;
 type ProgressResult = KomlaOperationResults['workspace.progress']['progress'];
 type MarkerResult = NonNullable<KomlaOperationResults['workspace.mark']['marker']>;
 
-/** Lets trash and move commands reply before stopping their terminal. */
-export const COMMAND_REPLY_DELAY_MS = 1000;
+/** Lets move commands reply before stopping their terminal. */
+const COMMAND_REPLY_DELAY_MS = 1000;
 /** A turn that runs longer, as with a spinner no Stop turns off, keeps its workspace. */
 export const MOVE_TURN_LIMIT_MS = 30 * 60 * 1000;
 /** How long `komla wait` and `send --wait` wait by default before checking in. */
@@ -706,8 +705,7 @@ export interface KomlaOperationDependencies {
    * it, which doesn't exit first. Returns a function that unsubscribes.
    */
   onTerminalReset(listener: (terminalId: string) => void): () => void;
-  /** Asks the window showing the workspace to move it to the Trash, or to say why it wasn't. */
-  requestTrash(request: WorkspaceTrashRequest): void;
+  requestTrash(workspaceId: string): Promise<void>;
   /**
    * Deletes a workspace in the Trash for good, keeping its branch when it has commits found
    * nowhere else. Resolves to whether it deleted the branch, or undefined when the workspace
@@ -1157,7 +1155,7 @@ function matchesHostAddress(
 }
 
 export class KomlaOperationService {
-  private readonly pendingTrashes = new Set<string>();
+  private readonly pendingTrashes = new Map<string, Promise<void>>();
   /** The machine each workspace waits to move to, as the caller's answer named it. */
   private readonly pendingMoves = new Map<string, string>();
   /**
@@ -1847,20 +1845,29 @@ export class KomlaOperationService {
     return matches?.length === 1 ? matches[0].id : undefined;
   }
 
-  private trashWorkspace(context: KomlaOperationContext): KomlaOperationResults['workspace.trash'] {
+  private async trashWorkspace(
+    context: KomlaOperationContext
+  ): Promise<KomlaOperationResults['workspace.trash']> {
     const workspace = this.requireWorkspace(context, { forTrash: true });
     if (context.targeted) this.requireInScope(context, workspace);
     const workspaceId = workspace.id;
-    if (workspace.status !== 'trashed' && !this.pendingTrashes.has(workspaceId)) {
-      this.pendingTrashes.add(workspaceId);
-      setTimeout(() => {
-        this.pendingTrashes.delete(workspaceId);
-        const current = this.dependencies.getWorkspace(workspaceId);
-        if (current && current.status !== 'trashed')
-          this.dependencies.requestTrash({ workspaceId });
-      }, COMMAND_REPLY_DELAY_MS);
+    if (workspace.status !== 'trashed') {
+      let pending = this.pendingTrashes.get(workspaceId);
+      if (!pending) {
+        pending = this.dependencies.requestTrash(workspaceId).finally(() => {
+          this.pendingTrashes.delete(workspaceId);
+        });
+        this.pendingTrashes.set(workspaceId, pending);
+      }
+      // The SSH outbox has a five-second delivery deadline. Main owns the move and
+      // reports failures to the window even after the companion disconnects.
+      if (context.requestedAt !== undefined) {
+        void pending.catch(() => {});
+        return { trash: { workspaceId, afterTurn: false } };
+      }
+      await pending;
     }
-    return { trash: { workspaceId, afterTurn: false } };
+    return { trash: { workspaceId, afterTurn: false, trashed: true } };
   }
 
   /** A caller limited to some projects, or to SSH workspaces, can't name one outside them. */

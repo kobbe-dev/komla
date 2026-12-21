@@ -190,7 +190,7 @@ import type {
   OpenDevPreviewEvent,
   WorkspaceCreatedOrigin,
   WorkspaceMoveProgress,
-  WorkspaceTrashRequest,
+  AgentTrashResult,
 } from '../shared/types/workspace';
 
 export type IpcCallback = (event: Electron.IpcRendererEvent, ...args: unknown[]) => void;
@@ -1829,12 +1829,12 @@ const api = {
   },
 
   /** An agent ran `komla trash`. */
-  onWorkspaceTrashRequested: (callback: (request: WorkspaceTrashRequest) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, request: WorkspaceTrashRequest): void => {
-      callback(request);
+  onAgentTrashResult: (callback: (result: AgentTrashResult) => void): (() => void) => {
+    const handler = (_: Electron.IpcRendererEvent, result: AgentTrashResult): void => {
+      callback(result);
     };
-    ipcRenderer.on(IPC.WORKSPACE_TRASH_REQUESTED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_TRASH_REQUESTED, handler);
+    ipcRenderer.on(IPC.AGENT_TRASH_RESULT, handler);
+    return () => ipcRenderer.removeListener(IPC.AGENT_TRASH_RESULT, handler);
   },
 
   onWorktreeChanged: (
@@ -2741,7 +2741,8 @@ const api = {
   },
 
   /** The files this window has unsaved edits to, which closing it or quitting asks about first. */
-  setUnsavedFiles: (names: string[]): void => ipcRenderer.send(IPC.WINDOW_SET_UNSAVED_FILES, names),
+  setUnsavedFiles: (files: { workspaceId: string; name: string }[]): void =>
+    ipcRenderer.send(IPC.WINDOW_SET_UNSAVED_FILES, files),
   /** The workspace this window shows; null while it shows no single one, as on the overview. */
   setShownWorkspace: (workspaceId: string | null): void =>
     ipcRenderer.send(IPC.WINDOW_SET_SHOWN_WORKSPACE, workspaceId),

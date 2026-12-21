@@ -72,7 +72,7 @@ import type { WorkspaceGrouping } from '../../shared/lib/workspace-grouping';
 import type {
   SshWorkspaceBackend,
   WorkspaceMoveProgress,
-  WorkspaceTrashRequest,
+  UpdatedWorkspace,
 } from '../../shared/types/workspace';
 import type {
   ActionSshExecutionLocation,
@@ -511,8 +511,7 @@ interface WorkspacesState {
   ) => Promise<void>;
   /** Trashes the workspaces a move left behind while no window heard that it finished. */
   trashMovedAway: () => Promise<void>;
-  /** Trashes a workspace whose agent ran `komla trash`, unless that would lose unsaved files. */
-  trashWorkspaceForAgent: (request: WorkspaceTrashRequest) => Promise<void>;
+  offerAgentTrashUndo: (workspace: UpdatedWorkspace) => void;
   /**
    * Continue on another machine: moves the workspace there with its branch, changes and agent's
    * conversation. How it goes arrives as move progress, which `followWorkspaceMove` shows.
@@ -2910,23 +2909,21 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     }
   },
 
-  trashWorkspaceForAgent: async ({ workspaceId }) => {
-    const workspace = get().workspaces.find((w) => w.id === workspaceId);
-    if (!workspace || workspace.status !== 'active') return;
-    const toastStore = useToastStore.getState();
+  offerAgentTrashUndo: (workspace) => {
     const title = getWorkspaceDisplayTitle(workspace);
-    const unsaved = getUnsavedFileNames([workspaceId]);
-    if (unsaved.length > 0) {
-      toastStore.addToast(
-        `An agent asked to move "${title}" to the Trash, but it stays. It has unsaved files: ${unsaved.join(', ')}.`,
-        'info'
-      );
-      return;
-    }
-    await get().trashWorkspaceWithUndo(
-      workspaceId,
-      (title) => `Moved "${title}" to the Trash, as its agent asked`
-    );
+    const undo = () => {
+      const current = get().workspaces.find((w) => w.id === workspace.id);
+      if (current?.status === 'trashed' && current.trashedAt === workspace.trashedAt) {
+        void get().setWorkspaceTrashed(workspace.id, false, workspace.order);
+      }
+    };
+    useToastStore
+      .getState()
+      .addToast(`Moved "${title}" to the Trash, as its agent asked`, 'success', {
+        action: { label: 'Undo', onClick: undo },
+      });
+    if (workspace.trashCleanupFailure)
+      reportTrashCleanupFailures([{ name: title, reason: workspace.trashCleanupFailure }]);
   },
 
   trashMovedAway: async () => {

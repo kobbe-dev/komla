@@ -59,7 +59,12 @@ vi.mock('fs', () => ({
 }));
 
 // Workspace service
+vi.mock('../../../src/main/services/worktree-watcher.service', () => ({
+  worktreeWatcherService: { isWatching: () => false, stopWatching: async () => {} },
+}));
 const mockWorkspaceService = {
+  stop: vi.fn(),
+  broadcastWorkspaceUpdate: vi.fn(),
   list: vi.fn((): unknown[] => []),
   get: vi.fn((): unknown => undefined),
   findWorkspaceByTerminalId: vi.fn((): unknown => undefined),
@@ -194,6 +199,7 @@ vi.mock('../../../src/main/services/ssh-host.service', () => ({
 
 // Window service
 const mockWindowService = {
+  hasUnsavedEdits: vi.fn(() => false),
   getMainWindowId: vi.fn((): string | null => 'main-window-id'),
   getAllWindowIds: vi.fn((): string[] => ['main-window-id']),
   getWindowId: vi.fn((): string | undefined => undefined),
@@ -1756,6 +1762,49 @@ describe('HttpServerService', () => {
       expect(mockWorkspaceService.update).toHaveBeenCalledWith(
         'workspace-1',
         expect.objectContaining({ snoozedUntil: now + 60 * 60 * 1000 })
+      );
+    });
+
+    it('stops and trashes the calling workspace without a renderer, unless it has unsaved edits', async () => {
+      const ws = createWorkspace({ id: 'workspace-1', terminals: [] });
+      mockWorkspaceService.findWorkspaceByTerminalId.mockReturnValue(ws);
+      mockWorkspaceService.get.mockReturnValue(ws);
+      mockWorkspaceService.update.mockImplementation((_id, changes) => ({ ...ws, ...changes }));
+      httpServerService.start();
+      const trash = () =>
+        sendRequest(
+          'POST',
+          '/terminals/terminal-1/api/v1/commands',
+          JSON.stringify({ type: 'workspace.trash' }),
+          { 'content-type': 'application/json' }
+        );
+
+      mockWindowService.hasUnsavedEdits.mockReturnValueOnce(true);
+      expect((await trash()).res.writeHead).toHaveBeenCalledWith(409, expect.anything());
+      expect(mockWorkspaceService.stop).not.toHaveBeenCalled();
+      expect(mockWorkspaceService.update).not.toHaveBeenCalled();
+
+      const { res } = await trash();
+      expect(res.writeHead).toHaveBeenCalledWith(200, expect.anything());
+      expect(mockWorkspaceService.stop).toHaveBeenCalledExactlyOnceWith(ws.id);
+      expect(mockWorkspaceService.stop).toHaveBeenCalledBefore(mockWorkspaceService.update);
+      expect(mockWorkspaceService.update).toHaveBeenCalledExactlyOnceWith(ws.id, {
+        status: 'trashed',
+      });
+      expect(mockWorkspaceService.broadcastWorkspaceUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'trashed' })
+      );
+      expect(mockWindowService.sendToWindowOrNext).toHaveBeenNthCalledWith(
+        1,
+        ws.windowId,
+        'workspace:agent-trash-result',
+        { error: expect.stringContaining('unsaved files') }
+      );
+      expect(mockWindowService.sendToWindowOrNext).toHaveBeenNthCalledWith(
+        2,
+        ws.windowId,
+        'workspace:agent-trash-result',
+        { workspace: expect.objectContaining({ status: 'trashed' }) }
       );
     });
 

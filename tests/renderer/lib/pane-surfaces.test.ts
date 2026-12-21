@@ -2097,15 +2097,18 @@ describe('unsaved files', () => {
     expect(setUnsavedFiles).toHaveBeenLastCalledWith([]);
 
     const id = editInPane(WS, 'src/a.ts');
-    expect(setUnsavedFiles).toHaveBeenLastCalledWith(['a.ts']);
+    expect(setUnsavedFiles).toHaveBeenLastCalledWith([{ workspaceId: WS, name: 'a.ts' }]);
     editInPanel(WS, 'b.md');
-    expect(setUnsavedFiles).toHaveBeenLastCalledWith(['a.ts', 'b.md']);
+    expect(setUnsavedFiles).toHaveBeenLastCalledWith([
+      { workspaceId: WS, name: 'a.ts' },
+      { workspaceId: WS, name: 'b.md' },
+    ]);
     const calls = setUnsavedFiles.mock.calls.length;
     usePaneSurfacesStore.getState().setFilePath(id, 'src/a.ts');
     expect(setUnsavedFiles).toHaveBeenCalledTimes(calls);
 
     setFilePaneDraft(id, null);
-    expect(setUnsavedFiles).toHaveBeenLastCalledWith(['b.md']);
+    expect(setUnsavedFiles).toHaveBeenLastCalledWith([{ workspaceId: WS, name: 'b.md' }]);
     stopReporting();
   });
 });

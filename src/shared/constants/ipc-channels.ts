@@ -63,7 +63,7 @@ export const IPC = {
   WORKSPACE_NEEDS_ATTENTION: 'workspace:needs-attention',
   WORKSPACE_AGENT_TAB_ADDED: 'workspace:agent-tab-added',
   WORKSPACE_OPEN_DEV_PREVIEW: 'workspace:open-dev-preview',
-  WORKSPACE_TRASH_REQUESTED: 'workspace:trash-requested',
+  AGENT_TRASH_RESULT: 'workspace:agent-trash-result',
   WORKSPACE_MOVE_PROGRESS: 'workspace:move-progress',
   NEW_WORKSPACE_DRAFT: 'workspace:new-draft',
   /** `komla launch --host` named an SSH host Komla doesn't know: open Add SSH Host with it. */
