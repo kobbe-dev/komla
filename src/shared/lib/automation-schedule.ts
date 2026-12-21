@@ -13,10 +13,10 @@
  *   distance after the change (02:30 becomes 03:30); a repeated one runs once,
  *   at its first instance.
  */
+import { DAY_MS, MINUTE_MS, nextFixedOccurrence, parseDuration } from './schedule-time';
+
 import type { AutomationSchedule } from '../types/automation';
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 /** How far back a tick looks for a scheduled time it hasn't handled yet. */
 export const AUTOMATION_LOOKBACK_MS = 8 * DAY_MS;
 /** A tick starts up to a minute after the scheduled minute, and may itself be late. */
@@ -272,12 +272,8 @@ export function fixedSchedule(expression: string, now = Date.now()) {
   if (!mode.startsWith('@')) return undefined;
   if (!['@in', '@once', '@every'].includes(mode) || rest.length || (anchor && mode !== '@every'))
     throw new AutomationScheduleError('Use @in 2h, @once with an ISO timestamp, or @every 24h.');
-  const duration = /^(\d+)([mhd])$/.exec(value);
-  const delay = duration
-    ? Number(duration[1]) *
-      (duration[2] === 'd' ? DAY_MS : duration[2] === 'h' ? 3600000 : MINUTE_MS)
-    : 0;
-  if (mode !== '@once' && (delay < MINUTE_MS || delay > 365 * DAY_MS))
+  const delay = mode === '@once' ? 0 : parseDuration(value);
+  if (delay === undefined)
     throw new AutomationScheduleError(
       'Choose whole minutes, hours or days from 1 minute to 365 days.'
     );
@@ -307,6 +303,12 @@ function assertSchedule(schedule: AutomationSchedule): ParsedCron | undefined {
   return cron;
 }
 
+export function calendarScheduleError(schedule: AutomationSchedule) {
+  return schedule.cron.trimStart().startsWith('@')
+    ? 'Use five cron fields for calendar schedules.'
+    : automationScheduleError(schedule);
+}
+
 /** Why a schedule can't run, or undefined when it's valid. */
 export function automationScheduleError(schedule: AutomationSchedule): string | undefined {
   try {
@@ -325,8 +327,7 @@ export function nextAutomationOccurrence(
   const cron = assertSchedule(schedule);
   if (!cron) {
     const { first, interval } = fixedSchedule(schedule.cron)!;
-    if (first > after) return first;
-    return interval ? first + (Math.floor((after - first) / interval) + 1) * interval : undefined;
+    return nextFixedOccurrence(first, interval, after);
   }
   for (const day of occurrenceDays(cron, schedule.timeZone, after, MAX_SEARCH_DAYS)) {
     const found = day.find((instant) => instant > after);

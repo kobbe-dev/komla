@@ -2752,18 +2752,7 @@ const RUN_USAGE: &str = "usage: komla run [--name <name>] [--split right|below] 
 const MAX_WAIT_SECONDS: u64 = 3600;
 
 fn reminder_duration(value: &str) -> anyhow::Result<u64> {
-    let multiplier = match value.as_bytes().last() {
-        Some(b'm') => 60_000,
-        Some(b'h') => 3_600_000,
-        Some(b'd') => 86_400_000,
-        _ => usage!("use a duration such as 30m, 2h or 1d"),
-    };
-    let Some(ms) = value[..value.len() - 1]
-        .parse::<u64>()
-        .ok()
-        .and_then(|n| n.checked_mul(multiplier))
-        .filter(|ms| (60_000..=31_536_000_000).contains(ms))
-    else {
+    let Some(ms) = crate::automation::schedule::parse_duration(value) else {
         usage!("use a whole duration from 1m through 365d");
     };
     Ok(ms)
@@ -2919,7 +2908,16 @@ fn reminder_modes_are_exclusive() {
 fn parses_reminder_durations() {
     assert_eq!(reminder_duration("2h").unwrap(), 7_200_000);
     assert_eq!(reminder_duration("1m").unwrap(), 60_000);
-    for invalid in ["0m", "366d", "", "1.5h", "18446744073709551615d", "2s"] {
+    assert_eq!(reminder_duration("365d").unwrap(), 31_536_000_000);
+    for invalid in [
+        "+2h",
+        "0m",
+        "366d",
+        "",
+        "1.5h",
+        "18446744073709551615d",
+        "2s",
+    ] {
         assert!(reminder_duration(invalid).is_err());
     }
 }

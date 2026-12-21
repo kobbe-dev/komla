@@ -251,6 +251,34 @@ fn occurrence_days<'a>(
     }))
 }
 
+pub(crate) const DURATION_RANGE: std::ops::RangeInclusive<u64> =
+    MINUTE_MS as u64..=365 * DAY_MS as u64;
+
+pub(crate) fn parse_duration(value: &str) -> Option<u64> {
+    let multiplier = match value.as_bytes().last()? {
+        b'm' => 60_000,
+        b'h' => 3_600_000,
+        b'd' => 86_400_000,
+        _ => return None,
+    };
+    let amount = &value[..value.len() - 1];
+    if !amount.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let ms = amount.parse::<u64>().ok()?.checked_mul(multiplier)?;
+    DURATION_RANGE.contains(&ms).then_some(ms)
+}
+
+/// First anchored interval strictly after the cutoff, skipping elapsed occurrences.
+#[cfg(any(unix, test))]
+pub(crate) fn next_interval(first: i64, step: i64, after: i64) -> i64 {
+    if after < first {
+        first
+    } else {
+        first + ((after - first) / step + 1) * step
+    }
+}
+
 /// The first scheduled instant after `after_ms`, within five years. Desktops
 /// show it from their own copy of these rules; this one keeps them in step.
 #[cfg(any(unix, test))]
@@ -259,10 +287,10 @@ pub(crate) fn next_occurrence(
     after_ms: i64,
 ) -> anyhow::Result<Option<i64>> {
     if let Some((first, step)) = fixed(schedule)? {
-        if first > after_ms {
-            return Ok(Some(first));
-        }
-        return Ok(step.map(|s| first + ((after_ms - first) / s + 1) * s));
+        return Ok(match step {
+            Some(s) => Some(next_interval(first, s, after_ms)),
+            None => (first > after_ms).then_some(first),
+        });
     }
     let (cron, zone) = compile(schedule)?;
     for day in occurrence_days(&cron, &zone, after_ms, MAX_SEARCH_DAYS)? {
@@ -283,17 +311,7 @@ pub(crate) fn fixed(schedule: &AutomationSchedule) -> anyhow::Result<Option<(i64
     let (stamp, interval) = match fields.as_slice() {
         ["@once", stamp] => (*stamp, None),
         ["@every", duration, stamp] => {
-            let multiplier = match duration.as_bytes().last() {
-                Some(b'm') => MINUTE_MS,
-                Some(b'h') => 60 * MINUTE_MS,
-                Some(b'd') => DAY_MS,
-                _ => bail!("invalid interval unit"),
-            };
-            let step = duration[..duration.len() - 1]
-                .parse::<i64>()?
-                .checked_mul(multiplier)
-                .filter(|n| (MINUTE_MS..=365 * DAY_MS).contains(n))
-                .context("invalid interval")?;
+            let step = parse_duration(duration).context("invalid interval")? as i64;
             (*stamp, Some(step))
         }
         _ => bail!("expected @once <timestamp> or @every <duration> <timestamp>"),

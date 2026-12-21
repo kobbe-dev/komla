@@ -1,7 +1,10 @@
 //! The PTY owner is the sole scheduler. A desktop disconnect never destroys it.
 //! A private Unix socket serves both detached CLI calls and connected desktops.
 use crate::{
-    automation::{schedule::next_occurrence, AutomationSchedule},
+    automation::{
+        schedule::{next_interval, next_occurrence, DURATION_RANGE},
+        AutomationSchedule,
+    },
     clock::now_ms,
     pty_proxy::{foreground_group, ProgramReport},
     remote_pty::registry,
@@ -93,7 +96,7 @@ fn create(mut data: Value, now: u64) -> Result<Value> {
     );
     for k in ["delayMs", "intervalMs", "graceMs"] {
         ensure!(
-            data[k].is_null() || (60000..=31536000000).contains(&time(&data, k).unwrap_or(0)),
+            data[k].is_null() || DURATION_RANGE.contains(&time(&data, k).unwrap_or(0)),
             "invalid duration"
         );
     }
@@ -196,7 +199,7 @@ fn advance(entry: &mut Entry, now: u64, status: &str) -> bool {
         return true;
     }
     let next = if let Some(step) = time(d, "intervalMs") {
-        due + ((now.saturating_sub(due)) / step + 1) * step
+        next_interval(due as i64, step as i64, now as i64) as u64
     } else if let Ok(next) = calendar(d, now) {
         next
     } else {

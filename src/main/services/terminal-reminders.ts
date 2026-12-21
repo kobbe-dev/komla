@@ -1,9 +1,10 @@
 import { randomUUID } from 'crypto';
 
 import {
-  automationScheduleError,
+  calendarScheduleError,
   nextAutomationOccurrence,
 } from '../../shared/lib/automation-schedule';
+import { nextFixedOccurrence } from '../../shared/lib/schedule-time';
 
 import type {
   TerminalReminder,
@@ -33,9 +34,7 @@ interface Entry {
 
 function next(data: TerminalReminder, now: number) {
   if (data.calendar) return nextAutomationOccurrence(data.calendar, now);
-  if (data.intervalMs)
-    return data.dueAt + (Math.floor((now - data.dueAt) / data.intervalMs) + 1) * data.intervalMs;
-  return undefined;
+  return data.intervalMs ? nextFixedOccurrence(data.dueAt, data.intervalMs, now) : undefined;
 }
 function schedule(
   request: Extract<TerminalScheduleRequest, { action: 'edit' | 'create' }>,
@@ -48,9 +47,7 @@ function schedule(
   )
     throw new Error('Choose exactly one schedule.');
   if (fields.calendar) {
-    if (fields.calendar.cron.trim().startsWith('@'))
-      throw new Error('Use five cron fields for calendar schedules.');
-    const error = automationScheduleError(fields.calendar);
+    const error = calendarScheduleError(fields.calendar);
     if (error) throw new Error(error);
   }
   const start = Math.max(now, fields.startAt ?? now);

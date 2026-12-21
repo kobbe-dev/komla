@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-const duration = z.number().int().min(60000).max(31536000000);
+import { MAX_DURATION_MS, MINUTE_MS } from './lib/schedule-time';
+
+const duration = z.number().int().min(MINUTE_MS).max(MAX_DURATION_MS);
 const calendar = z.strictObject({
   cron: z.string().min(1).max(200),
   timeZone: z.string().min(1).max(100),

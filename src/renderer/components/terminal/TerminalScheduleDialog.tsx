@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 
 import { AutomationScheduleSection } from '@/components/layout/settings/AutomationScheduleFields';
+import {
+  FixedScheduleFields,
+  localDate,
+  ScheduleModeControl,
+  SchedulePreview,
+  useCalendarPreview,
+  type ScheduleMode,
+} from '@/components/layout/settings/ScheduleTiming';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,8 +20,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
   cronToDraft,
@@ -24,21 +30,17 @@ import {
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
-import { automationScheduleError } from '../../../shared/lib/automation-schedule';
+import { calendarScheduleError } from '../../../shared/lib/automation-schedule';
+import {
+  durationUnits,
+  nextFixedOccurrence,
+  parseDuration,
+  upcomingTimes,
+  type DurationUnit,
+} from '../../../shared/lib/schedule-time';
 
 import type { TerminalReminder, TerminalScheduleRequest } from '../../../shared/terminal-schedule';
 
-const modes = [
-  { value: 'once', label: 'Once' },
-  { value: 'interval', label: 'Interval' },
-  { value: 'calendar', label: 'Calendar' },
-] as const;
-type Mode = (typeof modes)[number]['value'];
-function localDate(ms?: number) {
-  if (!ms) return '';
-  const d = new Date(ms);
-  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -266,14 +268,15 @@ function Editor({
   cancel: () => void;
 }) {
   const [text, setText] = useState(initial?.text ?? '');
-  const [mode, setMode] = useState<Mode>(
+  const [mode, setMode] = useState<ScheduleMode>(
     initial?.calendar ? 'calendar' : initial?.intervalMs ? 'interval' : 'once'
   );
   const ms = initial?.delayMs ?? initial?.intervalMs ?? 7200000;
-  const [unit, setUnit] = useState(ms % 3600000 === 0 ? 3600000 : 60000);
-  const [amount, setAmount] = useState(String(ms / unit));
-  const [absolute, setAbsolute] = useState(!!initial?.at);
-  const [at, setAt] = useState(localDate(initial?.at));
+  const [unit, setUnit] = useState<DurationUnit>(
+    ms % durationUnits.d === 0 ? 'd' : ms % durationUnits.h === 0 ? 'h' : 'm'
+  );
+  const [amount, setAmount] = useState(String(ms / durationUnits[unit]));
+  const [at, setAt] = useState(initial?.at ? localDate(initial.at) : undefined);
   const [draft, setDraft] = useState(
     initial?.calendar ? cronToDraft(initial.calendar.cron) : DEFAULT_SCHEDULE_DRAFT
   );
@@ -286,21 +289,43 @@ function Editor({
   const [start, setStart] = useState(localDate(initial?.startAt));
   const [end, setEnd] = useState(localDate(initial?.endAt));
   const [now] = useState(Date.now);
-  const duration = Number(amount) * unit;
+  const duration = parseDuration(amount + unit) ?? 0;
   const cron = draftToCron(draft);
   const calendar = { cron, timeZone: zone };
-  const scheduleError = cron.startsWith('@')
-    ? 'Use five cron fields for calendar schedules.'
-    : automationScheduleError(calendar);
-  const fixed = mode === 'once' && absolute;
-  const first = fixed ? Date.parse(at) : Math.max(now, Date.parse(start) || 0) + duration;
-  const valid =
-    mode === 'calendar'
-      ? !scheduleError
-      : fixed
-        ? first > now
-        : Number.isInteger(Number(amount)) && duration >= 60000 && duration <= 31536000000;
+  const calendarError = mode === 'calendar' ? calendarScheduleError(calendar) : undefined;
+  const fixed = mode === 'once' && at !== undefined;
   const repeat = mode !== 'once';
+  const bounds = repeat
+    ? {
+        startAt: start ? Date.parse(start) : undefined,
+        endAt: end ? Date.parse(end) : undefined,
+        limit: limit ? Number(limit) - (initial?.runs ?? 0) : undefined,
+      }
+    : {};
+  const calendarTimes = useCalendarPreview(
+    cron,
+    zone,
+    mode === 'calendar' && !calendarError,
+    bounds
+  );
+  const first = fixed ? Date.parse(at) : Math.max(now, bounds.startAt ?? now) + duration;
+  const times =
+    mode === 'calendar'
+      ? calendarTimes
+      : (!fixed && !duration) || !Number.isFinite(first)
+        ? []
+        : upcomingTimes(
+            now,
+            (after) => nextFixedOccurrence(first, repeat ? duration : 0, after),
+            bounds
+          );
+  const scheduleError =
+    calendarError ??
+    (times.length
+      ? undefined
+      : mode !== 'calendar' && !fixed && !duration
+        ? 'Choose whole minutes, hours or days from 1 minute to 365 days.'
+        : 'Choose a future run within the schedule dates and run limit.');
   function submit() {
     const timing =
       mode === 'calendar'
@@ -342,17 +367,11 @@ function Editor({
             onChange={(e) => setText(e.target.value)}
           />
         </label>
-        <SegmentedControl
-          aria-label="Schedule"
-          fill
-          size="md"
-          value={mode}
-          options={[...modes]}
-          onValueChange={setMode}
-        />
+        <ScheduleModeControl label="Schedule" value={mode} onChange={setMode} />
         {mode === 'calendar' ? (
           <AutomationScheduleSection
             fieldId="pane-schedule"
+            upcoming={times}
             draft={draft}
             cron={cron}
             timeZone={zone}
@@ -362,66 +381,19 @@ function Editor({
           />
         ) : (
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              {repeat ? (
-                'Every'
-              ) : (
-                <Select
-                  className="w-20"
-                  aria-label="Once"
-                  value={absolute ? 'at' : 'in'}
-                  onChange={(e) => setAbsolute(e.target.value === 'at')}
-                >
-                  <option value="in">In</option>
-                  <option value="at">At</option>
-                </Select>
-              )}
-              {fixed ? (
-                <Input
-                  aria-label="Run at"
-                  type="datetime-local"
-                  value={at}
-                  onChange={(e) => setAt(e.target.value)}
-                />
-              ) : (
-                <>
-                  <Input
-                    className="w-24"
-                    type="number"
-                    aria-label="Duration"
-                    min={1}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <Select
-                    className="w-32"
-                    aria-label="Unit"
-                    value={unit}
-                    onChange={(e) => setUnit(Number(e.target.value))}
-                  >
-                    <option value={60000}>minutes</option>
-                    <option value={3600000}>hours</option>
-                    <option value={86400000}>days</option>
-                  </Select>
-                </>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {valid
-                ? 'Next · ' +
-                  Array.from({ length: repeat ? 3 : 1 }, (_, i) => first + i * duration)
-                    .filter((t) => !end || t <= Date.parse(end))
-                    .map((t) =>
-                      new Date(t).toLocaleString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    )
-                    .join(' · ')
-                : 'Choose a future time or a duration from one minute to 365 days.'}
-            </p>
+            <FixedScheduleFields
+              fieldId="pane-schedule"
+              repeat={repeat}
+              at={at}
+              amount={amount}
+              unit={unit}
+              onAtChange={setAt}
+              onDurationChange={(amount, unit) => {
+                setAmount(amount);
+                setUnit(unit);
+              }}
+            />
+            <SchedulePreview times={times} error={scheduleError} />
           </div>
         )}
         <label className="flex items-center gap-2">
@@ -492,7 +464,10 @@ function Editor({
         <Button variant="outline" onClick={cancel}>
           Cancel
         </Button>
-        <Button disabled={busy || !text.trim() || !valid || Number(grace) < 1} onClick={submit}>
+        <Button
+          disabled={busy || !text.trim() || !!scheduleError || Number(grace) < 1}
+          onClick={submit}
+        >
           {initial ? 'Save changes' : repeat ? 'Save schedule' : 'Schedule once'}
         </Button>
       </DialogFooter>
