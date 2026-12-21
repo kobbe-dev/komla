@@ -124,7 +124,6 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       initialDraft.identityFile ||
       initialDraft.extraSshArgs ||
       initialDraft.portForwards.length > 0 ||
-      !initialDraft.nativeTerminals ||
       initialDraft.isolated ||
       initialDraft.launchesElsewhere ||
       initialDraft.launchTargets.length > 0
@@ -163,7 +162,7 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
       : 0
   );
   const locksConnectionIdentity = workspaceCount > 0;
-  const canSetUp = canSetUpAfter(setupState, setupResult, draft.nativeTerminals);
+  const canSetUp = canSetUpAfter(setupState, setupResult);
   const preparing = setupState === 'preparing';
   const busy = isBusy(setupState);
   const portForwardStatus = usePortForwardStatus(draft, open);
@@ -398,7 +397,6 @@ export function SshHostDialog({ request, open, onOpenChange }: SshHostDialogProp
 
               <div role="status" aria-live="polite">
                 <CheckStatus
-                  native={draft.nativeTerminals}
                   setupState={setupState}
                   result={setupResult}
                   hostname={draft.hostname.trim()}
@@ -555,11 +553,8 @@ function primaryLabel(setupState: SetupState, canSetUp: boolean, isEdit: boolean
 const isBusy = (setupState: SetupState) => setupState === 'checking' || setupState === 'preparing';
 
 /** Setup needs a check of the current details that found everything it requires. */
-const canSetUpAfter = (
-  setupState: SetupState,
-  result: SshHostSetupResult | null,
-  native: boolean
-) => setupState === 'checked' && result !== null && setupRequirementsMet(result, native);
+const canSetUpAfter = (setupState: SetupState, result: SshHostSetupResult | null) =>
+  setupState === 'checked' && result !== null && setupRequirementsMet(result);
 
 /**
  * Says which ~/.ssh/config entry the host field connects through, while it still holds the
@@ -853,21 +848,6 @@ function AdvancedOptions({
               />
             )}
           </Field>
-          <label className="flex cursor-pointer items-start justify-between gap-4">
-            <span className="min-w-0 text-xs leading-relaxed">
-              <span className="text-sm font-medium">Use legacy tmux terminals</span>
-              <span className="mt-0.5 block text-muted-foreground">
-                Use tmux instead of Komla’s built-in terminal service for new sessions on this host.
-                Existing tabs keep running. Requires tmux on the host.
-              </span>
-            </span>
-            <Switch
-              aria-label="Use legacy tmux terminals"
-              checked={!draft.nativeTerminals}
-              onCheckedChange={(checked) => onChange('nativeTerminals', !checked)}
-              className="mt-0.5"
-            />
-          </label>
           <PortForwardsEditor
             forwards={draft.portForwards}
             status={unsaved ? 'unsaved' : portForwardStatus}
@@ -893,7 +873,6 @@ function AdvancedOptions({
 
 /** What the check found, or what checking does before it has run. */
 function CheckStatus({
-  native,
   setupState,
   result,
   hostname,
@@ -902,7 +881,6 @@ function CheckStatus({
   setupState: SetupState;
   result: SshHostSetupResult | null;
   hostname: string;
-  native: boolean;
   isEdit: boolean;
 }) {
   if (setupState === 'checking') {
@@ -916,7 +894,7 @@ function CheckStatus({
   if (result && (setupState === 'checked' || setupState === 'preparing')) {
     return (
       <div ref={revealOnMount}>
-        <SshHostChecklist result={result} native={native} />
+        <SshHostChecklist result={result} />
       </div>
     );
   }
@@ -1150,10 +1128,7 @@ function SetupExplainer({ isEdit }: { isEdit: boolean }) {
           tmux config unchanged. Repositories and workspaces are created later, when you ask for
           them.
         </li>
-        <li>
-          Komla keeps agents running after you disconnect. You can switch new sessions to legacy
-          tmux in Advanced.
-        </li>
+        <li>Komla keeps agents running after you disconnect.</li>
         <li>
           Agent hooks, MCP, the Komla skill, automations, and phone access change more on the
           machine only when you turn them on.

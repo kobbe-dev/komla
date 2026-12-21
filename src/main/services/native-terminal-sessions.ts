@@ -149,7 +149,7 @@ export function nativeTerminalLaunch(
       } catch {
         // SSH failures can include the complete command. Show only recovery advice.
         throw new Error(
-          'Could not install or run the Komla companion. Check the SSH connection. For unsupported hosts, enable “Use legacy tmux terminals” in Advanced.'
+          'Could not install or run the Komla companion. Check the SSH connection. Verify that the remote host supports the companion.'
         );
       }
     },

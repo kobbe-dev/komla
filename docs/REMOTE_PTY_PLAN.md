@@ -1,13 +1,11 @@
 # Persistent remote terminals without tmux
 
-New SSH terminals use the Unix companion by default.
-Enable **Use legacy tmux terminals** under a host’s advanced
-settings to use tmux for new tabs. The observer runs independently on native hosts.
+New SSH terminals use the Unix companion. The observer runs independently.
 Direct phone access runs in a separate detached process. Host automations
 use the most recently connected installation's companion configuration.
 Offline CLI launches use the calling workspace's companion configuration.
 Existing tmux tabs keep their original backend.
-Keep tmux available during the rollout for existing sessions and as a per-host fallback.
+Keep tmux installed until existing tmux sessions finish. Update all clients sharing the host before upgrading. Older per-host overrides are ignored.
 
 ## What should work
 
@@ -66,8 +64,7 @@ SSH without allocating a second PTY. Test on a host without tmux.
 **Decision gate** — Choose the emulator and snapshot format only after these
 tests. Record unsupported sequences, memory per idle and busy session, first
 usable screen time and input latency against tmux. If host policy kills the
-owner, report that persistence is unavailable there. Keep tmux available where
-it already works.
+owner, report that persistence is unavailable there.
 
 ### 2. Harden the owner and attachment protocol
 
@@ -92,7 +89,7 @@ it already works.
   viewer's dimensions and retain the last size while detached. Test conflicting
   resizes, abrupt client loss, shell exit, explicit stop and child cleanup.
 
-### 3. Integrate desktop with a per-host fallback
+### 3. Integrate desktop and preserve existing tmux sessions
 
 Add a native backend beside tmux in the [managed terminal lifecycle](../src/main/services/managed-remote-terminal-lifecycle/lifecycle.ts).
 Route launch, enumeration, attachment and stop through it. Keep current
@@ -119,8 +116,7 @@ input and no false exit or completion notification.
 - Check workspace sync, hook routing across installations, attention state,
   resume reports, queued commands, process accounting, keep-awake and preview
   port discovery. Replace tmux metadata lookups with owner metadata. Provide
-  a documented SSH command for manual listing and attachment before retiring
-  the tmux escape hatch.
+  a documented SSH command for manual listing and attachment.
 
 ### 5. Roll out without interrupting existing work
 
@@ -129,14 +125,13 @@ legacy records as tmux candidates and reconcile against both live inventories.
 Never infer death from a failed probe. Block conflicting launches if inventories
 disagree. Test older desktop versions against the manifest before enabling
 native launches on shared hosts. If older clients could prune or duplicate
-native sessions, keep those hosts on legacy tmux until all clients are compatible.
+native sessions, upgrade all clients before creating new sessions.
 
-Use the selected backend for new sessions only. Existing tmux sessions finish in place. Switching
-back changes future launches and keeps both attach paths available. Never start
+Use native PTYs for new sessions. Existing tmux sessions finish in place. Never start
 a tmux replacement after an ambiguous native launch. Retain compatible attach
 helpers for older live owners across upgrades.
 
-Before removing the fallback, run the SSH integration suite with tmux absent,
+Before removing tmux compatibility, run the SSH integration suite with tmux absent,
 with both backends active, and through an upgrade and rollback. Test Linux
 and macOS hosts from Linux, macOS and Windows desktops. Compare sustained
 output, memory limits and reconnect latency with the baseline from step 1.
@@ -308,8 +303,7 @@ cleanup.
 
 The [desktop adapter](../src/main/services/native-pty.ts) uses a dedicated
 SSH pipe for each attachment. New native terminal IDs carry an `npty_`
-prefix through saved layouts and workspace sync. Changing the host preference
-does not move any existing sessions. Reconnect looks up the current run.
+prefix through saved layouts and workspace sync. Reconnect looks up the current run.
 A missing run or a failed lookup never triggers a new launch. A lost start
 reply triggers one inventory check without resubmitting the command.
 
@@ -325,20 +319,18 @@ Remaining checks include disconnects during hosted model inference and a
 full macOS user logout. Native host setup and the observer work without tmux. Each installation holds an exclusive
 observer lock. A workspace change reloads in place. A new endpoint or
 binary changes the runtime hash, so the previous observer releases its lock
-before its replacement starts. Switching back to tmux also waits for this
-handoff. Terminal owners continue independently.
+before its replacement starts. Terminal owners continue independently.
 
 ### Phone viewers and dev server discovery
 
 The native phone service binds to loopback and signals readiness after it
 opens the listener. A private per-installation lock prevents duplicate
 listeners. Replacing or removing the runtime marker ends the previous process
-and its connections. Stopping waits for lock release. Switching to tmux
-stops the detached service before starting a managed phone session.
+and its connections. Stopping waits for lock release.
 
 The authenticated host phone service attaches to the owner through its private
 Unix socket. Workspace membership still determines which tabs a phone can open.
-New phone tabs follow the host preference. Old tabs keep their backend. A
+New phone tabs use native PTYs. Old tabs keep their backend. A
 disconnect releases the viewer and an explicit close stops the selected run.
 
 The SSH port scan collects native shell PIDs and tmux pane PIDs in one

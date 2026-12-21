@@ -6477,7 +6477,7 @@ describe('WorkspaceService', () => {
           nativeTerminals: false,
         });
         const second = await workspaceService.addTerminal('ssh-ws-1', 'Second');
-        expect(second.id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+        expect(second.id).toMatch(/^npty_[A-Za-z0-9_-]{12}$/);
 
         await vi.waitFor(() => expect(mockPtyService.spawn).toHaveBeenCalledTimes(2));
         expect(mockSshWorkspaceService.ensureWorkspaceReady).not.toHaveBeenCalled();

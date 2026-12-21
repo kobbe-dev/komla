@@ -189,9 +189,7 @@ export class WorkspaceTerminals {
     const location = executionLocations.resolve(workspace, executionLocation);
 
     const terminalId = this.generateTerminalId(
-      location.managesSession &&
-        isSshWorkspace(workspace) &&
-        sshWorkspaceService.getHost(workspace.backend.hostId).nativeTerminals !== false
+      location.managesSession && isSshWorkspace(workspace)
     );
 
     // Resolve the spawn command FIRST — if this throws, we must not leave

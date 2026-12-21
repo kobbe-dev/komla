@@ -24,7 +24,7 @@ export interface SshHost {
    */
   komlaFolder?: string;
   forwardAgent?: boolean;
-  /** New SSH terminals use the companion by default. Only false selects legacy tmux. */
+  /** Deprecated input from older hosts. Ignored when loading or saving settings. */
   nativeTerminals?: boolean;
   /** The user treats the host as a sandbox, so agents may start modes there that skip prompts. */
   isolated?: boolean;

@@ -16,7 +16,6 @@ export interface HostDraft {
   port: string;
   identityFile: string;
   forwardAgent: boolean;
-  nativeTerminals: boolean;
   isolated: boolean;
   launchesElsewhere: boolean;
   launchTargets: SshHostLaunchTarget[];
@@ -41,7 +40,6 @@ export const EMPTY_DRAFT: HostDraft = {
   port: '',
   identityFile: '',
   forwardAgent: true,
-  nativeTerminals: true,
   isolated: false,
   launchesElsewhere: false,
   launchTargets: [],
@@ -63,21 +61,9 @@ export function getLocalCopyDisabledReason(result: SshHostSetupResult): string |
   return null;
 }
 
-/** tmux before 3.4 drops terminal hyperlinks, so wrapped file links from agents don't open. */
-export function tmuxUpgradeRecommended(version: string | undefined): boolean {
-  const match = version?.match(/(\d+)\.(\d+)/);
-  if (!match) return false;
-  const major = Number(match[1]);
-  return major < 3 || (major === 3 && Number(match[2]) < 4);
-}
-
 /** Whether a check found everything setup needs. rsync and the Git identity are optional. */
-export function setupRequirementsMet(result: SshHostSetupResult, native = true): boolean {
-  return (
-    result.git.status === 'available' &&
-    (native || result.tmux.status === 'available') &&
-    result.monitoring?.status === 'available'
-  );
+export function setupRequirementsMet(result: SshHostSetupResult): boolean {
+  return result.git.status === 'available' && result.monitoring?.status === 'available';
 }
 
 export function capabilitySnapshot(result: SshHostSetupResult): SshHostCapabilities {
@@ -172,7 +158,6 @@ export function hostToDraft(host: SshHost): HostDraft {
     port: host.port ? String(host.port) : '',
     identityFile: host.identityFile ?? '',
     forwardAgent: host.forwardAgent ?? false,
-    nativeTerminals: host.nativeTerminals ?? true,
     isolated: host.isolated ?? false,
     launchesElsewhere: host.launchesElsewhere ?? false,
     launchTargets: host.launchTargets ? sortSshHostLaunchTargets(host.launchTargets) : [],
@@ -197,7 +182,6 @@ export function draftToHost(draft: HostDraft, newHostId?: string): SshHost {
     port: draft.port.trim() ? Number(draft.port.trim()) : undefined,
     identityFile: draft.identityFile.trim() || undefined,
     forwardAgent: draft.forwardAgent,
-    ...(draft.nativeTerminals ? {} : { nativeTerminals: false }),
     isolated: draft.isolated,
     launchesElsewhere: draft.launchesElsewhere || undefined,
     launchTargets:

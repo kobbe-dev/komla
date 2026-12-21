@@ -1298,7 +1298,7 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
     }
   }, 60_000);
 
-  it('streams a native remote terminal, reconnects after opt-out and stops that run', async () => {
+  it('streams a native remote terminal, reconnects after saving a legacy host and stops that run', async () => {
     const { NativePty } = await import('../../../src/main/services/native-pty');
     const { sshWorkspaceService: ssh } = sshWorkspaceModule;
     const { sshHostService: hosts } = sshHostModule;
@@ -2874,7 +2874,8 @@ async function startCompanionRecovery(suffix: string) {
       ensureKomlaDataTunnel: (hostId, port, connected) =>
         sshPortForwardService.ensureKomlaDataTunnel(hostId, port, connected),
       stopKomlaDataTunnelsExcept: (ids) => sshPortForwardService.stopKomlaDataTunnelsExcept(ids),
-      getHost: (id) => sshWorkspaceService.getHost(id),
+      // Keep observing the legacy companion started by this fixture across reconnects.
+      getHost: (id) => (id === target.host.id ? target.host : sshWorkspaceService.getHost(id)),
       ensureRemoteNotificationScript: (backend) =>
         sshWorkspaceService.ensureRemoteNotificationScript(backend),
       ensureRemoteCompanion: (host, options) => remoteCompanionService.ensureRunning(host, options),

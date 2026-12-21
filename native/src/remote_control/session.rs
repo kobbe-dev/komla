@@ -38,7 +38,6 @@ const MAX_ERROR_CHARS: usize = 2048;
 pub(crate) struct SessionEnvironment {
     pub(crate) base: PathBuf,
     pub(crate) tmux_socket: String,
-    pub(crate) native_terminals: bool,
     pub(crate) host_name: String,
     pub(crate) attention: Arc<Mutex<AttentionBoard>>,
     /// The desktop's `launch.json`: what this host may start.
@@ -364,7 +363,6 @@ impl AppSession {
 
     fn launcher(&self) -> TmuxSessionLauncher {
         TmuxSessionLauncher::on_socket(&self.environment.base, &self.environment.tmux_socket)
-            .with_native(self.environment.native_terminals)
     }
 
     /// One workspace's summary as the list now has it, and the list for the phone to refresh.

@@ -46,11 +46,13 @@ describe('SshHostService', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it('retains the legacy override across reloads and clears it when switching back', () => {
-    sshHostService.save({ ...HOST, nativeTerminals: false });
-    expect(new SshHostService(directory).get(HOST.id)?.nativeTerminals).toBe(false);
-    sshHostService.save(HOST);
-    expect(new SshHostService(directory).get(HOST.id)?.nativeTerminals).toBeUndefined();
+  it('ignores a saved legacy terminal override on reload', () => {
+    const legacy = { ...HOST, nativeTerminals: false };
+    const path = join(directory, 'ssh-hosts.json');
+    writeFileSync(path, JSON.stringify({ version: 1, hosts: [legacy] }));
+    expect(new SshHostService(directory).get(HOST.id)).toEqual(HOST);
+    sshHostService.save(legacy);
+    expect(readFileSync(path, 'utf8')).not.toContain('nativeTerminals');
   });
 
   it('saves, normalizes, and retrieves hosts in insertion order', () => {

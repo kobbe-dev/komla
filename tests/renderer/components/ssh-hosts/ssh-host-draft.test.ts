@@ -7,27 +7,11 @@ import {
   applySshHostInput,
   EMPTY_DRAFT,
   draftToHost,
-  hostToDraft,
   formatExtraSshArgs,
   parseExtraSshArgs,
   parseSshHostInput,
-  tmuxUpgradeRecommended,
   validateDraft,
 } from '../../../../src/renderer/components/ssh-hosts/ssh-host-draft';
-
-it('defaults new and existing hosts to native and preserves the legacy override', () => {
-  const draft = { ...EMPTY_DRAFT, hostname: 'build', name: 'Build' };
-  expect(draft.nativeTerminals).toBe(true);
-  const saved = draftToHost(draft);
-  expect(hostToDraft(saved).nativeTerminals).toBe(true);
-  expect(hostToDraft({ ...saved, nativeTerminals: true }).nativeTerminals).toBe(true);
-  const legacy = draftToHost({ ...draft, nativeTerminals: false });
-  expect(legacy.nativeTerminals).toBe(false);
-  expect(hostToDraft(legacy).nativeTerminals).toBe(false);
-  expect(
-    draftToHost({ ...hostToDraft(legacy), nativeTerminals: true }).nativeTerminals
-  ).toBeUndefined();
-});
 
 describe('SSH extra argument formatting', () => {
   it('round-trips arguments containing spaces, quotes, and backslashes', () => {
@@ -47,22 +31,6 @@ describe('SSH extra argument formatting', () => {
       'ProxyCommand=ssh -W %h:%p bastion',
     ]);
   });
-});
-
-describe('tmux upgrade recommendation', () => {
-  it.each(['tmux 3.3a', 'tmux 3.2', 'tmux 2.9a', 'tmux 1.8'])(
-    'recommends 3.4 over %s',
-    (version) => {
-      expect(tmuxUpgradeRecommended(version)).toBe(true);
-    }
-  );
-
-  it.each(['tmux 3.4', 'tmux 3.5a', 'tmux next-3.6', 'tmux 10.0', 'tmux master', undefined])(
-    'does not recommend an upgrade for %s',
-    (version) => {
-      expect(tmuxUpgradeRecommended(version)).toBe(false);
-    }
-  );
 });
 
 describe('SSH host input', () => {

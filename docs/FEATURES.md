@@ -136,7 +136,7 @@ The bundled project setup skill has your agent inspect the repository and propos
 Run agents, setup steps, and git operations in managed worktrees on a Linux or macOS SSH host.
 Add hosts in one dialog, fill them in from `~/.ssh/config`, and let Komla check and set up the machine.
 Komla’s built-in terminal service keeps new SSH sessions running when you disconnect, including on hosts you added previously.
-To use tmux for new sessions, enable **Use legacy tmux terminals** under **SSH Hosts → Advanced**. Existing tabs keep their original backend.
+New SSH tabs always use the companion. Existing tmux tabs keep their original backend. Keep tmux installed until those tabs finish.
 A paired phone with host access can attach directly to a running native tab with the desktop offline. The dev server picker can identify servers started in native tabs, even while detached. Only the legacy backend requires tmux.
 Browse, edit, and diff remote files in the built-in tree and editors.
 A small companion on the host pushes git status as files change, instead of polling over SSH.

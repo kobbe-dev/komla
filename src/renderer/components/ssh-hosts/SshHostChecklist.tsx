@@ -2,7 +2,7 @@ import { CheckCircle, Warning, XCircle } from '@phosphor-icons/react';
 
 import { cn } from '@/lib/utils';
 
-import { getLocalCopyDisabledReason, tmuxUpgradeRecommended } from './ssh-host-draft';
+import { getLocalCopyDisabledReason } from './ssh-host-draft';
 
 import type { SshHostSetupResult } from '@/types';
 import type { ReactNode } from 'react';
@@ -26,7 +26,7 @@ function installHint(pkg: string) {
   );
 }
 
-function checkItems(result: SshHostSetupResult, native: boolean): CheckItem[] {
+function checkItems(result: SshHostSetupResult): CheckItem[] {
   const items: CheckItem[] = [];
 
   items.push(
@@ -39,44 +39,14 @@ function checkItems(result: SshHostSetupResult, native: boolean): CheckItem[] {
         }
   );
 
-  if (native) {
-    items.push({
-      label: 'Native terminals',
-      tone: 'ok',
-      detail:
-        result.tmux.status === 'available'
-          ? 'Komla keeps new terminals running when you disconnect.'
-          : 'Native terminals work without tmux. Existing tmux sessions still need tmux.',
-    });
-  } else if (result.tmux.status === 'available') {
-    items.push(
-      tmuxUpgradeRecommended(result.tmux.version)
-        ? {
-            label: 'tmux',
-            tone: 'warning',
-            detail: `${result.tmux.version ?? 'tmux'} works, but 3.4 or later is recommended. Older versions drop the file links agents print, so a long path may not open when clicked.`,
-          }
-        : {
-            label: 'tmux',
-            tone: 'ok',
-            detail: `${result.tmux.version ?? 'tmux'} keeps remote terminals running when you disconnect.`,
-          }
-    );
-  } else {
-    items.push({
-      label: 'tmux',
-      tone: 'error',
-      detail:
-        result.tmux.status === 'unusable' ? (
-          `${result.tmux.version ?? 'tmux'} is installed but is not working. tmux is required; repair it, then check again.`
-        ) : (
-          <>
-            tmux is required and is not installed. It keeps agents running when you disconnect.{' '}
-            {installHint('tmux')}
-          </>
-        ),
-    });
-  }
+  items.push({
+    label: 'Native terminals',
+    tone: 'ok',
+    detail:
+      result.tmux.status === 'available'
+        ? 'Komla keeps new terminals running when you disconnect.'
+        : 'Native terminals work without tmux. Existing tmux sessions still need tmux.',
+  });
 
   if (result.monitoring) {
     items.push(
@@ -150,16 +120,10 @@ const TONE_ICONS: Record<Tone, ReactNode> = {
 const TONE_NAMES: Record<Tone, string> = { ok: 'Ready', warning: 'Note', error: 'Needs fixing' };
 
 /** What a check found on an SSH host, one row per requirement. */
-export function SshHostChecklist({
-  result,
-  native = true,
-}: {
-  result: SshHostSetupResult;
-  native?: boolean;
-}) {
+export function SshHostChecklist({ result }: { result: SshHostSetupResult }) {
   return (
     <ul aria-label="Check results" className="divide-y divide-border/60 rounded-lg border">
-      {checkItems(result, native).map((item) => (
+      {checkItems(result).map((item) => (
         <li key={item.label} className="flex gap-2.5 px-3 py-2">
           <span className="mt-px shrink-0" role="img" aria-label={TONE_NAMES[item.tone]}>
             {TONE_ICONS[item.tone]}

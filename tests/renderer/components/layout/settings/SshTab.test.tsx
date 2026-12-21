@@ -277,7 +277,6 @@ describe('SshTab', () => {
       mockHosts = [
         {
           ...host,
-          nativeTerminals: false,
           capabilities: {
             checkedAt: '2026-10-16T00:00:00.000Z',
             git: { status: 'available', version: 'git version 2.43.0' },
@@ -289,11 +288,7 @@ describe('SshTab', () => {
       ];
       renderSsh();
 
-      expect(
-        screen.getByText(
-          'tmux 3.3a: 3.4 or later keeps long file links clickable · Local copies need rsync'
-        )
-      ).toBeInTheDocument();
+      expect(screen.getByText('Local copies need rsync')).toBeInTheDocument();
       expect(screen.queryByText(/Git ready/)).not.toBeInTheDocument();
     });
 
@@ -947,45 +942,6 @@ describe('SshTab', () => {
       expect(mockSaveHost).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['missing', { status: 'missing' as const }, /tmux is required and is not installed/],
-      [
-        'unusable',
-        { status: 'unusable' as const, version: 'tmux 1.8' },
-        /tmux 1\.8 is installed but is not working/,
-      ],
-    ])('blocks legacy setup when tmux is %s', async (_label, tmux, message) => {
-      mockHosts = [];
-      vi.mocked(window.api.verifySshHost).mockResolvedValue({
-        ok: true,
-        prepared: false,
-        resolvedBasePath: '/home/dev/.komla',
-        git: { status: 'available', version: 'git version 2.43.0' },
-        tmux,
-        monitoring: { status: 'available', missingRequirements: [] },
-        localCopy: {
-          platform: 'supported',
-          localRsync: 'available',
-          remoteRsync: 'available',
-        },
-        gitIdentity: { configured: true },
-      });
-      const user = userEvent.setup();
-      renderSsh();
-
-      const dialog = await startAdding(user, 'no-tmux.example.com');
-      await user.click(within(dialog).getByText('Advanced'));
-      await user.click(within(dialog).getByLabelText('Use legacy tmux terminals'));
-      await user.click(within(dialog).getByRole('button', { name: 'Check machine' }));
-
-      expect(await within(dialog).findByText(message)).toBeInTheDocument();
-      expect(within(dialog).getByRole('button', { name: 'Check again' })).toBeInTheDocument();
-      expect(
-        within(dialog).queryByRole('button', { name: 'Set up machine' })
-      ).not.toBeInTheDocument();
-      expect(mockSaveHost).not.toHaveBeenCalled();
-    });
-
     it('allows native SSH terminal setup without tmux', async () => {
       mockHosts = [];
       vi.mocked(window.api.verifySshHost).mockResolvedValue({
@@ -1001,40 +957,10 @@ describe('SshTab', () => {
       renderSsh();
       const dialog = within(await startAdding(user, 'native.example.com'));
       await user.click(dialog.getByText('Advanced'));
-      expect(dialog.getByLabelText('Use legacy tmux terminals')).not.toBeChecked();
+      expect(dialog.queryByLabelText('Use legacy tmux terminals')).not.toBeInTheDocument();
       await user.click(dialog.getByRole('button', { name: 'Check machine' }));
       expect(await dialog.findByText(/Native terminals work without tmux/)).toBeInTheDocument();
       expect(dialog.getByRole('button', { name: 'Set up machine' })).toBeEnabled();
-    });
-
-    it('recommends tmux 3.4 without blocking setup on an older tmux', async () => {
-      mockHosts = [];
-      vi.mocked(window.api.verifySshHost).mockResolvedValue({
-        ok: true,
-        prepared: false,
-        resolvedBasePath: '/home/dev/.komla',
-        git: { status: 'available', version: 'git version 2.43.0' },
-        tmux: { status: 'available', version: 'tmux 3.3a' },
-        monitoring: { status: 'available', missingRequirements: [] },
-        localCopy: {
-          platform: 'supported',
-          localRsync: 'available',
-          remoteRsync: 'available',
-        },
-        gitIdentity: { configured: true },
-      });
-      const user = userEvent.setup();
-      renderSsh();
-
-      const dialog = await startAdding(user, 'old-tmux.example.com');
-      await user.click(within(dialog).getByText('Advanced'));
-      await user.click(within(dialog).getByLabelText('Use legacy tmux terminals'));
-      await user.click(within(dialog).getByRole('button', { name: 'Check machine' }));
-
-      expect(
-        await within(dialog).findByText(/tmux 3\.3a works, but 3\.4 or later is recommended/)
-      ).toBeInTheDocument();
-      expect(within(dialog).getByRole('button', { name: 'Set up machine' })).toBeEnabled();
     });
 
     it('blocks setup when required remote utilities are missing', async () => {

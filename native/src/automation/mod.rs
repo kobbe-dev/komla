@@ -1966,7 +1966,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn offline_launcher_follows_the_callers_current_companion() {
+    fn offline_launcher_always_uses_native_sessions() {
         use crate::offline_workspace::SessionLauncher;
         let temp = tempfile::tempdir().unwrap();
         let folder = temp.path().join("helpers/companion/aaaa");
@@ -1981,7 +1981,7 @@ pub(crate) mod tests {
                     .unwrap(),
             )
         };
-        assert!(!native());
+        assert!(native());
         fs::write(
             &config,
             json!({"observerRuntime":"a".repeat(64)}).to_string(),
@@ -1989,7 +1989,7 @@ pub(crate) mod tests {
         .unwrap();
         assert!(native());
         fs::write(&config, "{}").unwrap();
-        assert!(!native());
+        assert!(native());
     }
 
     #[test]

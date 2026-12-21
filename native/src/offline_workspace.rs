@@ -1150,23 +1150,11 @@ pub(crate) struct TmuxSessionLauncher {
     /// Where a login command too long for tmux waits for its session.
     launch_directory: PathBuf,
     socket: String,
-    #[cfg(unix)]
-    native: bool,
 }
 
 impl TmuxSessionLauncher {
     pub(crate) fn for_caller(caller: &OfflineCaller) -> Self {
-        let launcher = Self::on_socket(&caller.base, TMUX_SOCKET_NAME);
-        #[cfg(unix)]
-        let launcher = {
-            let native = caller
-                .companion_inbox
-                .as_deref()
-                .and_then(|inbox| crate::outbox::current_config(Path::new(inbox)))
-                .is_some_and(|config| config["observerRuntime"].is_string());
-            launcher.with_native(native)
-        };
-        launcher
+        Self::on_socket(&caller.base, TMUX_SOCKET_NAME)
     }
 
     pub(crate) fn on_socket(base: &Path, socket: &str) -> Self {
@@ -1174,15 +1162,7 @@ impl TmuxSessionLauncher {
             server_setup: base.join("helpers").join(SERVER_SETUP_SCRIPT),
             launch_directory: base.join(LAUNCH_DIRECTORY),
             socket: socket.to_owned(),
-            #[cfg(unix)]
-            native: false,
         }
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn with_native(mut self, native: bool) -> Self {
-        self.native = native;
-        self
     }
 
     /// Applies Komla's server settings, starting the server without the user's
@@ -1233,13 +1213,14 @@ saved here yet. Open Komla on any device once, then try again."
 impl SessionLauncher for TmuxSessionLauncher {
     fn new_terminal_id(&self) -> anyhow::Result<String> {
         #[cfg(unix)]
-        if self.native {
+        {
             use base64::Engine;
-            return Ok(format!(
+            Ok(format!(
                 "npty_{}",
                 base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<9>()?)
-            ));
+            ))
         }
+        #[cfg(not(unix))]
         random_uuid()
     }
     #[cfg(unix)]
