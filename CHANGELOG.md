@@ -7,6 +7,9 @@
 - **Multi-project automation routines.** Run one automation across several projects with optional spacing between runs, edit or run them together from Settings, and combine matching automations into a routine. The status bar automations list now surfaces failed runs and agents waiting on you first under Needs you.
 - **Multi-agent automations in a shared workspace.** Schedule a team of agents with separate prompts and terminals in one shared workspace, both locally and on offline SSH hosts.
 - **Run automations in any folder.** Automations can now run directly in any folder on this computer or an SSH host without creating a project or Git branch, leaving the folder intact.
+- **One-time and interval automations.** Launch workspaces once after a delay or at fixed intervals, with consistent start/end dates, remaining run counts, and upcoming-run previews.
+- **Scheduled terminal input.** Schedule one-time or recurring input in a live local or SSH terminal pane—from the pane or via the CLI—even while Desktop is disconnected from SSH.
+- **Agent-assisted settings setup.** Automations, Shortcuts, Plugins, and the Status Bar card now include buttons to start an agent to configure them via the `komla` CLI, alongside a copy-prompt button shared with project setup and themes.
 - **Voice dictation with Hex.** Dictate into New Workspace using Hex via the `hex` CLI, opening Hex automatically when needed. Existing built-in voice models remain available if installed or for phone dictation.
 - **Launch one prompt across projects and Scratch.** Select multiple projects and Scratch together in New Workspace to launch a separate workspace for each destination and agent in one step.
 - **Komla skill in onboarding.** Turn on the Komla skill for all agents directly during setup, and let agents use the `komla` CLI even outside a Komla terminal.
@@ -19,12 +22,16 @@
 ### Fixes
 
 - Local terminals on macOS and Linux now write keystrokes directly to the PTY so typing stays responsive even when background worker tasks stall.
+- Terminal prompts stay aligned instead of overwriting the divider when switching workspaces before the renderer settles.
+- New SSH terminals (desktop, phone, automations, and offline launches) now use native sessions even if a host previously saved a tmux override, while existing tmux tabs stay attached until they finish.
+- Forwarded SSH agent sockets automatically recover from another attached viewer when the active socket disappears.
+- Codex folder trust prompts (including Codex 0.179's updated shortcut) are reliably flagged as needing input across redraws and cleared if the agent exits.
 - Unread completion badges now persist across restarts and connecting terminals—keeping the highest-priority notice on local workspaces—and clear across desktop and phone once opened.
 - Fast-forwarding a target branch now succeeds even when its checked-out worktree has unrelated local edits or untracked files.
 - Quick Look can now preview standalone HTML files larger than 5 MiB both locally and over SSH.
 - Creating a workspace from remote web now waits up to 3 minutes for SSH setup instead of timing out after 15 seconds.
 - Delete dialogs in the file tree, diff tree and File Viewer now focus Delete by default so Enter confirms immediately.
-- Trashing, listing or moving a workspace via the CLI now matches shared Codex processes to the active terminal and protects busy workspaces when the caller is unknown.
+- Agents trashing a busy workspace via the CLI no longer hang waiting for a turn, repeated trash requests succeed cleanly, and CLI operations match shared Codex processes to the active terminal while protecting busy workspaces when the caller is unknown.
 
 ## [1.10.0]
 
