@@ -11,6 +11,7 @@ import { automationTeamSchema } from '../../../shared/ipc/schemas/automation-ipc
 import {
   automationScheduleError,
   dueAutomationOccurrence,
+  fixedSchedule,
 } from '../../../shared/lib/automation-schedule';
 import {
   automationAgents,
@@ -45,7 +46,7 @@ export type SshAutomation = Automation & { target: { kind: 'ssh'; hostId: string
 
 export interface LocalAutomationStorage {
   read(): LocalAutomationState;
-  saveAutomation(automation: Automation): Promise<void>;
+  saveAutomation(automation: Automation, expected?: Automation): Promise<void>;
   deleteAutomation(id: string): Promise<void>;
   claim(run: AutomationRun, expected: Automation): Promise<AutomationRun | undefined>;
   addRun(run: AutomationRun): Promise<void>;
@@ -248,6 +249,9 @@ export class AutomationService {
     const previousTarget = params.previousTarget ?? params.target;
     const existing = params.id ? this.find(previousTarget, params.id) : undefined;
     const now = this.dependencies.now();
+    const fixed = fixedSchedule(params.schedule.cron, now);
+    if (fixed && !fixed.interval && fixed.first <= now && params.enabled)
+      throw new Error('Choose a future launch time.');
     const requested = params.team === undefined ? existing?.team : params.team;
     const team = requested ? automationTeamSchema.parse(requested) : undefined;
     const routineId = params.routineId === undefined ? existing?.routineId : params.routineId;
@@ -281,7 +285,10 @@ export class AutomationService {
       ...place,
       target: params.target,
       ...agent,
-      schedule: { cron: params.schedule.cron.trim(), timeZone: params.schedule.timeZone },
+      schedule: {
+        cron: fixed?.expression ?? params.schedule.cron.trim(),
+        timeZone: params.schedule.timeZone,
+      },
       enabled: params.enabled,
       missedRunGraceMinutes: params.missedRunGraceMinutes,
       createdAt: existing?.createdAt ?? now,
@@ -397,6 +404,9 @@ export class AutomationService {
     const now = this.dependencies.now();
     if (target.kind === 'local') {
       const automation = this.findLocal(id);
+      const fixed = fixedSchedule(automation.schedule.cron);
+      if (enabled && fixed && !fixed.interval && fixed.first <= now)
+        throw new Error('Edit the automation to choose a future launch time.');
       await this.dependencies.local.saveAutomation({ ...automation, enabled, updatedAt: now });
     } else {
       // The host changes its own copy, so this device's older one can't undo edits made elsewhere.
@@ -452,6 +462,11 @@ export class AutomationService {
     const run = await this.changeHost(hostId, () => this.dependencies.hosts.run(hostId, id));
     const listing = this.hostListings.get(target.hostId);
     if (listing) {
+      const automation = listing.automations.find((a) => a.id === id);
+      if (automation?.enabled && automation.schedule.cron.startsWith('@once ')) {
+        automation.enabled = false;
+        if (automation.schema === 2) automation.revision = (automation.revision ?? 0) + 1;
+      }
       listing.runs[id] = [run, ...(listing.runs[id] ?? [])];
     }
     this.dependencies.changed();
@@ -505,6 +520,7 @@ export class AutomationService {
         if (due.kind === 'run') {
           await this.startLocalRun(automation, 'schedule', due.scheduledFor);
         } else if (due.kind === 'missed') {
+          if (automation.schedule.cron.startsWith('@once ')) await this.retire(automation);
           await this.dependencies.local.addRun({
             id: this.dependencies.newId(),
             automationId: automation.id,
@@ -530,11 +546,21 @@ export class AutomationService {
     }
   }
 
+  private async retire(automation: Automation) {
+    const retired = { ...automation, enabled: false, updatedAt: this.dependencies.now() };
+    await this.dependencies.local.saveAutomation(retired, automation);
+    this.dependencies.changed();
+    return retired;
+  }
+
   private async startLocalRun(
     automation: Automation,
     trigger: AutomationRun['trigger'],
     scheduledFor?: number
   ): Promise<AutomationRun> {
+    if (automation.enabled && automation.schedule.cron.startsWith('@once ')) {
+      automation = await this.retire(automation);
+    }
     const startedAt = this.dependencies.now();
     const base = {
       id: this.dependencies.newId(),

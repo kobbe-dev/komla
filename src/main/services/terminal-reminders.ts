@@ -48,6 +48,8 @@ function schedule(
   )
     throw new Error('Choose exactly one schedule.');
   if (fields.calendar) {
+    if (fields.calendar.cron.trim().startsWith('@'))
+      throw new Error('Use five cron fields for calendar schedules.');
     const error = automationScheduleError(fields.calendar);
     if (error) throw new Error(error);
   }

@@ -196,7 +196,9 @@ fn validate(
     if !(0..=MAX_GRACE_MINUTES).contains(&automation.missed_run_grace_minutes) {
         bail!("The missed-run grace must be between 0 minutes and 7 days.");
     }
-    schedule::compile(&automation.schedule)?;
+    if schedule::fixed(&automation.schedule)?.is_none() {
+        schedule::compile(&automation.schedule)?;
+    }
     let launch = &automation.launch;
     if !launch.prompt_command.contains("{{prompt}}") || launch.open_command.trim().is_empty() {
         bail!("This automation's agent can't be started with a prompt.");
@@ -452,6 +454,32 @@ fn record(base: &Path, run: &AutomationRun) -> anyhow::Result<()> {
     store::record_run(base, run)
 }
 
+// Persist the disabled state before allocating a workspace. Both manual and
+// scheduled runs hold the tick lock. Never overwrite a concurrent editor.
+fn retire_once(base: &Path, a: &mut HostAutomation, now: i64) -> anyhow::Result<()> {
+    if !a.enabled || !a.schedule.cron.starts_with("@once ") {
+        return Ok(());
+    }
+    let _lock = Lock::store(base, STORE_LOCK_TIMEOUT)?;
+    let mut current = store::read(base, &a.id).context("automation removed")?;
+    if current != *a {
+        bail!("automation changed before launch");
+    }
+    current.enabled = false;
+    current.updated_at = now;
+    if current.schema == 2 {
+        let revision = team::revision(&current)? + 1;
+        current.extra.insert("revision".into(), json!(revision));
+    }
+    store::write(base, &current)?;
+    *a = current;
+    #[cfg(not(test))]
+    if let Ok(executable) = env::current_exe() {
+        update_cron(base, &a.id, &mut SystemCrontab, &executable);
+    }
+    Ok(())
+}
+
 /// Starts every due automation once, and records the ones missed past their grace.
 fn tick(
     base: &Path,
@@ -481,7 +509,7 @@ fn tick_for(
         team::recover(base)?;
     }
     let mut recorded = Vec::new();
-    for automation in store::read_all(base) {
+    for mut automation in store::read_all(base) {
         if !automation.enabled || (automation.schema == 2 && !teams) {
             continue;
         }
@@ -494,6 +522,12 @@ fn tick_for(
             last,
             now_ms,
         );
+        if matches!(due, Ok(Due::Run(_) | Due::Missed(_))) {
+            if let Err(error) = retire_once(base, &mut automation, now_ms) {
+                eprintln!("automation {} could not retire: {error:#}", automation.id);
+                continue;
+            }
+        }
         let run = match due {
             // Save refuses these, so only a host that lost its time zone data gets here.
             Err(error) => {
@@ -586,6 +620,11 @@ fn save(
     let mut automation: HostAutomation = serde_json::from_slice(input)
         .map_err(|error| anyhow::anyhow!("That automation isn't valid: {error}"))?;
     validate(base, &automation, true)?;
+    if automation.enabled
+        && matches!(schedule::fixed(&automation.schedule)?,Some((first,None)) if first<=now_ms)
+    {
+        bail!("Choose a future launch time.");
+    }
     let _lock = Lock::store(base, STORE_LOCK_TIMEOUT)?;
     if automation.schema == 2 {
         let current = store::read(base, &automation.id);
@@ -643,6 +682,11 @@ fn set_enabled(
         let next = team::revision(&automation)? + 1;
         automation.extra.insert("revision".into(), json!(next));
     }
+    if enabled
+        && matches!(schedule::fixed(&automation.schedule)?,Some((first,None)) if first<=now_ms)
+    {
+        bail!("Choose a future launch time.");
+    }
     automation.enabled = enabled;
     // Like a save: times before this change don't run when it's turned back on.
     automation.updated_at = now_ms;
@@ -670,10 +714,11 @@ fn run_now(
     launcher: &mut dyn SessionLauncher,
     now_ms: i64,
 ) -> anyhow::Result<AutomationRun> {
-    let automation = store::read(base, id)
+    let mut automation = store::read(base, id)
         .with_context(|| format!("There's no automation {id} on this host."))?;
     // A tick starting runs at the same minute would pick the same branch name.
     let _tick = Lock::tick_waiting(base, TICK_WAIT_TIMEOUT)?;
+    retire_once(base, &mut automation, now_ms)?;
     let run = start_run(
         base,
         &automation,
@@ -1038,6 +1083,27 @@ pub(crate) mod tests {
     }
 
     // Automations run on Linux and macOS hosts; store.rs refuses them elsewhere.
+
+    #[cfg(unix)]
+    #[test]
+    fn one_time_launch_retires_and_keeps_the_workspace_run() {
+        let (_temp, base, caller) = host();
+        let mut a = automation(&base);
+        a.schedule.cron = "@once 2026-10-15T07:00:00Z".into();
+        store::write(&base, &a).unwrap();
+        let mut launcher = RecordingLauncher {
+            started: Vec::new(),
+        };
+        let now = at("2026-10-15T07:00:20Z");
+        let runs = tick(&base, &caller, &mut launcher, now).unwrap();
+        assert_eq!(runs[0].status, RunStatus::Started, "{:?}", runs[0].message);
+        assert!(!store::read(&base, &a.id).unwrap().enabled);
+        assert!(tick(&base, &caller, &mut launcher, now + 86400000)
+            .unwrap()
+            .is_empty());
+        assert_eq!(launcher.started.len(), 1);
+        assert_eq!(store::runs(&base, &a.id).len(), 1);
+    }
 
     #[cfg(unix)]
     #[test]

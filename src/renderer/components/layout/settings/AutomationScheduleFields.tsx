@@ -5,6 +5,8 @@ import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import {
+  DEFAULT_SCHEDULE_DRAFT,
+  localTimeZone,
   formatRunTimes,
   timeZoneOptions,
   WEEKDAY_ORDER,
@@ -14,7 +16,10 @@ import {
 } from '@/lib/automation-schedule-draft';
 import { cn } from '@/lib/utils';
 
-import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
+import {
+  fixedSchedule,
+  nextAutomationOccurrence,
+} from '../../../../shared/lib/automation-schedule';
 
 const FREQUENCIES: { value: ScheduleFrequency; label: string }[] = [
   { value: 'hourly', label: 'Hourly' },
@@ -233,6 +238,135 @@ function ScheduleDraftFields({ fieldId, draft, onChange: updateDraft }: Schedule
           />
           <p className="text-xs text-muted-foreground">
             Minute hour day month weekday, e.g. <code>{'30 7 * * 1-5'}</code>
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Workspace launches can also use elapsed time or a single absolute instant. */
+export function WorkspaceScheduleSection(props: AutomationScheduleSectionProps) {
+  const { cron, fieldId, onDraftChange, scheduleError } = props;
+  const [kind, value = '', anchor] = cron.split(' ');
+  const mode =
+    kind === '@every' ? 'interval' : kind === '@once' || kind === '@in' ? 'once' : 'calendar';
+  const absolute = kind === '@once';
+  const amount = value.slice(0, -1);
+  const unit = value.slice(-1) || 'h';
+  const set = (expression: string) => onDraftChange({ frequency: 'custom', cron: expression });
+  const instant = absolute ? Date.parse(value) : NaN;
+  const date = Number.isFinite(instant)
+    ? new Date(instant - new Date(instant).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+    : '';
+  const preview = useMemo(() => {
+    if (mode === 'calendar' || scheduleError) return '';
+    const now = Date.now();
+    const fixed = fixedSchedule(cron, now);
+    if (!fixed) return '';
+    const { first, interval } = fixed;
+    const next =
+      interval && first <= now
+        ? first + (Math.floor((now - first) / interval) + 1) * interval
+        : first;
+    return formatRunTimes(
+      interval ? [next, next + interval, next + 2 * interval] : [next],
+      localTimeZone(),
+      now
+    );
+  }, [cron, mode, scheduleError]);
+  return (
+    <>
+      <SegmentedControl
+        aria-label="Launch schedule"
+        size="md"
+        fill
+        value={mode}
+        options={[
+          { value: 'once', label: 'Once' },
+          { value: 'interval', label: 'Interval' },
+          { value: 'calendar', label: 'Calendar' },
+        ]}
+        onValueChange={(choice) => {
+          if (choice === mode) return;
+          if (choice === 'calendar') onDraftChange(DEFAULT_SCHEDULE_DRAFT);
+          else set(choice === 'once' ? '@in 2h' : '@every 24h');
+        }}
+      />
+      {mode === 'calendar' ? (
+        <AutomationScheduleSection {...props} />
+      ) : (
+        <div className="grid gap-2">
+          <div className="flex items-center gap-2 text-[13px]">
+            {mode === 'once' ? (
+              <Select
+                className="w-20"
+                aria-label="Launch once"
+                value={absolute ? 'at' : 'in'}
+                onChange={(e) =>
+                  set(
+                    e.target.value === 'in'
+                      ? '@in 2h'
+                      : '@once ' +
+                          new Date(Math.ceil((Date.now() + 7200000) / 60000) * 60000).toISOString()
+                  )
+                }
+              >
+                <option value="in">In</option>
+                <option value="at">At</option>
+              </Select>
+            ) : (
+              <span>Every</span>
+            )}
+            {absolute ? (
+              <Input
+                type="datetime-local"
+                id={fieldId + '-once'}
+                aria-label="Launch at"
+                value={date}
+                onChange={(e) => {
+                  const ms = Date.parse(e.target.value);
+                  set('@once ' + (Number.isFinite(ms) ? new Date(ms).toISOString() : ''));
+                }}
+              />
+            ) : (
+              <>
+                <Input
+                  type="number"
+                  className="w-24"
+                  aria-label="Launch duration"
+                  min={1}
+                  value={amount}
+                  onChange={(e) => set(kind + ' ' + e.target.value + unit)}
+                />
+                <Select
+                  className="w-32"
+                  aria-label="Launch unit"
+                  value={unit}
+                  onChange={(e) => set(kind + ' ' + amount + e.target.value)}
+                >
+                  <option value="m">minutes</option>
+                  <option value="h">hours</option>
+                  <option value="d">days</option>
+                </Select>
+              </>
+            )}
+          </div>
+          {scheduleError ? (
+            <Callout tone="error" size="sm">
+              {scheduleError}
+            </Callout>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {preview} · {localTimeZone()}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {mode === 'once'
+              ? 'Starts one workspace, then turns off and keeps its run history.'
+              : anchor
+                ? 'Changing the interval starts a new countdown.'
+                : 'The first launch is one interval after saving.'}
           </p>
         </div>
       )}

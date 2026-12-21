@@ -111,6 +111,9 @@ function listDays(days: number[]): string {
 
 /** `Weekdays at 09:00`, `Every hour at :15`, or the expression itself. */
 export function describeSchedule(cron: string): string {
+  if (cron.startsWith('@once ')) return 'Once · ' + new Date(cron.slice(6)).toLocaleString();
+  if (cron.startsWith('@every ')) return 'Every ' + cron.split(' ')[1];
+  if (cron.startsWith('@in ')) return 'Once in ' + cron.slice(4);
   const draft = cronToDraft(cron);
   switch (draft.frequency) {
     case 'hourly':

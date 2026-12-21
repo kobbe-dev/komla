@@ -266,8 +266,41 @@ function* occurrenceDays(
   }
 }
 
-function assertSchedule(schedule: AutomationSchedule): ParsedCron {
-  const cron = parseCron(schedule.cron);
+/** Persist the first instant with the schedule so edits and restarts never reset an interval. */
+export function fixedSchedule(expression: string, now = Date.now()) {
+  const [mode, value, anchor, ...rest] = expression.trim().split(/\s+/);
+  if (!mode.startsWith('@')) return undefined;
+  if (!['@in', '@once', '@every'].includes(mode) || rest.length || (anchor && mode !== '@every'))
+    throw new AutomationScheduleError('Use @in 2h, @once with an ISO timestamp, or @every 24h.');
+  const duration = /^(\d+)([mhd])$/.exec(value);
+  const delay = duration
+    ? Number(duration[1]) *
+      (duration[2] === 'd' ? DAY_MS : duration[2] === 'h' ? 3600000 : MINUTE_MS)
+    : 0;
+  if (mode !== '@once' && (delay < MINUTE_MS || delay > 365 * DAY_MS))
+    throw new AutomationScheduleError(
+      'Choose whole minutes, hours or days from 1 minute to 365 days.'
+    );
+  const timestamp = mode === '@once' ? value : anchor;
+  const first = timestamp ? Date.parse(timestamp) : now + delay;
+  if (
+    (mode === '@once' && !timestamp) ||
+    !Number.isFinite(first) ||
+    first <= 0 ||
+    (timestamp &&
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/.test(timestamp))
+  )
+    throw new AutomationScheduleError('Choose a valid ISO date and time with a UTC offset.');
+  const interval = mode === '@every' ? delay : 0;
+  return {
+    first,
+    interval,
+    expression: (interval ? '@every ' + value : '@once') + ' ' + new Date(first).toISOString(),
+  };
+}
+
+function assertSchedule(schedule: AutomationSchedule): ParsedCron | undefined {
+  const cron = fixedSchedule(schedule.cron) ? undefined : parseCron(schedule.cron);
   if (!isValidTimeZone(schedule.timeZone)) {
     throw new AutomationScheduleError(`“${schedule.timeZone}” isn’t a known time zone.`);
   }
@@ -290,6 +323,11 @@ export function nextAutomationOccurrence(
   after: number
 ): number | undefined {
   const cron = assertSchedule(schedule);
+  if (!cron) {
+    const { first, interval } = fixedSchedule(schedule.cron)!;
+    if (first > after) return first;
+    return interval ? first + (Math.floor((after - first) / interval) + 1) * interval : undefined;
+  }
   for (const day of occurrenceDays(cron, schedule.timeZone, after, MAX_SEARCH_DAYS)) {
     const found = day.find((instant) => instant > after);
     if (found !== undefined) return found;
@@ -304,6 +342,12 @@ export function latestAutomationOccurrence(
   until: number
 ): number | undefined {
   const cron = assertSchedule(schedule);
+  if (!cron) {
+    const { first, interval } = fixedSchedule(schedule.cron)!;
+    if (first > until) return undefined;
+    const latest = interval ? first + Math.floor((until - first) / interval) * interval : first;
+    return latest > after ? latest : undefined;
+  }
   const days = Math.ceil((until - after) / DAY_MS) + 1;
   let latest: number | undefined;
   for (const day of occurrenceDays(cron, schedule.timeZone, after, days)) {
@@ -336,7 +380,15 @@ export function dueAutomationOccurrence(
   now: number
 ): AutomationDue {
   if (!automation.enabled) return { kind: 'none' };
-  const lower = Math.max(lastScheduledFor ?? 0, automation.updatedAt, now - AUTOMATION_LOOKBACK_MS);
+  const fixed = fixedSchedule(automation.schedule.cron);
+  const lower =
+    fixed && !fixed.interval
+      ? (lastScheduledFor ?? 0)
+      : Math.max(
+          lastScheduledFor ?? 0,
+          automation.updatedAt,
+          fixed ? 0 : now - AUTOMATION_LOOKBACK_MS
+        );
   if (lower >= now) return { kind: 'none' };
   const latest = latestAutomationOccurrence(automation.schedule, lower, now);
   if (latest === undefined) return { kind: 'none' };

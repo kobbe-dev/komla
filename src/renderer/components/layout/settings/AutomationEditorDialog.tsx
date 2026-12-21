@@ -75,7 +75,7 @@ import {
   TargetPicker,
 } from './AutomationPickers';
 import { AutomationPlace } from './AutomationPlace';
-import { AutomationScheduleSection } from './AutomationScheduleFields';
+import { WorkspaceScheduleSection } from './AutomationScheduleFields';
 
 import type { ActivePresetEntry, AgentPreset, Project, ReasoningLevel, SshHost } from '@/types';
 
@@ -387,7 +387,7 @@ export function AutomationEditorDialog({
           projectId: place.projectId,
           startBranch: undefined,
           schedule,
-          enabled: automation?.enabled ?? true,
+          enabled: params.enabled,
           routineId: routineId ?? undefined,
         });
       }
@@ -423,6 +423,8 @@ export function AutomationEditorDialog({
               : params.startBranch
             : undefined,
         schedule: scheduleChanged || !members ? schedule : own.schedule,
+        enabled:
+          scheduleChanged && own.schedule.cron.startsWith('@once ') ? params.enabled : own.enabled,
         missedRunGraceMinutes: keepGrace ? own.missedRunGraceMinutes : params.missedRunGraceMinutes,
         routineId,
       });
@@ -690,7 +692,7 @@ export function AutomationEditorDialog({
             </div>
             <div className="grid gap-4">
               <fieldset disabled={spacing === null} className="contents">
-                <AutomationScheduleSection
+                <WorkspaceScheduleSection
                   fieldId={fieldId}
                   draft={draft}
                   cron={cron}
@@ -860,7 +862,10 @@ function toSaveParams(
     ...(values.extraArguments.trim() ? { extraArguments: values.extraArguments.trim() } : {}),
     ...(values.startBranch ? { startBranch: values.startBranch } : {}),
     schedule: { cron: values.cron, timeZone: values.timeZone },
-    enabled: automation?.enabled ?? true,
+    enabled:
+      automation?.schedule.cron.startsWith('@once ') && automation.schedule.cron !== values.cron
+        ? true
+        : (automation?.enabled ?? true),
     missedRunGraceMinutes: values.grace,
   };
 }

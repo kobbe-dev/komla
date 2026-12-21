@@ -258,6 +258,12 @@ pub(crate) fn next_occurrence(
     schedule: &AutomationSchedule,
     after_ms: i64,
 ) -> anyhow::Result<Option<i64>> {
+    if let Some((first, step)) = fixed(schedule)? {
+        if first > after_ms {
+            return Ok(Some(first));
+        }
+        return Ok(step.map(|s| first + ((after_ms - first) / s + 1) * s));
+    }
     let (cron, zone) = compile(schedule)?;
     for day in occurrence_days(&cron, &zone, after_ms, MAX_SEARCH_DAYS)? {
         if let Some(found) = day.into_iter().find(|instant| *instant > after_ms) {
@@ -267,12 +273,49 @@ pub(crate) fn next_occurrence(
     Ok(None)
 }
 
+/// Absolute first launch, optionally followed by a fixed elapsed interval.
+pub(crate) fn fixed(schedule: &AutomationSchedule) -> anyhow::Result<Option<(i64, Option<i64>)>> {
+    if !schedule.cron.starts_with('@') {
+        return Ok(None);
+    }
+    time_zone(&schedule.time_zone)?;
+    let fields = schedule.cron.split_whitespace().collect::<Vec<_>>();
+    let (stamp, interval) = match fields.as_slice() {
+        ["@once", stamp] => (*stamp, None),
+        ["@every", duration, stamp] => {
+            let multiplier = match duration.as_bytes().last() {
+                Some(b'm') => MINUTE_MS,
+                Some(b'h') => 60 * MINUTE_MS,
+                Some(b'd') => DAY_MS,
+                _ => bail!("invalid interval unit"),
+            };
+            let step = duration[..duration.len() - 1]
+                .parse::<i64>()?
+                .checked_mul(multiplier)
+                .filter(|n| (MINUTE_MS..=365 * DAY_MS).contains(n))
+                .context("invalid interval")?;
+            (*stamp, Some(step))
+        }
+        _ => bail!("expected @once <timestamp> or @every <duration> <timestamp>"),
+    };
+    let first = stamp.parse::<Timestamp>()?.as_millisecond();
+    anyhow::ensure!(first > 0, "invalid launch time");
+    Ok(Some((first, interval)))
+}
+
 /// The last scheduled instant in (`after_ms`, `until_ms`].
 pub(crate) fn latest_occurrence(
     schedule: &AutomationSchedule,
     after_ms: i64,
     until_ms: i64,
 ) -> anyhow::Result<Option<i64>> {
+    if let Some((first, interval)) = fixed(schedule)? {
+        if first > until_ms {
+            return Ok(None);
+        }
+        let latest = interval.map_or(first, |step| first + (until_ms - first) / step * step);
+        return Ok((latest > after_ms).then_some(latest));
+    }
     let (cron, zone) = compile(schedule)?;
     // Rounded up like the desktop's copy: a day daylight saving shortens is under 24 hours.
     let days = (until_ms - after_ms + DAY_MS - 1).div_euclid(DAY_MS) + 1;
@@ -309,10 +352,12 @@ pub(crate) fn due(
     if !enabled {
         return Ok(Due::None);
     }
-    let lower = last_scheduled_for_ms
-        .unwrap_or(0)
-        .max(updated_at_ms)
-        .max(now_ms - LOOKBACK_MS);
+    let previous = last_scheduled_for_ms.unwrap_or(0);
+    let lower = match fixed(schedule)? {
+        Some((_, None)) => previous,
+        Some(_) => previous.max(updated_at_ms),
+        None => previous.max(updated_at_ms).max(now_ms - LOOKBACK_MS),
+    };
     if lower >= now_ms {
         return Ok(Due::None);
     }

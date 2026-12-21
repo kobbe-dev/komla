@@ -1029,7 +1029,11 @@ function AutomationRow({
               onOpen={onOpenWorkspace}
             />
           )}
-          {!automation.enabled && !lastRun && <span>Off</span>}
+          {!automation.enabled && (
+            <span>
+              {automation.schedule.cron.startsWith('@once ') && lastRun ? 'Retired' : 'Off'}
+            </span>
+          )}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

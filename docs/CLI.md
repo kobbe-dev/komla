@@ -463,6 +463,37 @@ sender's identity.
 `terminals`, `read` and `wait` belong to the `terminal.read` capability and `send` to
 `terminal.send`, which the user can turn off in Settings → Agent access. They have no MCP tools.
 
+## Scheduled workspace launches
+
+Choose **Settings → Automations → New automation**. Choose **Once** to launch
+after a delay or at a specific local date and time, **Interval** for fixed
+elapsed time, or **Calendar** for a wall-clock schedule. Each occurrence
+starts a fresh workspace with the configured agent or team.
+
+For CLI changes, read `komla settings get automations --scope scratch --json`
+and include every automation to keep when you run
+`komla settings apply automations --scope scratch --file automations.json`.
+For a project use `--project <name-or-id>` instead of `--scope scratch`.
+Use one of these values in the automation's `schedule` field.
+
+| Launch timing | Schedule |
+| --- | --- |
+| Once, two hours after saving | `{"cron":"@in 2h","timeZone":"UTC"}` |
+| Once, at an exact instant | `{"cron":"@once 2027-06-15T09:00:00+02:00","timeZone":"Europe/Oslo"}` |
+| Every 24 elapsed hours | `{"cron":"@every 24h","timeZone":"UTC"}` |
+| At 09:00 every weekday | `{"cron":"0 9 * * 1-5","timeZone":"Europe/Oslo"}` |
+
+Durations use whole minutes, hours or days from one minute through 365 days.
+Saving resolves a delay to an absolute time and appends the first run time
+to an interval. Keep that timestamp when editing to preserve its cadence.
+The scheduler checks each minute. Local launches require Komla to be open.
+SSH launches use the host's cron while the desktop is disconnected.
+
+A one-time automation turns off before launch, including **Run now**. An
+expired launch outside its missed-run grace is recorded as skipped. The
+automation keeps its history and workspace links. Edit its time to schedule
+it again. Intervals start only the latest eligible run after downtime.
+
 ## Terminal input automation
 
 To prompt the same conversation again, run a command from that terminal. No

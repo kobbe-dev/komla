@@ -66,11 +66,15 @@ export class LocalAutomationStore {
     return this.state;
   }
 
-  saveAutomation(automation: Automation): Promise<void> {
-    return this.update((state) => ({
-      ...state,
-      automations: [...state.automations.filter((a) => a.id !== automation.id), automation],
-    }));
+  saveAutomation(automation: Automation, expected?: Automation): Promise<void> {
+    return this.update((state) => {
+      if (expected && state.automations.find((a) => a.id === automation.id) !== expected)
+        throw new Error('Automation changed before launch.');
+      return {
+        ...state,
+        automations: [...state.automations.filter((a) => a.id !== automation.id), automation],
+      };
+    });
   }
 
   deleteAutomation(id: string): Promise<void> {

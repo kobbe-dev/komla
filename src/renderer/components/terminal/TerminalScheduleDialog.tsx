@@ -289,7 +289,9 @@ function Editor({
   const duration = Number(amount) * unit;
   const cron = draftToCron(draft);
   const calendar = { cron, timeZone: zone };
-  const scheduleError = automationScheduleError(calendar);
+  const scheduleError = cron.startsWith('@')
+    ? 'Use five cron fields for calendar schedules.'
+    : automationScheduleError(calendar);
   const fixed = mode === 'once' && absolute;
   const first = fixed ? Date.parse(at) : Math.max(now, Date.parse(start) || 0) + duration;
   const valid =

@@ -193,6 +193,60 @@ describe('AutomationService', () => {
     additional: [{ id: 'b', name: 'Demand', prompt: 'Find gaps' }],
   };
 
+  it('resolves a delay once, retires before launch and keeps history after restart', async () => {
+    const { service, store } = setup();
+    const saved = await service.save(saveParams({ schedule: { cron: '@in 2h', timeZone: 'UTC' } }));
+    expect(saved.schedule.cron).toBe('@once 2026-10-15T11:00:20.000Z');
+    await service.tick();
+    expect(store.state.runs[saved.id]).toBeUndefined();
+    const later = setup({ store, now: '2026-10-15T11:01:00Z' });
+    await later.service.tick();
+    expect(later.launchLocal).toHaveBeenCalledOnce();
+    expect(store.state.automations[0].enabled).toBe(false);
+    const again = setup({ store, now: '2026-10-16T11:01:00Z' });
+    await again.service.tick();
+    expect(again.launchLocal).not.toHaveBeenCalled();
+    expect(store.state.runs[saved.id]).toHaveLength(1);
+  });
+
+  it('anchors an interval on the desktop before saving it to an SSH host', async () => {
+    const { service, compileForHost } = setup();
+    const saved = await service.save(
+      saveParams({
+        target: { kind: 'ssh', hostId: 'host-1' },
+        schedule: { cron: '@every 24h', timeZone: 'UTC' },
+      })
+    );
+    expect(saved.schedule.cron).toBe('@every 24h 2026-10-16T09:00:20.000Z');
+    expect(compileForHost.mock.calls[0][0].schedule).toEqual(saved.schedule);
+  });
+  it('retires missed one-time runs and rejects past launch times', async () => {
+    const store = memoryStore({
+      automations: [
+        localAutomation({ schedule: { cron: '@once 2026-10-01T08:00:00Z', timeZone: 'UTC' } }),
+      ],
+    });
+    const { service, launchLocal } = setup({ store });
+    await service.tick();
+    expect(launchLocal).not.toHaveBeenCalled();
+    expect(store.state.automations[0].enabled).toBe(false);
+    expect(store.state.runs.nightly?.[0].status).toBe('skipped');
+    await expect(
+      service.save(
+        saveParams({ schedule: { cron: '@once 2026-10-01T08:00:00Z', timeZone: 'UTC' } })
+      )
+    ).rejects.toThrow('future');
+  });
+  it('manual launch consumes a pending one-time workspace', async () => {
+    const { service, store } = setup();
+    const saved = await service.save(
+      saveParams({ schedule: { cron: '@in 30m', timeZone: 'UTC' } })
+    );
+    await service.runNow(saved.target, saved.id);
+    expect(store.state.automations[0].enabled).toBe(false);
+    expect(store.state.runs[saved.id]?.[0].trigger).toBe('manual');
+  });
+
   it('checkpoints both schedule and manual launches, keeping separate manual runs', async () => {
     const store = memoryStore({ automations: [localAutomation({ team })] });
     const launchLocal = vi.fn(async (_: Automation, request: AutomationRunRequest) => {

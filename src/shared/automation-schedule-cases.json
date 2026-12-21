@@ -1,6 +1,20 @@
 {
   "next": [
     {
+      "name": "one scheduled workspace",
+      "cron": "@once 2026-10-15T09:30:00Z",
+      "timeZone": "UTC",
+      "after": "2026-10-15T09:00:00Z",
+      "expected": "2026-10-15T09:30:00Z"
+    },
+    {
+      "name": "elapsed interval ignores daylight saving",
+      "cron": "@every 24h 2026-10-24T07:00:00Z",
+      "timeZone": "Europe/Oslo",
+      "after": "2026-10-24T08:00:00Z",
+      "expected": "2026-10-25T07:00:00Z"
+    },
+    {
       "name": "weekdays skip the weekend",
       "cron": "0 9 * * 1-5",
       "timeZone": "Europe/Oslo",
@@ -107,6 +121,26 @@
     }
   ],
   "due": [
+    {
+      "name": "long overdue one-time launch expires even beyond the weekly lookback",
+      "cron": "@once 2026-10-02T09:30:00Z",
+      "timeZone": "UTC",
+      "enabled": true,
+      "updatedAt": "2026-10-01T00:00:00Z",
+      "missedRunGraceMinutes": 720,
+      "now": "2026-10-15T09:30:00Z",
+      "expected": { "kind": "missed", "scheduledFor": "2026-10-02T09:30:00Z" }
+    },
+    {
+      "name": "only the latest interval is due",
+      "cron": "@every 2h 2026-10-15T00:30:00Z",
+      "timeZone": "UTC",
+      "enabled": true,
+      "updatedAt": "2026-10-01T00:00:00Z",
+      "missedRunGraceMinutes": 720,
+      "now": "2026-10-15T09:30:00Z",
+      "expected": { "kind": "run", "scheduledFor": "2026-10-15T08:30:00Z" }
+    },
     {
       "name": "on time",
       "cron": "0 9 * * 1-5",

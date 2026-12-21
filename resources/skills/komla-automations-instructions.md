@@ -110,7 +110,12 @@ or "Feedback", reusing a tag from `komla tags`.
   project with `komla launch --project`.
 - `target`: one from `targets`. `{"kind": "local"}` runs while Komla is open on this computer; an
   SSH host without a `problem` runs from its cron, also while this computer is off.
-- `schedule`: a five-field `cron`, read in `timeZone`, such as `Europe/Oslo`, or this computer's.
+- For a fresh workspace **once**, set `schedule` to `{"cron":"@in 2h"}` or use
+  `{"cron":"@once 2027-06-15T09:00:00+02:00"}`. It retires after one attempt,
+  including Run now. For a fixed interval use `{"cron":"@every 24h"}`. Use
+  whole minutes, hours or days from 1m through 365d. Preserve the saved
+  timestamp returned by get when keeping an existing interval.
+- Calendar schedules use a five-field `cron`, read in `timeZone`, such as `Europe/Oslo`, or this computer's.
 - `presetId` and `launchModeId`: an agent's `id` and one of its `modes`, from `agents`. Nobody
   answers permission prompts during a run, so an agent that stops to ask waits until the user opens
   the workspace. A mode with `skipsPermissionPrompts` never stops but acts on its own; an auto

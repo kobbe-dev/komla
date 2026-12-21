@@ -1,6 +1,6 @@
 import type { SshWorkspaceLaunch } from './ssh-workspace-manifest';
 
-/** When an automation runs: a five-field cron expression read in an IANA time zone. */
+/** When an automation runs: a five-field cron expression or @once / @every with an ISO anchor. */
 export interface AutomationSchedule {
   /** `minute hour day-of-month month day-of-week`, e.g. `0 9 * * 1-5`. */
   cron: string;

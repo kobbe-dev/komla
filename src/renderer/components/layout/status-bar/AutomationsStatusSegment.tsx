@@ -69,6 +69,7 @@ function shortRunTime(instant: number, now?: number): string {
 /** `Every day at 09:00`, with the city of a time zone whose clock differs from this computer's. */
 function describeWhen({ schedule }: Automation, now: number): string {
   const description = describeSchedule(schedule.cron);
+  if (schedule.cron.startsWith('@')) return description;
   try {
     if (formatRunTime(now, schedule.timeZone, now) === formatRunTime(now, localTimeZone(), now)) {
       return description;
