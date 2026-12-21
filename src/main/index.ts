@@ -3,7 +3,7 @@
 import { markStartup } from './lib/startup-timing';
 
 import { existsSync, writeFileSync } from 'fs';
-import { homedir } from 'os';
+import { freemem, homedir, release } from 'os';
 import { join, sep } from 'path';
 
 import { electronApp, optimizer, is } from '@electron-toolkit/utils';
@@ -166,6 +166,31 @@ if (app.isPackaged) {
     // initialization (HTTP server, services, etc.) that would conflict with the first instance.
     process.exit(0);
   }
+}
+
+// A native failure can bypass every JS error handler. Keep the main PID for matching
+// Windows Application Error events, and a recent sample even if shutdown never runs.
+if (app.isPackaged && process.platform === 'win32') {
+  const pid = process.pid;
+  logger.info('Windows main process started', {
+    pid,
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    arch: process.arch,
+    windows: release(),
+  });
+  const sample = setInterval(() => {
+    const { rss, heapUsed, external } = process.memoryUsage();
+    logger.info('Windows main process sample', {
+      pid,
+      rss,
+      heapUsed,
+      external,
+      freeSystemBytes: freemem(),
+      ...ptyService.terminalCounts(),
+    });
+  }, 30_000);
+  sample.unref();
 }
 
 /**
@@ -1045,9 +1070,15 @@ const QUIT_PHASES: readonly QuitPhase[] = [
 ];
 
 const quitSequence = createQuitSequence({
-  confirm: () => windowService.confirmQuit(),
+  confirm: () => {
+    if (process.platform === 'win32') logger.info('Quit requested', { pid: process.pid });
+    return windowService.confirmQuit();
+  },
   phases: QUIT_PHASES,
-  quit: () => app.quit(),
+  quit: () => {
+    if (process.platform === 'win32') logger.info('Quit phases complete', { pid: process.pid });
+    app.quit();
+  },
   onStepFailed: ({ phase, step, error }) => {
     logger.error('Quit step failed', { phase, step, error: String(error) });
   },

@@ -410,6 +410,11 @@ class PtyService {
   // PTYs in the 'exiting' phase: their terminals let go of them, and node-pty hasn't reported
   // their exit yet. Kept in step with the phase by advance().
   private exitingProcesses: Set<PtyProcess> = new Set();
+
+  terminalCounts(): { attachedPtys: number; exitingPtys: number } {
+    return { attachedPtys: this.processes.size, exitingPtys: this.exitingProcesses.size };
+  }
+
   // Set by killAll(): programs may still be writing as they exit, so a renderer's report no longer
   // turns pausing on, for a PTY spawned after it too.
   private shuttingDown = false;
