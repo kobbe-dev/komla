@@ -463,6 +463,54 @@ sender's identity.
 `terminals`, `read` and `wait` belong to the `terminal.read` capability and `send` to
 `terminal.send`, which the user can turn off in Settings → Agent access. They have no MCP tools.
 
+## Terminal input automation
+
+To prompt the same conversation again, run a command from that terminal. No
+terminal lookup is needed. The CLI uses `KOMLA_TERMINAL_ID` and verifies the
+active Codex thread from `CODEX_THREAD_ID` and Komla's hooks.
+
+```bash
+komla terminal schedule --in 2h "Check CI and fix regressions."
+komla terminal schedule --at 2027-06-15T09:00:00+02:00 "Review the release."
+komla terminal schedule --every 24h --limit 7 "Summarize new issues."
+komla terminal schedule --cron '0 9 * * 1-5' --timezone Europe/Oslo "Check CI."
+komla terminal schedule list --json
+komla terminal schedule edit <id> --every 4h "Check CI and report failures."
+komla terminal schedule pause <id>
+komla terminal schedule resume <id>
+komla terminal schedule run <id>
+komla terminal schedule delete <id>
+```
+
+- Choose one timing flag. Durations use whole minutes, hours or days from
+  `1m` through `365d`. `--in` and `--at` fire once. `--every` measures elapsed
+  time. Five-field cron uses UTC unless given an IANA time zone. Use ISO
+  timestamps including offsets for `--at`, `--start` and `--end`.
+- Supply the prompt directly, via `--input`, or via `--input-file <path|->`.
+  Add `--no-enter` to insert without submitting. Multiline prompts require
+  bracketed paste. Review pending text before resuming an interrupted paste.
+- A one-time reminder waits for idle for up to one hour after its due time.
+  Use `--expires-after 30m` to change that window. Repeating schedules skip
+  busy runs unless you specify `--wait-idle`. Missed runs never accumulate.
+  A manual run consumes a one-time reminder. `--limit` counts successful sends.
+- Use `--json` for IDs, Unix times in milliseconds and recent outcomes.
+  Up to 32 schedules per conversation are supported. Editing replaces the
+  timing and delivery options. A send records terminal input, not task success.
+- Local `--terminal <id>` requests another pane in the workspace. Use
+  `--shell` for a shell command. These operations require desktop approval.
+  Agent access controls sending and recurring self-reminders. Detached SSH
+  agents can manage only their own verified conversation. Use the desktop
+  editor for SSH shell commands and other panes.
+- Click the clock on a terminal tab, select **Schedule input** on a pane,
+  or choose a terminal in **Settings → Automations**. The editor supports
+  agents reporting program status and explicit shell targets. Shell schedules
+  can execute commands without further confirmation.
+- Keep Komla open for local schedules. On SSH, the native PTY owner or
+  Komla's tmux proxy keeps schedules in memory and runs them without an
+  attached desktop. Open a new pane if the existing owner predates scheduling.
+  Each client reads the same host schedules when it opens the editor.
+  Stopping the owner, closing the terminal or restarting the host clears them.
+
 ## Notifications
 
 For custom lifecycle hooks, prefer the installed CLI:

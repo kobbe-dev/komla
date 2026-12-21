@@ -378,6 +378,15 @@ pub(crate) fn ingest(args: &[String]) -> anyhow::Result<()> {
 /// device whose companion receives on this host. The Hook Journal keeps it for the devices
 /// that aren't.
 pub(crate) fn deliver(inbox: &Path, hook: &PendingTerminalHook) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    if hook.kind == "prompt-submit" && hook.source == "codex" {
+        if let Some(session) = hook.hook_input["session_id"].as_str() {
+            let _ = crate::reminders::call(
+                &hook.terminal_id,
+                &serde_json::json!({"promptThread":session}),
+            );
+        }
+    }
     ingest_pending(inbox, hook)?;
     let copied_to = copy_to(inbox, hook, Recipients::Receiving);
     hook_journal::record(inbox, hook, &copied_to);

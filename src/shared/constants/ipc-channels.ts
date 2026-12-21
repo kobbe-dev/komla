@@ -232,6 +232,7 @@ export const IPC = {
   CONFIG_SELECT_ANY_DIRECTORY: 'config:select-any-directory',
 
   // Automations
+  TERMINAL_SCHEDULE: 'automation:terminal-schedule',
   AUTOMATION_LIST: 'automation:list',
   AUTOMATION_SAVE: 'automation:save',
   AUTOMATION_SET_ENABLED: 'automation:set-enabled',

@@ -608,6 +608,9 @@ impl Terminal {
             if self.clients.iter().any(|c| c.size.is_some()) {
                 wait_for_viewer = false;
             }
+            self.reports
+                .schedules
+                .tick(self.master.as_raw_fd(), self.input.is_empty() && !eof);
             self.recover_viewers(false);
             let mut lost_active_route = false;
             let mut lost_provider = false;
@@ -882,6 +885,7 @@ pub fn serve(id: &str, args: &[String]) -> anyhow::Result<()> {
         session,
         agent_links,
     };
+    terminal.reports.schedules = crate::reminders::Scheduler::open(id);
     let result = terminal.relay(&registration.listener, &mut child);
     if !matches!(result, Ok(None)) && child.try_wait()?.is_none() {
         // The unreaped session leader still owns this pid. Kill its group

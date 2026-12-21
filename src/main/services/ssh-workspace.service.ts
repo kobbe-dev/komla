@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import { basename, posix as pathPosix, sep } from 'path';
 import { promisify } from 'util';
 
+import { isAgentCapabilityEnabled } from '../../shared/constants/agent-capabilities';
 import {
   KOMLA_SKILLS_FOLDERS,
   komlaSkillFileSegments,
@@ -60,6 +61,7 @@ import {
   REMOTE_READY_SHELL_COMMAND,
 } from '../lib/terminal-control';
 
+import { configService } from './config.service';
 import { PUBLISHED_GIT_HOST_KEYS, publishedKeyHostForGitUrl } from './git-host-keys';
 import {
   nativeTerminalIds,
@@ -926,6 +928,7 @@ function remoteTerminalCreationCommand(
       ...(programResumeToken
         ? [`OSC7577_TOKEN=${shellQuotePosix(programResumeToken)}; export OSC7577_TOKEN`]
         : []),
+      `export KOMLA_TERMINAL_ID=${shellQuotePosix(terminalId)} KOMLA_REMINDER_POLICY=${shellQuotePosix(String(environment.KOMLA_REMINDER_POLICY ?? 'all'))}`,
       'remote_shell=${SHELL:-/bin/bash}',
       chooseLoginShellFlags,
       ...(ptyProxy
@@ -3405,7 +3408,14 @@ class SshWorkspaceService {
     const host = this.getHost(backend.hostId);
     const dataPort = remoteKomlaDataPort(backend.hostId);
     const remoteBasePath = sshWorkspaceBasePath(backend);
+    const config = configService.get();
+    const reminderPolicy = !isAgentCapabilityEnabled('terminal.send', config)
+      ? 'off'
+      : config.disableRecurringReminders
+        ? 'once'
+        : 'all';
     const terminalEnvironment = {
+      KOMLA_REMINDER_POLICY: reminderPolicy,
       KOMLA_NOTIFY_HOST: '127.0.0.1',
       KOMLA_NOTIFY_PORT: dataPort,
       KOMLA_MCP_PORT: dataPort,
@@ -3464,6 +3474,7 @@ class SshWorkspaceService {
         (cli) =>
           [
             `cd ${shellQuotePosix(backend.remoteDirectory)} || exit 1`,
+            `export KOMLA_REMINDER_POLICY=${reminderPolicy}`,
             ...(forwardsAgent ? ['export KOMLA_FORWARD_AGENT=1'] : []),
             ...(options.companion
               ? [

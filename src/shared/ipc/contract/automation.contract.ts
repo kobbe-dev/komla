@@ -1,4 +1,7 @@
+import { z } from 'zod';
+
 import { IPC } from '../../constants/ipc-channels';
+import { terminalScheduleRequest, type TerminalScheduleResult } from '../../terminal-schedule';
 import {
   automationListArgsSchema,
   automationSaveArgsSchema,
@@ -18,6 +21,9 @@ import type {
 } from '../../types/automation';
 
 export const automationContract = {
+  [IPC.TERMINAL_SCHEDULE]: invoke(
+    z.tuple([z.string().min(1).max(128), terminalScheduleRequest, z.boolean()])
+  ).returns<TerminalScheduleResult>(),
   [IPC.AUTOMATION_LIST]: invoke(automationListArgsSchema).returns<AutomationTargetSnapshot[]>(),
   [IPC.AUTOMATION_SAVE]: invoke(automationSaveArgsSchema).returns<Automation>(),
   [IPC.AUTOMATION_SET_ENABLED]: invoke(automationSetEnabledArgsSchema).returns<void>(),

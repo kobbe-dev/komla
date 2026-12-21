@@ -28,11 +28,13 @@ export async function approveTerminalSend(
     ? 'An agent or program in another terminal'
     : 'A program outside Komla’s terminals';
   const allowAlways = request.allowAlways === true && !forced;
-  const description = forced
-    ? `${sender} wants to answer ${name}, which is waiting for you, by typing this and pressing Enter.`
-    : allowAlways
-      ? `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes. Always allow skips this prompt for future same-host messages from any sender (change anytime in Settings → Agent access).`
-      : `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes.`;
+  const description = request.schedule
+    ? `A CLI caller wants to ${request.schedule} in ${name}. Approve only this request.`
+    : forced
+      ? `${sender} wants to answer ${name}, which is waiting for you, by typing this and pressing Enter.`
+      : allowAlways
+        ? `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes. Always allow skips this prompt for future same-host messages from any sender (change anytime in Settings → Agent access).`
+        : `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes.`;
   const decide = (prompt: Parameters<typeof settingsApprovalService.decide>[0]) =>
     allowAlways
       ? settingsApprovalService.decideOrAlways({ ...prompt, alwaysLabel: 'Always allow' }, signal)

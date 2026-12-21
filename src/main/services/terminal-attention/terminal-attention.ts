@@ -139,6 +139,8 @@ interface ProgramTurn {
  * names itself as its agent's hook source does: claude-code, codex, antigravity.
  */
 interface ProgramStatus {
+  /** Last verified prompt in this program, retained across idle. */
+  codexThread?: string;
   source: string;
   state: string;
   turn?: ProgramTurn;
@@ -1926,6 +1928,38 @@ export class TerminalAttention {
     );
   }
 
+  bindPaneSchedule(id: string, shell: boolean) {
+    const program = this.programStatuses.get(id);
+    if (!program && !shell) return undefined;
+    if (program && shell) return undefined;
+    const thread = program?.codexThread;
+    return () => {
+      if (this.programStatuses.get(id) !== program || (thread && thread !== program?.codexThread))
+        return 'ended';
+      return !program || (!program.turn && (program.state === 'done' || program.state === 'idle'))
+        ? 'ready'
+        : 'busy';
+    };
+  }
+
+  bindCodexReminder(terminalId: string, threadId: string) {
+    const status = this.codexStatus(terminalId);
+    if (!status || status.turn?.session !== threadId || status.codexThread !== threadId) {
+      return undefined;
+    }
+    return () => {
+      if (
+        this.codexStatus(terminalId) !== status ||
+        status.codexThread !== threadId ||
+        this.codexSessions.get(threadId) !== terminalId
+      )
+        return 'ended';
+      return !status.turn && (status.state === 'idle' || status.state === 'done')
+        ? 'ready'
+        : 'busy';
+    };
+  }
+
   private codexStatus(terminalId: string): ProgramStatus | undefined {
     const status = this.programStatuses.get(terminalId);
     return status?.source === 'codex' ? status : undefined;
@@ -1957,6 +1991,7 @@ export class TerminalAttention {
       if (terminalId && status) {
         status.copiedHooks = !!hook.copy;
         // A background terminal keeps Codex working, so it reports nothing new at this prompt.
+        status.codexThread = session;
         status.turn = { session, turnId };
         // Like any prompt, it dismisses what the Terminal showed, such as the last turn's error.
         this.reportProgram(workspace, terminalId, { kind: 'prompt-submit' });

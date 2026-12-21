@@ -22,6 +22,8 @@ mod program_resume;
 #[cfg(unix)]
 mod pty_proxy;
 #[cfg(unix)]
+mod reminders;
+#[cfg(unix)]
 mod remote_control;
 #[cfg(unix)]
 mod remote_pty;
@@ -78,6 +80,8 @@ fn run() -> anyhow::Result<()> {
             mailbox::ingest(&args)
         }
         // Run by the desktop over SSH to set up and run phone access to this host.
+        #[cfg(unix)]
+        Some("__terminal-schedule")=>reminders::desktop(args.get(2).context("terminal required")?),
         #[cfg(unix)]
         Some("__phone-init") => {
             let state_dir = args.get(2).context("usage: komla __phone-init <state-dir>")?;

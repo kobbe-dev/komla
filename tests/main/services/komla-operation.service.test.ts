@@ -5395,6 +5395,117 @@ describe('KomlaOperationService terminals', () => {
     );
   }
 
+  it('asks before scheduling input outside the calling conversation and honors a refusal', async () => {
+    const approveTerminalSend = vi.fn(async () => 'cancel' as const);
+    const service = serviceFor(workspaceWith([{ id: 'lead' }, { id: 'peer' }]), {
+      approveTerminalSend,
+    });
+    await expect(
+      service.execute(
+        { terminalId: 'lead' },
+        {
+          type: 'terminal.schedule',
+          terminal: 'peer',
+          shell: true,
+          request: { action: 'create', text: 'check', intervalMs: 60000 },
+        }
+      )
+    ).rejects.toMatchObject({ code: 'TERMINAL_SEND_DECLINED' });
+    expect(approveTerminalSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowAlways: false,
+        text: 'check',
+        schedule: expect.stringContaining('shell'),
+      }),
+      expect.anything()
+    );
+  });
+  it('allows one-time reminders independently of recurring permission', async () => {
+    const service = serviceFor(workspaceWith([{ id: 'lead' }]), {
+      getConfig: () => ({ disableRecurringReminders: true }),
+      bindReminder: () => ({ state: () => 'ready', send: async () => 'sent' }),
+    });
+    const op = { type: 'terminal.schedule', thread: 't' } as const;
+    await expect(
+      service.execute(
+        { terminalId: 'lead' },
+        { ...op, request: { action: 'create', text: 'test', intervalMs: 60000 } }
+      )
+    ).rejects.toMatchObject({ code: 'REMINDER_DISABLED' });
+    const result = await service.execute(
+      { terminalId: 'lead' },
+      { ...op, request: { action: 'create', text: 'test', delayMs: 60000 } }
+    );
+    await service.execute(
+      { terminalId: 'lead' },
+      { ...op, request: { action: 'delete', id: result.reminders[0].id } }
+    );
+  });
+
+  it.each(['deliver', 'cancel', 'expire', 'reset', 'busy', 'ended', 'question'])(
+    'one-time Codex reminder: %s',
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        const send = vi.fn(async () => 'sent' as const);
+        const workspace = workspaceWith([{ id: 'lead' }]);
+        let reset: (id: string) => void = () => {};
+        let state: 'busy' | 'ended' | 'ready' = 'busy';
+        const service = serviceFor(workspace, {
+          bindReminder: (id, thread) =>
+            id === 'lead' && thread === 'thread' ? { state: () => state, send } : undefined,
+          onTerminalReset: (listener) => {
+            reset = listener;
+            return () => {};
+          },
+        });
+        const context = { terminalId: 'lead' };
+        const operation = { type: 'terminal.schedule', thread: 'thread' } as const;
+        const create = {
+          ...operation,
+          request: { action: 'create', delayMs: 60000, graceMs: 60000, text: 'check CI' },
+        } as const;
+        await expect(
+          service.execute(context, { ...create, thread: 'wrong' })
+        ).rejects.toMatchObject({ code: 'REMINDER_CONTEXT' });
+        const { reminders } = await service.execute(context, create);
+        expect(reminders).toHaveLength(1);
+        if (scenario === 'cancel')
+          await service.execute(context, {
+            ...operation,
+            request: { action: 'delete', id: reminders[0].id },
+          });
+        if (scenario === 'reset') reset('lead');
+        if (scenario === 'question')
+          workspace.terminals[0].attention = {
+            kind: 'input-required',
+            source: 'codex',
+            updatedAt: 1,
+          };
+        state =
+          scenario === 'ended'
+            ? 'ended'
+            : scenario === 'expire' || scenario === 'busy'
+              ? 'busy'
+              : 'ready';
+        await vi.advanceTimersByTimeAsync(59999);
+        expect(send).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        if (scenario === 'busy') {
+          expect(send).not.toHaveBeenCalled();
+          state = 'ready';
+        }
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(send).toHaveBeenCalledTimes(['deliver', 'busy'].includes(scenario) ? 1 : 0);
+        await expect(
+          service.execute(context, { ...operation, request: { action: 'list' } })
+        ).resolves.toMatchObject({ reminders: [] });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it('lists the workspace’s terminals with what each agent is doing', async () => {
     const service = serviceFor(
       workspaceWith([

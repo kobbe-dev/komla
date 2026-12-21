@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { PULL_REQUEST_TAG_STATES, WORKSPACE_TAG_TONES } from '../../../shared/lib/workspace-tags';
+import { terminalScheduleResult } from '../../../shared/terminal-schedule';
 import { STATUS_ITEM_STYLES, STATUS_ITEM_TONES } from '../../../shared/types/status-items';
 import { WORKSPACE_ATTENTION_KINDS } from '../../../shared/types/workspace';
 
@@ -82,6 +83,7 @@ const terminalWait = {
 };
 
 export const komlaOperationResultSchemas = {
+  'terminal.schedule': terminalScheduleResult,
   'terminal.list': z
     .object({
       terminals: z.array(

@@ -25,7 +25,7 @@ pub(crate) const LOOKBACK_MS: i64 = 8 * DAY_MS;
 /// A tick starts up to a minute after the scheduled minute, and may itself be late.
 pub(crate) const TICK_SLACK_MS: i64 = 2 * MINUTE_MS;
 /// How far ahead `next_occurrence` looks, enough for February 29.
-#[cfg(test)]
+#[cfg(any(unix, test))]
 const MAX_SEARCH_DAYS: i64 = 366 * 5;
 
 const MONTH_NAMES: [&str; 12] = [
@@ -253,7 +253,7 @@ fn occurrence_days<'a>(
 
 /// The first scheduled instant after `after_ms`, within five years. Desktops
 /// show it from their own copy of these rules; this one keeps them in step.
-#[cfg(test)]
+#[cfg(any(unix, test))]
 pub(crate) fn next_occurrence(
     schedule: &AutomationSchedule,
     after_ms: i64,

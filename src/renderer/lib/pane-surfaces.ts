@@ -542,7 +542,10 @@ export function closingPanesStopsWorkspace(
  * Asks before closing a workspace's last panes stops it, naming the workspace in case the view
  * moved on while the dialog was open. Resolves whether to go ahead.
  */
-export async function confirmStoppingWorkspace(workspaceId: string): Promise<boolean> {
+export async function confirmStoppingWorkspace(
+  workspaceId: string,
+  schedules = 0
+): Promise<boolean> {
   const workspace = useWorkspacesStore
     .getState()
     .workspaces.find((candidate) => candidate.id === workspaceId);
@@ -551,7 +554,12 @@ export async function confirmStoppingWorkspace(workspaceId: string): Promise<boo
   const title = shortenTitle(getWorkspaceDisplayTitle(workspace));
   return paneCloseConfirm({
     title: 'Stop Workspace?',
-    description: `Nothing else is open in "${title}", so closing this stops it.`,
+    description:
+      `Nothing else is open in "${title}", so closing this stops it.` +
+      (schedules
+        ? ` This also cancels ${schedules} terminal input schedule${schedules === 1 ? '' : 's'}.`
+        : ''),
+
     confirmLabel: 'Stop Workspace',
     // A stopped workspace starts again, so Enter may confirm.
     focusConfirm: true,

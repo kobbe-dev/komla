@@ -1,5 +1,11 @@
 import { IPC } from '../../../shared/constants/ipc-channels';
-import { automationService, previewAutomationCommand } from '../../services/automation.service';
+import {
+  hostTerminalSchedule,
+  automationService,
+  previewAutomationCommand,
+} from '../../services/automation.service';
+import { komlaOperationService } from '../../services/komla-operation.service';
+import { workspaceService } from '../../services/workspace.service';
 import { handleIpc } from '../validation/ipc-validators';
 
 import type {
@@ -10,6 +16,15 @@ import type {
 } from '../../../shared/types/automation';
 
 export function registerAutomationHandlers(): void {
+  handleIpc(IPC.TERMINAL_SCHEDULE, async (_, [id, request, shell]) => {
+    const workspace = workspaceService.findWorkspaceByTerminalId(id);
+    const pane = workspace?.terminals.find((t) => t.id === id);
+    if (!workspace || !pane || workspace.status === 'trashed')
+      throw new Error('Terminal no longer exists.');
+    if (workspace.backend?.kind === 'ssh' && pane.executionLocation !== 'local-copy')
+      return hostTerminalSchedule(workspace.backend.hostId, id, request, shell);
+    return komlaOperationService.schedulePane(id, request, '', shell);
+  });
   handleIpc(IPC.AUTOMATION_LIST, async (_, [options]): Promise<AutomationTargetSnapshot[]> =>
     automationService.list(options)
   );

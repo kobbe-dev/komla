@@ -124,6 +124,7 @@ describe('ConfigService', () => {
         aiHelpersOffDismissed: false,
         agentDisabledCapabilities: [],
         agentEnabledCapabilities: [],
+        disableRecurringReminders: false,
         alwaysAllowTerminalSend: false,
         defaultSshWorkspaceMode: 'remote',
         voice: {

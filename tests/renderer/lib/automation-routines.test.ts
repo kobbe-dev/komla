@@ -44,7 +44,12 @@ describe('shiftScheduleDraft', () => {
     expect(shiftScheduleDraft(cronToDraft('30 23 * * *'), 60)).toBeUndefined();
     expect(shiftScheduleDraft(cronToDraft('30 23 * * 1-5'), 60)).toBeUndefined();
     expect(shiftScheduleDraft(cronToDraft('45 * * * *'), 30)).toBeUndefined();
-    expect(shiftScheduleDraft(cronToDraft('0 7 1 * *'), 30)).toBeUndefined();
+    expect(shiftScheduleDraft(cronToDraft('0 7 1 * *'), 30)).toMatchObject({
+      frequency: 'monthly',
+      dayOfMonth: 1,
+      time: '07:30',
+    });
+    expect(shiftScheduleDraft(cronToDraft('0 7 1,2 * *'), 30)).toBeUndefined();
   });
 });
 

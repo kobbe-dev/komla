@@ -68,6 +68,9 @@ export function AgentAccessTab() {
           onSetServerDisabled={(disabled) => {
             void updateConfig({ disableMcpServer: disabled });
           }}
+          onRecurringChange={(allowed) => {
+            void updateConfig({ disableRecurringReminders: !allowed });
+          }}
           onSetAlwaysAllowTerminalSend={(alwaysAllowTerminalSend) => {
             void updateConfig({ alwaysAllowTerminalSend });
           }}

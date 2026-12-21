@@ -1078,6 +1078,29 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
         let stdout = std::io::stdout();
         return git_command(&args[1..], &mut stdout.lock());
     }
+    #[cfg(unix)]
+    if args.first().is_some_and(|s| s == "terminal")
+        && args.get(1).is_some_and(|s| s == "schedule")
+        && non_empty_env("KOMLA_REMOTE_WORKSPACE_DIR").is_some()
+    {
+        let id = non_empty_env("KOMLA_TERMINAL_ID").context("missing terminal id")?;
+        let thread =
+            non_empty_env("CODEX_THREAD_ID").context("run this in an active Codex conversation")?;
+        let mut options = args[2..].to_vec();
+        if let Some(target) = take_option(&mut options, "--terminal")? {
+            if target != id && target != "current" {
+                usage!("use the desktop to approve input for another SSH terminal");
+            }
+        }
+        let (request, json_output) = reminder_request(&options)?;
+        let result = crate::reminders::call(&id, &json!({"request":request,"thread":thread}))?;
+        return write_reminders(
+            &result,
+            &request,
+            json_output,
+            &mut std::io::stdout().lock(),
+        );
+    }
     // Run by cron and by devices over SSH, so it never needs a running Komla.
     if args.first().map(String::as_str) == Some("automation") {
         let stdin = std::io::stdin();
@@ -1115,6 +1138,7 @@ fn run_cli(args: &[String]) -> anyhow::Result<()> {
                 | "secret"
                 | "notify"
                 | "mcp"
+                | "terminal"
                 | "terminals"
                 | "read"
                 | "send"
@@ -1490,6 +1514,9 @@ cannot be used with --here"
             preview_command(&options, &environment, api, output)
         }
         Some("secret") => secret_command(&args[1..], &environment, api, output),
+        Some("terminal") if args.get(1).map(String::as_str) == Some("schedule") => {
+            reminder_command(&args[2..], &environment, api, output)
+        }
         Some("terminals") => terminals_command(&args[1..], &environment, api, output),
         Some("read") => read_command(&args[1..], &environment, api, output),
         Some("send") => send_command(&args[1..], &environment, api, input, output),
@@ -2723,6 +2750,179 @@ const WAIT_USAGE: &str =
 const RUN_USAGE: &str = "usage: komla run [--name <name>] [--split right|below] [--wait] [--timeout <seconds>] [--notify] [--json] -- <command> [arguments]";
 /// The longest `komla wait` waits before checking in, as Komla allows.
 const MAX_WAIT_SECONDS: u64 = 3600;
+
+fn reminder_duration(value: &str) -> anyhow::Result<u64> {
+    let multiplier = match value.as_bytes().last() {
+        Some(b'm') => 60_000,
+        Some(b'h') => 3_600_000,
+        Some(b'd') => 86_400_000,
+        _ => usage!("use a duration such as 30m, 2h or 1d"),
+    };
+    let Some(ms) = value[..value.len() - 1]
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(multiplier))
+        .filter(|ms| (60_000..=31_536_000_000).contains(ms))
+    else {
+        usage!("use a whole duration from 1m through 365d");
+    };
+    Ok(ms)
+}
+
+fn reminder_request(args: &[String]) -> anyhow::Result<(Value, bool)> {
+    let mut options = args.to_vec();
+    let json_output = take_flag(&mut options, "--json")?;
+    match options.as_slice() {
+        [cmd] if cmd == "list" => return Ok((json!({"action":"list"}), json_output)),
+        [cmd, id] if matches!(cmd.as_str(), "pause" | "resume" | "run" | "delete") => {
+            return Ok((json!({"action":cmd,"id":id}), json_output))
+        }
+        _ => (),
+    }
+    let mut request = json!({"action":"create"});
+    if options.first().is_some_and(|v| v == "edit") {
+        options.remove(0);
+        if options.is_empty() {
+            usage!("edit requires a schedule id");
+        }
+        request["action"] = "edit".into();
+        request["id"] = options.remove(0).into();
+    } else if options.first().is_some_and(|v| v == "create") {
+        options.remove(0);
+    }
+    let mut timing = 0;
+    for (flag, key) in [
+        ("--in", "delayMs"),
+        ("--every", "intervalMs"),
+        ("--expires-after", "graceMs"),
+    ] {
+        if let Some(value) = take_option(&mut options, flag)? {
+            request[key] = reminder_duration(&value)?.into();
+            if key != "graceMs" {
+                timing += 1;
+            }
+        }
+    }
+    for (flag, key) in [("--at", "at"), ("--start", "startAt"), ("--end", "endAt")] {
+        if let Some(value) = take_option(&mut options, flag)? {
+            request[key] = value
+                .parse::<jiff::Timestamp>()
+                .context("use an ISO timestamp with an offset")?
+                .as_millisecond()
+                .into();
+            if key == "at" {
+                timing += 1;
+            }
+        }
+    }
+    if let Some(cron) = take_option(&mut options, "--cron")? {
+        timing += 1;
+        let zone = take_option(&mut options, "--timezone")?.unwrap_or_else(|| "UTC".to_string());
+        request["calendar"] = json!({"cron":cron,"timeZone":zone});
+    }
+    if let Some(limit) = take_option(&mut options, "--limit")? {
+        request["limit"] = limit.parse::<u32>()?.into();
+    }
+    if take_flag(&mut options, "--no-enter")? {
+        request["pressEnter"] = false.into();
+    }
+    if take_flag(&mut options, "--wait-idle")? {
+        request["skipBusy"] = false.into();
+    }
+    let text = take_option(&mut options, "--input")?;
+    let file = take_option(&mut options, "--input-file")?;
+    let text=match(options.as_slice(),text,file){
+        ([value],None,None) if !value.starts_with('-')=>value.clone(),
+        ([],Some(value),None)=>value,
+        ([],None,Some(path))=>read_text_input(&path,&mut std::io::stdin().lock(),"prompt")?,
+        _=>usage!("komla terminal schedule --in 2h \"prompt\" | --every 24h \"prompt\" | list | delete <id>"),
+    };
+    if timing != 1 || text.trim().is_empty() {
+        usage!("provide a prompt and exactly one of --in, --at, --every or --cron");
+    }
+    request["text"] = text.into();
+    Ok((request, json_output))
+}
+
+fn reminder_command(
+    args: &[String],
+    environment: &CliEnvironment,
+    api: &mut dyn KomlaApi,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let mut options = args.to_vec();
+    let terminal = take_option(&mut options, "--terminal")?.filter(|t| t != "current");
+    let shell = take_flag(&mut options, "--shell")?;
+    let (request, json_output) = reminder_request(&options)?;
+    let mut operation = json!({"type":"terminal.schedule","request":request,"shell":shell});
+    insert_json_optional(&mut operation, "thread", non_empty_env("CODEX_THREAD_ID"));
+    insert_json_optional(&mut operation, "terminal", terminal);
+    let result = execute_operation(api, environment, operation)?;
+    write_reminders(&result, &request, json_output, output)
+}
+
+fn write_reminders(
+    result: &Value,
+    request: &Value,
+    json_output: bool,
+    output: &mut dyn Write,
+) -> anyhow::Result<()> {
+    if json_output {
+        writeln!(output, "{result}")?;
+    } else if request["action"] == "delete" {
+        writeln!(output, "Reminder cancelled.")?;
+    } else {
+        let reminders = result["reminders"]
+            .as_array()
+            .context("missing reminders")?;
+        if reminders.is_empty() {
+            writeln!(output, "No pending reminders.")?;
+        }
+        for r in reminders {
+            let due = jiff::Timestamp::from_millisecond(
+                r["dueAt"].as_i64().context("missing reminder time")?,
+            )?;
+            let mode = if r["paused"] == true {
+                "paused"
+            } else if r.get("calendar").is_some() || r.get("intervalMs").is_some() {
+                "repeats, next"
+            } else {
+                "once"
+            };
+            writeln!(
+                output,
+                "{}  {mode} at {due}",
+                r["id"].as_str().context("missing reminder ID")?
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn reminder_modes_are_exclusive() {
+    let parse =
+        |args: &[&str]| reminder_request(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        parse(&["--every", "24h", "test"]).unwrap().0["intervalMs"],
+        86400000
+    );
+    assert_eq!(
+        parse(&["--cron", "0 9 * * 1", "test"]).unwrap().0["calendar"]["timeZone"],
+        "UTC"
+    );
+    assert!(parse(&["--every", "24h", "--in", "2h", "test"]).is_err());
+    assert!(parse(&["--in", "2h", "--timezone", "UTC", "test"]).is_err());
+}
+
+#[test]
+fn parses_reminder_durations() {
+    assert_eq!(reminder_duration("2h").unwrap(), 7_200_000);
+    assert_eq!(reminder_duration("1m").unwrap(), 60_000);
+    for invalid in ["0m", "366d", "", "1.5h", "18446744073709551615d", "2s"] {
+        assert!(reminder_duration(invalid).is_err());
+    }
+}
 
 fn terminals_command(
     args: &[String],

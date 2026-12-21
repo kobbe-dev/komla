@@ -1,6 +1,6 @@
 /** The schedule picker's choices, and the cron expressions they stand for. */
 
-export type ScheduleFrequency = 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'custom';
+export type ScheduleFrequency = 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
 
 export interface ScheduleDraft {
   frequency: ScheduleFrequency;
@@ -10,6 +10,7 @@ export interface ScheduleDraft {
   minute: number;
   /** 0 is Sunday, for weekly schedules. */
   days: number[];
+  dayOfMonth?: number;
   /** The expression itself, for custom schedules. */
   cron: string;
 }
@@ -51,6 +52,8 @@ export function draftToCron(draft: ScheduleDraft): string {
       return `${minute} ${hour} * * *`;
     case 'weekdays':
       return `${minute} ${hour} * * 1-5`;
+    case 'monthly':
+      return `${minute} ${hour} ${draft.dayOfMonth ?? 1} * *`;
     case 'weekly':
       return `${minute} ${hour} * * ${[...draft.days].sort((a, b) => a - b).join(',')}`;
     case 'custom':
@@ -69,7 +72,19 @@ export function cronToDraft(cron: string): ScheduleDraft {
   if (fields.length !== 5) return { ...base, frequency: 'custom' };
   const [minuteField, hourField, dayOfMonth, month, dayOfWeek] = fields;
   const minute = number(minuteField, 59);
-  if (minute === undefined || dayOfMonth !== '*' || month !== '*') {
+  if (minute === undefined || month !== '*') {
+    return { ...base, frequency: 'custom' };
+  }
+  if (dayOfMonth !== '*') {
+    const day = number(dayOfMonth, 31);
+    const hour = number(hourField, 23);
+    if (day && hour !== undefined && dayOfWeek === '*')
+      return {
+        ...base,
+        frequency: 'monthly',
+        time: `${pad(hour)}:${pad(minute)}`,
+        dayOfMonth: day,
+      };
     return { ...base, frequency: 'custom' };
   }
   if (hourField === '*' && dayOfWeek === '*') {
@@ -104,6 +119,8 @@ export function describeSchedule(cron: string): string {
       return `Every day at ${draft.time}`;
     case 'weekdays':
       return `Weekdays at ${draft.time}`;
+    case 'monthly':
+      return `Day ${draft.dayOfMonth ?? 1} of each month at ${draft.time}`;
     case 'weekly':
       return `${listDays(draft.days)} at ${draft.time}`;
     case 'custom':

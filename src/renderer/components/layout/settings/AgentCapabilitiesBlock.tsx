@@ -20,6 +20,7 @@ interface AgentCapabilitiesBlockProps {
   /** Turns these actions on or off together. */
   onToggle: (capabilityIds: AgentCapabilityId[], enabled: boolean) => void;
   onSetServerDisabled: (disabled: boolean) => void;
+  onRecurringChange?: (allowed: boolean) => void;
   onSetAlwaysAllowTerminalSend?: (alwaysAllow: boolean) => void;
   /** Shows a switch per command first, rather than the groups. */
   startOneByOne?: boolean;
@@ -62,6 +63,7 @@ export function AgentCapabilitiesBlock({
   config,
   onToggle,
   onSetServerDisabled,
+  onRecurringChange,
   onSetAlwaysAllowTerminalSend,
   startOneByOne = false,
 }: AgentCapabilitiesBlockProps) {
@@ -159,6 +161,18 @@ export function AgentCapabilitiesBlock({
           {oneByOne ? 'Show groups' : 'One by one'}
         </button>
       </div>
+      {onRecurringChange && enabled('terminal.send') && (
+        <SettingsRow
+          label="Recurring agent reminders"
+          description="Allow agents to schedule repeated prompts for themselves. SSH changes apply to new terminals."
+        >
+          <Switch
+            aria-label="Recurring agent reminders"
+            checked={!config?.disableRecurringReminders}
+            onCheckedChange={onRecurringChange}
+          />
+        </SettingsRow>
+      )}
       {onSetAlwaysAllowTerminalSend && enabled('terminal.send') && (
         <SettingsRow
           label="Always allow komla send"

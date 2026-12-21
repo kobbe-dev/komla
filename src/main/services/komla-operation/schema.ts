@@ -12,6 +12,7 @@ import {
   MAX_WORKSPACE_TAG_TOOLTIP,
   WORKSPACE_TAG_TONES,
 } from '../../../shared/lib/workspace-tags';
+import { terminalScheduleRequest } from '../../../shared/terminal-schedule';
 import { VIRTUAL_DESKTOP_VIEWERS } from '../../../shared/types';
 import {
   MAX_STATUS_ICON_BYTES,
@@ -150,6 +151,16 @@ const commandWordsSchema = z
 const terminalWaitTimeoutSchema = z.number().int().min(1).max(MAX_TERMINAL_WAIT_MS);
 
 export const komlaOperationSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('terminal.schedule'),
+      thread: z.string().min(1).max(128).optional(),
+      terminal: terminalSelectorSchema.optional(),
+      shell: z.boolean().optional(),
+      request: terminalScheduleRequest,
+    })
+    .strict()
+    .describe('Manage terminal reminders for the calling local Codex conversation.'),
   z
     .object({ type: z.literal('terminal.list') })
     .strict()

@@ -40,7 +40,7 @@ const { execFileMock, askpassMock, configGetMock, generateCommitMessageMock } = 
     getSocketPath: vi.fn(() => null),
     issueSession: vi.fn(() => 'askpass-session'),
   },
-  configGetMock: vi.fn(),
+  configGetMock: vi.fn((): Record<string, unknown> => ({})),
   generateCommitMessageMock: vi.fn(),
 }));
 

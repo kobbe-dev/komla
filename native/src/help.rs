@@ -318,6 +318,16 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         group: Group::Agents,
+        name: "terminal schedule",
+        index: "<options>",
+        usages: &["--in 2h <prompt>", "--every 24h <prompt>", "--cron <expression> [--timezone <zone>] <prompt>", "--at <timestamp> <prompt>", "list", "<run|pause|resume|delete> <id>", "edit <id> --in 2h <prompt>"],
+        summary: "Schedule input for the calling terminal",
+        description: &["Use whole minutes, hours or days. A one-time reminder waits for idle for an hour by default. Repeating schedules skip busy runs. Use --wait-idle, --expires-after, --limit, --start, --end or --no-enter to change delivery. Read text with --input-file <path|->."],
+        options: &[JSON],
+        examples: &[],
+    },
+    Command {
+        group: Group::Agents,
         name: "terminals",
         index: "",
         usages: &["[--json]"],

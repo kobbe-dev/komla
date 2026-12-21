@@ -227,6 +227,14 @@ const productionDependencies: KomlaOperationDependencies = {
       ended
     ),
   readTerminalText: (terminalId, history) => ptyService.readText(terminalId, history),
+  bindPane: (id, shell) => workspaceService.attention.bindPaneSchedule(id, shell),
+  bindReminder: (id, thread) => {
+    const state = thread
+      ? workspaceService.attention.bindCodexReminder(id, thread)
+      : () => 'ready' as const;
+    const send = ptyService.bindScheduledInput(id);
+    return state && send ? { state, send } : undefined;
+  },
   submitToTerminal: (terminalId, text, bracketed) => ptyService.submit(terminalId, text, bracketed),
   approveTerminalSend,
   allowTerminalSendAlways: () => {

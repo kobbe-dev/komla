@@ -21,6 +21,7 @@ const FREQUENCIES: { value: ScheduleFrequency; label: string }[] = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekdays', label: 'Weekdays' },
   { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
   { value: 'custom', label: 'Custom' },
 ];
 
@@ -147,6 +148,22 @@ function ScheduleDraftFields({ fieldId, draft, onChange: updateDraft }: Schedule
         </div>
       )}
 
+      {draft.frequency === 'monthly' && (
+        <label className="grid gap-1.5 text-[13px]">
+          Day of month
+          <Select
+            className="h-9"
+            value={draft.dayOfMonth ?? 1}
+            onChange={(event) => updateDraft({ dayOfMonth: Number(event.target.value) })}
+          >
+            {Array.from({ length: 31 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
       {draft.frequency === 'weekly' && (
         <div className="grid basis-full gap-1.5">
           <span id={`${fieldId}-days`} className="text-[13px] font-medium">
@@ -183,6 +200,7 @@ function ScheduleDraftFields({ fieldId, draft, onChange: updateDraft }: Schedule
       )}
 
       {(draft.frequency === 'daily' ||
+        draft.frequency === 'monthly' ||
         draft.frequency === 'weekdays' ||
         draft.frequency === 'weekly') && (
         <div className="grid gap-1.5">

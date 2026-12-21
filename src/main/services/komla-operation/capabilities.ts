@@ -22,6 +22,7 @@ export type KomlaOperationCapability =
 export const KOMLA_OPERATION_CAPABILITIES = {
   'terminal.list': 'terminal.read',
   'terminal.read': 'terminal.read',
+  'terminal.schedule': 'terminal.send',
   'terminal.send': 'terminal.send',
   // It only follows what a terminal shows.
   'terminal.wait': 'terminal.read',

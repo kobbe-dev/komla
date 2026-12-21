@@ -415,6 +415,8 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
 fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<ExitStatus> {
     let master_fd = master.as_raw_fd();
     let shell_group = child.id() as libc::pid_t;
+    let mut schedules =
+        crate::reminders::Scheduler::open(&std::env::var("KOMLA_TERMINAL_ID").unwrap_or_default());
     let mut filter = StatusFilter::default();
     let mut pending_input = PendingInput::default();
     let mut carry_since: Option<Instant> = None;
@@ -450,7 +452,11 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
             signals,
             pending_input.len() < MAX_PENDING_INPUT_BYTES,
             !pending_input.is_empty(),
-            timeout,
+            Some(
+                timeout
+                    .unwrap_or(Duration::from_millis(150))
+                    .min(Duration::from_millis(150)),
+            ),
         )?;
         // A program that reported its resume command and exited while the shell runs on.
         let clears = resume.poll(Instant::now(), program_resume::unix_time());
@@ -460,6 +466,10 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
             }
             output.flush()?;
         }
+        schedules.tick(
+            master_fd,
+            pending_input.is_empty() && ready.as_ref().is_none_or(|r| !r.master && !r.input),
+        );
         let Some(ready) = ready else {
             continue;
         };
@@ -517,6 +527,7 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
                     return Ok(child.wait()?);
                 }
             };
+            schedules.output(&buffer[..count]);
             let filtered = filter.feed_with(&buffer[..count], &mut |body| {
                 resume.take(body, program_resume::unix_time())
             });
@@ -530,6 +541,7 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
             output.write_all(&filtered.output)?;
             let reported = !filtered.reports.is_empty();
             for report in filtered.reports {
+                schedules.report(master_fd, &report);
                 if report == ProgramReport::Clear {
                     (reporter, latest) = (None, None);
                 } else {
@@ -544,6 +556,7 @@ fn relay(master: &OwnedFd, signals: RawFd, child: &mut Child) -> anyhow::Result<
                     && (!group_exists(group) || foreground_group(master_fd) == Some(shell_group))
             });
             if killed {
+                schedules.report(master_fd, &ProgramReport::Clear);
                 (reporter, latest) = (None, None);
                 output.write_all(&tmux_passthrough(CLEAR_REPORT))?;
             }

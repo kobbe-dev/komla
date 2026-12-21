@@ -256,6 +256,7 @@ const appConfigUpdateSchema = z
     workspaceSyncDisabledHostIds: z.array(idSchema).optional(),
     agentDisabledCapabilities: z.array(z.string()).max(64).optional(),
     agentEnabledCapabilities: z.array(z.string()).max(64).optional(),
+    disableRecurringReminders: z.boolean().optional(),
     alwaysAllowTerminalSend: z.boolean().optional(),
     disableMcpServer: z.boolean().optional(),
     disableNotificationEndpoint: z.boolean().optional(),

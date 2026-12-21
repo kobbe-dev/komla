@@ -1,6 +1,15 @@
 # Komla Automations
 
-An automation starts one or more agents on a schedule. Each run creates one workspace for the
+For a follow-up in this same Codex conversation, run
+`komla terminal schedule --in 2h "Check CI and summarize failures."`.
+This sends the prompt once, automatically targeting the calling terminal.
+Use `--every 24h` for repeated input or `--cron '0 9 * * 1-5' --timezone Europe/Oslo`
+for a calendar. Use `komla terminal schedule list --json` and
+`komla terminal schedule delete <id>` to inspect or cancel. Confirm the returned
+ID before reporting success. The terminal must stay alive. SSH owners work
+while disconnected. For a fresh workspace on each run, use the following workflow.
+
+A workspace automation starts one or more agents on a schedule. Each run creates one workspace for the
 whole group in a project or in Scratch. Give each agent a complete prompt it can follow unattended.
 Change automations with `komla settings apply automations`, following the steps in
 `komla skill customize` or `komla skill project-setup`, which show the user each change first.

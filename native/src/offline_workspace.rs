@@ -1129,6 +1129,10 @@ fn session_script(session: &TerminalSession, pty_proxy: Option<&Path>, login: &s
             "cd {} || exit 1",
             shell_quote(&session.directory.to_string_lossy())
         ),
+        format!(
+            "export KOMLA_TERMINAL_ID={}",
+            shell_quote(&session.terminal_id)
+        ),
         match &session.login_shell {
             Some(shell) => {
                 let shell = shell_quote(&shell.to_string_lossy());

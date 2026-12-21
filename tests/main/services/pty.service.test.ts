@@ -585,6 +585,43 @@ describe('PtyService', () => {
       expect(pty.write.mock.calls).toEqual([['cd app\rls'], ['\r']]);
     });
 
+    it('blocks unsafe scheduled input and supports paste without Enter', async () => {
+      const { ptyService } = await import('../../../src/main/services/pty.service');
+      ptyService.spawn('term-1', '/home/user', null);
+      const send = ptyService.bindScheduledInput('term-1')!;
+      const { write } = spawnedPtys[0];
+      write.mockClear();
+      for (const text of ['a\nb', 'a\rb', '\x1b[201~', '\x03', '  ']) {
+        expect(await send(text, false, () => true, false)).toBe('blocked');
+      }
+      expect(await send('prompt', true, () => false, false)).toBe('blocked');
+      expect(write).not.toHaveBeenCalled();
+      expect(await send('a\nb', true, () => true, false)).toBe('sent');
+      expect(write.mock.calls).toEqual([['\x1b[200~a\nb\x1b[201~']]);
+    });
+
+    it.each(['restart', 'program', 'conversation', 'unchanged'])(
+      'checks scheduled delivery again before Enter (%s)',
+      async (change) => {
+        const { ptyService } = await import('../../../src/main/services/pty.service');
+        ptyService.spawn('term-1', '/home/user', null);
+        const send = ptyService.bindScheduledInput('term-1')!;
+        const original = spawnedPtys[0];
+        original.write.mockClear();
+        let allowed = true;
+        const result = send('prompt', false, () => allowed);
+        if (change === 'restart') ptyService.restart('term-1', '/home/user', 'codex', 'ws-1');
+        if (change === 'program') original.process = 'other';
+        if (change === 'conversation') allowed = false;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(await result).toBe(change === 'unchanged' ? 'sent' : 'unknown');
+        expect(original.write.mock.calls).toEqual(
+          change === 'unchanged' ? [['prompt'], ['\r']] : [['prompt']]
+        );
+        if (change === 'restart') expect(spawnedPtys[1].write).not.toHaveBeenCalledWith('\r');
+      }
+    );
+
     it('allows focus reports after the restart startup window expires', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
 

@@ -25,6 +25,7 @@ export type KomlaCapability = (typeof KOMLA_CAPABILITIES)[number]['id'];
 
 /** Every Komla Operation, by its request `type`. */
 export const KOMLA_OPERATION_TYPES = [
+  'terminal.schedule',
   'terminal.list',
   'terminal.read',
   'terminal.send',
@@ -58,6 +59,147 @@ export const KOMLA_OPERATION_TYPES = [
 ] as const;
 
 export type KomlaOperationType = (typeof KOMLA_OPERATION_TYPES)[number];
+
+/** Manage terminal reminders for the calling local Codex conversation. */
+export interface TerminalScheduleRequest {
+  type: 'terminal.schedule';
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  thread?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  terminal?: string;
+  shell?: boolean;
+  request: {
+    action: 'create';
+    /**
+     * @minLength 1
+     * @maxLength 32000
+     */
+    text: string;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    delayMs?: number;
+    /** @maximum 9007199254740991 */
+    at?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    graceMs?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    intervalMs?: number;
+    calendar?: {
+      /**
+       * @minLength 1
+       * @maxLength 200
+       */
+      cron: string;
+      /**
+       * @minLength 1
+       * @maxLength 100
+       */
+      timeZone: string;
+    };
+    pressEnter?: boolean;
+    skipBusy?: boolean;
+    /** @maximum 9007199254740991 */
+    startAt?: number;
+    /** @maximum 9007199254740991 */
+    endAt?: number;
+    /**
+     * @minimum 1
+     * @maximum 1000000
+     */
+    limit?: number;
+  } | {
+    action: 'edit';
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision?: number;
+    /**
+     * @minLength 1
+     * @maxLength 32000
+     */
+    text: string;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    delayMs?: number;
+    /** @maximum 9007199254740991 */
+    at?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    graceMs?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    intervalMs?: number;
+    calendar?: {
+      /**
+       * @minLength 1
+       * @maxLength 200
+       */
+      cron: string;
+      /**
+       * @minLength 1
+       * @maxLength 100
+       */
+      timeZone: string;
+    };
+    pressEnter?: boolean;
+    skipBusy?: boolean;
+    /** @maximum 9007199254740991 */
+    startAt?: number;
+    /** @maximum 9007199254740991 */
+    endAt?: number;
+    /**
+     * @minimum 1
+     * @maximum 1000000
+     */
+    limit?: number;
+  } | {
+    action: 'list';
+  } | {
+    action: 'delete';
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision?: number;
+  } | {
+    action: 'pause';
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision?: number;
+  } | {
+    action: 'resume';
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision?: number;
+  } | {
+    action: 'run';
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision?: number;
+  };
+}
 
 /** The workspace's terminals, each with its state. */
 export interface TerminalListRequest {
@@ -628,6 +770,7 @@ export interface DesktopOpenRequest {
 }
 
 export type KomlaOperationRequest =
+  | TerminalScheduleRequest
   | TerminalListRequest
   | TerminalReadRequest
   | TerminalSendRequest
@@ -658,6 +801,76 @@ export type KomlaOperationRequest =
   | PreviewOpenRequest
   | SecretAskRequest
   | DesktopOpenRequest;
+
+/** What `terminal.schedule` resolves to. */
+export interface TerminalScheduleResult {
+  completed?: Array<{
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    at: number;
+    status: string;
+  }>;
+  reminders: Array<{
+    /**
+     * @minLength 1
+     * @maxLength 32000
+     */
+    text: string;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    delayMs?: number;
+    /** @maximum 9007199254740991 */
+    at?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    graceMs?: number;
+    /**
+     * @minimum 60000
+     * @maximum 31536000000
+     */
+    intervalMs?: number;
+    calendar?: {
+      /**
+       * @minLength 1
+       * @maxLength 200
+       */
+      cron: string;
+      /**
+       * @minLength 1
+       * @maxLength 100
+       */
+      timeZone: string;
+    };
+    pressEnter?: boolean;
+    skipBusy?: boolean;
+    /** @maximum 9007199254740991 */
+    startAt?: number;
+    /** @maximum 9007199254740991 */
+    endAt?: number;
+    /**
+     * @minimum 1
+     * @maximum 1000000
+     */
+    limit?: number;
+    /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
+    id: string;
+    /** @maximum 9007199254740991 */
+    revision: number;
+    shell?: boolean;
+    dueAt: number;
+    expiresAt: number;
+    paused: boolean;
+    runs: number;
+    history: Array<{
+      at: number;
+      status: string;
+    }>;
+  }>;
+}
 
 /** What `terminal.list` resolves to. */
 export interface TerminalListResult {
@@ -1164,6 +1377,7 @@ export interface DesktopOpenResult {
 }
 
 export interface KomlaOperationResults {
+  'terminal.schedule': TerminalScheduleResult;
   'terminal.list': TerminalListResult;
   'terminal.read': TerminalReadResult;
   'terminal.send': TerminalSendResult;
@@ -1201,6 +1415,7 @@ export interface KomlaOperationResults {
  * for each value of a request field, and another (`also`) while a request field is set.
  */
 export const KOMLA_OPERATION_CAPABILITIES = {
+  'terminal.schedule': 'terminal.send',
   'terminal.list': 'terminal.read',
   'terminal.read': 'terminal.read',
   'terminal.send': 'terminal.send',

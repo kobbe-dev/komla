@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
+import { TerminalScheduleDialog } from '@/components/terminal/TerminalScheduleDialog';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import {
@@ -178,6 +179,7 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
   const defaultLaunchModeId = useConfigStore((state) => state.config?.defaultLaunchModeId);
   const { hosts, loadHosts } = useSshHostsStore();
   const addToast = useToastStore((state) => state.addToast);
+  const [scheduleId, setScheduleId] = useState('');
   const workspaces = useWorkspacesStore((state) => state.workspaces);
   const selectWorkspace = useWorkspacesStore((state) => state.selectWorkspace);
 
@@ -485,6 +487,35 @@ export function AutomationsTab({ onClose }: AutomationsTabProps) {
   return (
     <>
       <div className="space-y-6">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">Terminal input automation</span>
+          <select
+            className="max-w-[52%] rounded-md border bg-background p-2 text-xs"
+            value=""
+            aria-label="Manage terminal schedules"
+            onChange={(e) => setScheduleId(e.target.value)}
+          >
+            <option value="">Choose a terminal…</option>
+            {workspaces
+              .filter((w) => w.status === 'active')
+              .map((w) => (
+                <optgroup key={w.id} label={w.customName || w.name || w.branchName || 'Workspace'}>
+                  {w.terminals.map((t, i) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name || 'Terminal ' + (i + 1)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+          </select>
+          {scheduleId && (
+            <TerminalScheduleDialog
+              key={scheduleId}
+              terminalId={scheduleId}
+              close={() => setScheduleId('')}
+            />
+          )}
+        </div>
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-[13px] font-medium text-muted-foreground">
             {automationCount} automation{automationCount !== 1 ? 's' : ''}

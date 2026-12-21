@@ -23,6 +23,7 @@ describe('automation schedule drafts', () => {
     [draft({ frequency: 'hourly', minute: 15 }), '15 * * * *'],
     [draft({ frequency: 'daily', time: '07:05' }), '5 7 * * *'],
     [draft({ frequency: 'weekdays', time: '09:30' }), '30 9 * * 1-5'],
+    [draft({ frequency: 'monthly', dayOfMonth: 12, time: '09:00' }), '0 9 12 * *'],
     [draft({ frequency: 'weekly', time: '18:00', days: [4, 1] }), '0 18 * * 1,4'],
     [draft({ frequency: 'custom', cron: ' 0 */6 * * * ' }), '0 */6 * * *'],
   ])('turns %j into %s and back', (input, cron) => {
@@ -33,7 +34,7 @@ describe('automation schedule drafts', () => {
   });
 
   it('shows expressions the picker has no choice for as custom', () => {
-    expect(cronToDraft('0 9 1 * *').frequency).toBe('custom');
+    expect(cronToDraft('0 9 1,2 * *').frequency).toBe('custom');
     expect(cronToDraft('0 9 * * MON').frequency).toBe('custom');
     expect(cronToDraft('0 9-17 * * *').frequency).toBe('custom');
   });
@@ -46,7 +47,7 @@ describe('automation schedule drafts', () => {
     ['0 18 * * 5', 'Fridays at 18:00'],
     ['0 9 * * 1,4', 'Mondays and Thursdays at 09:00'],
     ['0 9 * * 0,1,3', 'Mon, Wed, Sun at 09:00'],
-    ['0 9 1 * *', 'Cron 0 9 1 * *'],
+    ['0 9 1 * *', 'Day 1 of each month at 09:00'],
   ])('describes %s as %s', (cron, description) => {
     expect(describeSchedule(cron)).toBe(description);
   });

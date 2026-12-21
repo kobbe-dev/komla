@@ -84,6 +84,7 @@ import type {
 import type { TypedIpcRenderer } from '../shared/ipc/contract';
 import type { DesiredWorkspaceEnvironment } from '../shared/lib/agent-environment';
 import type { ManagedTmuxFindResult } from '../shared/lib/ssh-tmux-attach';
+import type { TerminalScheduleRequest, TerminalScheduleResult } from '../shared/terminal-schedule';
 import type {
   CommandShell,
   AskpassRequest,
@@ -514,6 +515,12 @@ const api = {
     ipcRenderer.invoke(IPC.PTY_GET_BUFFER, terminalId),
 
   // Automation operations
+  terminalSchedule: (
+    id: string,
+    request: TerminalScheduleRequest,
+    shell = false
+  ): Promise<TerminalScheduleResult> =>
+    ipcRenderer.invoke(IPC.TERMINAL_SCHEDULE, id, request, shell),
   listAutomations: (
     options: { readHosts?: AutomationHostReads } = {}
   ): Promise<AutomationTargetSnapshot[]> => ipcRenderer.invoke(IPC.AUTOMATION_LIST, options),

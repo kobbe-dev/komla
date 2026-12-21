@@ -262,6 +262,7 @@ export interface AppConfig {
   agentDisabledCapabilities?: string[];
   agentEnabledCapabilities?: string[];
   alwaysAllowTerminalSend?: boolean;
+  disableRecurringReminders?: boolean;
   disableMcpServer?: boolean; // Master kill switch: when true, the HTTP server stops serving /api/v1/mcp and /api/v1/workspace
   disableNotificationEndpoint?: boolean; // When true, the HTTP server stops serving /api/v1/notify
   defaultLaunchModeId?: string; // Default launch mode for new agent tabs (global, last-used)

@@ -407,6 +407,22 @@ describe('Terminal Attention State: the status Codex reports in its Terminal', (
       expect(terminal('t1').agentActive).toBe(true);
     });
 
+    it('keeps a reminder bound across idle only for the same Codex thread', async () => {
+      const { attention, toTerminal } = harness();
+      started(attention, 't1');
+      attention.programStatusChanged('t1', codex('working'));
+      await attention.hook(toTerminal('t1'), prompt('a'));
+      const state = attention.bindCodexReminder('t1', 'a');
+      expect(state?.()).toBe('busy');
+      expect(attention.bindCodexReminder('t1', 'b')).toBeUndefined();
+      attention.programStatusChanged('t1', codex('idle'));
+      await attention.hook(toTerminal('t1'), stop('a'));
+      expect(state?.()).toBe('ready');
+      attention.programStatusChanged('t1', codex('working'));
+      await attention.hook(toTerminal('t1'), prompt('b'));
+      expect(state?.()).toBe('ended');
+    });
+
     it('binds each session to its own Terminal, whichever Terminal the hooks name', async () => {
       const { attention, terminal, promptSubmitted, toTerminal } = harness();
 

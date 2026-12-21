@@ -1,4 +1,5 @@
 import {
+  Clock,
   X,
   SquareSplitHorizontal,
   SquareSplitVertical,
@@ -152,6 +153,7 @@ import { RecentWorkspacesList } from './RecentWorkspacesList';
 import { SecretRequestButton } from './SecretRequestCallout';
 import { SplitContainer } from './SplitContainer';
 import { TabStripScroller, type TabRoom } from './TabStripScroller';
+import { TerminalScheduleDialog } from './TerminalScheduleDialog';
 import {
   getWorkspaceRestartAgent,
   getWorkspaceRestartDescription,
@@ -1321,6 +1323,22 @@ export const TerminalTabs = memo(function TerminalTabs({
   onNewWorkspaceDialogChange,
   renderCollapsedSidebarControls,
 }: TerminalTabsProps) {
+  const [scheduleCounts, setScheduleCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const { terminalId, count } = (event as CustomEvent<{ terminalId: string; count: number }>)
+        .detail;
+      setScheduleCounts((old) => ({ ...old, [terminalId]: count }));
+    };
+    window.addEventListener('komla-schedule-count', changed);
+    return () => window.removeEventListener('komla-schedule-count', changed);
+  }, []);
+  const [scheduleId, setScheduleId] = useState<string>();
+  useEffect(() => {
+    const open = (event: Event) => setScheduleId((event as CustomEvent<string>).detail);
+    window.addEventListener('komla-schedule-input', open);
+    return () => window.removeEventListener('komla-schedule-input', open);
+  }, []);
   // Use individual selectors to minimize re-renders
   const selectedWorkspaceId = useWorkspacesStore((s) => s.selectedWorkspaceId);
   // Passed from the tab strip to the run button beside it without rendering either again.
@@ -1723,6 +1741,40 @@ export const TerminalTabs = memo(function TerminalTabs({
     },
     [selectedWorkspace, terminalById]
   );
+  const schedulePaneReady =
+    !!activeFocusedTerminalId &&
+    !isPaneSurfaceId(activeFocusedTerminalId) &&
+    paneReady(activeFocusedTerminalId);
+  const schedulesOnHost = selectedWorkspace?.backend?.kind === 'ssh';
+  useEffect(() => {
+    if (
+      !activeFocusedTerminalId ||
+      !schedulePaneReady ||
+      scheduleId ||
+      !window.api.terminalSchedule
+    )
+      return;
+    let live = true;
+    const id = activeFocusedTerminalId;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const { reminders } = await window.api.terminalSchedule(id, { action: 'list' });
+        if (!live) return;
+        setScheduleCounts((counts) =>
+          (counts[id] ?? 0) === reminders.length ? counts : { ...counts, [id]: reminders.length }
+        );
+        timer = setTimeout(() => void refresh(), schedulesOnHost ? 60000 : 15000);
+      } catch {
+        // Older owners do not expose a schedule socket. Opening the editor shows why.
+      }
+    };
+    timer = setTimeout(() => void refresh(), 1000);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [activeFocusedTerminalId, schedulePaneReady, scheduleId, schedulesOnHost]);
   const clearFocusedTerminalAttention = useCallback(() => {
     if (!activeFocusedTerminalId || !paneReady(activeFocusedTerminalId)) return;
     if (terminalById.get(activeFocusedTerminalId)?.attention) {
@@ -1846,7 +1898,10 @@ export const TerminalTabs = memo(function TerminalTabs({
     if (
       selectedWorkspaceId &&
       closingPanesStopsWorkspace(selectedWorkspaceId, paneIds) &&
-      !(await confirmStoppingWorkspace(selectedWorkspaceId))
+      !(await confirmStoppingWorkspace(
+        selectedWorkspaceId,
+        paneIds.reduce((sum, id) => sum + (scheduleCounts[id] ?? 0), 0)
+      ))
     ) {
       return;
     }
@@ -2304,6 +2359,13 @@ export const TerminalTabs = memo(function TerminalTabs({
   const showsOverview = showDashboard && !selectedWorkspace;
   return (
     <div ref={contentCallbackRef} className="relative flex h-full min-h-0 flex-row">
+      {scheduleId && (
+        <TerminalScheduleDialog
+          key={scheduleId}
+          terminalId={scheduleId}
+          close={() => setScheduleId(undefined)}
+        />
+      )}
       <SetupActivityNotificationCenter />
       {emptyState && (
         // The Overview lies over the layers. Any other page stays in the flow, under the line
@@ -2405,6 +2467,10 @@ export const TerminalTabs = memo(function TerminalTabs({
                       terminalCommandsOnly
                     );
                     const tabLayout = layoutsByTab[selectedWorkspaceId]?.[terminalId];
+                    const scheduleTarget =
+                      tabPaneIds.find((id) => id === activeFocusedTerminalId) ??
+                      tabPaneIds[0] ??
+                      terminalId;
                     const otherTabIds = openTabs.filter((tabId) => tabId !== terminalId);
                     return (
                       <ContextMenu key={terminalId}>
@@ -2489,6 +2555,29 @@ export const TerminalTabs = memo(function TerminalTabs({
                               >
                                 {tabName}
                               </TruncatedText>
+                              {!isPaneSurfaceId(scheduleTarget) && (
+                                <button
+                                  type="button"
+                                  title={
+                                    scheduleCounts[scheduleTarget]
+                                      ? `Terminal input automation (${scheduleCounts[scheduleTarget]})`
+                                      : 'Terminal input automation'
+                                  }
+                                  aria-label="Schedule terminal input"
+                                  className="ml-1 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setScheduleId(scheduleTarget);
+                                  }}
+                                >
+                                  <Clock
+                                    className={cn(
+                                      'size-3.5',
+                                      scheduleCounts[scheduleTarget] && 'text-blue-400'
+                                    )}
+                                  />
+                                </button>
+                              )}
                               <span className="relative ml-1 flex size-4 shrink-0 items-center justify-center">
                                 {attentionAppearance && (
                                   <span
@@ -2543,6 +2632,10 @@ export const TerminalTabs = memo(function TerminalTabs({
                           </div>
                         </ContextMenuTrigger>
                         <ContextMenuContent>
+                          <ContextMenuItem onSelect={() => setScheduleId(scheduleTarget)}>
+                            <Clock />
+                            Schedule input…
+                          </ContextMenuItem>
                           <ContextMenuItem
                             disabled={isTabClosing}
                             onSelect={() => void handleSplitWithTab(terminalId, 'vertical')}

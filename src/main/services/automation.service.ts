@@ -8,6 +8,10 @@ import { canStartWithPrompt, fitsPosixStartupPrompt } from '../../shared/lib/age
 import { resolveBranchPrefix } from '../../shared/lib/project-git-defaults';
 import { shellQuotePosix } from '../../shared/lib/shell-quote';
 import { normalizeSshTargetBranch } from '../../shared/lib/ssh-target-branch';
+import {
+  terminalScheduleResult,
+  type TerminalScheduleRequest,
+} from '../../shared/terminal-schedule';
 import { automationAgents, automationExtraArgumentsError } from '../../shared/types/automation';
 import { isSshWorkspace } from '../../shared/types/workspace';
 
@@ -414,6 +418,25 @@ export function retargetAutomationsOnGitSettingsChange(): void {
       if (!project.defaultBranchPrefix) void automationService.retargetProject(project.id);
     }
   });
+}
+
+export async function hostTerminalSchedule(
+  hostId: string,
+  id: string,
+  request: TerminalScheduleRequest,
+  shell: boolean
+) {
+  const host = sshWorkspaceService.getHost(hostId);
+  const base = await sshWorkspaceService.resolveWorkspaceBasePath(hostId);
+  const cli = await remoteCompanionService.ensureInstalled(host, base);
+  const command = [cli, '__terminal-schedule', id].map(shellQuotePosix).join(' ');
+  const output = await sshWorkspaceService.runWithInput(
+    host,
+    command,
+    JSON.stringify({ request, shell }),
+    { timeout: 20000 }
+  );
+  return terminalScheduleResult.parse(JSON.parse(output.trim().split('\n').at(-1) ?? ''));
 }
 
 export const automationService = new AutomationService({

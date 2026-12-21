@@ -9,7 +9,7 @@
 //! automations and runs (`komla automation list`).
 
 mod crontab;
-mod schedule;
+pub(crate) mod schedule;
 mod store;
 mod team;
 

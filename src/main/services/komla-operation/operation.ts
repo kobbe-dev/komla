@@ -69,6 +69,7 @@ import {
   type SecretAsk,
   type SecretAskOutcome,
 } from '../secret-requests/secret-request-service';
+import { TerminalReminders } from '../terminal-reminders';
 import { parseSnoozeUntil, wokenMarks } from '../workspace-snooze';
 
 import { komlaOperationCapabilities } from './capabilities';
@@ -85,6 +86,7 @@ import {
 
 import type { AgentTurnEnd } from './agent-turn-end';
 import type { KomlaOperationResults } from './result-schema';
+import type { TerminalScheduleRequest } from '../../../shared/terminal-schedule';
 import type {
   AgentPreset,
   ActivePresetEntry,
@@ -485,6 +487,7 @@ export interface TerminalSendApprovalRequest {
   callerWorkspaceId?: string;
   terminal: { id: string; name?: string; state: TerminalAgentState; message?: string };
   text: string;
+  schedule?: string;
   /** The message answers a question the agent is waiting on. */
   forced: boolean;
   /** Whether the prompt may offer Always allow (not for `--force` or cross-host sends). */
@@ -500,6 +503,7 @@ export interface KomlaOperationDependencies {
     agentEnabledCapabilities?: readonly string[];
     /** Allow `komla send` without asking first (still asks for `--force` and cross-host sends). */
     alwaysAllowTerminalSend?: boolean;
+    disableRecurringReminders?: boolean;
     /** Tag keys whose workspaces the sidebar moves to its Filtered shelf. */
     hiddenWorkspaceTags?: readonly string[];
     /** The user turned the hooks endpoint off, and `komla notify` with it. */
@@ -629,6 +633,21 @@ export interface KomlaOperationDependencies {
   /** What a terminal shows as plain text, with that many history lines; undefined without a PTY. */
   readTerminalText(terminalId: string, history: number): Promise<TerminalText | undefined>;
   /** Types text into a terminal, bracketed as a paste when `bracketed`, then presses Enter. */
+  bindPane?(id: string, shell: boolean): (() => 'busy' | 'ended' | 'ready') | undefined;
+  bindReminder?(
+    id: string,
+    thread: string
+  ):
+    | {
+        state(): 'ready' | 'busy' | 'ended';
+        send(
+          text: string,
+          bracketed: boolean,
+          check: () => boolean,
+          pressEnter?: boolean
+        ): Promise<'sent' | 'blocked' | 'unknown'>;
+      }
+    | undefined;
   submitToTerminal(terminalId: string, text: string, bracketed: boolean): Promise<void>;
   /**
    * Asks the user in a Komla window to allow a message into a terminal: `always` allows future
@@ -854,6 +873,13 @@ export type KomlaOperation =
   /** Runs a status-items.json item again now. */
   | { type: 'status.refresh'; id: string }
   | { type: 'preview.open'; url?: string; open?: boolean }
+  | {
+      type: 'terminal.schedule';
+      thread?: string;
+      terminal?: string;
+      shell?: boolean;
+      request: TerminalScheduleRequest;
+    }
   /** The calling workspace's terminals, with what each one's agent is doing. */
   | { type: 'terminal.list' }
   /** `terminal` is a terminal's id or its tab's name; `history` lines above the screen. */
@@ -1218,6 +1244,8 @@ export class KomlaOperationService {
           : this.offerPreview(context, operation.url);
       case 'desktop.open':
         return this.openDesktop(context, operation);
+      case 'terminal.schedule':
+        return this.scheduleReminder(context, operation);
       case 'terminal.list':
         return this.listTerminals(context);
       case 'terminal.read':
@@ -3957,6 +3985,146 @@ export class KomlaOperationService {
       );
     }
     return workspace;
+  }
+
+  private readonly reminders = new TerminalReminders();
+
+  async schedulePane(
+    terminalId: string,
+    request: TerminalScheduleRequest,
+    thread = '',
+    shell = false,
+    approval?: KomlaOperationContext
+  ) {
+    const workspace = this.dependencies.findWorkspaceByTerminalId(terminalId);
+    const terminal = workspace?.terminals?.find((t) => t.id === terminalId);
+    if (!workspace || !terminal || terminalMachine(workspace, terminal).kind !== 'local')
+      throw new KomlaOperationError('REMINDER_CONTEXT', 'Select a local terminal.', 409);
+    const repeating = 'text' in request && !!(request.intervalMs || request.calendar);
+    if (
+      (thread || approval) &&
+      repeating &&
+      this.dependencies.getConfig().disableRecurringReminders
+    )
+      throw new KomlaOperationError(
+        'REMINDER_DISABLED',
+        'Recurring agent reminders are disabled in Agent access.',
+        403
+      );
+    const binding = this.dependencies.bindReminder?.(terminalId, thread);
+    const state = thread ? binding?.state : this.dependencies.bindPane?.(terminalId, shell);
+    if (thread && !state)
+      throw new KomlaOperationError(
+        'REMINDER_CONTEXT',
+        'Could not verify the active local Codex conversation.',
+        409
+      );
+    if (approval) {
+      const { action, ...details } = request;
+      const description = JSON.stringify({ ...details, text: undefined });
+      await this.requireTerminalSendApproval(approval, {
+        workspaceId: workspace.id,
+        callerTerminalId: approval.terminalId,
+        terminal: this.describeTerminal(terminal),
+        text: 'text' in request ? request.text : description,
+        forced: false,
+        allowAlways: false,
+        schedule: `${action} ${shell ? 'shell' : 'terminal'} input automation · ${description}`,
+      });
+      this.requireCapability('terminal.send');
+    }
+    if (request.action === 'create' || request.action === 'edit') {
+      if (!state || !binding)
+        throw new KomlaOperationError(
+          'REMINDER_CONTEXT',
+          'No supported agent detected. For a shell, enable shell commands explicitly.',
+          409
+        );
+      const text = typedText(request.text).replaceAll('\t', '    ');
+      if (!text.trim()) throw new KomlaOperationError('EMPTY_MESSAGE', 'Enter a prompt.', 400);
+      return this.reminders.apply(
+        terminalId,
+        thread,
+        { ...request, text },
+        {
+          state: () => {
+            if (
+              (thread || approval) &&
+              (!isAgentCapabilityEnabled('terminal.send', this.dependencies.getConfig()) ||
+                (repeating && this.dependencies.getConfig().disableRecurringReminders))
+            )
+              return 'ended';
+            const current = this.dependencies.getWorkspace(workspace.id);
+            if (!current || current.status === 'trashed') return 'ended';
+            const status = terminalAgentState(this.terminalSnapshot(workspace.id, terminalId));
+            if (status === 'exited') return 'ended';
+            const identity = state();
+            if (identity === 'ended') return identity;
+            return status === 'idle' || status === 'done' ? identity : 'busy';
+          },
+          listen: (cancel) => {
+            const changed = (id: string) => {
+              if (id === terminalId) cancel();
+            };
+            const exit = this.dependencies.onTerminalExit(changed);
+            const reset = this.dependencies.onTerminalReset(changed);
+            return () => {
+              exit();
+              reset();
+            };
+          },
+          send: async (text, enter, check) => {
+            const screen = await this.dependencies.readTerminalText(terminalId, 0);
+            return screen && check()
+              ? binding.send(text, screen.bracketedPaste, check, enter)
+              : 'blocked';
+          },
+        },
+        shell
+      );
+    }
+    return this.reminders.apply(terminalId, thread, request);
+  }
+
+  private async scheduleReminder(
+    context: KomlaOperationContext,
+    operation: Extract<KomlaOperation, { type: 'terminal.schedule' }>
+  ) {
+    if (context.sshHostId || context.sshOnly || context.allowedProjectIds)
+      throw new KomlaOperationError(
+        'REMINDER_CONTEXT',
+        'Use the schedule service on the owning host.',
+        403
+      );
+    const id = operation.terminal ?? context.terminalId;
+    if (!id)
+      throw new KomlaOperationError(
+        'REMINDER_CONTEXT',
+        'Run this from a managed terminal or supply --terminal.',
+        403
+      );
+    const { terminal } = this.resolveTerminal(context, id);
+    const self =
+      !context.targeted &&
+      context.terminalId === terminal.id &&
+      !operation.shell &&
+      operation.thread;
+    try {
+      return await this.schedulePane(
+        terminal.id,
+        operation.request,
+        self || '',
+        operation.shell,
+        self ? undefined : context
+      );
+    } catch (error) {
+      if (error instanceof KomlaOperationError) throw error;
+      throw new KomlaOperationError(
+        'REMINDER_INVALID',
+        error instanceof Error ? error.message : 'Invalid schedule.',
+        400
+      );
+    }
   }
 
   private listTerminals(context: KomlaOperationContext): KomlaOperationResults['terminal.list'] {

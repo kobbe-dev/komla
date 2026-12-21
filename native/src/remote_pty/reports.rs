@@ -7,6 +7,7 @@ use crate::program_resume::{self, ResumeRelay};
 use crate::pty_proxy::{self, Filtered, ProgramReport, StatusFilter};
 
 pub struct Reports {
+    pub schedules: crate::reminders::Scheduler,
     filter: StatusFilter,
     resume: ResumeRelay,
     latest: Option<ProgramReport>,
@@ -20,6 +21,7 @@ pub struct Reports {
 impl Reports {
     pub fn new(shell: u32) -> Self {
         Self {
+            schedules: Default::default(),
             filter: StatusFilter::direct(),
             resume: ResumeRelay::from_environment(),
             latest: None,
@@ -31,6 +33,7 @@ impl Reports {
         }
     }
     pub fn feed(&mut self, fd: RawFd, data: &[u8]) -> Filtered {
+        self.schedules.output(data);
         let mut filtered = self.filter.feed_with(data, &mut |body| {
             self.resume.take(body, program_resume::unix_time())
         });
@@ -40,6 +43,7 @@ impl Reports {
             self.pending = None;
         }
         for report in filtered.reports.drain(..) {
+            self.schedules.report(fd, &report);
             self.revision += 1;
             self.reporter = match report {
                 ProgramReport::Ongoing(_) => pty_proxy::foreground_group(fd),
@@ -84,6 +88,7 @@ impl Reports {
                         || pty_proxy::foreground_group(fd) == Some(self.shell))
             }) {
                 self.revision += 1;
+                self.schedules.report(fd, &ProgramReport::Clear);
                 self.latest = Some(ProgramReport::Clear);
                 self.reporter = None;
                 output.extend(pty_proxy::CLEAR_REPORT);

@@ -1236,6 +1236,13 @@ export const TerminalPane = React.memo(function TerminalPane({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
+          <ContextMenuItem
+            onSelect={() =>
+              window.dispatchEvent(new CustomEvent('komla-schedule-input', { detail: terminalId }))
+            }
+          >
+            Schedule input…
+          </ContextMenuItem>
           {contextMenuLink?.type === 'file' && (
             <>
               <ContextMenuItem onSelect={handleOpenFileLink}>

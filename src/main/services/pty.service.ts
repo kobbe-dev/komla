@@ -1696,6 +1696,55 @@ class PtyService {
     this.write(terminalId, '\r');
   }
 
+  /**
+   * Capture the live owner when a reminder is created. The scheduler must also
+   * verify conversation identity, permission and readiness at each write.
+   * Once a paste may have landed, never retry automatically.
+   */
+  bindScheduledInput(terminalId: string) {
+    const owner = this.processes.get(terminalId);
+    if (!owner) return undefined;
+    const program = foregroundProcess(owner.pty);
+    if (!program) return undefined;
+
+    return async (
+      text: string,
+      bracketed: boolean,
+      canDeliver: () => boolean,
+      pressEnter = true
+    ): Promise<'blocked' | 'sent' | 'unknown'> => {
+      const current = () =>
+        this.processes.get(terminalId) === owner &&
+        foregroundProcess(owner.pty) === program &&
+        canDeliver();
+
+      if (
+        !text.trim() ||
+        (!bracketed && text.includes('\n')) ||
+        Array.from(text).some((char) => {
+          const code = char.charCodeAt(0);
+          return (code < 32 && char !== '\n') || (code >= 127 && code <= 159);
+        }) ||
+        !current()
+      ) {
+        return 'blocked';
+      }
+
+      try {
+        if (!this.write(terminalId, bracketed ? `\x1b[200~${text}\x1b[201~` : text)) {
+          return 'unknown';
+        }
+        if (pressEnter) {
+          await new Promise((resolve) => setTimeout(resolve, SUBMIT_AFTER_PASTE_MS));
+          if (!current() || !this.write(terminalId, '\r')) return 'unknown';
+        }
+        return 'sent';
+      } catch {
+        return 'unknown';
+      }
+    };
+  }
+
   getBuffer(terminalId: string, maxChars?: number): PtyBufferSnapshot {
     const process = this.processes.get(terminalId);
     const hostInfo = this.getHostInfo(terminalId);

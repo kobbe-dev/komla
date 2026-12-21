@@ -819,3 +819,63 @@ fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
     assert!(String::from_utf8_lossy(&viewer.read(17)).contains("finished"));
     assert_eq!(viewer.read(20), 0i32.to_be_bytes());
 }
+
+#[test]
+fn detached_schedules_follow_the_pty_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input");
+    let run=Run::start(id(),&format!("printf '\\033]7501;state=idle:app=codex\\033\\\\'; read -r answer; printf '%s' \"$answer\" > '{}'; sleep 15",path.display()));
+    let call = |request: Value| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_komla"))
+            .args(["__terminal-schedule", &run.id])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.to_string().as_bytes())
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    std::thread::sleep(Duration::from_millis(350));
+    call(serde_json::json!({"promptThread":"thread-1"}));
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_komla"))
+            .args(["terminal", "schedule"])
+            .args(args)
+            .arg("--json")
+            .env("KOMLA_TERMINAL_ID", &run.id)
+            .env("KOMLA_REMOTE_WORKSPACE_DIR", dir.path())
+            .env("CODEX_THREAD_ID", "thread-1")
+            .env_remove("KOMLA_API_URL")
+            .output()
+            .unwrap()
+    };
+    let result = cli(&["--in", "2h", "test prompt"]);
+    assert!(result.status.success(), "{result:?}");
+    let saved: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let id = saved["reminders"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        call(serde_json::json!({"request":{"action":"list"}})),
+        saved
+    );
+    assert!(cli(&["run", id]).status.success());
+    for _ in 0..50 {
+        if path.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "test prompt");
+    let list = call(serde_json::json!({"request":{"action":"list"}}));
+    assert_eq!(list["reminders"], serde_json::json!([]));
+    assert_eq!(list["completed"][0]["status"], "sent");
+    assert!(run.stop());
+    assert!(!cli(&["list"]).status.success());
+}

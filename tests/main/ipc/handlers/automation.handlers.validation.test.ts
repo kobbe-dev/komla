@@ -5,6 +5,16 @@ import { mockElectron } from '../../../mocks/electron';
 const electronMock = mockElectron();
 vi.mock('electron', () => electronMock);
 
+const schedulePane = vi.fn();
+const hostTerminalSchedule = vi.fn();
+const findWorkspaceByTerminalId = vi.fn();
+vi.mock('../../../../src/main/services/komla-operation.service', () => ({
+  komlaOperationService: { schedulePane },
+}));
+vi.mock('../../../../src/main/services/workspace.service', () => ({
+  workspaceService: { findWorkspaceByTerminalId },
+}));
+
 const automationService = {
   list: vi.fn(),
   save: vi.fn(),
@@ -15,6 +25,7 @@ const automationService = {
 const previewAutomationCommand = vi.fn();
 vi.mock('../../../../src/main/services/automation.service', () => ({
   automationService,
+  hostTerminalSchedule,
   previewAutomationCommand,
 }));
 
@@ -39,6 +50,25 @@ describe('automation IPC validation', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+  });
+
+  it('routes a schedule to its owner and rejects malformed durations', async () => {
+    const schedule = await handler('automation:terminal-schedule');
+    const request = { action: 'create', text: 'test', delayMs: 60000 };
+    findWorkspaceByTerminalId.mockReturnValue({
+      backend: { kind: 'ssh', hostId: 'host' },
+      terminals: [{ id: 't' }],
+    });
+    await schedule?.({}, 't', request, false);
+    expect(hostTerminalSchedule).toHaveBeenCalledWith('host', 't', request, false);
+    findWorkspaceByTerminalId.mockReturnValue({
+      backend: { kind: 'ssh', hostId: 'host' },
+      terminals: [{ id: 't', executionLocation: 'local-copy' }],
+    });
+    await schedule?.({}, 't', request, true);
+    expect(schedulePane).toHaveBeenCalledWith('t', request, '', true);
+    expect(() => schedule?.({}, 't', { ...request, delayMs: -1 }, false)).toThrow();
+    expect(schedulePane).toHaveBeenCalledTimes(1);
   });
 
   it('passes a valid automation to the service', async () => {

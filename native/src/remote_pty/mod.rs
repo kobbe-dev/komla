@@ -5,7 +5,7 @@ mod join;
 mod links;
 mod owner;
 mod protocol;
-mod registry;
+pub(crate) mod registry;
 mod reports;
 mod screen;
 mod viewer;
