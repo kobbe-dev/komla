@@ -31,7 +31,7 @@
 - Quick Look can now preview standalone HTML files larger than 5 MiB both locally and over SSH.
 - Creating a workspace from remote web now waits up to 3 minutes for SSH setup instead of timing out after 15 seconds.
 - Delete dialogs in the file tree, diff tree and File Viewer now focus Delete by default so Enter confirms immediately.
-- Agents trashing a busy workspace via the CLI no longer hang waiting for a turn, repeated trash requests succeed cleanly, and CLI operations match shared Codex processes to the active terminal while protecting busy workspaces when the caller is unknown.
+- Agents trashing a workspace via the CLI now complete and stop terminals even when its window is unavailable, no longer hang waiting for a busy turn, handle repeated trash requests cleanly, and match shared Codex processes to the active terminal while protecting busy workspaces when the caller is unknown.
 
 ## [1.10.0]
 
