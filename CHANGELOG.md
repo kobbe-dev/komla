@@ -8,7 +8,7 @@
 - **Multi-agent automations in a shared workspace.** Schedule a team of agents with separate prompts and terminals in one shared workspace, both locally and on offline SSH hosts.
 - **Run automations in any folder.** Automations can now run directly in any folder on this computer or an SSH host without creating a project or Git branch, leaving the folder intact.
 - **One-time and interval automations.** Launch workspaces once after a delay or at fixed intervals, with consistent start/end dates, remaining run counts, and upcoming-run previews.
-- **Scheduled terminal input.** Schedule one-time or recurring input in a live local or SSH terminal pane—from the pane or via the CLI—even while Desktop is disconnected from SSH.
+- **Scheduled terminal input.** Schedule one-time or recurring input in a live local or SSH terminal pane—from More in the pane's context menu or via the CLI—even while Desktop is disconnected from SSH.
 - **Agent-assisted settings setup.** Automations, Shortcuts, Plugins, and the Status Bar card now include buttons to start an agent to configure them via the `komla` CLI, alongside a copy-prompt button shared with project setup and themes.
 - **Voice dictation with Hex.** Dictate into New Workspace using Hex via the `hex` CLI, opening Hex automatically when needed. Existing built-in voice models remain available if installed or for phone dictation.
 - **Launch one prompt across projects and Scratch.** Select multiple projects and Scratch together in New Workspace to launch a separate workspace for each destination and agent in one step.
