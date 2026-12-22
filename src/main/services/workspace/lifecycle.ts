@@ -757,6 +757,11 @@ export class WorkspaceLifecycle {
       });
     }
 
+    projectService.clearSshHostReferences(hostId);
+    sshWorkspaceService.forgetHost(hostId);
+    sshHostService.delete(hostId);
+    markSshHostDisconnected(hostId, false);
+    // After the host is gone, so nothing that follows these settings reaches out to it.
     const lastEnvironment = configService.get().lastWorkspaceEnvironment;
     if (lastEnvironment?.kind === 'ssh' && lastEnvironment.hostId === hostId) {
       configService.update({ lastWorkspaceEnvironment: undefined });
@@ -764,7 +769,6 @@ export class WorkspaceLifecycle {
     if (configService.get().agentLaunchDefaultSshHostId === hostId) {
       configService.update({ agentLaunchDefaultSshHostId: undefined });
     }
-    projectService.clearSshHostReferences(hostId);
     const syncDisabledHostIds = configService.get().workspaceSyncDisabledHostIds;
     if (syncDisabledHostIds?.includes(hostId)) {
       configService.update({
@@ -777,9 +781,6 @@ export class WorkspaceLifecycle {
         disconnectedSshHostIds: disconnectedHostIds.filter((id) => id !== hostId),
       });
     }
-    markSshHostDisconnected(hostId, false);
-    sshWorkspaceService.forgetHost(hostId);
-    sshHostService.delete(hostId);
     // Only now: a sync reading the host meanwhile could add them back. Adding the host back does.
     this.deps.sshSync.hostForgotten(matchingWorkspaces.map((workspace) => workspace.id));
     void remoteWorkspaceObservationService.reconcile();

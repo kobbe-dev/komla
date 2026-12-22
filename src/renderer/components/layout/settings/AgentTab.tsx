@@ -128,7 +128,6 @@ export function AgentTab({
     addActivePreset,
   } = useAgentPresetsStore();
   const addToast = useToastStore((s) => s.addToast);
-  const { loadConfig } = useConfigStore();
   const config = useConfigStore((s) => s.config);
 
   // View state: 'list' shows preset list, 'edit' shows preset detail, 'add' shows template picker
@@ -807,7 +806,6 @@ export function AgentTab({
                         if (confirmed === 1) {
                           try {
                             await deletePreset(item.presetId);
-                            await loadConfig();
                             addToast('Agent preset deleted', 'success');
                           } catch (error) {
                             addToast((error as Error).message, 'error');

@@ -24,12 +24,8 @@ vi.mock('../../../src/main/services/config.service', () => ({
     update: vi.fn((updates: typeof config) => Object.assign(config, updates)),
   },
 }));
-vi.mock('../../../src/main/services/window.service', () => ({
-  windowService: { broadcastToAll: vi.fn() },
-}));
 
 const { app } = await import('electron');
-const { windowService } = await import('../../../src/main/services/window.service');
 const {
   clearRecentFolders,
   getRecentFolders,
@@ -52,7 +48,7 @@ describe('recent folders', () => {
 
   const folders = (...paths: string[]) => paths.forEach((path) => existing.add(path));
 
-  it('puts an opened folder first, once, and tells windows and listeners', async () => {
+  it('puts an opened folder first, once, and tells listeners', async () => {
     // Resolved as an opened folder is, which on Windows adds the drive.
     const [a, b] = [resolve('/a'), resolve('/b')];
     folders(a, b);
@@ -64,7 +60,6 @@ describe('recent folders', () => {
     await settle();
 
     expect(getRecentFolders()).toEqual([b, a]);
-    expect(windowService.broadcastToAll).toHaveBeenCalledWith(expect.any(String), config);
     expect(listener).toHaveBeenCalledOnce();
     stop();
   });

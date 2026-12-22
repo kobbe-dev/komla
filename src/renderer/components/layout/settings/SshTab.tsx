@@ -38,7 +38,6 @@ import {
 import { useSshHostDisconnected } from '@/lib/ssh-host-disconnected';
 import { cn } from '@/lib/utils';
 import { formatSshTarget } from '@/lib/workspace-host';
-import { useConfigStore } from '@/stores/config.store';
 import { useSettingsDialogStore } from '@/stores/settings-dialog.store';
 import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
 import { useSshHostProjectsDialogStore } from '@/stores/ssh-host-projects-dialog.store';
@@ -81,7 +80,6 @@ export function SshTab() {
   const loadWorkspaces = useWorkspacesStore((s) => s.loadWorkspaces);
   const hosts = useSshHostsStore((s) => s.hosts);
   const deleteHost = useSshHostsStore((s) => s.deleteHost);
-  const loadConfig = useConfigStore((state) => state.loadConfig);
   const statuses = useSshHostStatuses();
   // The open integrations tab, starting on the SSH host the last workspace ran on.
   const [integrationTarget, setIntegrationTarget] = useState<IntegrationTarget | null>(() => {
@@ -180,8 +178,7 @@ export function SshTab() {
       const result = await deleteHost(deleteHostId, {
         deleteRemoteData,
       });
-      // Host deletion clears the last-used environment and the launch pin from config.
-      await Promise.all([loadWorkspaces(), loadConfig()]);
+      await loadWorkspaces();
       setDeleteHostId(null);
       setDeleteRemoteData(false);
       const workspaceText =

@@ -1838,7 +1838,6 @@ describe('HttpServerService', () => {
           },
         ],
       });
-      expect(mockWindowService.broadcastToAll).toHaveBeenCalled();
       for (const operation of [{ tone: 'purple' }, { icon: 'logo.png' }, { tooltip: ' ' }]) {
         const { res } = await tag(operation);
         expect(res.writeHead, JSON.stringify(operation)).toHaveBeenCalledWith(400, {

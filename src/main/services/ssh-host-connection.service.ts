@@ -1,4 +1,3 @@
-import { IPC } from '../../shared/constants/ipc-channels';
 import { isSshWorkspace } from '../../shared/types/workspace';
 import { createLogger } from '../lib/logger';
 
@@ -13,7 +12,6 @@ import {
 } from './ssh-host-disconnection';
 import { sshHostService } from './ssh-host.service';
 import { sshPortForwardService } from './ssh-port-forward.service';
-import { windowService } from './window.service';
 import { workspaceService } from './workspace.service';
 
 import type { SshHost } from '../../shared/types';
@@ -61,10 +59,9 @@ class SshHostConnectionService {
 
   private save(hostId: string, disconnected: boolean): void {
     const others = (configService.get().disconnectedSshHostIds ?? []).filter((id) => id !== hostId);
-    const config = configService.update({
+    configService.update({
       disconnectedSshHostIds: disconnected ? [...others, hostId] : others,
     });
-    windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
   }
 
   private async disconnect(host: SshHost): Promise<void> {

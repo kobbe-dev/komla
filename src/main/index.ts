@@ -95,6 +95,7 @@ import { configureRemoteObservationKomlaPort } from './services/remote-workspace
 import { diskSpaceService } from './services/resource-usage/disk-space.service';
 import { localDiskReader } from './services/resource-usage/local-disks';
 import { forgetRemovedSecretFiles } from './services/secret-files.service';
+import { startSettingsEffects } from './services/settings-effects';
 import { settingsHistoryService } from './services/settings-history.service';
 import { shortcutsService } from './services/shortcuts.service';
 import { stopWatchingSidebarPanels, watchSidebarPanels } from './services/sidebar-panels.service';
@@ -323,9 +324,7 @@ app.on('child-process-gone', (_event, details) => {
 // The View menu's zoom items save the level like the Settings picker, so every
 // window, the picker and the next launch all agree.
 function saveZoomLevel(level: number): void {
-  const config = configService.update({ zoomLevel: level });
-  windowService.setZoomLevelAll(level);
-  windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
+  configService.update({ zoomLevel: level });
 }
 
 function stepSavedZoomLevel(direction: 1 | -1): void {
@@ -695,18 +694,14 @@ void app.whenReady().then(async () => {
     openWindow: () => openNewWindow().windowId,
     moveToWindow: (workspaceId, windowId) => moveWorkspaceToWindow(workspaceId, windowId),
     updateConfig: (updates) => {
-      const config = configService.update(updates);
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) window.webContents.send(IPC.CONFIG_CHANGED, config);
-      }
-      agentsMenuBarService.setInBackgroundOnly(config.agentsMenuBarInBackgroundOnly);
-      agentsMenuBarService.setEnabled(config.showAgentsInMenuBar);
+      configService.update(updates);
     },
   });
   const menuBarConfig = configService.get();
   agentsMenuBarService.setDoneClearedAt(menuBarConfig.agentsDoneClearedAt);
   agentsMenuBarService.setInBackgroundOnly(menuBarConfig.agentsMenuBarInBackgroundOnly);
   agentsMenuBarService.setEnabled(menuBarConfig.showAgentsInMenuBar);
+  startSettingsEffects();
 
   htmlPreviewService.registerProtocolHandler();
   registerIpcHandlers();

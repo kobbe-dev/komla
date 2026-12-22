@@ -413,7 +413,8 @@ export function retargetAutomationsOnGitSettingsChange(): void {
   projectService.onGitSettingsChange((projectId) => {
     void automationService.retargetProject(projectId);
   });
-  configService.onBranchPrefixChange(() => {
+  configService.onChange((config, previous) => {
+    if (config.gitDefaults?.branchPrefix === previous.gitDefaults?.branchPrefix) return;
     for (const project of projectService.list()) {
       if (!project.defaultBranchPrefix) void automationService.retargetProject(project.id);
     }

@@ -3,11 +3,9 @@ import { resolve } from 'path';
 
 import { app } from 'electron';
 
-import { IPC } from '../../shared/constants/ipc-channels';
 import { isSamePath } from '../lib/same-path';
 
 import { configService } from './config.service';
-import { windowService } from './window.service';
 
 const MAX_RECENT_FOLDERS = 10;
 // A folder on a network drive that went away can take a minute to fail.
@@ -54,8 +52,7 @@ export async function refreshRecentFolders(): Promise<string[]> {
 }
 
 function saveRecentFolders(recentFolders: string[]): void {
-  const config = configService.update({ recentFolders });
-  windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
+  configService.update({ recentFolders });
   void refreshRecentFolders();
 }
 

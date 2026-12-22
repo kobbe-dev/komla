@@ -1,8 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
+import { BrowserWindow } from 'electron';
 
-import { BrowserWindow, type WebContents } from 'electron';
-
-import { turnedOffQueuedCommands } from '../../../shared/constants/agent-capabilities';
 import { IPC } from '../../../shared/constants/ipc-channels';
 import {
   CustomEndpointTestResult,
@@ -17,15 +14,9 @@ import {
   SshPortForwardStatus,
   UtilityOpenRouterKeyStatus,
 } from '../../../shared/types';
-import { agentsMenuBarService } from '../../services/agents-menu-bar.service';
 import { categoryService, Category } from '../../services/category.service';
 import { configService, AppConfig } from '../../services/config.service';
-import { keepAwakeService } from '../../services/keep-awake.service';
-import { metricsCollectorService } from '../../services/metrics-collector.service';
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
-import { remoteControlKeepAwakeService } from '../../services/remote-control-keep-awake.service';
-import { publishRemoteWorkspaceChange } from '../../services/remote-workspace-events';
-import { remoteWorkspaceObservationService } from '../../services/remote-workspace-observation.service';
 import { listSshConfigHosts } from '../../services/ssh-config-hosts';
 import { sshConnectionService } from '../../services/ssh-connection.service';
 import { sshHostConnectionService } from '../../services/ssh-host-connection.service';
@@ -33,21 +24,10 @@ import { sshHostStatusService } from '../../services/ssh-host-status.service';
 import { sshHostService } from '../../services/ssh-host.service';
 import { sshPortForwardService } from '../../services/ssh-port-forward.service';
 import { sshWorkspaceService } from '../../services/ssh-workspace.service';
-import { telemetryService } from '../../services/telemetry.service';
 import { utilityInferenceService } from '../../services/utility-inference.service';
 import { utilitySecretService } from '../../services/utility-secret.service';
-import { windowService } from '../../services/window.service';
 import { workspaceService } from '../../services/workspace.service';
 import { handleIpc } from '../validation/ipc-validators';
-
-// The saving window gets the config as its reply; the others would keep a stale copy.
-function broadcastConfigChanged(config: AppConfig, sender: WebContents): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed() && window.webContents !== sender) {
-      window.webContents.send(IPC.CONFIG_CHANGED, config);
-    }
-  }
-}
 
 function broadcastSshHostsChanged(): void {
   const hosts = sshHostService.list();
@@ -75,66 +55,12 @@ export function registerConfigHandlers(): void {
   });
 
   handleIpc(IPC.CONFIG_UPDATE, async (event, [updates]): Promise<AppConfig> => {
-    const completedSetup =
-      updates.agentSetupComplete === true && !configService.get().agentSetupComplete;
-    const turnedOffBefore =
-      updates.agentDisabledCapabilities === undefined
-        ? undefined
-        : turnedOffQueuedCommands(configService.get());
-    const config = configService.update(
+    return configService.update(
       updates.usageTelemetryEnabled === undefined
         ? updates
-        : { ...updates, usageTelemetryConsentAnswered: true }
+        : { ...updates, usageTelemetryConsentAnswered: true },
+      event.sender
     );
-    broadcastConfigChanged(config, event.sender);
-    if (completedSetup) {
-      telemetryService.sendActivityEvent({
-        event: 'onboarding_completed',
-        sshConfigured: sshHostService.list().length > 0,
-      });
-    }
-    if (updates.usageTelemetryEnabled === false) {
-      metricsCollectorService.discard();
-    }
-    // Apply zoom level to all windows when it changes
-    if (updates.zoomLevel !== undefined) {
-      windowService.setZoomLevelAll(updates.zoomLevel);
-    }
-    if (updates.directRemoteEnabled !== undefined || updates.directRemoteKeepAwake !== undefined) {
-      await syncRemoteControlKeepAwake(config);
-    }
-    // SSH hosts' companions tell the CLI what is off while Komla is away (ADR 0006).
-    if (turnedOffBefore && !isDeepStrictEqual(turnedOffQueuedCommands(config), turnedOffBefore)) {
-      void remoteWorkspaceObservationService.reconcile();
-    }
-    if (updates.keepAwakeMode !== undefined) {
-      keepAwakeService.setMode(config.keepAwakeMode);
-    }
-    if (updates.showAgentsInMenuBar !== undefined) {
-      agentsMenuBarService.setEnabled(config.showAgentsInMenuBar);
-    }
-    if (updates.agentsMenuBarInBackgroundOnly !== undefined) {
-      agentsMenuBarService.setInBackgroundOnly(config.agentsMenuBarInBackgroundOnly);
-    }
-    if (updates.agentsDoneClearedAt !== undefined) {
-      agentsMenuBarService.setDoneClearedAt(config.agentsDoneClearedAt);
-    }
-    if (updates.directRemoteLocalAccess !== undefined) {
-      // A connected device gets a new list and lets go of what it may no longer open.
-      publishRemoteWorkspaceChange();
-    }
-    if (updates.directRemotePasskeyWindowMinutes !== undefined) {
-      remoteControlHostAccessService.passkeyWindowChanged();
-    }
-    if ('agentLaunchDefaultPresetId' in updates || 'agentLaunchDefaultLaunchModeId' in updates) {
-      // The pinned agent and mode may start anywhere, so hosts check against them too.
-      void remoteControlHostAccessService.launchRulesChanged();
-    }
-    if ('agentLaunchDefaultSshHostId' in updates) {
-      // Only the host agents start on checks Agent Tokens itself.
-      remoteControlHostAccessService.agentTokensChanged();
-    }
-    return config;
   });
 
   handleIpc(IPC.SSH_LIST_HOSTS, async (): Promise<SshHost[]> => {
@@ -266,8 +192,4 @@ export function registerConfigHandlers(): void {
   handleIpc(IPC.CATEGORY_GET_SETTINGS_PATH, async (): Promise<string> => {
     return categoryService.getSettingsPath();
   });
-}
-
-async function syncRemoteControlKeepAwake(config: AppConfig): Promise<void> {
-  remoteControlKeepAwakeService.sync(config.directRemoteEnabled, config.directRemoteKeepAwake);
 }

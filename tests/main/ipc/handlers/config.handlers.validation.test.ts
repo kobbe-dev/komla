@@ -166,9 +166,8 @@ vi.mock('../../../../src/main/services/background-process.service', () => ({
 vi.mock('../../../../src/main/services/window.service', () => ({
   windowService: { setZoomLevelAll: vi.fn() },
 }));
-const mockRemoteControlHostAccessService = { passkeyWindowChanged: vi.fn() };
 vi.mock('../../../../src/main/services/remote-control-host-access.service', () => ({
-  remoteControlHostAccessService: mockRemoteControlHostAccessService,
+  remoteControlHostAccessService: {},
 }));
 
 describe('config IPC validation', () => {
@@ -193,11 +192,14 @@ describe('config IPC validation', () => {
       injected: 'malicious',
     });
 
-    expect(mockConfigService.update).toHaveBeenCalledWith({
-      theme: 'dark',
-      scrollbackLines: 12000,
-      workspaceGrouping: 'none',
-    });
+    expect(mockConfigService.update).toHaveBeenCalledWith(
+      {
+        theme: 'dark',
+        scrollbackLines: 12000,
+        workspaceGrouping: 'none',
+      },
+      undefined
+    );
   });
 
   it('takes saved utility prompts up to the length cap', async () => {
@@ -213,10 +215,13 @@ describe('config IPC validation', () => {
       workspaceNamingPrompt: 'Name it',
       commitMessagePrompt: '',
     });
-    expect(mockConfigService.update).toHaveBeenCalledWith({
-      workspaceNamingPrompt: 'Name it',
-      commitMessagePrompt: '',
-    });
+    expect(mockConfigService.update).toHaveBeenCalledWith(
+      {
+        workspaceNamingPrompt: 'Name it',
+        commitMessagePrompt: '',
+      },
+      undefined
+    );
     for (const key of ['workspaceNamingPrompt', 'commitMessagePrompt']) {
       await expect(
         ipcMain._invoke('config:update', { [key]: 'x'.repeat(20_001) })
@@ -234,8 +239,10 @@ describe('config IPC validation', () => {
     registerConfigHandlers();
 
     await ipcMain._invoke('config:update', { directRemotePasskeyWindowMinutes: 60 });
-    expect(mockConfigService.update).toHaveBeenCalledWith({ directRemotePasskeyWindowMinutes: 60 });
-    expect(mockRemoteControlHostAccessService.passkeyWindowChanged).toHaveBeenCalledTimes(1);
+    expect(mockConfigService.update).toHaveBeenCalledWith(
+      { directRemotePasskeyWindowMinutes: 60 },
+      undefined
+    );
     await expect(
       ipcMain._invoke('config:update', { directRemotePasskeyWindowMinutes: 10_000 })
     ).rejects.toThrow();

@@ -4,11 +4,6 @@ import { createMockBrowserWindow, mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
-const mockSendActivityEvent = vi.fn();
-vi.mock('../../../../src/main/services/telemetry.service', () => ({
-  telemetryService: { sendActivityEvent: mockSendActivityEvent },
-}));
-
 const mockConfig = {
   agentSetupComplete: true,
   scrollbackLines: 10000,
@@ -35,26 +30,10 @@ const mockUtilitySecretService = {
   getStatus: vi.fn(async () => ({ hasKey: false, storage: 'none' as const })),
 };
 
-const mockWindowService = {
-  setZoomLevelAll: vi.fn(),
-};
-
-const mockMetricsCollectorService = {
-  discard: vi.fn(),
-};
-
 const mockRemoteControlHostAccessService = {
   passkeyWindowChanged: vi.fn(),
   agentTokensChanged: vi.fn(),
   launchRulesChanged: vi.fn(async () => {}),
-};
-
-const mockRemoteControlKeepAwakeService = {
-  sync: vi.fn(),
-};
-
-const mockKeepAwakeService = {
-  setMode: vi.fn(),
 };
 
 const mockSshWorkspaceService = {
@@ -153,38 +132,8 @@ vi.mock('../../../../src/main/services/utility-secret.service', () => ({
   utilitySecretService: mockUtilitySecretService,
 }));
 
-vi.mock('../../../../src/main/services/window.service', () => ({
-  windowService: mockWindowService,
-}));
-
-vi.mock('../../../../src/main/services/metrics-collector.service', () => ({
-  metricsCollectorService: mockMetricsCollectorService,
-}));
-
 vi.mock('../../../../src/main/services/remote-control-host-access.service', () => ({
   remoteControlHostAccessService: mockRemoteControlHostAccessService,
-}));
-
-vi.mock('../../../../src/main/services/remote-control-keep-awake.service', () => ({
-  remoteControlKeepAwakeService: mockRemoteControlKeepAwakeService,
-}));
-
-vi.mock('../../../../src/main/services/keep-awake.service', () => ({
-  keepAwakeService: mockKeepAwakeService,
-}));
-
-const mockAgentsMenuBarService = vi.hoisted(() => ({
-  setEnabled: vi.fn(),
-  setInBackgroundOnly: vi.fn(),
-  setDoneClearedAt: vi.fn(),
-}));
-vi.mock('../../../../src/main/services/agents-menu-bar.service', () => ({
-  agentsMenuBarService: mockAgentsMenuBarService,
-}));
-
-const mockRemoteWorkspaceObservationService = vi.hoisted(() => ({ reconcile: vi.fn() }));
-vi.mock('../../../../src/main/services/remote-workspace-observation.service', () => ({
-  remoteWorkspaceObservationService: mockRemoteWorkspaceObservationService,
 }));
 
 vi.mock('../../../../src/main/services/ssh-workspace.service', () => ({
@@ -240,44 +189,38 @@ describe('config IPC handlers', () => {
     mockWorkspaceService.deleteSshHost.mockResolvedValue({ deletedWorkspaceIds: [] });
   });
 
-  it('reports setup once after saving the analytics choice', async () => {
+  it('records that the analytics question was answered when the choice is saved', async () => {
     const { registerConfigHandlers } =
       await import('../../../../src/main/ipc/handlers/config.handlers');
     const { ipcMain } = (await import('electron')) as unknown as {
       ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
     };
+
     registerConfigHandlers();
-    mockConfigService.get.mockReturnValueOnce({ ...mockConfig, agentSetupComplete: false });
-    await ipcMain._invoke('config:update', {
-      agentSetupComplete: true,
-      usageTelemetryEnabled: true,
-    });
-    await ipcMain._invoke('config:update', { agentSetupComplete: true });
-    expect(mockSendActivityEvent).toHaveBeenCalledExactlyOnceWith({
-      event: 'onboarding_completed',
-      sshConfigured: false,
-    });
-    expect(mockConfigService.update).toHaveBeenCalledBefore(mockSendActivityEvent);
+    await ipcMain._invoke('config:update', { usageTelemetryEnabled: false });
+
+    expect(mockConfigService.update).toHaveBeenCalledWith(
+      {
+        usageTelemetryEnabled: false,
+        usageTelemetryConsentAnswered: true,
+      },
+      undefined
+    );
   });
 
-  it('discards collected usage metrics when analytics is disabled through config:update', async () => {
+  it('says which window saved, so it is not sent its own save', async () => {
     const { registerConfigHandlers } =
       await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
     registerConfigHandlers();
+    const { ipcMain } = (await import('electron')) as unknown as {
+      ipcMain: import('../../../mocks/electron').MockIpcMain;
+    };
+    const sender = {};
 
-    await ipcMain._invoke('config:update', {
-      usageTelemetryEnabled: false,
-    });
+    await ipcMain._getHandler('config:update')!({ sender }, { theme: 'dark' });
 
-    expect(mockConfigService.update).toHaveBeenCalledWith({
-      usageTelemetryEnabled: false,
-      usageTelemetryConsentAnswered: true,
-    });
-    expect(mockMetricsCollectorService.discard).toHaveBeenCalledOnce();
+    expect(mockConfigService.update.mock.calls[0]).toEqual([{ theme: 'dark' }, sender]);
+    expect(mockConfigService.update.mock.calls[0][1]).toBe(sender);
   });
 
   it('reads utility config from config:get', async () => {
@@ -312,36 +255,17 @@ describe('config IPC handlers', () => {
       openRouterModel: 'openrouter/openai/gpt-4.1',
     });
 
-    expect(mockConfigService.update).toHaveBeenCalledWith({
-      utilityProvider: 'custom',
-      openRouterModel: 'openrouter/openai/gpt-4.1',
-    });
+    expect(mockConfigService.update).toHaveBeenCalledWith(
+      {
+        utilityProvider: 'custom',
+        openRouterModel: 'openrouter/openai/gpt-4.1',
+      },
+      undefined
+    );
     expect(result).toMatchObject({
       utilityProvider: 'custom',
       openRouterModel: 'openrouter/openai/gpt-4.1',
     });
-  });
-
-  it('sends a saved config to the other windows, which keep their own copy', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { BrowserWindow, ipcMain } = (await import('electron')) as unknown as {
-      BrowserWindow: { getAllWindows: ReturnType<typeof vi.fn> };
-      ipcMain: { _getHandler: (channel: string) => (...args: unknown[]) => Promise<unknown> };
-    };
-    const savingWindow = createMockBrowserWindow();
-    const otherWindow = createMockBrowserWindow();
-    BrowserWindow.getAllWindows.mockReturnValue([savingWindow, otherWindow]);
-
-    registerConfigHandlers();
-    const config = await ipcMain._getHandler('config:update')(
-      { sender: savingWindow.webContents },
-      { keepAwakeMode: 'always' }
-    );
-
-    expect(otherWindow.webContents.send).toHaveBeenCalledWith('config:changed', config);
-    // The saving window gets the config as the reply.
-    expect(savingWindow.webContents.send).not.toHaveBeenCalled();
   });
 
   it('lists and saves SSH hosts through dedicated IPC', async () => {
@@ -565,140 +489,5 @@ describe('config IPC handlers', () => {
       'ssh-devbox': { claude: 'hooks' },
     });
     expect(destroyedWindow.webContents.send).not.toHaveBeenCalled();
-  });
-
-  it('tells SSH hosts which agent commands are turned off', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
-    registerConfigHandlers();
-    await ipcMain._invoke('config:update', { agentDisabledCapabilities: ['preview.open'] });
-    expect(mockRemoteWorkspaceObservationService.reconcile).not.toHaveBeenCalled();
-    await ipcMain._invoke('config:update', { agentDisabledCapabilities: ['workspace.tag'] });
-
-    expect(mockRemoteWorkspaceObservationService.reconcile).toHaveBeenCalledTimes(1);
-  });
-
-  it('applies a new keep-awake mode', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue({ ...mockConfig, keepAwakeMode: 'agents' });
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', { keepAwakeMode: 'agents' });
-
-    expect(mockKeepAwakeService.setMode).toHaveBeenCalledWith('agents');
-  });
-
-  it('shows or hides the agents in the menu bar as the setting changes', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue({ ...mockConfig, showAgentsInMenuBar: true });
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', { showAgentsInMenuBar: true });
-
-    expect(mockAgentsMenuBarService.setEnabled).toHaveBeenCalledWith(true);
-  });
-
-  it("passes the menu bar item's other settings to it as they change", async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    const updates = { agentsMenuBarInBackgroundOnly: true, agentsDoneClearedAt: 1_000 };
-    mockConfigService.update.mockReturnValue({ ...mockConfig, ...updates });
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', updates);
-
-    expect(mockAgentsMenuBarService.setInBackgroundOnly).toHaveBeenCalledWith(true);
-    expect(mockAgentsMenuBarService.setDoneClearedAt).toHaveBeenCalledWith(1_000);
-    expect(mockAgentsMenuBarService.setEnabled).not.toHaveBeenCalled();
-  });
-
-  it('syncs remote keep-awake when direct remote sleep settings change', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue({
-      ...mockConfig,
-      directRemoteEnabled: true,
-      directRemoteKeepAwake: false,
-    });
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', {
-      directRemoteKeepAwake: false,
-    });
-
-    expect(mockRemoteControlKeepAwakeService.sync).toHaveBeenCalledWith(true, false);
-  });
-
-  it('tells SSH hosts when the passkey window changes', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue({
-      ...mockConfig,
-      directRemotePasskeyWindowMinutes: 60,
-    });
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', { directRemoteKeepAwake: true });
-    expect(mockRemoteControlHostAccessService.passkeyWindowChanged).not.toHaveBeenCalled();
-    await ipcMain._invoke('config:update', { directRemotePasskeyWindowMinutes: 60 });
-    expect(mockRemoteControlHostAccessService.passkeyWindowChanged).toHaveBeenCalledTimes(1);
-  });
-
-  it('moves Agent Tokens to the host agents now start on', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue(mockConfig);
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', { directRemoteKeepAwake: true });
-    expect(mockRemoteControlHostAccessService.agentTokensChanged).not.toHaveBeenCalled();
-    await ipcMain._invoke('config:update', { agentLaunchDefaultSshHostId: 'host-2' });
-    expect(mockRemoteControlHostAccessService.agentTokensChanged).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends hosts the pinned agent launch when it changes', async () => {
-    const { registerConfigHandlers } =
-      await import('../../../../src/main/ipc/handlers/config.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-    mockConfigService.update.mockReturnValue(mockConfig);
-
-    registerConfigHandlers();
-
-    await ipcMain._invoke('config:update', { directRemoteKeepAwake: true });
-    expect(mockRemoteControlHostAccessService.launchRulesChanged).not.toHaveBeenCalled();
-    await ipcMain._invoke('config:update', { agentLaunchDefaultLaunchModeId: 'yolo' });
-    expect(mockRemoteControlHostAccessService.launchRulesChanged).toHaveBeenCalledTimes(1);
   });
 });

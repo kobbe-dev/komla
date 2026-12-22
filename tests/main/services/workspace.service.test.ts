@@ -16579,6 +16579,26 @@ describe('WorkspaceService', () => {
       expect(mockProjectService.clearSshHostReferences).toHaveBeenCalledWith('ssh-dev');
     });
 
+    it('keeps a host disconnected when deleting it fails', async () => {
+      vfs.setFile('/mock/home/.komla/workspaces.json', '[]');
+      mockConfigService.get.mockReturnValue({
+        sshHosts: [{ id: 'ssh-dev', name: 'Devbox', hostname: 'dev.example.com' }],
+        disconnectedSshHostIds: ['ssh-dev'],
+      });
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const { isSshHostDisconnected, markSshHostDisconnected } =
+        await import('../../../src/main/services/ssh-host-disconnection');
+      markSshHostDisconnected('ssh-dev', true);
+      mockSshHostService.delete.mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+
+      await expect(workspaceService.deleteSshHost('ssh-dev')).rejects.toThrow('disk full');
+
+      expect(isSshHostDisconnected('ssh-dev')).toBe(true);
+      expect(mockConfigService.update).not.toHaveBeenCalled();
+    });
+
     it('keeps SSH host and workspace records when requested remote cleanup fails', async () => {
       const existingWorkspaces = [
         {

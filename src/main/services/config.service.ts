@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 
 import { MAX_UTILITY_PROMPT_CHARS } from '../../shared/constants/utility-prompts';
 import {
@@ -36,6 +37,7 @@ import type { StatusBarPosition, StatusBarSize } from '../../shared/lib/status-b
 import type { WorkspaceGrouping } from '../../shared/lib/workspace-grouping';
 import type { WorkspaceTagDefinition } from '../../shared/lib/workspace-tags';
 import type { GitDefaults, UtilityProviderId } from '../../shared/types';
+import type { WebContents } from 'electron';
 
 const CONFIG_VERSION = 2;
 const CONFIG_MIGRATIONS: Record<
@@ -657,10 +659,12 @@ function normalizeConfig(rawConfig: Record<string, unknown>): NormalizedConfig {
   };
 }
 
+type ConfigListener = (config: AppConfig, previous: AppConfig, savedBy?: WebContents) => void;
+
 class ConfigService {
   private configPath: string;
   private config: AppConfig;
-  private branchPrefixListeners = new Set<() => void>();
+  private changeListeners = new Set<ConfigListener>();
   private saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly SAVE_DEBOUNCE_MS = 500;
 
@@ -743,21 +747,27 @@ class ConfigService {
     };
   }
 
-  update(updates: Partial<AppConfig>): AppConfig {
-    const branchPrefix = this.config.gitDefaults?.branchPrefix;
-    const merged = normalizeConfig({ ...this.config, ...updates });
+  /**
+   * Saves the settings. `startSettingsEffects` tells the windows and applies what changed.
+   * `savedBy` is the window that asked for the save, when one did.
+   */
+  update(updates: Partial<AppConfig>, savedBy?: WebContents): AppConfig {
+    const previous = this.config;
+    const merged = normalizeConfig({ ...previous, ...updates });
     this.config = merged;
     this.save();
-    if (merged.gitDefaults?.branchPrefix !== branchPrefix) {
-      for (const listener of this.branchPrefixListeners) listener();
+    if (!isDeepStrictEqual(merged, previous)) {
+      for (const listener of this.changeListeners) {
+        listener({ ...merged }, { ...previous }, savedBy);
+      }
     }
     return this.get();
   }
 
-  /** Calls `listener` after the branch prefix projects without their own follow changes. */
-  onBranchPrefixChange(listener: () => void): () => void {
-    this.branchPrefixListeners.add(listener);
-    return () => this.branchPrefixListeners.delete(listener);
+  /** Calls `listener` after an update that changed any setting. */
+  onChange(listener: ConfigListener): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
   }
 
   getSettingsPath(): string {

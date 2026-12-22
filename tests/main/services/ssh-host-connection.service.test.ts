@@ -17,6 +17,7 @@ vi.mock('../../../src/main/services/config.service', () => ({
     get: () => mocks.config,
     update: vi.fn((updates: Partial<typeof mocks.config>) => {
       Object.assign(mocks.config, updates);
+      mocks.calls.push(`save ${mocks.config.disconnectedSshHostIds.join(',')}`);
       return mocks.config;
     }),
   },
@@ -67,13 +68,6 @@ vi.mock('../../../src/main/services/ssh-connection.service', () => ({
     }),
     checkHost: vi.fn(async (host: { id: string }) => {
       mocks.calls.push(`check ${host.id}`);
-    }),
-  },
-}));
-vi.mock('../../../src/main/services/window.service', () => ({
-  windowService: {
-    broadcastToAll: vi.fn((channel: string, config: typeof mocks.config) => {
-      mocks.calls.push(`broadcast ${channel} ${config.disconnectedSshHostIds.join(',')}`);
     }),
   },
 }));
@@ -130,7 +124,7 @@ describe('sshHostConnectionService', () => {
     expect(isSshHostDisconnected('dev')).toBe(true);
     expect(mocks.config.disconnectedSshHostIds).toEqual(['dev']);
     expect(mocks.calls).toEqual([
-      'broadcast config:changed dev',
+      'save dev',
       'detach ws-dev',
       'reconcile observation',
       'close tunnels dev',
@@ -148,7 +142,7 @@ describe('sshHostConnectionService', () => {
     expect(isSshHostDisconnected('dev')).toBe(false);
     expect(mocks.config.disconnectedSshHostIds).toEqual(['other']);
     expect(mocks.calls).toEqual([
-      'broadcast config:changed other',
+      'save other',
       'saved forwards dev',
       'reconcile observation',
       'sync dev {"now":true}',
@@ -171,7 +165,7 @@ describe('sshHostConnectionService', () => {
     expect(isSshHostDisconnected('dev')).toBe(false);
     expect(mocks.calls.slice(mocks.calls.indexOf('close connections dev ws-dev'))).toEqual([
       'close connections dev ws-dev',
-      'broadcast config:changed ',
+      'save ',
       'saved forwards dev',
       'reconcile observation',
       'sync dev {"now":true}',

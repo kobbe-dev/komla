@@ -84,8 +84,7 @@ const productionDependencies: KomlaOperationDependencies = {
   listWorkspaces: () => workspaceService.list(),
   workspaceTags: () => normalizeWorkspaceTags(configService.get().workspaceTags),
   saveWorkspaceTags: (tags) => {
-    const config = configService.update({ workspaceTags: [...tags] });
-    windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
+    configService.update({ workspaceTags: [...tags] });
   },
   findWorkspaceByTerminalId: (id) => workspaceService.findWorkspaceByTerminalId(id),
   getProject: (id) => projectService.get(id),
@@ -243,8 +242,7 @@ const productionDependencies: KomlaOperationDependencies = {
     if (configService.get().alwaysAllowTerminalSend) return;
     // The user allowed this message either way, so a setting that can't be saved doesn't stop it.
     try {
-      const config = configService.update({ alwaysAllowTerminalSend: true });
-      windowService.broadcastToAll(IPC.CONFIG_CHANGED, config);
+      configService.update({ alwaysAllowTerminalSend: true });
     } catch (error) {
       logger.warn('Could not save that agents may always send terminal messages', {
         error: error instanceof Error ? error.message : String(error),

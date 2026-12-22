@@ -601,16 +601,22 @@ describe('ConfigService', () => {
       expect(savedData.scrollbackLines).toBe(15000);
     });
 
-    it('tells listeners when the app-wide branch prefix changes', async () => {
+    it('tells listeners what an update changed, and nothing when it changed nothing', async () => {
       mockExistsSync.mockReturnValue(false);
       const { configService } = await import('../../../src/main/services/config.service');
       const listener = vi.fn();
-      configService.onBranchPrefixChange(listener);
+      const stop = configService.onChange(listener);
 
-      configService.update({ gitDefaults: { branchPrefix: 'me/' } });
-      configService.update({ gitDefaults: { branchPrefix: 'me/', aheadMainAction: 'pr' } });
+      configService.update({ theme: 'dark' });
       configService.update({ theme: 'dark' });
 
+      expect(listener).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ theme: 'dark' }),
+        expect.objectContaining({ theme: 'system' }),
+        undefined
+      );
+      stop();
+      configService.update({ theme: 'light' });
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
