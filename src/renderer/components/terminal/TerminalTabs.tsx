@@ -1,5 +1,4 @@
 import {
-  Clock,
   X,
   SquareSplitHorizontal,
   SquareSplitVertical,
@@ -2467,10 +2466,6 @@ export const TerminalTabs = memo(function TerminalTabs({
                       terminalCommandsOnly
                     );
                     const tabLayout = layoutsByTab[selectedWorkspaceId]?.[terminalId];
-                    const scheduleTarget =
-                      tabPaneIds.find((id) => id === activeFocusedTerminalId) ??
-                      tabPaneIds[0] ??
-                      terminalId;
                     const otherTabIds = openTabs.filter((tabId) => tabId !== terminalId);
                     return (
                       <ContextMenu key={terminalId}>
@@ -2555,29 +2550,6 @@ export const TerminalTabs = memo(function TerminalTabs({
                               >
                                 {tabName}
                               </TruncatedText>
-                              {!isPaneSurfaceId(scheduleTarget) && (
-                                <button
-                                  type="button"
-                                  title={
-                                    scheduleCounts[scheduleTarget]
-                                      ? `Terminal input automation (${scheduleCounts[scheduleTarget]})`
-                                      : 'Terminal input automation'
-                                  }
-                                  aria-label="Schedule terminal input"
-                                  className="ml-1 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setScheduleId(scheduleTarget);
-                                  }}
-                                >
-                                  <Clock
-                                    className={cn(
-                                      'size-3.5',
-                                      scheduleCounts[scheduleTarget] && 'text-blue-400'
-                                    )}
-                                  />
-                                </button>
-                              )}
                               <span className="relative ml-1 flex size-4 shrink-0 items-center justify-center">
                                 {attentionAppearance && (
                                   <span
@@ -2632,10 +2604,6 @@ export const TerminalTabs = memo(function TerminalTabs({
                           </div>
                         </ContextMenuTrigger>
                         <ContextMenuContent>
-                          <ContextMenuItem onSelect={() => setScheduleId(scheduleTarget)}>
-                            <Clock />
-                            Schedule input…
-                          </ContextMenuItem>
                           <ContextMenuItem
                             disabled={isTabClosing}
                             onSelect={() => void handleSplitWithTab(terminalId, 'vertical')}

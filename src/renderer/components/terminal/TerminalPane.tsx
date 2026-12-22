@@ -2,6 +2,7 @@ import {
   ArrowClockwise,
   GearSix,
   Clipboard,
+  Clock,
   Cloud,
   Copy,
   DotsThree,
@@ -1236,13 +1237,6 @@ export const TerminalPane = React.memo(function TerminalPane({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
-          <ContextMenuItem
-            onSelect={() =>
-              window.dispatchEvent(new CustomEvent('komla-schedule-input', { detail: terminalId }))
-            }
-          >
-            Schedule input…
-          </ContextMenuItem>
           {contextMenuLink?.type === 'file' && (
             <>
               <ContextMenuItem onSelect={handleOpenFileLink}>
@@ -1449,6 +1443,16 @@ export const TerminalPane = React.memo(function TerminalPane({
               <ContextMenuItem onSelect={handleSetPrimary} disabled={isPrimary}>
                 <Star className={cn(isPrimary && 'fill-current text-yellow-500')} />
                 {isPrimary ? 'Primary Terminal' : 'Set as Primary'}
+              </ContextMenuItem>
+              <ContextMenuItem
+                onSelect={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('komla-schedule-input', { detail: terminalId })
+                  )
+                }
+              >
+                <Clock />
+                Schedule Input…
               </ContextMenuItem>
               <ContextMenuItem
                 onSelect={() =>

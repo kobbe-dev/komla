@@ -8,7 +8,7 @@ Start with an agent asking to be prompted again in two hours, in the same conver
 komla terminal schedule --in 2h "Check the build and follow up on failures."
 ```
 
-This creates one reminder, submits the text with Enter once, then retires the reminder. No terminal lookup, name, cron expression or manual deletion is required. The desktop equivalent is the pane clock → Once → In → 2 hours → enter prompt → Schedule once. Show the resolved date, time, zone and destination before saving. Explain that delivery sends input and cannot guarantee the agent completes the task.
+This creates one reminder, submits the text with Enter once, then retires the reminder. No terminal lookup, name, cron expression or manual deletion is required. The desktop equivalent is the pane's right-click menu → More → Schedule Input… → Once → In → 2 hours → enter prompt → Schedule once. Show the resolved date, time, zone and destination before saving. Explain that delivery sends input and cannot guarantee the agent completes the task.
 
 ## Delivery order after review
 
@@ -58,7 +58,7 @@ Allow self-reminders by default only for a verified agent in its own conversatio
 
 ## 5. Ship the UI and verify
 
-- Deliver the one-time path end to end first, then intervals and calendar schedules. Reuse AutomationScheduleFields where applicable. Add a clock and context menu entry to every pane, a compact editor with Once / Repeat, and a list for multiple schedules. Show host, workspace, pane, next run and status. Expose editing and history in Settings → Automations.
+- Deliver the one-time path end to end first, then intervals and calendar schedules. Reuse AutomationScheduleFields where applicable. Add an entry under More in every pane's context menu, a compact editor with Once / Repeat, and a list for multiple schedules. Show host, workspace, pane, next run and status. Expose editing and history in Settings → Automations.
 - Update `docs/CLI.md`, CLI help and agent instructions with the one-line self-reminder example and cancellation steps. Explain local app availability and detached SSH execution.
 - Test CLI parsing, missing and stale IDs, explicit targeting, clock arithmetic, busy handling, concurrent ticks, manual runs, crashes and deletion races. Check literal multiline delivery against a recording terminal.
 - Reject spoofed or stale IDs, unauthorized cross-pane edits and shell sends. Exercise conversation changes inside one PTY, replacement between paste and Enter, rejected owner writes and expiry while blocked. Create, list and cancel offline on both SSH backends.

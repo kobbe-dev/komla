@@ -532,8 +532,8 @@ komla terminal schedule delete <id>
   Agent access controls sending and recurring self-reminders. Detached SSH
   agents can manage only their own verified conversation. Use the desktop
   editor for SSH shell commands and other panes.
-- Click the clock on a terminal tab, select **Schedule input** on a pane,
-  or choose a terminal in **Settings → Automations**. The editor supports
+- Right-click a pane and select **More → Schedule Input…**, or choose a
+  terminal in **Settings → Automations**. The editor supports
   agents reporting program status and explicit shell targets. Shell schedules
   can execute commands without further confirmation.
 - Keep Komla open for local schedules. On SSH, the native PTY owner or
