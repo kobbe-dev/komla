@@ -310,6 +310,13 @@ query. The CLI, MCP and the Komla SDK are adapters over Komla Operations; no ada
 workspace, selection, authorization, persistence, or UI rules.
 _Avoid_: MCP operation, CLI endpoint
 
+**Approval**:
+The user's answer, in a Komla window, to something an agent asks to do, such as typing into another
+terminal or starting a mode that skips permission prompts. It covers only what the prompt showed,
+and only while that still holds and the user still lets agents do it. "Always allow" is a standing
+approval, which skips later prompts.
+_Avoid_: Permission request, which is an agent's own prompt in an Agent Chat
+
 **Komla SDK**:
 The `@komla/sdk` TypeScript client for Komla Operations, whose types are rendered from their
 schemas. One client runs over different transports: Komla's local HTTP server for scripts and

@@ -564,6 +564,82 @@ describe('agent.launch --host from an SSH host', () => {
     }
   });
 
+  it('starts the agent the user approved, whichever is the default by then', async () => {
+    let lastUsed = 'codex';
+    const dependencies = createDependencies({
+      getActivePresets: () => [{ presetId: lastUsed, lastUsedAt: 1 }],
+      approveHostLaunch: vi.fn(async () => {
+        lastUsed = 'claude';
+        return 'always' as const;
+      }),
+    });
+
+    await launch(new KomlaOperationService(dependencies), fromBox, {
+      destination: 'workspace',
+      host: 'local',
+    });
+
+    expect(dependencies.approveHostLaunch).toHaveBeenCalledWith(
+      expect.objectContaining({ agent: 'Codex' }),
+      expect.any(AbortSignal)
+    );
+    expect(dependencies.createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ presetId: 'codex' })
+    );
+    expect(dependencies.allowHostLaunchTarget).toHaveBeenCalledWith('box', 'local');
+  });
+
+  it('starts nothing when the user keeps agents from the approved mode while deciding', async () => {
+    const withMode = (agentLaunch: 'always' | 'never'): AgentPreset => ({
+      ...codex,
+      launchModes: [{ id: 'plan', name: 'Plan', arguments: '--plan', agentLaunch }],
+    });
+    let current = withMode('always');
+    const dependencies = createDependencies({
+      listPresets: () => [claude, current],
+      approveHostLaunch: vi.fn(async () => {
+        current = withMode('never');
+        return 'always' as const;
+      }),
+    });
+
+    await expect(
+      launch(new KomlaOperationService(dependencies), fromBox, {
+        destination: 'workspace',
+        host: 'local',
+        mode: 'plan',
+      })
+    ).rejects.toMatchObject({ code: 'AGENT_MODE_REQUIRES_USER' });
+    expect(dependencies.createWorkspace).not.toHaveBeenCalled();
+    expect(dependencies.allowHostLaunchTarget).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the agent was turned off, or first appeared, while deciding', async () => {
+    for (const [before, after, request] of [
+      [['codex'], [], { preset: 'codex' }],
+      [[], ['claude'], {}],
+    ] as const) {
+      let active: readonly string[] = before;
+      const dependencies = createDependencies({
+        getActivePresets: () => active.map((presetId) => ({ presetId, lastUsedAt: 1 })),
+        approveHostLaunch: vi.fn(async () => {
+          active = after;
+          return 'apply' as const;
+        }),
+      });
+
+      await expect(
+        launch(new KomlaOperationService(dependencies), fromBox, {
+          destination: 'workspace',
+          host: 'local',
+          ...request,
+        })
+      ).rejects.toThrow();
+      expect(dependencies.approveHostLaunch).toHaveBeenCalledTimes(1);
+      expect(dependencies.createWorkspace).not.toHaveBeenCalled();
+    }
+  });
+
   it('stops asking once the wait runs out', async () => {
     vi.useFakeTimers();
     try {

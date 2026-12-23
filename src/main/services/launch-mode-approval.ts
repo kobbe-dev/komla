@@ -1,9 +1,9 @@
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
 
-import { settingsApprovalService } from './settings-approval.service';
-import { SettingsManagementError } from './settings-management.service';
+import { promptForAgentApproval } from './agent-approval-prompt';
 import { workspaceService } from './workspace.service';
 
+import type { ApprovalDecision } from './komla-operation/approval';
 import type { LaunchModeApprovalRequest } from './komla-operation/operation';
 import type { SettingsApprovalDetail } from '../../shared/types';
 
@@ -16,7 +16,7 @@ import type { SettingsApprovalDetail } from '../../shared/types';
 export async function approveLaunchMode(
   request: LaunchModeApprovalRequest,
   signal: AbortSignal
-): Promise<'apply' | 'always' | 'cancel' | 'unanswered'> {
+): Promise<ApprovalDecision> {
   const caller = request.callerWorkspaceId
     ? workspaceService.get(request.callerWorkspaceId)
     : undefined;
@@ -44,15 +44,8 @@ export async function approveLaunchMode(
   const description = request.allowAlways
     ? `${subject} wants to start ${modeLabel} on ${request.target} (skips permission prompts). Always allow lets agents use this mode anywhere.`
     : `${subject} wants to start ${modeLabel} on ${request.target} (skips permission prompts).`;
-  const decide = (prompt: Parameters<typeof settingsApprovalService.decide>[0]) =>
-    request.allowAlways
-      ? settingsApprovalService.decideOrAlways(
-          { ...prompt, alwaysLabel: `Always allow ${request.preset.name} ${request.mode.name}` },
-          signal
-        )
-      : settingsApprovalService.decide(prompt, signal);
-  try {
-    return await decide({
+  return promptForAgentApproval(
+    {
       resource: 'launch-mode',
       ...(caller
         ? {
@@ -70,11 +63,10 @@ export async function approveLaunchMode(
           details,
         },
       ],
-    });
-  } catch (error) {
-    if (error instanceof SettingsManagementError && error.code === 'NO_APPROVAL_WINDOW') {
-      return 'unanswered';
-    }
-    throw error;
-  }
+      ...(request.allowAlways
+        ? { alwaysLabel: `Always allow ${request.preset.name} ${request.mode.name}` }
+        : {}),
+    },
+    signal
+  );
 }

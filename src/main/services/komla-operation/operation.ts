@@ -72,6 +72,13 @@ import {
 import { TerminalReminders } from '../terminal-reminders';
 import { parseSnoozeUntil, wokenMarks } from '../workspace-snooze';
 
+import {
+  ASK_TIMED_OUT,
+  askForApproval,
+  askUntil,
+  type ApprovalDecision,
+  type ApprovalRequest,
+} from './approval';
 import { komlaOperationCapabilities } from './capabilities';
 import {
   terminalAgentState,
@@ -656,7 +663,7 @@ export interface KomlaOperationDependencies {
   approveTerminalSend(
     request: TerminalSendApprovalRequest,
     signal: AbortSignal
-  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  ): Promise<ApprovalDecision>;
   /** Lets agents send non-forced same-host terminal messages without asking, as the user chose. */
   allowTerminalSendAlways(): void;
   /**
@@ -667,7 +674,7 @@ export interface KomlaOperationDependencies {
   approveHostLaunch(
     request: HostLaunchApprovalRequest,
     signal: AbortSignal
-  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  ): Promise<ApprovalDecision>;
   /** Lets agents on the SSH host start or move workspaces on `target` without asking. */
   allowHostLaunchTarget(hostId: string, target: SshHostLaunchTarget): void;
   /**
@@ -678,7 +685,7 @@ export interface KomlaOperationDependencies {
   approveLaunchMode(
     request: LaunchModeApprovalRequest,
     signal: AbortSignal
-  ): Promise<'apply' | 'always' | 'cancel' | 'unanswered'>;
+  ): Promise<ApprovalDecision>;
   /** Lets agents start this launch mode anywhere without asking, as the user chose. */
   allowLaunchModeAnywhere(presetId: string, modeId: string): void;
   /** Opens Add SSH Host with `address`, such as user@host:2222, filled in. */
@@ -1065,27 +1072,11 @@ function refuseCommandLaunchOptions(operation: AgentLaunchOperation): void {
   );
 }
 
-/**
- * Asks the user with `ask`, giving up once `caller` aborts or `ms` pass, and closes the prompt
- * if `ask` left it open.
- */
-async function askUntil<T>(
-  caller: AbortSignal | undefined,
-  ms: number,
-  ask: (signal: AbortSignal) => Promise<T>
-): Promise<T> {
-  const prompt = new AbortController();
-  const giveUp = (): void => prompt.abort();
-  if (caller?.aborted) giveUp();
-  caller?.addEventListener('abort', giveUp, { once: true });
-  const timer = setTimeout(giveUp, ms);
-  try {
-    return await ask(prompt.signal);
-  } finally {
-    clearTimeout(timer);
-    caller?.removeEventListener('abort', giveUp);
-    prompt.abort();
-  }
+/** Whether two launches start the same agent in the same mode at the same effort. */
+function sameSelection(a: AgentSelection, b: AgentSelection): boolean {
+  return (
+    a.preset?.id === b.preset?.id && a.mode?.id === b.mode?.id && a.effort?.id === b.effort?.id
+  );
 }
 
 /** The calling workspace a new one shares a repository with: none on another machine than `host`. */
@@ -1982,12 +1973,11 @@ export class KomlaOperationService {
     };
     checkMovable(workspace);
 
-    const approvedOnce = await this.requireHostMoveApproval(context, workspace, target);
-    if (approvedOnce) {
+    const approvedOnce = await this.requireHostMoveApproval(context, workspace, target, () => {
       const current = this.requireWorkspace(context);
       this.requireMoveLaunchAllowed(current, target);
       checkMovable(current);
-    }
+    });
 
     const afterTurn = terminalId !== undefined && this.dependencies.isAgentTurnActive(terminalId);
     // A caller on an SSH host gets back the name it gave, never one Komla knows the host by.
@@ -2056,7 +2046,8 @@ export class KomlaOperationService {
   private async requireHostMoveApproval(
     context: KomlaOperationContext,
     workspace: KomlaOperationWorkspace,
-    target: DesiredWorkspaceEnvironment
+    target: DesiredWorkspaceEnvironment,
+    recheck: () => void
   ): Promise<boolean> {
     const hostId = context.sshHostId;
     if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
@@ -2078,34 +2069,41 @@ export class KomlaOperationService {
       branch: workspace.branchName,
       agent: preset?.name,
     };
-    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
-      this.dependencies.approveHostLaunch(
-        {
-          action: 'move',
-          fromHost: { id: hostId, name: fromHost?.name ?? hostId },
-          target: targetName,
-          callerWorkspaceId: workspace.id,
-          ...(callerTerminal(context) ? { callerTerminalId: callerTerminal(context) } : {}),
-          ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)),
-        },
-        signal
-      )
-    );
-    if (decision === 'always') {
-      this.dependencies.allowHostLaunchTarget(hostId, hostLaunchTargetKey(target));
-    }
-    if (decision === 'apply' || decision === 'always') return true;
-    throw decision === 'cancel'
-      ? new KomlaOperationError(
-          'HOST_MOVE_DECLINED',
-          `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} move its workspace to ${targetName}. Ask them before trying again.`,
-          403
-        )
-      : new KomlaOperationError(
-          'HOST_MOVE_UNAPPROVED',
-          `The user didn't answer Komla's request to move this workspace to ${targetName}, or no Komla window could show it. Nothing moved.`,
-          403
-        );
+    await this.askForApproval({
+      capabilities: komlaOperationCapabilities({ type: 'workspace.move', host: targetName }),
+      signal: context.signal,
+      timeoutMs: HOST_LAUNCH_APPROVAL_MS,
+      ask: (signal) =>
+        this.dependencies.approveHostLaunch(
+          {
+            action: 'move',
+            fromHost: { id: hostId, name: fromHost?.name ?? hostId },
+            target: targetName,
+            callerWorkspaceId: workspace.id,
+            ...(callerTerminal(context) ? { callerTerminalId: callerTerminal(context) } : {}),
+            ...Object.fromEntries(
+              Object.entries(details).filter(([, value]) => value !== undefined)
+            ),
+          },
+          signal
+        ),
+      refused: (decision) =>
+        decision === 'cancel'
+          ? new KomlaOperationError(
+              'HOST_MOVE_DECLINED',
+              `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} move its workspace to ${targetName}. Ask them before trying again.`,
+              403
+            )
+          : new KomlaOperationError(
+              'HOST_MOVE_UNAPPROVED',
+              `The user didn't answer Komla's request to move this workspace to ${targetName}, or no Komla window could show it. Nothing moved.`,
+              403
+            ),
+      recheck,
+      allowAlways: () =>
+        this.dependencies.allowHostLaunchTarget(hostId, hostLaunchTargetKey(target)),
+    });
+    return true;
   }
 
   /**
@@ -2629,21 +2627,24 @@ export class KomlaOperationService {
       ...(operation.command ? { agentCommand: [...operation.command] } : {}),
     };
     // Before Komla checks anything about the project on another machine for the caller.
-    const persistHostElsewhere = await this.requireHostLaunchApproval(context, plannedEnvironment, {
+    const hostApproval = await this.requireHostLaunchApproval(context, plannedEnvironment, {
       operation,
       project: target.project,
       scratch: target.scratch,
       selection,
+      // The user's limits on agents may have changed while they decided.
+      recheck: () =>
+        this.recheckSelection(target.workspace, operation, plannedEnvironment, selection),
     });
     await this.requireLaunchModeApproval(context, plannedEnvironment, {
       destination: 'workspace',
       operation,
       project: target.project,
       scratch: target.scratch,
-      selection,
+      selection: hostApproval?.current ?? selection,
     });
     // Persist "Always allow from <host> to <target>" only after both approval gates succeed.
-    if (persistHostElsewhere && context.sshHostId) {
+    if (hostApproval?.always && context.sshHostId) {
       this.dependencies.allowHostLaunchTarget(
         context.sshHostId,
         hostLaunchTargetKey(plannedEnvironment)
@@ -3197,10 +3198,39 @@ export class KomlaOperationService {
   }
 
   /**
+   * The agent the user approved, by the limits on agents as they are now. Which agent a launch
+   * starts when it names none can change while they decide, so the approved one stands in for it.
+   */
+  private recheckSelection(
+    workspace: KomlaOperationWorkspace | undefined,
+    operation: AgentLaunchOperation,
+    environment: DesiredWorkspaceEnvironment,
+    approved: AgentSelection
+  ): AgentSelection {
+    // A command runs as given, whichever agent it's taken for.
+    if (operation.command) return approved;
+    const current = this.resolveAgentSelection(
+      workspace,
+      operation,
+      environment,
+      operation.prompt,
+      approved.preset?.id
+    );
+    if (!sameSelection(current, approved)) {
+      throw new KomlaOperationError(
+        'AGENT_SELECTION_CHANGED',
+        'The agent this launch starts changed while waiting for approval. Try launching again.',
+        409
+      );
+    }
+    return current;
+  }
+
+  /**
    * An agent on an SSH host acts only there, so this asks the user to let it start a workspace on
    * `target` when that's another machine, unless they let that host do it without asking. Returns
-   * true when the user chose "Always allow", so the caller can persist it after any remaining
-   * launch approvals succeed.
+   * the agent as `recheck` finds it once they allow it, and whether they chose "Always allow",
+   * which the caller saves after any remaining launch approvals succeed.
    */
   private async requireHostLaunchApproval(
     context: KomlaOperationContext,
@@ -3210,18 +3240,20 @@ export class KomlaOperationService {
       project,
       scratch,
       selection,
+      recheck,
     }: {
       operation: AgentLaunchOperation;
       project: KomlaOperationProject | undefined;
       scratch?: boolean;
       selection: AgentSelection;
+      recheck: () => AgentSelection;
     }
-  ): Promise<boolean> {
+  ): Promise<{ always: boolean; current: AgentSelection } | undefined> {
     const hostId = context.sshHostId;
-    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return false;
+    if (!hostId || sameMachine(target, { kind: 'ssh', hostId })) return undefined;
     const fromHost = this.dependencies.listSshHosts().find(({ id }) => id === hostId);
     // A command runs whatever it names, past the launch-mode limits, so it always asks.
-    if (isHostLaunchTargetAllowed(fromHost, target) && !operation.command) return false;
+    if (isHostLaunchTargetAllowed(fromHost, target) && !operation.command) return undefined;
     const targetName =
       target.kind === 'local'
         ? 'this computer'
@@ -3244,31 +3276,37 @@ export class KomlaOperationService {
     const callerWorkspaceId =
       (context.workspaceId && !context.targeted ? context.workspaceId : undefined) ??
       (callerId ? this.dependencies.findWorkspaceByTerminalId(callerId)?.id : undefined);
-    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
-      this.dependencies.approveHostLaunch(
-        {
-          fromHost: { id: hostId, name: fromHost?.name ?? hostId },
-          target: targetName,
-          ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
-          ...(callerId ? { callerTerminalId: callerId } : {}),
-          ...Object.fromEntries(Object.entries(launch).filter(([, value]) => value !== undefined)),
-        },
-        signal
-      )
-    );
-    if (decision === 'always') return true;
-    if (decision === 'apply') return false;
-    throw decision === 'cancel'
-      ? new KomlaOperationError(
-          'HOST_LAUNCH_DECLINED',
-          `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} start a workspace on ${targetName}. Ask them before trying again.`,
-          403
-        )
-      : new KomlaOperationError(
-          'HOST_LAUNCH_UNAPPROVED',
-          `The user didn't answer Komla's request to start a workspace on ${targetName}, or no Komla window could show it. Nothing started.`,
-          403
-        );
+    return this.askForApproval({
+      capabilities: komlaOperationCapabilities(operation),
+      signal: context.signal,
+      timeoutMs: HOST_LAUNCH_APPROVAL_MS,
+      ask: (signal) =>
+        this.dependencies.approveHostLaunch(
+          {
+            fromHost: { id: hostId, name: fromHost?.name ?? hostId },
+            target: targetName,
+            ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
+            ...(callerId ? { callerTerminalId: callerId } : {}),
+            ...Object.fromEntries(
+              Object.entries(launch).filter(([, value]) => value !== undefined)
+            ),
+          },
+          signal
+        ),
+      refused: (decision) =>
+        decision === 'cancel'
+          ? new KomlaOperationError(
+              'HOST_LAUNCH_DECLINED',
+              `The user declined to let an agent on ${fromHost?.name ?? 'this SSH host'} start a workspace on ${targetName}. Ask them before trying again.`,
+              403
+            )
+          : new KomlaOperationError(
+              'HOST_LAUNCH_UNAPPROVED',
+              `The user didn't answer Komla's request to start a workspace on ${targetName}, or no Komla window could show it. Nothing started.`,
+              403
+            ),
+      recheck,
+    });
   }
 
   /**
@@ -3322,68 +3360,76 @@ export class KomlaOperationService {
       branch: operation.branch,
       prompt: operation.prompt,
     };
-    const decision = await askUntil(context.signal, HOST_LAUNCH_APPROVAL_MS, (signal) =>
-      this.dependencies.approveLaunchMode(
-        {
-          destination,
-          preset: { id: preset.id, name: preset.name },
-          mode: { id: mode.id, name: mode.name, arguments: mode.arguments ?? '' },
-          target: targetName,
-          allowAlways: !crossHost,
-          ...(fromHost ? { fromHost } : {}),
-          ...(targetWorkspaceId ? { targetWorkspaceId } : {}),
-          ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
-          ...(callerId ? { callerTerminalId: callerId } : {}),
-          ...Object.fromEntries(Object.entries(launch).filter(([, value]) => value !== undefined)),
-        },
-        signal
-      )
-    );
-    if (decision === 'cancel' || decision === 'unanswered') {
-      throw decision === 'cancel'
-        ? new KomlaOperationError(
-            'AGENT_MODE_DECLINED',
-            `The user declined to start ${preset.name} in "${mode.name}" mode on ${targetName}. Ask them before trying again.`,
-            403,
-            { presetId: preset.id, modeId: mode.id, environment }
-          )
-        : new KomlaOperationError(
-            'AGENT_MODE_UNAPPROVED',
-            `The user didn't answer Komla's request to start ${preset.name} in "${mode.name}" mode on ${targetName}, or no Komla window could show it. Nothing started.`,
-            403,
-            { presetId: preset.id, modeId: mode.id, environment }
+    await this.askForApproval({
+      capabilities: komlaOperationCapabilities(operation),
+      signal: context.signal,
+      timeoutMs: HOST_LAUNCH_APPROVAL_MS,
+      ask: (signal) =>
+        this.dependencies.approveLaunchMode(
+          {
+            destination,
+            preset: { id: preset.id, name: preset.name },
+            mode: { id: mode.id, name: mode.name, arguments: mode.arguments ?? '' },
+            target: targetName,
+            allowAlways: !crossHost,
+            ...(fromHost ? { fromHost } : {}),
+            ...(targetWorkspaceId ? { targetWorkspaceId } : {}),
+            ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
+            ...(callerId ? { callerTerminalId: callerId } : {}),
+            ...Object.fromEntries(
+              Object.entries(launch).filter(([, value]) => value !== undefined)
+            ),
+          },
+          signal
+        ),
+      refused: (decision) =>
+        decision === 'cancel'
+          ? new KomlaOperationError(
+              'AGENT_MODE_DECLINED',
+              `The user declined to start ${preset.name} in "${mode.name}" mode on ${targetName}. Ask them before trying again.`,
+              403,
+              { presetId: preset.id, modeId: mode.id, environment }
+            )
+          : new KomlaOperationError(
+              'AGENT_MODE_UNAPPROVED',
+              `The user didn't answer Komla's request to start ${preset.name} in "${mode.name}" mode on ${targetName}, or no Komla window could show it. Nothing started.`,
+              403,
+              { presetId: preset.id, modeId: mode.id, environment }
+            ),
+      recheck: () => {
+        const currentPreset = this.dependencies
+          .listPresets()
+          .find((entry) => entry.id === preset.id);
+        const currentMode = currentPreset?.launchModes.find((entry) => entry.id === mode.id);
+        if (!currentPreset || !currentMode) {
+          throw new KomlaOperationError(
+            'AGENT_MODE_CHANGED',
+            `Launch mode "${mode.name}" is no longer available on ${preset.name}. Nothing started.`,
+            409,
+            { presetId: preset.id, modeId: mode.id }
           );
-    }
-    // Re-check the mode after waiting for approval so edits made while looking around take effect.
-    const currentPreset = this.dependencies.listPresets().find((entry) => entry.id === preset.id);
-    const currentMode = currentPreset?.launchModes.find((entry) => entry.id === mode.id);
-    if (!currentPreset || !currentMode) {
-      throw new KomlaOperationError(
-        'AGENT_MODE_CHANGED',
-        `Launch mode "${mode.name}" is no longer available on ${preset.name}. Nothing started.`,
-        409,
-        { presetId: preset.id, modeId: mode.id }
-      );
-    }
-    if (currentMode.agentLaunch === 'never') {
-      throw new KomlaOperationError(
-        'AGENT_MODE_REQUIRES_USER',
-        `Launch mode "${currentMode.name}" can only be started by the user. ${letAgentsStartHint(currentPreset)}`,
-        403,
-        { presetId: currentPreset.id, modeId: currentMode.id }
-      );
-    }
-    if ((currentMode.arguments ?? '') !== (mode.arguments ?? '')) {
-      throw new KomlaOperationError(
-        'AGENT_MODE_CHANGED',
-        `Launch mode "${currentMode.name}" changed while waiting for approval. Try launching again.`,
-        409,
-        { presetId: currentPreset.id, modeId: currentMode.id }
-      );
-    }
-    if (decision === 'always' && !crossHost) {
-      this.dependencies.allowLaunchModeAnywhere(preset.id, mode.id);
-    }
+        }
+        if (currentMode.agentLaunch === 'never') {
+          throw new KomlaOperationError(
+            'AGENT_MODE_REQUIRES_USER',
+            `Launch mode "${currentMode.name}" can only be started by the user. ${letAgentsStartHint(currentPreset)}`,
+            403,
+            { presetId: currentPreset.id, modeId: currentMode.id }
+          );
+        }
+        if ((currentMode.arguments ?? '') !== (mode.arguments ?? '')) {
+          throw new KomlaOperationError(
+            'AGENT_MODE_CHANGED',
+            `Launch mode "${currentMode.name}" changed while waiting for approval. Try launching again.`,
+            409,
+            { presetId: currentPreset.id, modeId: currentMode.id }
+          );
+        }
+      },
+      ...(crossHost
+        ? {}
+        : { allowAlways: () => this.dependencies.allowLaunchModeAnywhere(preset.id, mode.id) }),
+    });
   }
 
   /** The active agent preset that starts the same program as `command`, if any. */
@@ -3453,14 +3499,16 @@ export class KomlaOperationService {
       effort: effortSelector,
     }: Pick<AgentLaunchOperation, 'preset' | 'mode' | 'effort'>,
     environment: DesiredWorkspaceEnvironment,
-    prompt: string | undefined
+    prompt: string | undefined,
+    approvedPresetId?: string
   ): AgentSelection {
     const presets = this.dependencies.listPresets();
     const activeEntries = this.dependencies.getActivePresets();
     const activeIds = new Set(activeEntries.map((entry) => entry.presetId));
     const config = this.dependencies.getConfig();
     const pin = pinnedAgentLaunch(config);
-    const defaultPresetId = pin.presetId ?? workspace?.presetId ?? activeEntries.at(0)?.presetId;
+    const defaultPresetId =
+      approvedPresetId ?? pin.presetId ?? workspace?.presetId ?? activeEntries.at(0)?.presetId;
     const preset =
       (presetSelector
         ? undefined
@@ -4008,16 +4056,19 @@ export class KomlaOperationService {
     if (!workspace || !terminal || terminalMachine(workspace, terminal).kind !== 'local')
       throw new KomlaOperationError('REMINDER_CONTEXT', 'Select a local terminal.', 409);
     const repeating = 'text' in request && !!(request.intervalMs || request.calendar);
-    if (
-      (thread || approval) &&
-      repeating &&
-      this.dependencies.getConfig().disableRecurringReminders
-    )
-      throw new KomlaOperationError(
-        'REMINDER_DISABLED',
-        'Recurring agent reminders are disabled in Agent access.',
-        403
-      );
+    const requireRecurringAllowed = (): void => {
+      if (
+        (thread || approval) &&
+        repeating &&
+        this.dependencies.getConfig().disableRecurringReminders
+      )
+        throw new KomlaOperationError(
+          'REMINDER_DISABLED',
+          'Recurring agent reminders are disabled in Agent access.',
+          403
+        );
+    };
+    requireRecurringAllowed();
     const binding = this.dependencies.bindReminder?.(terminalId, thread);
     const state = thread ? binding?.state : this.dependencies.bindPane?.(terminalId, shell);
     if (thread && !state)
@@ -4029,16 +4080,19 @@ export class KomlaOperationService {
     if (approval) {
       const { action, ...details } = request;
       const description = JSON.stringify({ ...details, text: undefined });
-      await this.requireTerminalSendApproval(approval, {
-        workspaceId: workspace.id,
-        callerTerminalId: approval.terminalId,
-        terminal: this.describeTerminal(terminal),
-        text: 'text' in request ? request.text : description,
-        forced: false,
-        allowAlways: false,
-        schedule: `${action} ${shell ? 'shell' : 'terminal'} input automation · ${description}`,
-      });
-      this.requireCapability('terminal.send');
+      await this.requireTerminalSendApproval(
+        approval,
+        {
+          workspaceId: workspace.id,
+          callerTerminalId: approval.terminalId,
+          terminal: this.describeTerminal(terminal),
+          text: 'text' in request ? request.text : description,
+          forced: false,
+          allowAlways: false,
+          schedule: `${action} ${shell ? 'shell' : 'terminal'} input automation · ${description}`,
+        },
+        requireRecurringAllowed
+      );
     }
     if (request.action === 'create' || request.action === 'edit') {
       if (!state || !binding)
@@ -4259,34 +4313,38 @@ export class KomlaOperationService {
     this.watchTerminalChanges();
     const targetEpoch = this.terminalEpoch(terminal.id);
     const senderEpoch = this.terminalEpoch(sender);
-    const decision = await this.requireTerminalSendApproval(context, {
-      workspaceId,
-      ...(sender ? { callerTerminalId: sender } : {}),
-      ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
-      terminal: described,
-      text,
-      forced,
-      allowAlways,
-    });
-    // The user took their time: what they allowed may not be what is there now.
-    const current = this.dependencies
-      .getWorkspace(workspaceId)
-      ?.terminals?.find((candidate) => candidate.id === terminal.id);
-    if (
-      !current ||
-      targetEpoch !== this.terminalEpoch(terminal.id) ||
-      senderEpoch !== this.terminalEpoch(sender)
-    ) {
-      throw this.terminalChanged(terminal);
-    }
-    const now = this.describeSendTarget(current, forced);
-    // A forced message was allowed as the answer to the question the user saw.
-    if (forced && (now.state !== 'blocked' || now.message !== described.message)) {
-      throw this.terminalChanged(terminal);
-    }
-    if (!forced) this.allowTerminalSender(terminal.id, sender);
-    if (decision === 'always' && allowAlways) this.dependencies.allowTerminalSendAlways();
-    return now;
+    return this.requireTerminalSendApproval(
+      context,
+      {
+        workspaceId,
+        ...(sender ? { callerTerminalId: sender } : {}),
+        ...(callerWorkspaceId ? { callerWorkspaceId } : {}),
+        terminal: described,
+        text,
+        forced,
+        allowAlways,
+      },
+      () => {
+        // The user took their time: what they allowed may not be what is there now.
+        const current = this.dependencies
+          .getWorkspace(workspaceId)
+          ?.terminals?.find((candidate) => candidate.id === terminal.id);
+        if (
+          !current ||
+          targetEpoch !== this.terminalEpoch(terminal.id) ||
+          senderEpoch !== this.terminalEpoch(sender)
+        ) {
+          throw this.terminalChanged(terminal);
+        }
+        const now = this.describeSendTarget(current, forced);
+        // A forced message was allowed as the answer to the question the user saw.
+        if (forced && (now.state !== 'blocked' || now.message !== described.message)) {
+          throw this.terminalChanged(terminal);
+        }
+        if (!forced) this.allowTerminalSender(terminal.id, sender);
+        return now;
+      }
+    );
   }
 
   private allowTerminalSender(terminalId: string, sender: string): void {
@@ -4339,38 +4397,36 @@ export class KomlaOperationService {
     return described;
   }
 
-  /** Waits for the user to allow the message; throws unless they do. */
-  private async requireTerminalSendApproval(
+  /** Has the user allow the message, then returns what `recheck` finds; throws unless they do. */
+  private async requireTerminalSendApproval<T>(
     context: KomlaOperationContext,
-    request: TerminalSendApprovalRequest
-  ): Promise<'apply' | 'always'> {
-    const prompt = new AbortController();
-    const giveUp = (): void => prompt.abort();
-    if (context.signal?.aborted) giveUp();
-    context.signal?.addEventListener('abort', giveUp, { once: true });
-    const timer = setTimeout(giveUp, TERMINAL_SEND_APPROVAL_MS);
-    let decision: Awaited<ReturnType<KomlaOperationDependencies['approveTerminalSend']>>;
-    try {
-      decision = await this.dependencies.approveTerminalSend(request, prompt.signal);
-    } finally {
-      clearTimeout(timer);
-      context.signal?.removeEventListener('abort', giveUp);
-      // Ends the prompt if the dependency left it open.
-      prompt.abort();
-    }
-    if (decision === 'apply' || decision === 'always') return decision;
+    request: TerminalSendApprovalRequest,
+    recheck: () => T
+  ): Promise<T> {
     const label = terminalLabel(request.terminal);
-    throw decision === 'cancel'
-      ? new KomlaOperationError(
-          'TERMINAL_SEND_DECLINED',
-          `The user declined to let this message into ${label}. Ask them before sending it again.`,
-          403
-        )
-      : new KomlaOperationError(
-          'TERMINAL_SEND_UNAPPROVED',
-          `The user didn't answer Komla's request to allow this message into ${label}, or no Komla window could show it. Nothing was typed.`,
-          403
-        );
+    const { current } = await this.askForApproval({
+      capabilities: ['terminal.send'],
+      signal: context.signal,
+      timeoutMs: TERMINAL_SEND_APPROVAL_MS,
+      ask: (signal) => this.dependencies.approveTerminalSend(request, signal),
+      refused: (decision) =>
+        decision === 'cancel'
+          ? new KomlaOperationError(
+              'TERMINAL_SEND_DECLINED',
+              `The user declined to let this message into ${label}. Ask them before sending it again.`,
+              403
+            )
+          : new KomlaOperationError(
+              'TERMINAL_SEND_UNAPPROVED',
+              `The user didn't answer Komla's request to allow this message into ${label}, or no Komla window could show it. Nothing was typed.`,
+              403
+            ),
+      recheck,
+      ...(request.allowAlways
+        ? { allowAlways: () => this.dependencies.allowTerminalSendAlways() }
+        : {}),
+    });
+    return current;
   }
 
   /**
@@ -4387,41 +4443,29 @@ export class KomlaOperationService {
     if (nameProblem) throw new KomlaOperationError('INVALID_SECRET_NAME', nameProblem, 400);
     const callerId = callerTerminal(context);
     const asker = workspace.terminals?.find((terminal) => terminal.id === callerId)?.name;
-    const ask = new AbortController();
-    const giveUp = (): void => ask.abort();
-    if (context.signal?.aborted) giveUp();
-    context.signal?.addEventListener('abort', giveUp, { once: true });
     let timedOut = false;
-    const timer =
-      operation.timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true;
-            giveUp();
-          }, operation.timeoutMs);
-    let ended: SecretAskOutcome;
-    try {
-      ended = await this.dependencies.askForSecret(
-        {
-          workspaceId: workspace.id,
-          file: operation.file,
-          ...(operation.name !== undefined ? { name: operation.name } : {}),
-          ...(operation.reason !== undefined ? { reason: operation.reason } : {}),
-          ...(asker ? { asker } : {}),
-          ...(callerId ? { terminalId: callerId } : {}),
-        },
-        ask.signal
-      );
-    } catch (error) {
-      if (error instanceof SecretAskError) {
-        throw new KomlaOperationError(error.code, error.message, 400);
+    const ended = await askUntil(context.signal, operation.timeoutMs, async (signal) => {
+      try {
+        return await this.dependencies.askForSecret(
+          {
+            workspaceId: workspace.id,
+            file: operation.file,
+            ...(operation.name !== undefined ? { name: operation.name } : {}),
+            ...(operation.reason !== undefined ? { reason: operation.reason } : {}),
+            ...(asker ? { asker } : {}),
+            ...(callerId ? { terminalId: callerId } : {}),
+          },
+          signal
+        );
+      } catch (error) {
+        if (error instanceof SecretAskError) {
+          throw new KomlaOperationError(error.code, error.message, 400);
+        }
+        throw error;
+      } finally {
+        timedOut = signal.reason === ASK_TIMED_OUT;
       }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      context.signal?.removeEventListener('abort', giveUp);
-      ask.abort();
-    }
+    });
     if (ended.outcome !== 'saved')
       throw unsavedSecretError(ended.outcome, operation.file, timedOut);
     return {
@@ -4676,6 +4720,10 @@ export class KomlaOperationService {
       );
     }
     return workspace;
+  }
+
+  private askForApproval<T>(request: ApprovalRequest<T>): Promise<{ always: boolean; current: T }> {
+    return askForApproval((capability) => this.requireCapability(capability), request);
   }
 
   private requireCapability(capability: AgentCapabilityId | undefined): void {

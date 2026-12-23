@@ -1,9 +1,9 @@
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
 
-import { settingsApprovalService } from './settings-approval.service';
-import { SettingsManagementError } from './settings-management.service';
+import { promptForAgentApproval } from './agent-approval-prompt';
 import { workspaceService } from './workspace.service';
 
+import type { ApprovalDecision } from './komla-operation/approval';
 import type { TerminalSendApprovalRequest } from './komla-operation/operation';
 
 /**
@@ -14,7 +14,7 @@ import type { TerminalSendApprovalRequest } from './komla-operation/operation';
 export async function approveTerminalSend(
   request: TerminalSendApprovalRequest,
   signal: AbortSignal
-): Promise<'apply' | 'always' | 'cancel' | 'unanswered'> {
+): Promise<ApprovalDecision> {
   const { terminal, forced } = request;
   const target = workspaceService.get(request.workspaceId);
   // Only a terminal Komla knows can be shown as the source; a name from a request header can't.
@@ -35,12 +35,8 @@ export async function approveTerminalSend(
       : allowAlways
         ? `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes. Always allow skips this prompt for future same-host messages from any sender (change anytime in Settings → Agent access).`
         : `${sender} wants to type this into ${name} and press Enter. Allowing it lets that sender keep messaging ${terminalName} until either terminal closes.`;
-  const decide = (prompt: Parameters<typeof settingsApprovalService.decide>[0]) =>
-    allowAlways
-      ? settingsApprovalService.decideOrAlways({ ...prompt, alwaysLabel: 'Always allow' }, signal)
-      : settingsApprovalService.decide(prompt, signal);
-  try {
-    return await decide({
+  return promptForAgentApproval(
+    {
       resource: 'terminal-send',
       ...(from ? { workspace: callerWorkspace, terminalId: request.callerTerminalId } : {}),
       description,
@@ -58,11 +54,8 @@ export async function approveTerminalSend(
           details: target ? [{ label: 'Workspace', value: getWorkspaceDisplayTitle(target) }] : [],
         },
       ],
-    });
-  } catch (error) {
-    if (error instanceof SettingsManagementError && error.code === 'NO_APPROVAL_WINDOW') {
-      return 'unanswered';
-    }
-    throw error;
-  }
+      ...(allowAlways ? { alwaysLabel: 'Always allow' } : {}),
+    },
+    signal
+  );
 }

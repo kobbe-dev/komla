@@ -746,6 +746,39 @@ describe('KomlaOperationService', () => {
       expect(addAgentTab).not.toHaveBeenCalled();
     });
 
+    it.each(['tab', 'workspace'] as const)(
+      'starts no %s once the user turned agent launches off while the prompt was open',
+      async (destination) => {
+        let config = {};
+        const allowLaunchModeAnywhere = vi.fn();
+        const createWorkspace = vi.fn();
+        const { service, addAgentTab } = launchService({
+          getConfig: () => config,
+          createWorkspace,
+          approveLaunchMode: vi.fn(async () => {
+            config = { agentDisabledCapabilities: [`agent.launch.${destination}`] };
+            return 'always' as const;
+          }),
+          allowLaunchModeAnywhere,
+        });
+
+        await expect(
+          service.execute(
+            { terminalId: 'terminal-1' },
+            {
+              type: 'agent.launch',
+              destination,
+              mode: 'skip',
+              ...(destination === 'workspace' ? { scratch: true } : {}),
+            }
+          )
+        ).rejects.toMatchObject({ code: 'CAPABILITY_DISABLED', statusCode: 403 });
+        expect(allowLaunchModeAnywhere).not.toHaveBeenCalled();
+        expect(addAgentTab).not.toHaveBeenCalled();
+        expect(createWorkspace).not.toHaveBeenCalled();
+      }
+    );
+
     it('defers persisting cross-host Always allow until launch-mode approval also succeeds and forbids remote Always allow', async () => {
       const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-2' });
       const approveHostLaunch = vi.fn(async () => 'always' as const);
@@ -5733,6 +5766,28 @@ describe('KomlaOperationService terminals', () => {
         statusCode: 403,
       });
       expect(submitToTerminal).not.toHaveBeenCalled();
+    });
+
+    it('types nothing once the user turned `komla send` off while the prompt was open', async () => {
+      let config = {};
+      const submitToTerminal = vi.fn(async () => {});
+      const allowTerminalSendAlways = vi.fn();
+      const service = serviceFor(workspaceWith([lead, { id: 'review', name: 'Codex' }]), {
+        getConfig: () => config,
+        submitToTerminal,
+        allowTerminalSendAlways,
+        approveTerminalSend: vi.fn(async () => {
+          config = { agentDisabledCapabilities: ['terminal.send'] };
+          return 'always' as const;
+        }),
+      });
+
+      await expect(service.execute({ terminalId: 'lead' }, send)).rejects.toMatchObject({
+        code: 'CAPABILITY_DISABLED',
+        statusCode: 403,
+      });
+      expect(submitToTerminal).not.toHaveBeenCalled();
+      expect(allowTerminalSendAlways).not.toHaveBeenCalled();
     });
 
     it('asks once per sender and terminal, then lets later messages through', async () => {

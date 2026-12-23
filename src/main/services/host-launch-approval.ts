@@ -1,9 +1,9 @@
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
 
-import { settingsApprovalService } from './settings-approval.service';
-import { SettingsManagementError } from './settings-management.service';
+import { promptForAgentApproval } from './agent-approval-prompt';
 import { workspaceService } from './workspace.service';
 
+import type { ApprovalDecision } from './komla-operation/approval';
 import type { HostLaunchApprovalRequest } from './komla-operation/operation';
 import type { SettingsApprovalDetail } from '../../shared/types';
 
@@ -15,7 +15,7 @@ import type { SettingsApprovalDetail } from '../../shared/types';
 export async function approveHostLaunch(
   request: HostLaunchApprovalRequest,
   signal: AbortSignal
-): Promise<'apply' | 'always' | 'cancel' | 'unanswered'> {
+): Promise<ApprovalDecision> {
   const caller = request.callerWorkspaceId
     ? workspaceService.get(request.callerWorkspaceId)
     : undefined;
@@ -32,19 +32,8 @@ export async function approveHostLaunch(
     ...(request.agent ? [{ label: 'Agent', value: request.agent }] : []),
     ...(caller ? [{ label: 'Asked in', value: getWorkspaceDisplayTitle(caller) }] : []),
   ];
-  // A command always asks, so it offers no Always allow.
-  const decide = (prompt: Parameters<typeof settingsApprovalService.decide>[0]) =>
-    request.command
-      ? settingsApprovalService.decide(prompt, signal)
-      : settingsApprovalService.decideOrAlways(
-          {
-            ...prompt,
-            alwaysLabel: `Always allow from ${request.fromHost.name} to ${request.target}`,
-          },
-          signal
-        );
-  try {
-    return await decide({
+  return promptForAgentApproval(
+    {
       resource: isMove ? 'host-move' : 'host-launch',
       ...(caller
         ? {
@@ -69,11 +58,11 @@ export async function approveHostLaunch(
           details,
         },
       ],
-    });
-  } catch (error) {
-    if (error instanceof SettingsManagementError && error.code === 'NO_APPROVAL_WINDOW') {
-      return 'unanswered';
-    }
-    throw error;
-  }
+      // A command always asks, so it offers no Always allow.
+      ...(request.command
+        ? {}
+        : { alwaysLabel: `Always allow from ${request.fromHost.name} to ${request.target}` }),
+    },
+    signal
+  );
 }
