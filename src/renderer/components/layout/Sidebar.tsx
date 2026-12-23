@@ -13,6 +13,7 @@ import { TruncatingLabel } from '@/components/ui/truncating-label';
 import { FolderDropZone } from '@/components/workspaces/FolderDropZone';
 import { QuickCreateMenu } from '@/components/workspaces/QuickCreateMenu';
 import { SIDEBAR_PANEL_LIGHT_FILL } from '@/components/workspaces/sidebar-panel';
+import { SidebarSelectionBar } from '@/components/workspaces/SidebarSelectionBar';
 import { WorkspaceList } from '@/components/workspaces/WorkspaceList';
 import {
   setSidebarCollapsed,
@@ -54,15 +55,13 @@ export const Sidebar = memo(function Sidebar({
   onOpenCommandCenter,
   renderAppMenu,
 }: SidebarProps) {
-  const { selectWorkspace, selectionMode, selectedWorkspaceIds, exitSelectionMode } =
-    useWorkspacesStore(
-      useShallow((s) => ({
-        selectWorkspace: s.selectWorkspace,
-        selectionMode: s.selectionMode,
-        selectedWorkspaceIds: s.selectedWorkspaceIds,
-        exitSelectionMode: s.exitSelectionMode,
-      }))
-    );
+  const { selectWorkspace, selectionMode, exitSelectionMode } = useWorkspacesStore(
+    useShallow((s) => ({
+      selectWorkspace: s.selectWorkspace,
+      selectionMode: s.selectionMode,
+      exitSelectionMode: s.exitSelectionMode,
+    }))
+  );
   const hasTrafficLights = useHasTrafficLights();
   const windowControlsInStatusBar = useWindowControlsInStatusBar();
   // Collapsed, it stays mounted but hidden, so its cards still answer the delete shortcut and
@@ -211,18 +210,8 @@ export const Sidebar = memo(function Sidebar({
         <WorkspaceList onNewWorkspaceDialogChange={onNewWorkspaceDialogChange} />
       </FolderDropZone>
 
-      {/* Selection mode indicator */}
-      {selectionMode && (
-        <div className="flex items-center justify-between border-t border-border/20 px-2.5 py-1 text-xs">
-          <span className="font-medium">{selectedWorkspaceIds.size} selected</span>
-          <button
-            className="text-muted-foreground hover:text-foreground"
-            onClick={exitSelectionMode}
-          >
-            Exit
-          </button>
-        </div>
-      )}
+      {/* Selection mode bar */}
+      {selectionMode && <SidebarSelectionBar />}
 
       {/* Bottom toolbar: Komla's name, which opens Overview, on the left; the filter and sort
           menu, then the settings menu in the sidebar's corner, on the right. The name and the

@@ -716,6 +716,31 @@ describe('ShortcutProvider trash workspace', () => {
     expect(workspaceState.trashSelectedWorkspaces).toHaveBeenCalled();
     expect(screen.queryByText('Trash several')).not.toBeInTheDocument();
   });
+
+  it('ignores trash and delete shortcuts in empty selection mode instead of acting on the open workspace', () => {
+    Object.assign(workspaceState, {
+      selectedWorkspaceId: 'ws-1',
+      selectionMode: true,
+      selectedWorkspaceIds: new Set<string>(),
+    });
+    const onDeleteEvent = vi.fn();
+    window.addEventListener('delete-workspace', onDeleteEvent);
+    try {
+      renderProvider();
+
+      act(() => {
+        shortcutActions.get('workspace.trash')?.();
+        shortcutActions.get('workspace.delete')?.();
+      });
+
+      expect(workspaceState.trashWorkspaceWithUndo).not.toHaveBeenCalled();
+      expect(workspaceState.trashSelectedWorkspaces).not.toHaveBeenCalled();
+      expect(workspaceState.deleteSelectedWorkspaces).not.toHaveBeenCalled();
+      expect(onDeleteEvent).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('delete-workspace', onDeleteEvent);
+    }
+  });
 });
 
 describe('ShortcutProvider jump to the next workspace needing input', () => {

@@ -650,4 +650,38 @@ describe('DashboardRow', () => {
     fireEvent.keyDown(second, { key: 'k' });
     expect(first).toHaveFocus();
   });
+
+  it.each([
+    ['metaKey', { metaKey: true }],
+    ['ctrlKey', { ctrlKey: true }],
+  ])('starts a selection on %s+click instead of opening the row', (_name, modifier) => {
+    const onOpen = vi.fn();
+    const onEnterSelectionMode = vi.fn();
+    renderDashboardRow({
+      workspace: createWorkspace({ name: 'Selectable' }),
+      onOpen,
+      onEnterSelectionMode,
+    });
+
+    fireEvent.click(rowOf('Selectable'), modifier);
+
+    expect(onEnterSelectionMode).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('toggles selection on metaKey+click while already in selection mode', () => {
+    const onEnterSelectionMode = vi.fn();
+    const onToggleSelection = vi.fn();
+    renderDashboardRow({
+      workspace: createWorkspace({ name: 'Selectable' }),
+      selectionMode: true,
+      onEnterSelectionMode,
+      onToggleSelection,
+    });
+
+    fireEvent.click(rowOf('Selectable'), { metaKey: true });
+
+    expect(onToggleSelection).toHaveBeenCalledTimes(1);
+    expect(onEnterSelectionMode).not.toHaveBeenCalled();
+  });
 });

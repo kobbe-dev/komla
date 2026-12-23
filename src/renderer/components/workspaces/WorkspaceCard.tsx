@@ -2109,7 +2109,9 @@ function WorkspaceMenuItems({
             onMoveToWindow={onMoveToWindow}
             onMoveToNewWindow={onMoveToNewWindow}
           />
-          <ContextMenuSeparator />
+          {(showStop || showRefreshGit || (showManualSpinnerToggle && !spinnerActive)) && (
+            <ContextMenuSeparator />
+          )}
           {showStop && (
             <ContextMenuItem onClick={onStop}>
               <Square />
@@ -2123,15 +2125,15 @@ function WorkspaceMenuItems({
               Start Spinner
             </ContextMenuItem>
           )}
-          <ContextMenuItem onClick={onEnterSelectionMode}>
-            <CheckSquare />
-            Select
-            <ContextMenuShortcut>
-              {formatShortcutForDisplay('Shift+Click', window.api.platform)}
-            </ContextMenuShortcut>
-          </ContextMenuItem>
         </ContextMenuSubContent>
       </ContextMenuSub>
+      <ContextMenuItem onClick={onEnterSelectionMode}>
+        <CheckSquare />
+        Select
+        <ContextMenuShortcut>
+          {formatShortcutForDisplay('Shift+Click', window.api.platform)}
+        </ContextMenuShortcut>
+      </ContextMenuItem>
       <ContextMenuSeparator />
       <TrashMenuItem workspace={workspace} onTrash={onTrash} />
       <ContextMenuItem onClick={onDelete} variant="destructive">

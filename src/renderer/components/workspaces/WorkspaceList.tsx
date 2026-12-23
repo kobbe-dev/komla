@@ -972,7 +972,7 @@ export function WorkspaceList({
         return;
       }
 
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         exitSelectionMode();
       }

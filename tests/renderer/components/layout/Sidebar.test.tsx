@@ -51,7 +51,11 @@ const workspaceState = {
   setHiddenWorkspaceTags: vi.fn(),
   selectionMode: false,
   selectedWorkspaceIds: new Set<string>(),
+  enterSelectionMode: vi.fn(),
   exitSelectionMode: vi.fn(),
+  stopSelectedWorkspaces: vi.fn(),
+  trashSelectedWorkspaces: vi.fn(),
+  deleteSelectedWorkspaces: vi.fn(),
 };
 const sshHostsState = {
   hasLoaded: true as boolean,
@@ -899,6 +903,61 @@ describe('Sidebar', () => {
     const settings = screen.getByRole('button', { name: 'Settings' });
     expect(footerEnd.firstElementChild).toContainElement(filter);
     expect(footerEnd.lastElementChild).toContainElement(settings);
+  });
+
+  it('exposes bulk actions in the sidebar selection bar while in selection mode', async () => {
+    workspaceState.exitSelectionMode.mockReset();
+    workspaceState.stopSelectedWorkspaces.mockReset();
+    workspaceState.trashSelectedWorkspaces.mockReset();
+    workspaceState.deleteSelectedWorkspaces.mockReset();
+
+    const runningWorkspace = {
+      ...workspaceState.workspaces[0],
+      terminals: [{ id: 't1', status: 'running' }],
+    };
+    const originalWorkspaces = workspaceState.workspaces;
+    workspaceState.workspaces = [runningWorkspace, ...originalWorkspaces.slice(1)];
+    workspaceState.selectionMode = true;
+    workspaceState.selectedWorkspaceIds = new Set([runningWorkspace.id]);
+
+    try {
+      const { rerender } = render(
+        <Sidebar width={240} onResize={vi.fn()} onNewWorkspaceDialogChange={vi.fn()} />
+      );
+
+      const bar = screen.getByTestId('sidebar-selection-bar');
+      expect(bar).toHaveTextContent('1 selected');
+
+      fireEvent.click(within(bar).getByRole('button', { name: 'Stop' }));
+      expect(workspaceState.stopSelectedWorkspaces).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(within(bar).getByRole('button', { name: 'Move to Trash' }));
+      expect(workspaceState.trashSelectedWorkspaces).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(within(bar).getByRole('button', { name: 'Delete Permanently' }));
+      expect(workspaceState.deleteSelectedWorkspaces).not.toHaveBeenCalled();
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      expect(workspaceState.deleteSelectedWorkspaces).toHaveBeenCalledWith(
+        true,
+        expect.any(Boolean)
+      );
+
+      fireEvent.click(within(bar).getByRole('button', { name: 'Exit selection' }));
+      expect(workspaceState.exitSelectionMode).toHaveBeenCalledTimes(1);
+
+      // With 0 selected, all bulk action buttons are disabled while Exit stays enabled.
+      workspaceState.selectedWorkspaceIds = new Set();
+      rerender(<Sidebar width={240} onResize={vi.fn()} onNewWorkspaceDialogChange={vi.fn()} />);
+      expect(within(bar).getByRole('button', { name: 'Stop' })).toBeDisabled();
+      expect(within(bar).getByRole('button', { name: 'Move to Trash' })).toBeDisabled();
+      expect(within(bar).getByRole('button', { name: 'Delete Permanently' })).toBeDisabled();
+      expect(within(bar).getByRole('button', { name: 'Exit selection' })).toBeEnabled();
+    } finally {
+      workspaceState.workspaces = originalWorkspaces;
+      workspaceState.selectionMode = false;
+      workspaceState.selectedWorkspaceIds = new Set();
+    }
   });
 
   it('resets to the default width when the resize handle is double-clicked', () => {

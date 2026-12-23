@@ -679,7 +679,7 @@ export const DashboardView = memo(function DashboardView({
       </ScrollArea>
       {selectionMode && (
         <div className="flex items-center gap-3 border-t border-border/40 px-4 py-1.5 text-xs">
-          <span className="font-medium">{selectedWorkspaceIds.size} selected</span>
+          <span className="font-medium tabular-nums">{selectedWorkspaceIds.size} selected</span>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"

@@ -341,7 +341,8 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
   }, [selectedWorkspaceId, workspaces, stopWorkspace]);
 
   const trashSelectedWorkspace = useCallback(() => {
-    if (selectionMode && selectedWorkspaceIds.size > 0) {
+    if (selectionMode) {
+      if (selectedWorkspaceIds.size === 0) return;
       if (needsBulkTrashConfirmation(selectedWorkspaceIds.size)) setBulkTrashDialogOpen(true);
       else void trashSelectedWorkspaces();
       return;
@@ -357,7 +358,8 @@ export function ShortcutProvider({ children, onOpenNewWorkspaceDialog }: Shortcu
   ]);
 
   const deleteSelectedWorkspace = useCallback(() => {
-    if (selectionMode && selectedWorkspaceIds.size > 0) {
+    if (selectionMode) {
+      if (selectedWorkspaceIds.size === 0) return;
       setBulkDeleteDialogOpen(true);
       return;
     }

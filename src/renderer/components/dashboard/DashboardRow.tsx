@@ -27,6 +27,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
@@ -80,6 +81,7 @@ import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useGitStatusStore } from '@/stores/git-status.store';
 import { useProjectsStore } from '@/stores/projects.store';
+import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 import {
   canDeleteWorkspaceBranch,
   canStop,
@@ -371,7 +373,7 @@ function DashboardRowMenuContent({
     workspace.scratch && !isSshWorkspace(workspace) && workspace.status === 'active'
   );
   const hasMoreTop = Boolean(workspace.projectId || hasCopyItem || canKeepScratchFolder);
-  const hasMoreBottom = Boolean(showStop || onEnterSelectionMode);
+  const hasMoreBottom = Boolean(showStop);
   const hasMoreMenu = hasMoreTop || hasMoreBottom;
 
   return (
@@ -457,7 +459,7 @@ function DashboardRowMenuContent({
       {!workspace.isWorktree && !workspace.projectId && !workspace.scratch && onColorChange && (
         <ColorPickerSubmenu currentColor={workspace.color} onColorChange={onColorChange} />
       )}
-      {hasMoreMenu && <ContextMenuSeparator />}
+      {(hasMoreMenu || onEnterSelectionMode) && <ContextMenuSeparator />}
       <ContinueOnMachineSubmenu workspace={workspace} />
       {hasMoreMenu && (
         <ContextMenuSub>
@@ -486,14 +488,17 @@ function DashboardRowMenuContent({
                 Stop
               </ContextMenuItem>
             )}
-            {onEnterSelectionMode && (
-              <ContextMenuItem onClick={onEnterSelectionMode}>
-                <CheckSquare />
-                Select
-              </ContextMenuItem>
-            )}
           </ContextMenuSubContent>
         </ContextMenuSub>
+      )}
+      {onEnterSelectionMode && (
+        <ContextMenuItem onClick={onEnterSelectionMode}>
+          <CheckSquare />
+          Select
+          <ContextMenuShortcut>
+            {formatShortcutForDisplay('Shift+Click', window.api.platform)}
+          </ContextMenuShortcut>
+        </ContextMenuItem>
       )}
       <ContextMenuSeparator />
       <ContextMenuItem onClick={onToggleTrashed}>
@@ -600,6 +605,17 @@ export function DashboardRow({
   };
 
   const handleCardClick = (e: React.MouseEvent) => {
+    // Cmd/Ctrl+click picks the row for a bulk action without opening it.
+    if (e.metaKey || e.ctrlKey) {
+      if (selectionMode && onToggleSelection) {
+        onToggleSelection();
+        return;
+      }
+      if (!selectionMode && onEnterSelectionMode) {
+        onEnterSelectionMode();
+        return;
+      }
+    }
     if (e.shiftKey && !selectionMode && onEnterSelectionMode) {
       onEnterSelectionMode();
       return;
