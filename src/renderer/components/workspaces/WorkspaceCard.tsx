@@ -2072,6 +2072,12 @@ function WorkspaceMenuItems({
           {isRestarting ? 'Restarting...' : 'Restart'}
         </ContextMenuItem>
       )}
+      {showStop && (
+        <ContextMenuItem onClick={onStop}>
+          <Square />
+          Stop
+        </ContextMenuItem>
+      )}
       {/* A spinner can outlive its agent's turn, so stopping it is one click away. */}
       {showStop && showManualSpinnerToggle && spinnerActive && (
         <ContextMenuItem onClick={onToggleManualSpinner}>
@@ -2079,6 +2085,13 @@ function WorkspaceMenuItems({
           Stop Spinner
         </ContextMenuItem>
       )}
+      <ContextMenuItem onClick={onEnterSelectionMode}>
+        <CheckSquare />
+        Select
+        <ContextMenuShortcut>
+          {formatShortcutForDisplay('Shift+Click', window.api.platform)}
+        </ContextMenuShortcut>
+      </ContextMenuItem>
       <ContextMenuSub>
         <ContextMenuSubTrigger>
           <DotsThree weight="bold" />
@@ -2109,14 +2122,8 @@ function WorkspaceMenuItems({
             onMoveToWindow={onMoveToWindow}
             onMoveToNewWindow={onMoveToNewWindow}
           />
-          {(showStop || showRefreshGit || (showManualSpinnerToggle && !spinnerActive)) && (
+          {(showRefreshGit || (showManualSpinnerToggle && !spinnerActive)) && (
             <ContextMenuSeparator />
-          )}
-          {showStop && (
-            <ContextMenuItem onClick={onStop}>
-              <Square />
-              Stop
-            </ContextMenuItem>
           )}
           {showRefreshGit && <RefreshGitStatusItem workspace={workspace} />}
           {showManualSpinnerToggle && !spinnerActive && (
@@ -2127,13 +2134,6 @@ function WorkspaceMenuItems({
           )}
         </ContextMenuSubContent>
       </ContextMenuSub>
-      <ContextMenuItem onClick={onEnterSelectionMode}>
-        <CheckSquare />
-        Select
-        <ContextMenuShortcut>
-          {formatShortcutForDisplay('Shift+Click', window.api.platform)}
-        </ContextMenuShortcut>
-      </ContextMenuItem>
       <ContextMenuSeparator />
       <TrashMenuItem workspace={workspace} onTrash={onTrash} />
       <ContextMenuItem onClick={onDelete} variant="destructive">

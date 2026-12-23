@@ -214,8 +214,7 @@ stopTest(
 
     const card = appWindow.getByText('setup-panes/stop').first();
     await card.click({ button: 'right' });
-    await appWindow.getByRole('menuitem', { name: 'More' }).click();
-    await appWindow.getByRole('menuitem', { name: 'Stop' }).click();
+    await appWindow.getByRole('menuitem', { name: 'Stop', exact: true }).click();
     await expect(appWindow.locator('.xterm').filter({ visible: true })).toHaveCount(0, {
       timeout: 15_000,
     });

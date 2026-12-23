@@ -991,7 +991,7 @@ describe('WorkspaceCard', () => {
     expect(moreMenu()).toContainElement(screen.getByText('Start Spinner'));
   });
 
-  it('keeps Restart and Select at the top level and moves secondary actions under More', () => {
+  it('keeps Restart, Stop and Select at the top level and moves secondary actions under More', () => {
     const workspace = createWorktreeWorkspace({ terminalCount: 1 });
     render(<WorkspaceCard workspace={workspace} />);
 
@@ -1000,7 +1000,7 @@ describe('WorkspaceCard', () => {
 
     expect(screen.getByText('Restart').closest('[data-testid="context-submenu"]')).toBeNull();
     expect(screen.getByText('Select').closest('[data-testid="context-submenu"]')).toBeNull();
-    expect(moreMenu).toContainElement(screen.getByText('Stop'));
+    expect(screen.getByText('Stop').closest('[data-testid="context-submenu"]')).toBeNull();
     expect(moreMenu).toContainElement(screen.getByText('Copy'));
     expect(moreMenu).toContainElement(screen.getByText('Link Workspaces...'));
     expect(moreMenu).toContainElement(screen.getByText('Refresh Git Status'));
