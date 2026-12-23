@@ -5,6 +5,7 @@ import { BrowserWindow } from 'electron';
 
 import { turnedOffQueuedCommands } from '../../shared/constants/agent-capabilities';
 import { IPC } from '../../shared/constants/ipc-channels';
+import { isIsolatedEnvironment } from '../../shared/lib/launch-mode-permissions';
 import { branchSuffixToName } from '../../shared/lib/random-names';
 import { normalizeRecentLinks } from '../../shared/lib/recent-links';
 import { normalizeSavedLayout } from '../../shared/lib/saved-layout';
@@ -158,14 +159,11 @@ function syncsSshWorkspaces(hostId: string): boolean {
 /** The workspace's agent commands, for the host's CLI to start new workspaces while Komla is disconnected. */
 function sshWorkspaceLaunch(workspace: Workspace): SshWorkspaceLaunch | undefined {
   const preset = agentPresetService.getPresetForWorkspace?.(workspace.presetId);
-  const template =
-    preset && agentPresetService.resolvePosixPromptTemplate?.(preset, workspace.launchModeId);
-  if (!template) return undefined;
-  const continueCommand = agentPresetService.resolvePosixContinueCommand?.(
-    preset,
-    workspace.launchModeId
-  );
-  return { agentName: preset.name, ...template, ...(continueCommand ? { continueCommand } : {}) };
+  if (!preset || !isSshWorkspace(workspace)) return undefined;
+  const { hostId } = workspace.backend;
+  return agentPresetService.resolveHostLaunch?.(preset, workspaceAgentSettings(workspace, preset), {
+    isolated: isIsolatedEnvironment({ kind: 'ssh', hostId }, { sshHosts: sshHostService.list() }),
+  });
 }
 
 worktreeWatcherService.onObservation = (snapshot) =>

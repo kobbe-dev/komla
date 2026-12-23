@@ -1,5 +1,5 @@
 import type { DesiredWorkspaceEnvironment } from './agent-environment';
-import type { AgentLaunchPolicy, LaunchMode } from '../types/agent-preset';
+import type { AgentLaunchPolicy, AgentPreset, LaunchMode } from '../types/agent-preset';
 import type { SshHost } from '../types/ssh';
 
 const AGENT_LAUNCH_POLICIES: readonly unknown[] = ['never', 'isolated', 'always'];
@@ -71,4 +71,23 @@ export function isIsolatedEnvironment(
     return places.sshHosts.some((host) => host.id === environment.hostId && host.isolated === true);
   }
   return false;
+}
+
+/**
+ * The effort and model of a workspace's agent that others started like it may have: without one
+ * that skips permission prompts, unless they run isolated.
+ */
+export function inheritableEffortAndModel(
+  preset: Pick<AgentPreset, 'reasoningLevels' | 'models'> | undefined,
+  { reasoningLevelId, modelId }: { reasoningLevelId?: string | null; modelId?: string | null },
+  isolated: boolean
+): { reasoningLevelId?: string; modelId?: string } {
+  const allowed = (id: string | null | undefined, options: AgentPreset['models']) => {
+    const option = options?.find((candidate) => candidate.id === id);
+    return option && (isolated || !skipsPermissionPrompts(option)) ? option.id : undefined;
+  };
+  return {
+    reasoningLevelId: allowed(reasoningLevelId, preset?.reasoningLevels),
+    modelId: allowed(modelId, preset?.models),
+  };
 }

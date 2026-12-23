@@ -1,6 +1,10 @@
 import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
+import {
+  inheritableEffortAndModel,
+  isIsolatedEnvironment,
+} from '../../../shared/lib/launch-mode-permissions';
 import { workspaceProvisionFieldsAfter } from '../../../shared/lib/workspace-provision-state';
 import {
   isSshWorkspace,
@@ -9,9 +13,11 @@ import {
 } from '../../../shared/types/workspace';
 import { gitRemoteIdentity } from '../../lib/git-remote-identity';
 import { createLogger } from '../../lib/logger';
+import { agentPresetService } from '../agent-preset.service';
 import { gitService } from '../git.service';
 import { localCopyService } from '../local-copy.service';
 import { projectService } from '../project.service';
+import { sshHostService } from '../ssh-host.service';
 import { normalizePersistedTerminalLayout } from '../ssh-workspace-sync/terminal-layout';
 import { windowService } from '../window.service';
 
@@ -333,7 +339,18 @@ export class SshWorkspaceAdoption {
       projectId,
       repoName: manifest.repoName,
       baseBranch: manifest.baseBranch,
-      ...(sibling ? { presetId: sibling.presetId, launchModeId: sibling.launchModeId } : {}),
+      // The host started its agent like the sibling's (`resolveHostLaunch`).
+      ...(sibling
+        ? {
+            presetId: sibling.presetId,
+            launchModeId: sibling.launchModeId,
+            ...inheritableEffortAndModel(
+              agentPresetService.getPresetForWorkspace?.(sibling.presetId),
+              sibling,
+              isIsolatedEnvironment({ kind: 'ssh', hostId }, { sshHosts: sshHostService.list() })
+            ),
+          }
+        : {}),
       primaryTerminalId: manifest.primaryTerminalId,
       terminals: manifest.terminals.map((terminal) => ({
         ...terminal,

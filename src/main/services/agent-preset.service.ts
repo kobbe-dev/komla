@@ -6,6 +6,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { escapePosixPrompt } from '../../shared/lib/agent-preset-prompt';
+import { inheritableEffortAndModel } from '../../shared/lib/launch-mode-permissions';
 import { moveItem } from '../../shared/lib/move-item';
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { migrate } from '../lib/migration';
@@ -31,6 +32,7 @@ import type {
   ModelOption,
   ActivePresetEntry,
 } from '../../shared/types';
+import type { SshWorkspaceLaunch } from '../../shared/types/ssh-workspace-manifest';
 
 export type { AgentPreset, LaunchMode };
 
@@ -1352,7 +1354,8 @@ class AgentPresetService {
   /** The POSIX command that resumes this preset's last session, if it has one. */
   resolvePosixContinueCommand(
     preset: AgentPreset,
-    launchModeId?: string | null
+    launchModeId?: string | null,
+    { reasoningLevelId, modelId }: Omit<LaunchArguments, 'extraArguments'> = {}
   ): string | undefined {
     if (!preset.continueCommand.trim()) return undefined;
     return (
@@ -1360,11 +1363,28 @@ class AgentPresetService {
         this.resolvePresetCommand(
           preset,
           'continue',
-          { launchModeId, reasoningLevelId: undefined, modelId: undefined },
+          { launchModeId, reasoningLevelId, modelId },
           { shellFamily: 'posix' }
         )
       ) || undefined
     );
+  }
+
+  /**
+   * What an SSH host starts a workspace's agent with while Komla is away: another one like it for
+   * a new workspace, or the same one again. A new workspace takes over all three commands, so none
+   * holds an effort or model that agents may not start there.
+   */
+  resolveHostLaunch(
+    preset: AgentPreset,
+    { launchModeId, ...settings }: AgentSettings,
+    { isolated }: { isolated: boolean }
+  ): SshWorkspaceLaunch | undefined {
+    const effortAndModel = inheritableEffortAndModel(preset, settings, isolated);
+    const template = this.resolvePosixPromptTemplate(preset, launchModeId, effortAndModel);
+    if (!template) return undefined;
+    const continueCommand = this.resolvePosixContinueCommand(preset, launchModeId, effortAndModel);
+    return { agentName: preset.name, ...template, ...(continueCommand ? { continueCommand } : {}) };
   }
 
   // Find preset by name

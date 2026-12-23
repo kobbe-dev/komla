@@ -1647,6 +1647,44 @@ describe('AgentPresetService', () => {
       });
     });
 
+    it('gives a host the effort and model to start a workspace’s agent with', () => {
+      const preset = createClaudePreset({
+        name: 'Claude Code',
+        promptCommand: 'claude {{launchMode}} {{prompt}}',
+        openCommand: 'claude {{launchMode}}',
+        continueCommand: 'claude --continue {{launchMode}}',
+        launchModes: [],
+        reasoningLevels: [
+          { id: 'high', name: 'High', arguments: '--effort high' },
+          { id: 'wild', name: 'Wild', arguments: '--dangerously-skip-permissions' },
+        ],
+        models: [{ id: 'opus', name: 'Opus', arguments: '--model opus' }],
+      });
+      const launch = (reasoningLevelId: string, isolated: boolean) =>
+        agentPresetService.resolveHostLaunch(
+          preset,
+          { launchModeId: null, reasoningLevelId, modelId: 'opus' },
+          { isolated }
+        );
+
+      expect(launch('high', false)).toEqual({
+        agentName: 'Claude Code',
+        promptCommand: 'claude --effort high --model opus {{prompt}}',
+        openCommand: 'claude --effort high --model opus',
+        continueCommand: 'claude --continue --effort high --model opus',
+      });
+      // A workspace an agent creates on the host takes over all of these, the last one too.
+      expect(launch('wild', false)).toEqual({
+        agentName: 'Claude Code',
+        promptCommand: 'claude --model opus {{prompt}}',
+        openCommand: 'claude --model opus',
+        continueCommand: 'claude --continue --model opus',
+      });
+      expect(launch('wild', true)?.continueCommand).toBe(
+        'claude --continue --dangerously-skip-permissions --model opus'
+      );
+    });
+
     it('expands auto-trust arguments in POSIX prompt templates', () => {
       const templates = agentPresetService.listTemplates();
       const preset = (name: string) => templates.find((template: any) => template.name === name);

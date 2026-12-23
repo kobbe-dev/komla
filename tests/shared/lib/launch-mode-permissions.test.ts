@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentLaunchPolicy,
   agentsMayLaunch,
+  inheritableEffortAndModel,
   isIsolatedEnvironment,
   skipsPermissionPrompts,
 } from '../../../src/shared/lib/launch-mode-permissions';
@@ -91,5 +92,22 @@ describe('isIsolatedEnvironment', () => {
     expect(isIsolatedEnvironment({ kind: 'ssh', hostId: 'laptop' }, places)).toBe(false);
     expect(isIsolatedEnvironment({ kind: 'ssh', hostId: 'server' }, places)).toBe(false);
     expect(isIsolatedEnvironment({ kind: 'ssh', hostId: 'gone' }, places)).toBe(false);
+  });
+});
+
+describe('inheritableEffortAndModel', () => {
+  const option = (id: string, args: string) => ({ id, name: id, arguments: args });
+  const preset = {
+    reasoningLevels: [option('high', '--effort high'), option('wild', '--yolo')],
+    models: [option('opus', '--model opus'), option('opus-wild', '--model opus --yolo')],
+  };
+
+  it('leaves out what skips permission prompts, except where agents run isolated', () => {
+    const safe = { reasoningLevelId: 'high', modelId: 'opus' };
+    const wild = { reasoningLevelId: 'wild', modelId: 'opus-wild' };
+
+    expect(inheritableEffortAndModel(preset, safe, false)).toEqual(safe);
+    expect(inheritableEffortAndModel(preset, wild, false)).toEqual({});
+    expect(inheritableEffortAndModel(preset, wild, true)).toEqual(wild);
   });
 });

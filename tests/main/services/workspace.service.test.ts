@@ -356,6 +356,7 @@ const mockAgentPresetService = {
         : undefined
   ),
   getActive: vi.fn(() => mockClaudePreset),
+  getPresetForWorkspace: vi.fn((): ReturnType<typeof createClaudePreset> | undefined => undefined),
   resolveCommand: vi.fn((command: string, prompt?: string) => {
     if (!command.trim()) return '';
     if (prompt !== undefined) {
@@ -10890,6 +10891,12 @@ describe('WorkspaceService', () => {
       const stored = JSON.parse(vfs.getFile('/mock/home/.komla/workspaces.json')!);
       stored[0].projectId = 'project-1';
       stored[0].presetId = 'preset-claude';
+      Object.assign(stored[0], { reasoningLevelId: 'high', modelId: 'opus' });
+      mockAgentPresetService.getPresetForWorkspace.mockReturnValue({
+        ...mockClaudePreset,
+        reasoningLevels: [{ id: 'high', name: 'High', arguments: '--effort high' }],
+        models: [{ id: 'opus', name: 'Opus', arguments: '--model opus' }],
+      });
       vfs.setFile('/mock/home/.komla/workspaces.json', JSON.stringify(stored));
       const offline = {
         ...manifest,
@@ -10928,6 +10935,8 @@ describe('WorkspaceService', () => {
       expect(workspaceService.get('ws-offline')).toMatchObject({
         projectId: 'project-1',
         presetId: 'preset-claude',
+        reasoningLevelId: 'high',
+        modelId: 'opus',
         branchName: 'add-search',
         primaryTerminalId: 't-offline',
       });
@@ -10940,6 +10949,7 @@ describe('WorkspaceService', () => {
         (call) => (call as unknown[])[1] === 'ws-offline'
       ) as unknown[] | undefined;
       expect(JSON.parse(String(rewrite?.[2]))).not.toHaveProperty('adoptOnConnect');
+      mockAgentPresetService.getPresetForWorkspace.mockReturnValue(undefined);
     });
 
     it('puts an adopted workspace in the local project for the same repository', async () => {
