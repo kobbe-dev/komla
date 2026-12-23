@@ -127,11 +127,12 @@ export function compileTeam(automation: Automation) {
     const command = agentPresetService.resolvePresetCommand(
       preset,
       'prompt',
-      row.launchModeId,
-      prompt,
-      'desktop',
-      row.reasoningLevelId,
-      row.extraArguments
+      {
+        launchModeId: row.launchModeId,
+        reasoningLevelId: row.reasoningLevelId,
+        modelId: undefined,
+      },
+      { prompt, extraArguments: row.extraArguments }
     );
     if (!command.trim()) return fail('Choose an agent that accepts prompts.');
     return { id: row.id, name: row.name, command, presetId: preset.id };

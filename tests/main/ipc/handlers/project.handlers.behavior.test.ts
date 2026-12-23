@@ -756,8 +756,8 @@ describe('project IPC behavior', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         activePreset,
         'prompt',
-        undefined,
-        'hello'
+        { launchModeId: undefined, reasoningLevelId: undefined, modelId: undefined },
+        { prompt: 'hello' }
       );
       expect(result).toBe('claude "hello"');
     });
@@ -783,8 +783,8 @@ describe('project IPC behavior', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         activePreset,
         'prompt',
-        undefined,
-        'hello'
+        { launchModeId: undefined, reasoningLevelId: undefined, modelId: undefined },
+        { prompt: 'hello' }
       );
       expect(result).toBe('claude "hello"');
     });
@@ -810,8 +810,8 @@ describe('project IPC behavior', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         preset,
         'prompt',
-        'plan',
-        'hello'
+        { launchModeId: 'plan', reasoningLevelId: undefined, modelId: undefined },
+        { prompt: 'hello' }
       );
       expect(result).toBe('claude --permission-mode plan "hello"');
     });
@@ -838,8 +838,8 @@ describe('project IPC behavior', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         preset,
         'prompt',
-        'nonexistent',
-        'hello'
+        { launchModeId: 'nonexistent', reasoningLevelId: undefined, modelId: undefined },
+        { prompt: 'hello' }
       );
       expect(result).toBe('claude "hello"');
     });

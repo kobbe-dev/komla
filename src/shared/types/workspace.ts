@@ -464,6 +464,8 @@ export interface Workspace {
   reasoningLevelId?: string | null;
   // Model selected for this workspace (null = agent default)
   modelId?: string | null;
+  // The level and model of agents this workspace had before, by preset ID, for when they come back
+  otherAgentSettings?: Record<string, Pick<Workspace, 'reasoningLevelId' | 'modelId'>>;
 
   // Embedded terminals
   terminals: Terminal[];

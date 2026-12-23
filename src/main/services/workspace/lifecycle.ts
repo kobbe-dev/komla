@@ -43,6 +43,7 @@ import {
   agentPresetExecutables,
   resolveAgentCommand,
   resolveContinueCommand,
+  workspaceAgentSettings,
   resolvePreset,
 } from './agent-launch';
 import { WorkspaceBusyError } from './deletion-error';
@@ -124,9 +125,10 @@ function presetAgentCommand(
     resumes.others.some(({ resume }) =>
       isResumableProgram(resume.argv, [executable], host.platform)
     );
+  const settings = workspaceAgentSettings(workspace, preset);
   return sameAgentResumes
-    ? resolveAgentCommand(preset ?? null, undefined, workspace.launchModeId ?? undefined)
-    : resolveContinueCommand(preset, workspace, workspace.launchModeId);
+    ? resolveAgentCommand(preset, settings)
+    : resolveContinueCommand(preset, settings);
 }
 
 /** Stops, restarts and deletes workspaces, and clears out those left stale by a crash. */

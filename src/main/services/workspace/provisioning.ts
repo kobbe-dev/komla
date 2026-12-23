@@ -27,13 +27,11 @@ import {
   importPromptAttachments,
   publishCreated,
   resolveChatLaunchAgent,
+  launchedAgentFields,
   resolveInitialCommand,
   startChatLaunch,
   startsWorkingOnPrompt,
-  resolveLaunchModeId,
   resolveLaunchPreset,
-  resolveReasoningLevelId,
-  resolveModelId,
 } from './agent-launch';
 import { workspaceStore } from './store';
 import {
@@ -677,11 +675,8 @@ export class WorkspaceProvisioning {
     aiTitle: string | undefined
   ): Promise<void> {
     const activePreset = resolveLaunchPreset(params, workspace);
-    workspace.presetId = activePreset?.id ?? null;
+    Object.assign(workspace, launchedAgentFields(activePreset, params));
     if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
-    workspace.launchModeId = resolveLaunchModeId(activePreset, params.launchModeId);
-    workspace.reasoningLevelId = resolveReasoningLevelId(activePreset, params.reasoningLevelId);
-    workspace.modelId = resolveModelId(activePreset, params.modelId);
     if (activePreset && !params.skipRecordUsage) {
       agentPresetService.recordPresetUsage?.(
         activePreset.id,

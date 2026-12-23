@@ -99,6 +99,11 @@ function harness(
     ),
     resolvePreset: vi.fn(() => preset),
     resolveAgentCommand: vi.fn(() => 'claude'),
+    workspaceAgentSettings: vi.fn(() => ({
+      launchModeId: null,
+      reasoningLevelId: null,
+      modelId: null,
+    })),
     locations,
     prepareLocalCopy: vi.fn(async () => '/local-copy'),
     projects: { get: vi.fn((id: string) => (id === project.id ? project : undefined)) },

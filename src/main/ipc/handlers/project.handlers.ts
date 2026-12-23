@@ -417,8 +417,8 @@ export function registerProjectHandlers(): void {
       const command = agentPresetService.resolvePresetCommand(
         preset,
         'prompt',
-        launchModeId,
-        prompt
+        { launchModeId, reasoningLevelId: undefined, modelId: undefined },
+        { prompt }
       );
       return command || null;
     }

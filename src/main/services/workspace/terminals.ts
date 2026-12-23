@@ -27,9 +27,10 @@ import {
   activePresetForCommand,
   agentCommandLine,
   resolveAgentCommand,
+  recordWorkspaceAgent,
   resolveContinueCommand,
-  resolveLaunchModeId,
   resolvePreset,
+  workspaceAgentSettings,
 } from './agent-launch';
 import { typedCommandLine } from './command-line';
 import { forgetProgramResume } from './program-resumes';
@@ -45,6 +46,7 @@ import type {
   TerminalStatus,
   Workspace,
 } from '../../../shared/types';
+import type { AgentSettings } from '../agent-preset.service';
 import type { TerminalAttention } from '../terminal-attention/terminal-attention';
 
 const logger = createLogger('WorkspaceService');
@@ -64,12 +66,13 @@ function restartLaunchModeId(
 /** A restarted agent resumes its last session when asked to and it can; otherwise it starts one. */
 function restartAgentCommand(
   preset: ReturnType<typeof resolvePreset> | null | undefined,
-  workspace: Workspace,
-  launchModeId: string | undefined,
+  settings: AgentSettings,
   resume: boolean | undefined
 ): string | null {
-  const continueCommand = resume ? resolveContinueCommand(preset, workspace, launchModeId) : null;
-  return continueCommand ?? resolveAgentCommand(preset ?? null, undefined, launchModeId);
+  return (
+    (resume ? resolveContinueCommand(preset, settings) : null) ??
+    resolveAgentCommand(preset, settings)
+  );
 }
 
 export interface WorkspaceTerminalsDeps {
@@ -385,36 +388,21 @@ export class WorkspaceTerminals {
       workspace && isSshWorkspace(workspace) && isProjectSetupPrompt(prompt)
         ? buildProjectSetupPrompt()
         : prompt;
-    const command = resolveAgentCommand(
-      activePreset,
-      effectivePrompt,
-      launchModeId,
-      workspace && isSshWorkspace(workspace) ? 'posix' : undefined,
-      reasoningLevelId
-    );
+    const settings: AgentSettings = { launchModeId, reasoningLevelId, modelId: undefined };
+    const command = resolveAgentCommand(activePreset, settings, {
+      prompt: effectivePrompt,
+      shellFamily: workspace && isSshWorkspace(workspace) ? 'posix' : undefined,
+    });
 
-    // Apply the preset to the workspace BEFORE spawning. Stash the prior values
-    // and restore them if spawn fails, otherwise a failed launch would
-    // permanently corrupt the workspace's preset selection.
-    const prevPresetId = workspace?.presetId;
-    const prevLaunchModeId = workspace?.launchModeId;
-    let persistChanges = false;
-    if (workspace && !keepWorkspaceAgent) {
-      if (activePreset && workspace.presetId !== activePreset.id) {
-        workspace.presetId = activePreset.id;
-        persistChanges = true;
-      }
-      const resolvedLaunchModeId = resolveLaunchModeId(activePreset, launchModeId);
-      if (activePreset && (workspace.launchModeId ?? null) !== resolvedLaunchModeId) {
-        workspace.launchModeId = resolvedLaunchModeId;
-        persistChanges = true;
-      }
-    }
+    // Apply the preset to the workspace BEFORE spawning, and undo it if spawn fails, otherwise a
+    // failed launch would permanently corrupt the workspace's preset selection.
+    const undoRecord =
+      workspace && !keepWorkspaceAgent
+        ? recordWorkspaceAgent(workspace, activePreset, settings)
+        : undefined;
 
     const finish = (terminal: Terminal): Terminal => {
-      if (persistChanges) {
-        workspaceStore.saveWorkspaces();
-      }
+      if (undoRecord) workspaceStore.saveWorkspaces();
       metricsCollectorService.increment('agentTabsCreated');
 
       if (activePreset && !keepWorkspaceAgent) {
@@ -424,10 +412,7 @@ export class WorkspaceTerminals {
       return terminal;
     };
     const rollback = (error: unknown): never => {
-      if (workspace && persistChanges) {
-        workspace.presetId = prevPresetId;
-        workspace.launchModeId = prevLaunchModeId;
-      }
+      undoRecord?.();
       throw error;
     };
 
@@ -625,9 +610,13 @@ export class WorkspaceTerminals {
         ? undefined
         : resolvePreset(presetId, workspace);
     const agentLaunchModeId = restartLaunchModeId(workspace, presetId, launchModeId);
+    const agentSettings = workspaceAgentSettings(
+      workspace,
+      activePreset,
+      agentLaunchModeId ?? null
+    );
     const command =
-      options.command ??
-      restartAgentCommand(activePreset, workspace, agentLaunchModeId, options.resumeAgent);
+      options.command ?? restartAgentCommand(activePreset, agentSettings, options.resumeAgent);
     const resolved = location.buildCommand(command, {
       commandKind: options?.commandKind ?? 'agent',
       terminalId,
@@ -645,16 +634,8 @@ export class WorkspaceTerminals {
     }
     const completeRestart = (): Terminal => {
       if (keepWorkspaceAgent) return terminal;
-      let persistChanges = false;
-      if (activePreset && workspace.presetId !== activePreset.id) {
-        workspace.presetId = activePreset.id;
-        persistChanges = true;
-      }
-      const resolvedLaunchModeId = resolveLaunchModeId(activePreset, agentLaunchModeId);
-      if (activePreset && (workspace.launchModeId ?? null) !== resolvedLaunchModeId) {
-        workspace.launchModeId = resolvedLaunchModeId;
-        persistChanges = true;
-      }
+      let persistChanges =
+        recordWorkspaceAgent(workspace, activePreset, agentSettings) !== undefined;
       // An agent started in the shell beside a chat makes the agent the terminal's again, which a
       // restart of the workspace brings back; a command, such as a Quick Command's, doesn't.
       const agentStarted =

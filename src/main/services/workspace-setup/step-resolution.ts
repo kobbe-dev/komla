@@ -16,8 +16,10 @@ import type {
   Workspace,
   Project,
   Action,
+  AgentPreset,
 } from '../../../shared/types';
 import type { CommandKind } from '../../../shared/types/workspace';
+import type { AgentSettings } from '../agent-preset.service';
 import type { WorkspaceSetupDependencies } from '../workspace-setup.service';
 
 const logger = createLogger('WorkspaceSetupService');
@@ -235,17 +237,8 @@ export class SetupStepResolver {
       const preset = inheritsWorkspace
         ? this.dependencies.resolvePreset(null, workspace)
         : pinnedPreset;
-      const launchModeId = inheritsWorkspace
-        ? (workspace.launchModeId ?? undefined)
-        : step.agent.launchModeId;
-      const command =
-        this.dependencies.resolveAgentCommand(
-          preset,
-          undefined,
-          launchModeId,
-          inheritsWorkspace ? workspace.reasoningLevelId : undefined,
-          inheritsWorkspace ? workspace.modelId : undefined
-        ) ?? '';
+      const settings = this.agentSettings(workspace, preset, inheritsWorkspace, step.agent);
+      const command = this.dependencies.resolveAgentCommand(preset, settings) ?? '';
       return { ...step, command, commandKind: 'agent' };
     }
 
@@ -298,16 +291,23 @@ export class SetupStepResolver {
       ? this.dependencies.resolvePreset(null, workspace)
       : pinnedPreset;
     if (!preset) return null;
-    const launchModeId = inheritsWorkspace ? workspace.launchModeId : action.launchModeId;
     return this.dependencies.presets.resolvePresetCommand(
       preset,
       'prompt',
-      launchModeId,
-      actionContent,
-      shellFamily,
-      inheritsWorkspace ? workspace.reasoningLevelId : undefined,
-      undefined,
-      inheritsWorkspace ? workspace.modelId : undefined
+      this.agentSettings(workspace, preset, inheritsWorkspace, action),
+      { prompt: actionContent, shellFamily }
     );
+  }
+
+  /** The workspace's settings for its own agent; a pinned agent has only its pinned launch mode. */
+  private agentSettings(
+    workspace: Workspace,
+    preset: AgentPreset | undefined,
+    inheritsWorkspace: boolean,
+    pinned: { launchModeId?: string }
+  ): AgentSettings {
+    return inheritsWorkspace
+      ? this.dependencies.workspaceAgentSettings(workspace, preset)
+      : { launchModeId: pinned.launchModeId, reasoningLevelId: undefined, modelId: undefined };
   }
 }

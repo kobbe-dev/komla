@@ -660,6 +660,23 @@ export const PRESET_CONFIG_VERSION = 1;
 /** Stands in for the prompt while a command is resolved, to find where the prompt goes. */
 const PROMPT_SENTINEL = 'KOMLA_PROMPT_PLACEHOLDER';
 
+/**
+ * How an agent runs, besides which one it is, by ids of its preset. Every field is required, so
+ * code that starts an agent says what it leaves out; an id the preset doesn't have adds nothing.
+ */
+export interface AgentSettings {
+  launchModeId: string | null | undefined;
+  reasoningLevelId: string | null | undefined;
+  modelId: string | null | undefined;
+}
+
+export interface PresetCommandOptions {
+  prompt?: string;
+  shellFamily?: 'desktop' | 'posix';
+  /** Arguments for this launch only, after the launch mode's and the reasoning level's. */
+  extraArguments?: string;
+}
+
 /** What a launch adds to its launch mode's arguments. */
 export interface LaunchArguments {
   reasoningLevelId?: string | null;
@@ -1231,13 +1248,8 @@ class AgentPresetService {
   resolvePresetCommand(
     preset: AgentPreset,
     intent: 'open' | 'prompt' | 'continue',
-    launchModeId?: string | null,
-    prompt?: string,
-    shellFamily: 'desktop' | 'posix' = 'desktop',
-    reasoningLevelId?: string | null,
-    /** Arguments for this launch only, after the launch mode's and the reasoning level's. */
-    extraArguments?: string,
-    modelId?: string | null
+    { launchModeId, reasoningLevelId, modelId }: AgentSettings,
+    { prompt, shellFamily = 'desktop', extraArguments }: PresetCommandOptions = {}
   ): string {
     const mode = launchModeId
       ? preset.launchModes.find((candidate) => candidate.id === launchModeId)
@@ -1291,24 +1303,16 @@ class AgentPresetService {
       this.resolvePresetCommand(
         preset,
         'prompt',
-        launchModeId,
-        PROMPT_SENTINEL,
-        'posix',
-        reasoningLevelId,
-        extraArguments,
-        modelId
+        { launchModeId, reasoningLevelId, modelId },
+        { prompt: PROMPT_SENTINEL, shellFamily: 'posix', extraArguments }
       ).replace(`"$(printf -- '${PROMPT_SENTINEL}')"`, '{{prompt}}')
     );
     const openCommand = resolvePosixAutoTrustArgs(
       this.resolvePresetCommand(
         preset,
         'open',
-        launchModeId,
-        undefined,
-        'posix',
-        reasoningLevelId,
-        extraArguments,
-        modelId
+        { launchModeId, reasoningLevelId, modelId },
+        { shellFamily: 'posix', extraArguments }
       )
     );
     if (
@@ -1335,12 +1339,8 @@ class AgentPresetService {
       this.resolvePresetCommand(
         preset,
         'prompt',
-        launchModeId,
-        PROMPT_SENTINEL,
-        shellFamily,
-        reasoningLevelId,
-        extraArguments,
-        modelId
+        { launchModeId, reasoningLevelId, modelId },
+        { prompt: PROMPT_SENTINEL, shellFamily, extraArguments }
       ),
       shellFamily
     );
@@ -1357,7 +1357,12 @@ class AgentPresetService {
     if (!preset.continueCommand.trim()) return undefined;
     return (
       resolvePosixAutoTrustArgs(
-        this.resolvePresetCommand(preset, 'continue', launchModeId, undefined, 'posix')
+        this.resolvePresetCommand(
+          preset,
+          'continue',
+          { launchModeId, reasoningLevelId: undefined, modelId: undefined },
+          { shellFamily: 'posix' }
+        )
       ) || undefined
     );
   }

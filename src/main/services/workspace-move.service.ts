@@ -10,7 +10,11 @@ import { projectService } from './project.service';
 import { sshHostService } from './ssh-host.service';
 import { sshWorkspaceService } from './ssh-workspace.service';
 import { windowService } from './window.service';
-import { resolveContinueCommand, resolvePreset } from './workspace/agent-launch';
+import {
+  resolveContinueCommand,
+  resolvePreset,
+  workspaceAgentSettings,
+} from './workspace/agent-launch';
 import { hostMachine } from './workspace-move/host-machine';
 import { localMachine, type MoveMachine } from './workspace-move/machines';
 import { movingWorkspaceIds } from './workspace-move/moving';
@@ -86,7 +90,7 @@ export const workspaceMoveService = new WorkspaceMove({
       : (resolvePreset(workspace.presetId, workspace) ?? undefined),
   executableOf: (preset) => presetCarriedExecutable(preset),
   continueCommand: (preset, workspace) =>
-    resolveContinueCommand(preset, workspace, workspace.launchModeId),
+    resolveContinueCommand(preset, workspaceAgentSettings(workspace, preset)),
   isAgentTurnActive: (terminalId) =>
     workspaceService
       .findWorkspaceByTerminalId(terminalId)

@@ -21,6 +21,7 @@ import { typedCommandLine } from './command-line';
 
 import type { AgentPreset, CreateWorkspaceParams, Workspace } from '../../../shared/types';
 import type { AgentChatAgentId } from '../../../shared/types/agent-chat';
+import type { AgentSettings, PresetCommandOptions } from '../agent-preset.service';
 
 const logger = createLogger('WorkspaceService');
 
@@ -62,61 +63,105 @@ export function agentCommandLine(command: readonly string[], workspace: Workspac
   return typedCommandLine(command, executionLocations.resolve(workspace, 'workspace').shellFamily);
 }
 
-export function resolveLaunchModeId(
+/**
+ * The settings a launch of `preset` asked for, without ids the preset doesn't have, such as a
+ * launch mode removed since: the launch still starts a usable agent.
+ */
+export function knownAgentSettings(
   preset: AgentPreset | null | undefined,
-  launchModeId?: string | null
-): string | null {
-  return launchModeId && preset?.launchModes.some((mode) => mode.id === launchModeId)
-    ? launchModeId
-    : null;
+  { launchModeId, reasoningLevelId, modelId }: Partial<AgentSettings>
+): { [Setting in keyof AgentSettings]: string | null } {
+  const known = (id: string | null | undefined, options: { id: string }[] | undefined) =>
+    id && options?.some((option) => option.id === id) ? id : null;
+  return {
+    launchModeId: known(launchModeId, preset?.launchModes),
+    reasoningLevelId: known(reasoningLevelId, preset?.reasoningLevels),
+    modelId: known(modelId, preset?.models),
+  };
 }
 
-export function resolveReasoningLevelId(
+/** What a workspace records of the agent it starts with. */
+export function launchedAgentFields(
   preset: AgentPreset | null | undefined,
-  reasoningLevelId?: string | null
-): string | null {
-  return reasoningLevelId && preset?.reasoningLevels?.some((level) => level.id === reasoningLevelId)
-    ? reasoningLevelId
-    : null;
-}
-
-export function resolveModelId(
-  preset: AgentPreset | null | undefined,
-  modelId?: string | null
-): string | null {
-  return modelId && preset?.models?.some((model) => model.id === modelId) ? modelId : null;
+  params: CreateWorkspaceParams
+): Pick<Workspace, 'presetId' | keyof AgentSettings> {
+  return { presetId: preset?.id ?? null, ...knownAgentSettings(preset, params) };
 }
 
 /**
- * Resolve the spawn command for an agent tab from a preset + optional
- * launchMode + optional prompt. The non-obvious bit: when `launchModeId`
- * is supplied but doesn't match any mode on the preset (stale id from a
- * removed launch mode), we silently fall through to the no-mode path
- * rather than failing — the launch still produces a usable terminal.
+ * The settings an agent starts with again in the workspace: those it last had there. An agent new
+ * to the workspace gets none, as another agent's ids, such as `high`, can mean something else.
+ * `launchModeId` is the mode asked for instead of the workspace's.
  */
+export function workspaceAgentSettings(
+  workspace: Workspace,
+  preset: AgentPreset | null | undefined,
+  launchModeId: string | null | undefined = workspace.launchModeId
+): AgentSettings {
+  const had = !preset
+    ? undefined
+    : preset.id === workspace.presetId
+      ? workspace
+      : workspace.otherAgentSettings?.[preset.id];
+  return { launchModeId, reasoningLevelId: had?.reasoningLevelId, modelId: had?.modelId };
+}
+
+/**
+ * Makes `preset` the workspace's agent, in the launch mode it started with. The effort and model
+ * of the agent it replaces are kept for when that one comes back, as they are for its own agent
+ * started again. An effort or model `settings` names replaces the one kept.
+ * Returns how to undo it, or undefined when nothing changed.
+ */
+export function recordWorkspaceAgent(
+  workspace: Workspace,
+  preset: AgentPreset | null | undefined,
+  settings: AgentSettings
+): (() => void) | undefined {
+  if (!preset) return undefined;
+  const known = knownAgentSettings(preset, settings);
+  const { presetId, launchModeId, reasoningLevelId, modelId, otherAgentSettings } = workspace;
+  if (presetId !== preset.id) {
+    const kept = workspaceAgentSettings(workspace, preset);
+    const others = { ...otherAgentSettings };
+    delete others[preset.id];
+    if (presetId && (reasoningLevelId || modelId)) others[presetId] = { reasoningLevelId, modelId };
+    Object.assign(workspace, {
+      presetId: preset.id,
+      launchModeId: known.launchModeId,
+      reasoningLevelId: known.reasoningLevelId ?? kept.reasoningLevelId ?? null,
+      modelId: known.modelId ?? kept.modelId ?? null,
+      otherAgentSettings: Object.keys(others).length > 0 ? others : undefined,
+    });
+  } else if ((launchModeId ?? null) !== known.launchModeId) {
+    workspace.launchModeId = known.launchModeId;
+  } else {
+    return undefined;
+  }
+  return () =>
+    Object.assign(workspace, {
+      presetId,
+      launchModeId,
+      reasoningLevelId,
+      modelId,
+      otherAgentSettings,
+    });
+}
+
+/** The command that starts a new session of the agent, with `prompt` if there is one. */
 export function resolveAgentCommand(
-  preset: ReturnType<typeof resolvePreset> | null,
-  prompt: string | undefined,
-  launchModeId: string | undefined,
-  shellFamily?: 'posix',
-  reasoningLevelId?: string | null,
-  extraArguments?: string,
-  modelId?: string | null
+  preset: AgentPreset | null | undefined,
+  settings: AgentSettings,
+  { prompt, ...options }: PresetCommandOptions = {}
 ): string | null {
   if (!preset) return null;
-  const resolve = (text: string | undefined) =>
-    agentPresetService.resolvePresetCommand(
-      preset,
-      text ? 'prompt' : 'open',
-      launchModeId,
-      text,
-      shellFamily,
-      reasoningLevelId,
-      extraArguments,
-      modelId
-    );
+  const open = () => agentPresetService.resolvePresetCommand(preset, 'open', settings, options);
+  if (!prompt) return open() || null;
   // An agent that can't start with a prompt still opens.
-  return resolve(prompt) || (prompt && resolve(undefined)) || null;
+  return (
+    agentPresetService.resolvePresetCommand(preset, 'prompt', settings, { prompt, ...options }) ||
+    open() ||
+    null
+  );
 }
 
 /** The programs the agent presets start, which Komla resumes from what they report (OSC 7577). */
@@ -126,26 +171,13 @@ export function agentPresetExecutables(): string[] {
   );
 }
 
-/**
- * The command that resumes the agent's last session in the workspace, with the workspace's
- * reasoning level and model; null when the agent has no continue command.
- */
+/** The command that resumes the agent's last session; null when it has no continue command. */
 export function resolveContinueCommand(
-  preset: ReturnType<typeof resolvePreset> | null | undefined,
-  workspace: Workspace,
-  launchModeId: string | null | undefined
+  preset: AgentPreset | null | undefined,
+  settings: AgentSettings
 ): string | null {
   if (!preset?.continueCommand?.trim()) return null;
-  return agentPresetService.resolvePresetCommand(
-    preset,
-    'continue',
-    launchModeId,
-    undefined,
-    undefined,
-    workspace.reasoningLevelId,
-    undefined,
-    workspace.modelId
-  );
+  return agentPresetService.resolvePresetCommand(preset, 'continue', settings);
 }
 
 /** The first agent's prompt, with its attachments' references after it. */
@@ -180,12 +212,16 @@ export function resolveInitialCommand(
   if (!activePreset) return null;
   return resolveAgentCommand(
     activePreset,
-    initialAgentPrompt(params, workspace, attachmentRefs),
-    params.launchModeId,
-    isSshWorkspace(workspace) ? 'posix' : undefined,
-    workspace.reasoningLevelId,
-    params.extraArguments,
-    workspace.modelId
+    {
+      launchModeId: params.launchModeId,
+      reasoningLevelId: workspace.reasoningLevelId,
+      modelId: workspace.modelId,
+    },
+    {
+      prompt: initialAgentPrompt(params, workspace, attachmentRefs),
+      shellFamily: isSshWorkspace(workspace) ? 'posix' : undefined,
+      extraArguments: params.extraArguments,
+    }
   );
 }
 

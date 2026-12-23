@@ -47,13 +47,11 @@ import {
   importPromptAttachments,
   publishCreated,
   resolveChatLaunchAgent,
+  launchedAgentFields,
   resolveInitialCommand,
   startChatLaunch,
   startsWorkingOnPrompt,
-  resolveLaunchModeId,
   resolveLaunchPreset,
-  resolveReasoningLevelId,
-  resolveModelId,
 } from './agent-launch';
 import { dispatchAutomationGroup } from './automation-group';
 import { initialSidebarView } from './initial-sidebar-view';
@@ -473,11 +471,8 @@ export class WorkspaceCreation {
     });
 
     const activePreset = resolveLaunchPreset(params);
-    workspace.presetId = activePreset?.id ?? null;
+    Object.assign(workspace, launchedAgentFields(activePreset, params));
     if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
-    workspace.launchModeId = resolveLaunchModeId(activePreset, params.launchModeId);
-    workspace.reasoningLevelId = resolveReasoningLevelId(activePreset, params.reasoningLevelId);
-    workspace.modelId = resolveModelId(activePreset, params.modelId);
     if (prepareCreatedSshWorkspace) {
       await prepareCreatedSshWorkspace(workspace);
     }
@@ -684,14 +679,7 @@ export class WorkspaceCreation {
       status: 'active',
       terminals: [],
       defaultActionId: this.resolveInitialDefaultActionId(params, params.projectId ?? null),
-      ...(placeholderPreset
-        ? {
-            presetId: placeholderPreset.id,
-            launchModeId: resolveLaunchModeId(placeholderPreset, params.launchModeId),
-            reasoningLevelId: resolveReasoningLevelId(placeholderPreset, params.reasoningLevelId),
-            modelId: resolveModelId(placeholderPreset, params.modelId),
-          }
-        : {}),
+      ...(placeholderPreset ? launchedAgentFields(placeholderPreset, params) : {}),
       ...encodeWorkspaceProvision({ kind: 'provisioning' }),
       provisioningRepoPath:
         project.managed && project.managedRepoPath
@@ -847,14 +835,7 @@ export class WorkspaceCreation {
       status: 'active',
       terminals: [],
       defaultActionId: this.resolveInitialDefaultActionId(params, project.id),
-      ...(placeholderPreset
-        ? {
-            presetId: placeholderPreset.id,
-            launchModeId: resolveLaunchModeId(placeholderPreset, params.launchModeId),
-            reasoningLevelId: resolveReasoningLevelId(placeholderPreset, params.reasoningLevelId),
-            modelId: resolveModelId(placeholderPreset, params.modelId),
-          }
-        : {}),
+      ...(placeholderPreset ? launchedAgentFields(placeholderPreset, params) : {}),
       ...encodeWorkspaceProvision({
         kind: 'provisioning',
         status: providedBranch ? 'Checking remote branch' : 'Generating branch name',

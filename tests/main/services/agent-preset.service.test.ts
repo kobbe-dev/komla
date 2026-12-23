@@ -222,11 +222,23 @@ describe('AgentPresetService', () => {
         .listTemplates()
         .find((template: any) => template.name === 'Claude Code');
 
-      expect(agentPresetService.resolvePresetCommand(claude, 'open')).toBe('claude');
+      expect(
+        agentPresetService.resolvePresetCommand(claude, 'open', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('claude');
       expect(claude.launchModes).toContainEqual(
         expect.objectContaining({ name: 'Manual', arguments: '--permission-mode manual' })
       );
-      expect(agentPresetService.resolvePresetCommand(claude, 'continue')).toBe('claude --resume');
+      expect(
+        agentPresetService.resolvePresetCommand(claude, 'continue', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('claude --resume');
     });
 
     it('includes templates for the popular CLI coding agents', () => {
@@ -290,9 +302,19 @@ describe('AgentPresetService', () => {
         continueCommand: 'codex resume {{launchMode}}',
         promptCommand: 'codex {{launchMode}} -- {{prompt}}',
       });
-      expect(agentPresetService.resolvePresetCommand(codex, 'continue')).toBe('codex resume');
       expect(
-        agentPresetService.resolvePresetCommand(codex, 'continue', codex.launchModes[0].id)
+        agentPresetService.resolvePresetCommand(codex, 'continue', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('codex resume');
+      expect(
+        agentPresetService.resolvePresetCommand(codex, 'continue', {
+          launchModeId: codex.launchModes[0].id,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
       ).toBe('codex resume --sandbox read-only');
       expect(codex?.launchModes).toEqual([
         expect.objectContaining({
@@ -463,16 +485,30 @@ describe('AgentPresetService', () => {
         }),
       ]);
 
-      expect(agentPresetService.resolvePresetCommand(gemini, 'open')).toBe('gemini --skip-trust');
       expect(
-        agentPresetService.resolvePresetCommand(gemini, 'open', gemini.launchModes[0].id)
+        agentPresetService.resolvePresetCommand(gemini, 'open', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('gemini --skip-trust');
+      expect(
+        agentPresetService.resolvePresetCommand(gemini, 'open', {
+          launchModeId: gemini.launchModes[0].id,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
       ).toBe('gemini --skip-trust --approval-mode plan');
       expect(
         agentPresetService.resolvePresetCommand(
           gemini,
           'prompt',
-          gemini.launchModes[0].id,
-          '--version'
+          {
+            launchModeId: gemini.launchModes[0].id,
+            reasoningLevelId: undefined,
+            modelId: undefined,
+          },
+          { prompt: '--version' }
         )
       ).toBe(
         `gemini --skip-trust --approval-mode plan --prompt-interactive="$(printf -- '--version')"`
@@ -508,13 +544,21 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           antigravity,
           'prompt',
-          antigravity.launchModes[0].id,
-          'Fix the tests'
+          {
+            launchModeId: antigravity.launchModes[0].id,
+            reasoningLevelId: undefined,
+            modelId: undefined,
+          },
+          { prompt: 'Fix the tests' }
         )
       ).toBe(`agy {{antigravityAutoTrustArgs}} --mode plan -i "$(printf -- 'Fix the tests')"`);
-      expect(agentPresetService.resolvePresetCommand(antigravity, 'continue')).toBe(
-        'agy {{antigravityAutoTrustArgs}} --continue'
-      );
+      expect(
+        agentPresetService.resolvePresetCommand(antigravity, 'continue', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('agy {{antigravityAutoTrustArgs}} --continue');
     });
 
     it('uses Hermes Agent chat prompt and YOLO flags and starts fresh when continuing', () => {
@@ -538,12 +582,20 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           hermes,
           'prompt',
-          hermes.launchModes[0].id,
-          '--help'
+          {
+            launchModeId: hermes.launchModes[0].id,
+            reasoningLevelId: undefined,
+            modelId: undefined,
+          },
+          { prompt: '--help' }
         )
       ).toBe(`hermes chat --yolo --query="$(printf -- '--help')"`);
       expect(
-        agentPresetService.resolvePresetCommand(hermes, 'continue', hermes.launchModes[0].id)
+        agentPresetService.resolvePresetCommand(hermes, 'continue', {
+          launchModeId: hermes.launchModes[0].id,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
       ).toBe('hermes chat --yolo');
     });
 
@@ -577,10 +629,23 @@ describe('AgentPresetService', () => {
       ]);
 
       expect(
-        agentPresetService.resolvePresetCommand(droid, 'prompt', droid.launchModes[0].id, '--help')
+        agentPresetService.resolvePresetCommand(
+          droid,
+          'prompt',
+          {
+            launchModeId: droid.launchModes[0].id,
+            reasoningLevelId: undefined,
+            modelId: undefined,
+          },
+          { prompt: '--help' }
+        )
       ).toBe(`droid --use-spec -- "$(printf -- '--help')"`);
       expect(
-        agentPresetService.resolvePresetCommand(droid, 'continue', droid.launchModes[0].id)
+        agentPresetService.resolvePresetCommand(droid, 'continue', {
+          launchModeId: droid.launchModes[0].id,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
       ).toBe('droid --use-spec --resume');
     });
 
@@ -609,15 +674,21 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           kiro,
           'prompt',
-          kiro.launchModes[0].id,
-          '- Fix the tests',
-          'desktop',
-          kiro.reasoningLevels[0].id
+          {
+            launchModeId: kiro.launchModes[0].id,
+            reasoningLevelId: kiro.reasoningLevels[0].id,
+            modelId: undefined,
+          },
+          { prompt: '- Fix the tests', shellFamily: 'desktop' }
         )
       ).toBe(`kiro-cli chat --mode spec --effort low -- "$(printf -- '- Fix the tests')"`);
-      expect(agentPresetService.resolvePresetCommand(kiro, 'continue')).toBe(
-        'kiro-cli chat --resume'
-      );
+      expect(
+        agentPresetService.resolvePresetCommand(kiro, 'continue', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('kiro-cli chat --resume');
     });
 
     it('keeps Pi thinking flags ahead of prompts that start with a dash', () => {
@@ -625,15 +696,36 @@ describe('AgentPresetService', () => {
       const off = pi.reasoningLevels[0].id;
 
       expect(
-        agentPresetService.resolvePresetCommand(pi, 'prompt', null, '- Fix the tests', 'posix', off)
+        agentPresetService.resolvePresetCommand(
+          pi,
+          'prompt',
+          { launchModeId: null, reasoningLevelId: off, modelId: undefined },
+          { prompt: '- Fix the tests', shellFamily: 'posix' }
+        )
       ).toBe(`pi --thinking off -- "$(printf -- '- Fix the tests')"`);
       expect(
-        agentPresetService.resolvePresetCommand(pi, 'prompt', null, '- Fix the tests', 'posix')
+        agentPresetService.resolvePresetCommand(
+          pi,
+          'prompt',
+          { launchModeId: null, reasoningLevelId: undefined, modelId: undefined },
+          { prompt: '- Fix the tests', shellFamily: 'posix' }
+        )
       ).toBe(`pi -- "$(printf -- '- Fix the tests')"`);
       expect(
-        agentPresetService.resolvePresetCommand(pi, 'continue', null, undefined, 'posix', off)
+        agentPresetService.resolvePresetCommand(
+          pi,
+          'continue',
+          { launchModeId: null, reasoningLevelId: off, modelId: undefined },
+          { shellFamily: 'posix' }
+        )
       ).toBe('pi --thinking off -c');
-      expect(agentPresetService.resolvePresetCommand(pi, 'open')).toBe('pi');
+      expect(
+        agentPresetService.resolvePresetCommand(pi, 'open', {
+          launchModeId: undefined,
+          reasoningLevelId: undefined,
+          modelId: undefined,
+        })
+      ).toBe('pi');
     });
 
     it('uses interactive Grok Build prompt commands and YOLO mode', () => {
@@ -1174,8 +1266,8 @@ describe('AgentPresetService', () => {
       const result = agentPresetService.resolvePresetCommand(
         preset,
         'prompt',
-        'plan',
-        'review this'
+        { launchModeId: 'plan', reasoningLevelId: undefined, modelId: undefined },
+        { prompt: 'review this' }
       );
 
       expect(result).toBe(`claude --permission-mode plan "$(printf -- 'review this')"`);
@@ -1194,20 +1286,26 @@ describe('AgentPresetService', () => {
       };
 
       expect(
-        agentPresetService.resolvePresetCommand(preset, 'prompt', 'plan', 'go', undefined, 'high')
-      ).toBe(`claude --permission-mode plan --effort high "$(printf -- 'go')"`);
-      expect(
-        agentPresetService.resolvePresetCommand(preset, 'open', null, undefined, undefined, 'high')
-      ).toBe('claude --effort high');
-      expect(
         agentPresetService.resolvePresetCommand(
           preset,
-          'continue',
-          'plan',
-          undefined,
-          undefined,
-          'high'
+          'prompt',
+          { launchModeId: 'plan', reasoningLevelId: 'high', modelId: undefined },
+          { prompt: 'go' }
         )
+      ).toBe(`claude --permission-mode plan --effort high "$(printf -- 'go')"`);
+      expect(
+        agentPresetService.resolvePresetCommand(preset, 'open', {
+          launchModeId: null,
+          reasoningLevelId: 'high',
+          modelId: undefined,
+        })
+      ).toBe('claude --effort high');
+      expect(
+        agentPresetService.resolvePresetCommand(preset, 'continue', {
+          launchModeId: 'plan',
+          reasoningLevelId: 'high',
+          modelId: undefined,
+        })
       ).toBe('claude --resume --permission-mode plan --effort high');
     });
 
@@ -1228,40 +1326,26 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           preset,
           'prompt',
-          'plan',
-          'go',
-          undefined,
-          'high',
-          '--debug',
-          'sonnet'
+          { launchModeId: 'plan', reasoningLevelId: 'high', modelId: 'sonnet' },
+          { prompt: 'go', extraArguments: '--debug' }
         )
       ).toBe(
         `claude --permission-mode plan --effort high --model sonnet --debug "$(printf -- 'go')"`
       );
       expect(
-        agentPresetService.resolvePresetCommand(
-          preset,
-          'continue',
-          null,
-          undefined,
-          undefined,
-          null,
-          undefined,
-          'sonnet'
-        )
+        agentPresetService.resolvePresetCommand(preset, 'continue', {
+          launchModeId: null,
+          reasoningLevelId: null,
+          modelId: 'sonnet',
+        })
       ).toBe('claude --resume --model sonnet');
       // A model the preset no longer has launches with the agent default.
       expect(
-        agentPresetService.resolvePresetCommand(
-          preset,
-          'open',
-          null,
-          undefined,
-          undefined,
-          null,
-          undefined,
-          'gone'
-        )
+        agentPresetService.resolvePresetCommand(preset, 'open', {
+          launchModeId: null,
+          reasoningLevelId: null,
+          modelId: 'gone',
+        })
       ).toBe('claude');
     });
 
@@ -1293,22 +1377,16 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           preset,
           'prompt',
-          'yolo',
-          'go',
-          'posix',
-          'pro',
-          '  --debug  '
+          { launchModeId: 'yolo', reasoningLevelId: 'pro', modelId: undefined },
+          { prompt: 'go', shellFamily: 'posix', extraArguments: '  --debug  ' }
         )
       ).toBe(`gemini --yolo --model pro --debug -- "$(printf -- 'go')"`);
       expect(
         agentPresetService.resolvePresetCommand(
           preset,
           'open',
-          null,
-          undefined,
-          'posix',
-          null,
-          '--debug'
+          { launchModeId: null, reasoningLevelId: null, modelId: undefined },
+          { shellFamily: 'posix', extraArguments: '--debug' }
         )
       ).toBe('gemini --debug');
     });
@@ -1323,11 +1401,8 @@ describe('AgentPresetService', () => {
         agentPresetService.resolvePresetCommand(
           preset,
           'open',
-          null,
-          undefined,
-          'posix',
-          null,
-          "--sep $'\\t' --pid $$"
+          { launchModeId: null, reasoningLevelId: null, modelId: undefined },
+          { shellFamily: 'posix', extraArguments: "--sep $'\\t' --pid $$" }
         )
       ).toBe("claude --sep $'\\t' --pid $$ --verbose");
     });
@@ -1369,7 +1444,11 @@ describe('AgentPresetService', () => {
       };
 
       expect(
-        agentPresetService.resolvePresetCommand(preset, 'open', null, undefined, undefined, 'gone')
+        agentPresetService.resolvePresetCommand(preset, 'open', {
+          launchModeId: null,
+          reasoningLevelId: 'gone',
+          modelId: undefined,
+        })
       ).toBe('custom');
     });
 
@@ -1384,9 +1463,14 @@ describe('AgentPresetService', () => {
         isBuiltin: false,
       };
 
-      expect(agentPresetService.resolvePresetCommand(preset, 'prompt', 'fast', 'review this')).toBe(
-        ''
-      );
+      expect(
+        agentPresetService.resolvePresetCommand(
+          preset,
+          'prompt',
+          { launchModeId: 'fast', reasoningLevelId: undefined, modelId: undefined },
+          { prompt: 'review this' }
+        )
+      ).toBe('');
     });
 
     it('should return empty string for empty command', () => {

@@ -1,7 +1,7 @@
 import { WorkspaceSetupService } from './workspace-setup/automation';
 
 import type { actionService } from './action.service';
-import type { agentPresetService } from './agent-preset.service';
+import type { AgentSettings, agentPresetService } from './agent-preset.service';
 import type { backgroundProcessService } from './background-process.service';
 import type { ExecutionLocations } from './execution-location';
 import type { projectService } from './project.service';
@@ -33,13 +33,8 @@ export interface WorkspaceSetupDependencies {
     setupStepId?: string
   ): Terminal | Promise<Terminal>;
   resolvePreset(presetId?: string | null, workspace?: Workspace): AgentPreset | undefined;
-  resolveAgentCommand(
-    preset: AgentPreset | undefined,
-    prompt: string | undefined,
-    launchModeId: string | undefined,
-    reasoningLevelId?: string | null,
-    modelId?: string | null
-  ): string | null;
+  resolveAgentCommand(preset: AgentPreset | undefined, settings: AgentSettings): string | null;
+  workspaceAgentSettings(workspace: Workspace, preset: AgentPreset | undefined): AgentSettings;
   locations: Pick<ExecutionLocations, 'resolve'>;
   prepareLocalCopy(workspaceId: string): Promise<string>;
   projects: Pick<typeof projectService, 'get'>;

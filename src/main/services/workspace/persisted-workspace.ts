@@ -136,6 +136,7 @@ export type PersistedWorkspace = {
   launchModeId?: string | null;
   reasoningLevelId?: string | null;
   modelId?: string | null;
+  otherAgentSettings?: Workspace['otherAgentSettings'];
   linkedWorkspaceIds?: string[];
   /** Whether the workspace's file panel is open. */
   fileTreeOpen?: boolean;
@@ -692,6 +693,7 @@ export function serializeWorkspace(
     launchModeId: w.launchModeId,
     reasoningLevelId: w.reasoningLevelId || undefined,
     modelId: w.modelId || undefined,
+    otherAgentSettings: w.otherAgentSettings,
     linkedWorkspaceIds:
       w.linkedWorkspaceIds && w.linkedWorkspaceIds.length > 0 ? w.linkedWorkspaceIds : undefined,
     fileTreeOpen: w.fileTreeOpen,

@@ -29,6 +29,10 @@ import type {
   AgentHook,
   TerminalAttention,
 } from '../../../src/main/services/terminal-attention/terminal-attention';
+import type {
+  AgentSettings,
+  PresetCommandOptions,
+} from '../../../src/main/services/agent-preset.service';
 import type { TerminalSessionRead } from '../../../src/main/services/ssh-workspace.service';
 import type { Project } from '../../../src/shared/types/project';
 import type { Terminal } from '../../../src/shared/types/terminal';
@@ -366,8 +370,8 @@ const mockAgentPresetService = {
     (
       preset: ReturnType<typeof createClaudePreset>,
       intent: 'open' | 'prompt' | 'continue',
-      launchModeId?: string,
-      prompt?: string
+      { launchModeId }: AgentSettings,
+      { prompt }: PresetCommandOptions = {}
     ) => {
       const mode = preset.launchModes.find((candidate) => candidate.id === launchModeId);
       if (mode?.command?.trim() && !mode.arguments?.trim() && intent !== 'continue') {
@@ -5224,12 +5228,8 @@ describe('WorkspaceService', () => {
         expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
           mockClaudePreset,
           'prompt',
-          null,
-          action.content,
-          'posix',
-          null,
-          undefined,
-          null
+          { launchModeId: null, reasoningLevelId: null, modelId: null },
+          { prompt: action.content, shellFamily: 'posix' }
         );
       });
 
@@ -5265,12 +5265,8 @@ describe('WorkspaceService', () => {
         expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
           mockClaudePreset,
           'prompt',
-          undefined,
-          expect.stringContaining('komla skill project-setup'),
-          'posix',
-          null,
-          undefined,
-          null
+          { launchModeId: undefined, reasoningLevelId: null, modelId: null },
+          { prompt: expect.stringContaining('komla skill project-setup'), shellFamily: 'posix' }
         );
       });
 
@@ -7116,12 +7112,8 @@ describe('WorkspaceService', () => {
         expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
           mockArgumentPreset,
           'open',
-          undefined,
-          undefined,
-          undefined,
-          'high',
-          undefined,
-          null
+          { launchModeId: undefined, reasoningLevelId: 'high', modelId: null },
+          expect.anything()
         );
         expect(mockAgentPresetService.recordPresetUsage).toHaveBeenCalledWith(
           mockArgumentPreset.id,
@@ -7147,12 +7139,8 @@ describe('WorkspaceService', () => {
         expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
           mockArgumentPreset,
           'open',
-          undefined,
-          undefined,
-          undefined,
-          'high',
-          '--model opus',
-          null
+          { launchModeId: undefined, reasoningLevelId: 'high', modelId: null },
+          { extraArguments: '--model opus' }
         );
         expect(workspace).not.toHaveProperty('extraArguments');
       });
@@ -7542,12 +7530,8 @@ describe('WorkspaceService', () => {
           expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
             mockClaudePreset,
             'prompt',
-            undefined,
-            'Fix login\n\n@.komla-files/shot.png',
-            'posix',
-            null,
-            undefined,
-            null
+            { launchModeId: undefined, reasoningLevelId: null, modelId: null },
+            { prompt: 'Fix login\n\n@.komla-files/shot.png', shellFamily: 'posix' }
           )
         );
       });
@@ -7648,12 +7632,8 @@ describe('WorkspaceService', () => {
         expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
           mockClaudePreset,
           'prompt',
-          undefined,
-          'Fix login\n\n@.komla-files/shot.png',
-          'posix',
-          null,
-          undefined,
-          null
+          { launchModeId: undefined, reasoningLevelId: null, modelId: null },
+          { prompt: 'Fix login\n\n@.komla-files/shot.png', shellFamily: 'posix' }
         );
       });
 
@@ -9651,12 +9631,8 @@ describe('WorkspaceService', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         mockClaudePreset,
         'prompt',
-        undefined,
-        'Fix the bug',
-        undefined,
-        'high',
-        undefined,
-        undefined
+        { launchModeId: undefined, reasoningLevelId: 'high', modelId: undefined },
+        { prompt: 'Fix the bug' }
       );
     });
 
@@ -9696,12 +9672,8 @@ describe('WorkspaceService', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenCalledWith(
         mockClaudePreset,
         'prompt',
-        undefined,
-        expect.stringContaining('komla skill project-setup'),
-        'posix',
-        undefined,
-        undefined,
-        undefined
+        { launchModeId: undefined, reasoningLevelId: undefined, modelId: undefined },
+        { prompt: expect.stringContaining('komla skill project-setup'), shellFamily: 'posix' }
       );
     });
 
@@ -14504,13 +14476,114 @@ describe('WorkspaceService', () => {
       expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenLastCalledWith(
         mockArgumentPreset,
         'continue',
-        'plan',
-        undefined,
-        undefined,
-        'high',
-        undefined,
-        undefined
+        { launchModeId: 'plan', reasoningLevelId: 'high', modelId: undefined }
       );
+    });
+
+    describe('the effort and model of an agent that starts a new session', () => {
+      const settings = { launchModeId: 'plan', reasoningLevelId: 'high', modelId: 'opus' };
+      async function restartable() {
+        vfs.setFile(
+          '/mock/home/.komla/workspaces.json',
+          JSON.stringify([
+            {
+              id: 'ws-1',
+              name: 'Workspace',
+              workingDirectory: '/ws1',
+              isWorktree: false,
+              projectId: null,
+              windowId: null,
+              categoryId: null,
+              presetId: mockArgumentPreset.id,
+              ...settings,
+              createdAt: 1000,
+              lastActivityAt: 1000,
+              order: 0,
+            },
+          ])
+        );
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+        const primary = workspaceService.addTerminal('ws-1', 'One', 'claude') as Terminal;
+        workspaceService.get('ws-1')!.primaryTerminalId = primary.id;
+        return { workspaceService, primary };
+      }
+
+      it('are the workspace’s when another tab resumes the same agent', async () => {
+        const { workspaceService } = await restartable();
+        const other = workspaceService.addTerminal('ws-1', 'Two', 'claude') as Terminal;
+        const reportResume = mockPtyService.onProgramResume.mock.calls.at(-1)?.[0] as (
+          terminalId: string,
+          resume: { argv: string[] }
+        ) => void;
+        reportResume(other.id, { argv: ['claude', '--resume', 'other'] });
+
+        workspaceService.restart('ws-1');
+
+        expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenLastCalledWith(
+          mockArgumentPreset,
+          'open',
+          settings,
+          expect.anything()
+        );
+      });
+
+      it('are the workspace’s when its terminal restarts', async () => {
+        const { workspaceService, primary } = await restartable();
+
+        await workspaceService.restartTerminal(primary.id);
+
+        expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenLastCalledWith(
+          mockArgumentPreset,
+          'open',
+          settings,
+          expect.anything()
+        );
+        expect(workspaceService.get('ws-1')).toMatchObject(settings);
+      });
+
+      it('go when another agent takes the terminal, whose levels can share their ids', async () => {
+        const { workspaceService, primary } = await restartable();
+
+        await workspaceService.restartTerminal(primary.id, mockPlanPreset.id);
+
+        expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenLastCalledWith(
+          mockPlanPreset,
+          'open',
+          { launchModeId: null, reasoningLevelId: undefined, modelId: undefined },
+          {}
+        );
+        expect(workspaceService.get('ws-1')).toMatchObject({
+          presetId: mockPlanPreset.id,
+          launchModeId: null,
+          reasoningLevelId: null,
+          modelId: null,
+        });
+      });
+
+      it('come back with their agent after another one was opened in a tab', async () => {
+        const { workspaceService, primary } = await restartable();
+        const { launchModeId: _, ...kept } = settings;
+
+        await workspaceService.addAgentTab('ws-1', undefined, undefined, mockPlanPreset.id);
+        expect(workspaceService.get('ws-1')).toMatchObject({
+          presetId: mockPlanPreset.id,
+          reasoningLevelId: null,
+          modelId: null,
+        });
+        await workspaceService.addAgentTab('ws-1', undefined, undefined, mockArgumentPreset.id);
+        expect(workspaceService.get('ws-1')).toMatchObject({
+          presetId: mockArgumentPreset.id,
+          ...kept,
+        });
+
+        await workspaceService.restartTerminal(primary.id);
+        expect(mockAgentPresetService.resolvePresetCommand).toHaveBeenLastCalledWith(
+          mockArgumentPreset,
+          'open',
+          { launchModeId: null, ...kept },
+          expect.anything()
+        );
+      });
     });
 
     it('should kill existing terminals before creating replacement terminals', async () => {
