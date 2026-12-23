@@ -8,7 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { DashboardRow } from '../../../../src/renderer/components/dashboard/DashboardRow';
 import { TooltipProvider } from '../../../../src/renderer/components/ui/tooltip';
 import { useConfigStore } from '../../../../src/renderer/stores/config.store';
-import { createSshWorkspace, createTerminal, createWorkspace } from '../../../factories';
+import { useWorkspacesStore } from '../../../../src/renderer/stores/workspaces.store';
+import {
+  createSshWorkspace,
+  createTerminal,
+  createWorkspace,
+  createWorktreeWorkspace,
+} from '../../../factories';
 
 import type { AppConfig } from '../../../../src/renderer/types';
 
@@ -70,9 +76,6 @@ function rowProps(
     onOpen: vi.fn(),
     onToggleTrashed: vi.fn(),
     onStopWorkspace: vi.fn(),
-    onSaveCustomName: vi.fn(),
-    onRegenerateCustomName: vi.fn(),
-    onDeleteWorkspace: vi.fn().mockResolvedValue(undefined),
     onOpenProjectSettings: vi.fn(),
     onTogglePinned: vi.fn(),
     onMarkUnread: vi.fn(),
@@ -183,29 +186,114 @@ describe('DashboardRow', () => {
 
   it('resets a workspace title when the title is cleared', async () => {
     const user = userEvent.setup();
-    const onSaveCustomName = vi.fn();
-    renderDashboardRow({
-      workspace: createWorkspace({
-        id: 'ws-reset-title',
-        name: 'Feature Work',
-        customName: 'Old Task',
-        promptSubmits: [{ prompt: 'Old prompt', submittedAt: 1 }],
-        isWorktree: true,
-        branchName: 'feature/test',
-        terminals: [],
-        projectId: 'project-1',
-      }),
-      projectInfo: { name: 'App', color: '#123456' },
-      onSaveCustomName,
+    const workspace = createWorktreeWorkspace({
+      id: 'ws-reset-title',
+      customName: 'Old Task',
+      promptSubmits: [{ prompt: 'Old prompt', submittedAt: 1 }],
+      terminals: [],
     });
+    useWorkspacesStore.setState({ workspaces: [workspace] });
+    const updateWorkspace = vi.fn().mockResolvedValue({
+      ...workspace,
+      customName: undefined,
+      promptSubmits: undefined,
+      autoNaming: false,
+    });
+    window.api = { updateWorkspace } as any;
+    renderDashboardRow({ workspace });
 
     fireEvent.contextMenu(rowOf('Old Task'));
-
     expect(screen.queryByText('reset')).not.toBeInTheDocument();
     await user.click(screen.getByText('edit'));
     await user.clear(screen.getByPlaceholderText('Custom workspace name'));
     await user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(onSaveCustomName).toHaveBeenCalledWith(null);
+
+    expect(updateWorkspace).toHaveBeenCalledWith(workspace.id, { customName: undefined });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(useWorkspacesStore.getState().workspaces[0]).toMatchObject({
+      customName: undefined,
+      promptSubmits: undefined,
+      autoNaming: false,
+    });
+  });
+
+  describe('deleting for good a workspace whose changes were not read yet', () => {
+    async function openDeleteDialog(getWorkspaceDiff: () => Promise<unknown>) {
+      const user = userEvent.setup();
+      const deleteWorkspace = vi.fn().mockResolvedValue(undefined);
+      useWorkspacesStore.setState({ deleteWorkspace });
+      window.api = {
+        getWorkspaceDiff,
+        getWorkspaceGitBranchStatus: vi.fn().mockResolvedValue({
+          hasRemote: true,
+          unpushedCommits: 3,
+          aheadTargetBranch: 3,
+        }),
+      } as any;
+      renderDashboardRow({
+        workspace: createWorktreeWorkspace({
+          id: 'ws-delete',
+          name: 'swift-fox',
+          customName: 'Fix login redirect',
+          branchName: 'feature/login',
+          workingDirectory: '/work/never-read',
+          terminals: [],
+        }),
+      });
+      fireEvent.contextMenu(rowOf('Fix login redirect'));
+      await user.click(screen.getByRole('menuitem', { name: /Delete Permanently/ }));
+      const dialog = screen.getByRole('dialog');
+      const deleteButton = within(dialog).getByRole('button', { name: 'Delete' });
+      return { user, dialog, deleteButton, deleteWorkspace };
+    }
+
+    it('deletes nothing until git says what would be lost', async () => {
+      let answer!: (diff: { files: unknown[] }) => void;
+      const { user, dialog, deleteButton, deleteWorkspace } = await openDeleteDialog(
+        () => new Promise((resolve) => (answer = resolve))
+      );
+
+      expect(dialog).toHaveTextContent('Delete workspace "Fix login redirect"');
+      expect(dialog).toHaveTextContent('Checking for uncommitted changes');
+      expect(deleteButton).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(deleteWorkspace).not.toHaveBeenCalled();
+
+      answer({ files: [{}, {}] });
+      await within(dialog).findByText('Uncommitted changes in 2 files will be lost.');
+      expect(dialog).toHaveTextContent('3 unpushed commits will be lost with the branch.');
+      await user.click(within(dialog).getByRole('switch'));
+      expect(dialog).not.toHaveTextContent('unpushed commits');
+      await user.click(deleteButton);
+      expect(deleteWorkspace).toHaveBeenCalledWith('ws-delete', true, false);
+    });
+
+    it('waits only a few seconds for a host that hangs', async () => {
+      const { user, dialog, deleteButton, deleteWorkspace } = await openDeleteDialog(
+        () => new Promise(() => {})
+      );
+
+      await within(dialog).findByText(
+        "Komla couldn't check for uncommitted changes.",
+        {},
+        { timeout: 7_000 }
+      );
+      expect(dialog).toHaveTextContent('3 unpushed commits will be lost with the branch.');
+      await user.click(deleteButton);
+      expect(deleteWorkspace).toHaveBeenCalledWith('ws-delete', true, true);
+    }, 10_000);
+
+    it('says so when git can’t tell, and still deletes', async () => {
+      const { user, dialog, deleteButton, deleteWorkspace } = await openDeleteDialog(() =>
+        Promise.reject(new Error('host offline'))
+      );
+
+      await within(dialog).findByText("Komla couldn't check for uncommitted changes.");
+      // What git did answer still shows.
+      expect(dialog).toHaveTextContent('3 unpushed commits will be lost with the branch.');
+      await user.click(deleteButton);
+      expect(deleteWorkspace).toHaveBeenCalledWith('ws-delete', true, true);
+    });
   });
 
   it('keeps a faded project color on stopped rows', () => {

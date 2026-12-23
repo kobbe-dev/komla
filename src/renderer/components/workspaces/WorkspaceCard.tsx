@@ -30,8 +30,6 @@ import React, { lazy, useState, useRef, useEffect, useCallback, useLayoutEffect 
 
 import { ProjectMark } from '@/components/projects/ProjectMark';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Callout } from '@/components/ui/callout';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -44,18 +42,8 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { DeferredDialog } from '@/components/ui/DeferredDialog';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
-import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useClockLabel } from '@/hooks/useClockLabel';
 import { getDiffComparison } from '@/hooks/useDiffComparison';
@@ -66,6 +54,7 @@ import { waitsForNotification } from '@/lib/snooze';
 import { useSshHostDisconnected } from '@/lib/ssh-host-disconnected';
 import { cn } from '@/lib/utils';
 import { getUnreadBadge, getWorkspaceAttentionAppearance } from '@/lib/workspace-attention';
+import { regenerateWorkspaceTitle } from '@/lib/workspace-title-actions';
 import { useAutomationsStore } from '@/stores/automations.store';
 import { useConfigStore } from '@/stores/config.store';
 import {
@@ -82,7 +71,6 @@ import {
   takeLaunchUndo,
   useLaunchUndoStore,
 } from '@/stores/launch-undo.store';
-import { useProjectsStore } from '@/stores/projects.store';
 import { selectWaitingSecretRequest, useSecretRequestsStore } from '@/stores/secret-requests.store';
 import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
@@ -98,14 +86,12 @@ import {
   TRASH_RETENTION_MS,
 } from '@/types';
 
-import { countUnpushedBranchCommits } from '../../../shared/lib/workspace-branch-status';
 import {
   hasWorkspaceFiles,
   isMissingFromHost,
   isProvisioning,
   workspaceProvisionState,
 } from '../../../shared/lib/workspace-provision-state';
-import { canDeleteWorkspaceBranch } from '../../../shared/types/workspace';
 
 import {
   AGENT_STATES,
@@ -137,10 +123,12 @@ import { BulkContextMenuContent } from './BulkContextMenu';
 import { ColorPickerSubmenu } from './ColorPickerSubmenu';
 import { ContinueOnMachineSubmenu } from './ContinueOnMachineSubmenu';
 import { CopyWorkspaceSubmenu } from './CopyWorkspaceSubmenu';
+import { DeleteWorkspaceDialog } from './DeleteWorkspaceDialog';
 import { buildDiffChangePills, hasGitStatusToShow } from './git-status-summary';
 import { GitStatusIndicator } from './GitStatusIndicator';
 import { LinkWorkspacesDialog } from './LinkWorkspacesDialog';
 import { MoveToWindowMenuItems } from './MoveToWindowMenu';
+import { RenameWorkspaceDialog } from './RenameWorkspaceDialog';
 import { SIDEBAR_CARD_LIGHT_HOVER, SIDEBAR_SELECTED_CARD_FILL } from './sidebar-panel';
 import { CustomSnoozeDialog, SnoozeCountdown, SnoozeSubmenu, useCiRunning } from './SnoozeMenu';
 import { SIDEBAR_CARD_DRAG_ATTRIBUTE } from './workspace-list-ordering';
@@ -148,7 +136,7 @@ import { getWorkspaceDynamicTitle, WorkspaceInfoCardContent } from './WorkspaceI
 import { WorkspaceProgressGlyph } from './WorkspaceMarkers';
 import { RemoveMarkerMenuItems, TagSubmenu, WorkspaceMarkerOrTag } from './WorkspaceTagMenu';
 
-import type { GitBranchQuickStatus, Workspace, WorkspaceAttention } from '@/types';
+import type { Workspace, WorkspaceAttention } from '@/types';
 
 // Lazy so the file viewer's code loads on first open rather than at startup.
 const FileViewerDialog = lazy(() =>
@@ -197,7 +185,6 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
   const isRestarting = useWorkspacesStore(
     (s) => s.restartingWorkspaceIds?.has(workspace.id) ?? false
   );
-  const deleteWorkspace = useWorkspacesStore((s) => s.deleteWorkspace);
   const setWorkspaceTrashed = useWorkspacesStore((s) => s.setWorkspaceTrashed);
   const trashWorkspaceWithUndo = useWorkspacesStore((s) => s.trashWorkspaceWithUndo);
   const updateWorkspace = useWorkspacesStore((s) => s.updateWorkspace);
@@ -243,11 +230,6 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
         )?.data
       ).length > 0
   );
-  const projectBaseBranch = useProjectsStore((state) =>
-    workspace.projectId
-      ? state.projects.find((project) => project.id === workspace.projectId)?.baseBranch
-      : undefined
-  );
   const isMultiSelected = selectedWorkspaceIds.has(workspace.id);
   const cardRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -260,16 +242,7 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
     if (!open) closeFileViewer();
   };
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deleteBranchChecked, setDeleteBranchChecked] = useState(false);
-
-  const canDeleteBranch = canDeleteWorkspaceBranch(workspace, projectBaseBranch);
-
-  // Check if branch has been pushed to remote
-  const branchHasRemote = gitStatus?.hasRemote ?? false;
   const [customNameDialogOpen, setCustomNameDialogOpen] = useState(false);
-  const [customNameInput, setCustomNameInput] = useState('');
-  const customNameInputRef = useRef<HTMLInputElement>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
 
@@ -307,64 +280,16 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
   const displayTitle =
     workspace.customName || getWorkspaceDynamicTitle(workspace) || workspace.name;
 
-  const handleSetCustomName = useCallback(() => {
-    // Pre-fill with current display title (customName, dynamicTitle, or workspace name)
-    setCustomNameInput(displayTitle);
-    setCustomNameDialogOpen(true);
-    // Select all text after dialog opens
-    setTimeout(() => {
-      customNameInputRef.current?.select();
-    }, 0);
-  }, [displayTitle]);
-
   // Listen for shortcut-triggered delete-workspace event
   useEffect(() => {
     const handler = (e: Event) => {
       if ((e as CustomEvent).detail === workspace.id) {
-        if (canDeleteBranch) {
-          setDeleteBranchChecked(true);
-        }
         setDeleteDialogOpen(true);
       }
     };
     window.addEventListener('delete-workspace', handler);
     return () => window.removeEventListener('delete-workspace', handler);
-  }, [workspace.id, canDeleteBranch]);
-
-  const handleResetCustomName = async () => {
-    updateWorkspace(workspace.id, { customName: undefined, promptSubmits: undefined });
-    const updated = await window.api.updateWorkspace(workspace.id, { customName: undefined });
-    updateWorkspace(workspace.id, {
-      customName: updated.customName,
-      customNameSource: updated.customNameSource,
-      customNameGeneratedAt: updated.customNameGeneratedAt,
-      promptSubmitsSinceCustomNameGeneration: updated.promptSubmitsSinceCustomNameGeneration,
-      promptSubmits: updated.promptSubmits,
-      autoNaming: updated.autoNaming,
-    });
-  };
-
-  const handleSaveCustomName = async () => {
-    const trimmed = customNameInput.trim();
-    if (trimmed) {
-      updateWorkspace(workspace.id, { customName: trimmed });
-      await window.api.updateWorkspace(workspace.id, { customName: trimmed });
-    } else if (workspace.customName) {
-      await handleResetCustomName();
-    }
-    setCustomNameDialogOpen(false);
-  };
-
-  const handleRegenerateCustomName = async () => {
-    try {
-      const updated = await window.api.regenerateWorkspaceName(workspace.id);
-      updateWorkspace(workspace.id, updated);
-    } catch (err) {
-      useToastStore
-        .getState()
-        .addToast(err instanceof Error ? err.message : 'Failed to regenerate title', 'error');
-    }
-  };
+  }, [workspace.id]);
 
   const handleClick = (e: React.MouseEvent) => {
     // A click in something portalled out of the card, such as a dialog's backdrop, isn't on it.
@@ -437,18 +362,7 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
 
   const handleDeleteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // Default: delete branch with worktree (typical workflow is to clean up both)
-    if (canDeleteBranch) {
-      setDeleteBranchChecked(true);
-    }
     setDeleteDialogOpen(true);
-  };
-
-  const handleConfirmDelete = async () => {
-    const shouldDeleteBranch = deleteBranchChecked && canDeleteBranch;
-    setDeleteDialogOpen(false);
-    setDeleteBranchChecked(false); // Reset for next time
-    await deleteWorkspace(workspace.id, true, shouldDeleteBranch);
   };
 
   const handleDragStart = (e: React.DragEvent) => {
@@ -644,8 +558,8 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
             showStop={canStop(workspace)}
             availableWindows={availableWindows}
             currentWindowId={currentWindowId}
-            onRegenerateCustomName={handleRegenerateCustomName}
-            onSetCustomName={handleSetCustomName}
+            onRegenerateCustomName={() => regenerateWorkspaceTitle(workspace.id)}
+            onSetCustomName={() => setCustomNameDialogOpen(true)}
             onTogglePinned={() => setPinned(workspace.id, !workspace.pinned)}
             onMarkUnread={() => markUnread(workspace.id)}
             onSnooze={(...snooze) => snoozeWorkspace(workspace.id, ...snooze)}
@@ -691,31 +605,14 @@ export const WorkspaceCard = React.memo(function WorkspaceCard({
 
       <DeleteWorkspaceDialog
         open={deleteDialogOpen}
-        onOpenChange={(open) => {
-          setDeleteDialogOpen(open);
-          if (!open) setDeleteBranchChecked(false);
-        }}
+        onOpenChange={setDeleteDialogOpen}
         workspace={workspace}
-        displayTitle={displayTitle}
-        gitStatus={gitStatus}
-        canDeleteBranch={!!canDeleteBranch}
-        branchHasRemote={branchHasRemote}
-        deleteBranchChecked={deleteBranchChecked}
-        onDeleteBranchCheckedChange={setDeleteBranchChecked}
-        onCancel={() => setDeleteDialogOpen(false)}
-        onConfirm={handleConfirmDelete}
-        deleteButtonRef={deleteButtonRef}
       />
 
       <RenameWorkspaceDialog
         open={customNameDialogOpen}
         onOpenChange={setCustomNameDialogOpen}
-        value={customNameInput}
-        hasCustomName={!!workspace.customName}
-        onChange={setCustomNameInput}
-        onSave={handleSaveCustomName}
-        onCancel={() => setCustomNameDialogOpen(false)}
-        inputRef={customNameInputRef}
+        workspace={workspace}
       />
 
       {/* Deferred: it subscribes to every workspace, and each card has one. */}
@@ -2141,189 +2038,5 @@ function WorkspaceMenuItems({
         Delete Permanently...
       </ContextMenuItem>
     </>
-  );
-}
-
-function pluralize(count: number, singular: string, plural: string): string {
-  return `${count} ${count === 1 ? singular : plural}`;
-}
-
-function getDeleteWorkspaceWarnings(uncommittedFileCount: number, unpushedCommitCount: number) {
-  const warnings: string[] = [];
-  if (uncommittedFileCount > 0) {
-    warnings.push(
-      `Uncommitted changes in ${pluralize(uncommittedFileCount, 'file', 'files')} will be lost.`
-    );
-  }
-  if (unpushedCommitCount > 0) {
-    warnings.push(
-      `${pluralize(unpushedCommitCount, 'unpushed commit', 'unpushed commits')} will be lost with the branch.`
-    );
-  }
-  return warnings;
-}
-
-function getDeleteWorkspaceDescription(workspace: Workspace, displayTitle: string): string {
-  if (workspace.scratch) {
-    return `Delete scratch workspace "${displayTitle}"? Its folder and everything in it will be deleted too.`;
-  }
-  if (!workspace.isWorktree) {
-    return `Delete workspace "${displayTitle}"? The directory will NOT be deleted.`;
-  }
-  const remoteWorkspace = isSshWorkspace(workspace);
-  const branchSuffix = workspace.branchName ? ` on branch "${workspace.branchName}"` : '';
-  const worktreeLabel = remoteWorkspace ? 'remote git worktree and its local copy' : 'git worktree';
-  return `Delete workspace "${displayTitle}"${branchSuffix}? This will also remove the ${worktreeLabel}.`;
-}
-
-function DeleteWorkspaceDialog({
-  open,
-  onOpenChange,
-  workspace,
-  displayTitle,
-  gitStatus,
-  canDeleteBranch,
-  branchHasRemote,
-  deleteBranchChecked,
-  onDeleteBranchCheckedChange,
-  onCancel,
-  onConfirm,
-  deleteButtonRef,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  workspace: Workspace;
-  displayTitle: string;
-  gitStatus: GitBranchQuickStatus | undefined;
-  canDeleteBranch: boolean;
-  branchHasRemote: boolean;
-  deleteBranchChecked: boolean;
-  onDeleteBranchCheckedChange: (checked: boolean) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-  deleteButtonRef: React.RefObject<HTMLButtonElement | null>;
-}) {
-  const remoteWorkspace = isSshWorkspace(workspace);
-  // Same cached diff the git status pills show; only read while the dialog is open.
-  const uncommittedFileCount = useFileListStore((state) =>
-    open && workspace.isWorktree
-      ? (state.getDiff(
-          workspace.workingDirectory,
-          undefined,
-          false,
-          remoteWorkspace ? workspace.id : undefined
-        )?.data.files.length ?? 0)
-      : 0
-  );
-  const unpushedCommitCount =
-    canDeleteBranch && deleteBranchChecked ? countUnpushedBranchCommits(gitStatus) : 0;
-  const warnings = getDeleteWorkspaceWarnings(uncommittedFileCount, unpushedCommitCount);
-  const description = getDeleteWorkspaceDescription(workspace, displayTitle);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          // Delete is focused for fast cleanup; any warning stays visible above it.
-          deleteButtonRef.current?.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>Delete Workspace Permanently</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {warnings.length > 0 && (
-          <Callout tone="warning">
-            <div className="space-y-0.5">
-              {warnings.map((warning) => (
-                <p key={warning}>{warning}</p>
-              ))}
-            </div>
-          </Callout>
-        )}
-        {canDeleteBranch && (
-          <div className="flex items-center justify-between py-2">
-            <div className="flex flex-col gap-0.5">
-              <label htmlFor="delete-branch" className="text-sm">
-                {remoteWorkspace
-                  ? `Also delete branch "${workspace.branchName}" on remote host`
-                  : `Also delete local branch "${workspace.branchName}"`}
-              </label>
-              {branchHasRemote && (
-                <span className="text-xs text-muted-foreground">
-                  The upstream branch will not be deleted
-                </span>
-              )}
-            </div>
-            <Switch
-              id="delete-branch"
-              checked={deleteBranchChecked}
-              onCheckedChange={onDeleteBranchCheckedChange}
-            />
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button ref={deleteButtonRef} variant="destructive" onClick={onConfirm}>
-            Delete
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RenameWorkspaceDialog({
-  open,
-  onOpenChange,
-  value,
-  hasCustomName,
-  onChange,
-  onSave,
-  onCancel,
-  inputRef,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  value: string;
-  hasCustomName: boolean;
-  onChange: (value: string) => void;
-  onSave: () => Promise<void> | void;
-  onCancel: () => void;
-  inputRef: React.RefObject<HTMLInputElement | null>;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Set Static Title</DialogTitle>
-          <DialogDescription>
-            Enter a static title for this workspace. It will be displayed in the sidebar instead of
-            the terminal title.
-            {hasCustomName && ' Leave it empty to reset the title and its prompt history.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Input
-          ref={inputRef}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void onSave();
-          }}
-          placeholder="Custom workspace name"
-          autoFocus
-        />
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button onClick={() => void onSave()}>
-            {hasCustomName && !value.trim() ? 'Reset' : 'Save'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

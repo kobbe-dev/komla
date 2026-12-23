@@ -420,7 +420,7 @@ function setGitStatus(
       targetBranchBehindRemote: 0,
       ...status,
     },
-    lastFetched: 0,
+    lastFetched: 1,
     isLoading: false,
   });
 }
@@ -464,6 +464,9 @@ describe('WorkspaceCard', () => {
       refreshGitStatus: vi.fn().mockResolvedValue(undefined),
       copyToClipboard: vi.fn(),
       getWorkspacePullRequestStatus: vi.fn().mockResolvedValue({ kind: 'none' }),
+      // Git can't tell, so a delete dialog goes by what the card last saw.
+      getWorkspaceDiff: vi.fn().mockRejectedValue(new Error('offline')),
+      getWorkspaceGitBranchStatus: vi.fn().mockRejectedValue(new Error('offline')),
     } as any;
   });
 
@@ -2252,16 +2255,20 @@ describe('WorkspaceCard', () => {
     it('focuses Delete when nothing would be lost', () => {
       const workspace = createWorktreeWorkspace({ branchName: 'feature/login' });
       setGitStatus(workspace.id, { hasRemote: true, aheadTargetBranch: 2 });
+      fileListState.getDiff.mockReturnValue({
+        data: { files: [], summary: { additions: 0, deletions: 0 } },
+      });
 
       render(<WorkspaceCard workspace={workspace} />);
       const dialog = openDeleteDialog(workspace.id);
 
       expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveFocus();
-      expect(dialog).not.toHaveTextContent('will be lost');
+      expect(dialog).not.toHaveTextContent(/will be lost|check/);
     });
 
     it('warns but still focuses Delete when the worktree has uncommitted changes', () => {
       const workspace = createWorktreeWorkspace({ branchName: 'feature/login' });
+      setGitStatus(workspace.id, { hasRemote: true });
       fileListState.getDiff.mockReturnValue({
         data: { files: [{}, {}], summary: { additions: 0, deletions: 0 } },
       });
@@ -2273,9 +2280,31 @@ describe('WorkspaceCard', () => {
       expect(within(dialog).getByRole('button', { name: 'Delete' })).toHaveFocus();
     });
 
+    it.each([
+      ['git answers more than the card last saw', 0, 5],
+      ['git answers less than the card last saw', 5, 0],
+    ])('warns of the most files when %s', async (_, lastSeen, answered) => {
+      const files = (count: number) => Array.from({ length: count }, () => ({}));
+      const workspace = createWorktreeWorkspace({ branchName: 'feature/login' });
+      setGitStatus(workspace.id, { hasRemote: true });
+      fileListState.getDiff.mockReturnValue({
+        data: { files: files(lastSeen), summary: { additions: 0, deletions: 0 } },
+      });
+      window.api.getWorkspaceDiff = vi.fn().mockResolvedValue({ files: files(answered) });
+
+      render(<WorkspaceCard workspace={workspace} />);
+      const dialog = openDeleteDialog(workspace.id);
+      await act(async () => {});
+
+      expect(dialog).toHaveTextContent('Uncommitted changes in 5 files will be lost.');
+    });
+
     it('warns about unpushed commits only while the branch will be deleted', () => {
       const workspace = createWorktreeWorkspace({ branchName: 'feature/login' });
       setGitStatus(workspace.id, { hasRemote: true, unpushedCommits: 3, aheadTargetBranch: 3 });
+      fileListState.getDiff.mockReturnValue({
+        data: { files: [], summary: { additions: 0, deletions: 0 } },
+      });
 
       render(<WorkspaceCard workspace={workspace} />);
       const dialog = openDeleteDialog(workspace.id);
@@ -2290,6 +2319,9 @@ describe('WorkspaceCard', () => {
     it('warns about unmerged commits on a branch that was never pushed', () => {
       const workspace = createWorktreeWorkspace({ branchName: 'feature/login' });
       setGitStatus(workspace.id, { hasRemote: false, aheadTargetBranch: 1 });
+      fileListState.getDiff.mockReturnValue({
+        data: { files: [], summary: { additions: 0, deletions: 0 } },
+      });
 
       render(<WorkspaceCard workspace={workspace} />);
       const dialog = openDeleteDialog(workspace.id);

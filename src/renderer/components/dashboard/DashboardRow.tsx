@@ -17,11 +17,10 @@ import {
   Trash,
   XCircle,
 } from '@phosphor-icons/react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { AgentPresetIcon } from '@/components/terminal/AgentPresetIcon';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,17 +32,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import {
@@ -60,7 +49,9 @@ import { BulkContextMenuContent } from '@/components/workspaces/BulkContextMenu'
 import { ColorPickerSubmenu } from '@/components/workspaces/ColorPickerSubmenu';
 import { ContinueOnMachineSubmenu } from '@/components/workspaces/ContinueOnMachineSubmenu';
 import { CopyWorkspaceSubmenu } from '@/components/workspaces/CopyWorkspaceSubmenu';
+import { DeleteWorkspaceDialog } from '@/components/workspaces/DeleteWorkspaceDialog';
 import { GitStatusIndicator } from '@/components/workspaces/GitStatusIndicator';
+import { RenameWorkspaceDialog } from '@/components/workspaces/RenameWorkspaceDialog';
 import {
   getWorkspaceDisplayTitle,
   getWorkspaceDynamicTitle,
@@ -77,13 +68,12 @@ import { keepScratchFolder } from '@/lib/scratch-workspace';
 import { cn } from '@/lib/utils';
 import { getUnreadBadge, getWorkspaceAttentionAppearance } from '@/lib/workspace-attention';
 import { getWorkspaceLastTouchedAt } from '@/lib/workspace-state-groups';
+import { regenerateWorkspaceTitle } from '@/lib/workspace-title-actions';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useGitStatusStore } from '@/stores/git-status.store';
-import { useProjectsStore } from '@/stores/projects.store';
 import { formatShortcutForDisplay } from '@/stores/shortcuts.store';
 import {
-  canDeleteWorkspaceBranch,
   canStop,
   getWorkspaceCwdIdentity,
   isSshWorkspace,
@@ -323,9 +313,6 @@ interface DashboardRowProps {
   onOpen: () => void;
   onToggleTrashed: () => void;
   onStopWorkspace: () => void;
-  onSaveCustomName: (customName: string | null) => Promise<void> | void;
-  onRegenerateCustomName: () => Promise<void> | void;
-  onDeleteWorkspace: (force: boolean, deleteBranch?: boolean) => Promise<void> | void;
   onOpenProjectSettings: () => void;
   onTogglePinned: () => void;
   onMarkUnread: () => void;
@@ -524,9 +511,6 @@ export function DashboardRow({
   searchQuery,
   selectionMode,
   isMultiSelected,
-  onSaveCustomName,
-  onRegenerateCustomName,
-  onDeleteWorkspace,
   onOpenProjectSettings,
   onTogglePinned,
   onMarkUnread,
@@ -544,21 +528,7 @@ export function DashboardRow({
   );
   const fetchStatusIfStale = useGitStatusStore((state) => state.fetchStatusIfStale);
   const [customNameDialogOpen, setCustomNameDialogOpen] = useState(false);
-  const [customNameInput, setCustomNameInput] = useState('');
-  const customNameInputRef = useRef<HTMLInputElement>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [deleteBranchChecked, setDeleteBranchChecked] = useState(false);
-
-  const projectBaseBranch = useProjectsStore((state) =>
-    workspace.projectId
-      ? state.projects.find((project) => project.id === workspace.projectId)?.baseBranch
-      : undefined
-  );
-  const canDeleteBranch = canDeleteWorkspaceBranch(workspace, projectBaseBranch);
-
-  const gitStatus = useGitStatusStore((state) => state.statusMap.get(workspace.id)?.status);
-  const branchHasRemote = gitStatus?.hasRemote ?? false;
 
   useEffect(() => {
     if (workspace.workingDirectory) {
@@ -578,32 +548,6 @@ export function DashboardRow({
   const branchName = workspace.isWorktree && workspace.branchName ? workspace.branchName : null;
   const isRemoteWorkspace = isSshWorkspace(workspace);
   const showDirectoryIcon = !workspace.isWorktree;
-  const handleOpenCustomNameDialog = () => {
-    setCustomNameInput(displayTitle);
-    setCustomNameDialogOpen(true);
-    setTimeout(() => customNameInputRef.current?.select(), 0);
-  };
-
-  const handleSaveCustomName = async () => {
-    const trimmed = customNameInput.trim();
-    if (trimmed || workspace.customName) await onSaveCustomName(trimmed || null);
-    setCustomNameDialogOpen(false);
-  };
-
-  const handleDeleteClick = () => {
-    if (canDeleteBranch) {
-      setDeleteBranchChecked(true);
-    }
-    setDeleteDialogOpen(true);
-  };
-
-  const handleConfirmDelete = async () => {
-    const shouldDeleteBranch = deleteBranchChecked && canDeleteBranch;
-    setDeleteDialogOpen(false);
-    setDeleteBranchChecked(false);
-    await onDeleteWorkspace(true, shouldDeleteBranch || undefined);
-  };
-
   const handleCardClick = (e: React.MouseEvent) => {
     // Cmd/Ctrl+click picks the row for a bulk action without opening it.
     if (e.metaKey || e.ctrlKey) {
@@ -826,7 +770,7 @@ export function DashboardRow({
           <DashboardRowMenuContent
             workspace={workspace}
             showStop={showStop}
-            onRegenerateCustomName={onRegenerateCustomName}
+            onRegenerateCustomName={() => regenerateWorkspaceTitle(workspace.id)}
             onTogglePinned={onTogglePinned}
             onMarkUnread={onMarkUnread}
             onColorChange={onColorChange}
@@ -834,98 +778,21 @@ export function DashboardRow({
             onStopWorkspace={onStopWorkspace}
             onEnterSelectionMode={onEnterSelectionMode}
             onToggleTrashed={onToggleTrashed}
-            onOpenCustomNameDialog={handleOpenCustomNameDialog}
-            onDelete={handleDeleteClick}
+            onOpenCustomNameDialog={() => setCustomNameDialogOpen(true)}
+            onDelete={() => setDeleteDialogOpen(true)}
           />
         )}
       </ContextMenu>
-      <Dialog open={customNameDialogOpen} onOpenChange={setCustomNameDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Set Static Title</DialogTitle>
-            <DialogDescription>
-              Set a static title for this workspace. It will replace the dynamic terminal title.
-              {workspace.customName && ' Leave it empty to reset the title and its prompt history.'}
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            ref={customNameInputRef}
-            value={customNameInput}
-            onChange={(event) => setCustomNameInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void handleSaveCustomName();
-            }}
-            placeholder="Custom workspace name"
-            autoFocus
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCustomNameDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => void handleSaveCustomName()}>
-              {workspace.customName && !customNameInput.trim() ? 'Reset' : 'Save'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog
+      <RenameWorkspaceDialog
+        open={customNameDialogOpen}
+        onOpenChange={setCustomNameDialogOpen}
+        workspace={workspace}
+      />
+      <DeleteWorkspaceDialog
         open={deleteDialogOpen}
-        onOpenChange={(open) => {
-          setDeleteDialogOpen(open);
-          if (!open) setDeleteBranchChecked(false);
-        }}
-      >
-        <DialogContent
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            deleteButtonRef.current?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Delete Workspace Permanently</DialogTitle>
-            <DialogDescription>
-              {workspace.scratch
-                ? `Delete scratch workspace "${workspace.name}"? Its folder and everything in it will be deleted too.`
-                : workspace.isWorktree
-                  ? `Delete workspace "${workspace.name}"? This will also remove the ${isSshWorkspace(workspace) ? 'remote ' : ''}git worktree${isSshWorkspace(workspace) ? ' and its local copy' : ''}.`
-                  : `Delete workspace "${workspace.name}"? The directory will NOT be deleted.`}
-            </DialogDescription>
-          </DialogHeader>
-          {canDeleteBranch && (
-            <div className="flex items-center justify-between py-2">
-              <div className="flex flex-col gap-0.5">
-                <label htmlFor="dashboard-delete-branch" className="text-sm">
-                  {isSshWorkspace(workspace)
-                    ? `Also delete branch "${workspace.branchName}" on remote host`
-                    : `Also delete local branch "${workspace.branchName}"`}
-                </label>
-                {branchHasRemote && (
-                  <span className="text-xs text-muted-foreground">
-                    The upstream branch will not be deleted
-                  </span>
-                )}
-              </div>
-              <Switch
-                id="dashboard-delete-branch"
-                checked={deleteBranchChecked}
-                onCheckedChange={setDeleteBranchChecked}
-              />
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              ref={deleteButtonRef}
-              variant="destructive"
-              onClick={() => void handleConfirmDelete()}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onOpenChange={setDeleteDialogOpen}
+        workspace={workspace}
+      />
     </>
   );
 }

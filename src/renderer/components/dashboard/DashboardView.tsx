@@ -40,7 +40,6 @@ import { useWorkspaceTags } from '@/lib/workspace-tags';
 import { useProjectsStore } from '@/stores/projects.store';
 import { useShortcutsStore } from '@/stores/shortcuts.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
-import { useToastStore } from '@/stores/toast.store';
 import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { canStop, type SshHost, type Workspace } from '@/types';
@@ -79,7 +78,6 @@ type OverviewRowActions = Pick<
   | 'setWorkspaceTrashed'
   | 'trashWorkspaceWithUndo'
   | 'updateWorkspace'
-  | 'deleteWorkspace'
   | 'setPinned'
   | 'markUnread'
   | 'enterSelectionMode'
@@ -128,7 +126,6 @@ const OverviewRow = memo(function OverviewRow({
     setWorkspaceTrashed,
     trashWorkspaceWithUndo,
     updateWorkspace,
-    deleteWorkspace,
     setPinned,
     markUnread,
     enterSelectionMode,
@@ -157,39 +154,6 @@ const OverviewRow = memo(function OverviewRow({
       }}
       onStopWorkspace={() => {
         void stopWorkspace(workspace.id);
-      }}
-      onSaveCustomName={async (customName) => {
-        const updates = customName
-          ? { customName }
-          : { customName: undefined as string | undefined };
-        updateWorkspace(
-          workspace.id,
-          customName ? updates : { ...updates, promptSubmits: undefined }
-        );
-        const updated = await window.api.updateWorkspace(workspace.id, updates);
-        if (!customName) {
-          updateWorkspace(workspace.id, {
-            customName: updated.customName,
-            customNameSource: updated.customNameSource,
-            customNameGeneratedAt: updated.customNameGeneratedAt,
-            promptSubmitsSinceCustomNameGeneration: updated.promptSubmitsSinceCustomNameGeneration,
-            promptSubmits: updated.promptSubmits,
-            autoNaming: updated.autoNaming,
-          });
-        }
-      }}
-      onRegenerateCustomName={async () => {
-        try {
-          const updated = await window.api.regenerateWorkspaceName(workspace.id);
-          updateWorkspace(workspace.id, updated);
-        } catch (err) {
-          useToastStore
-            .getState()
-            .addToast(err instanceof Error ? err.message : 'Failed to regenerate title', 'error');
-        }
-      }}
-      onDeleteWorkspace={async (force, deleteBranch) => {
-        await deleteWorkspace(workspace.id, force, deleteBranch);
       }}
       onOpenProjectSettings={() => {
         if (!workspace.projectId) return;
@@ -221,7 +185,6 @@ export const DashboardView = memo(function DashboardView({
     trashWorkspaceWithUndo,
     trashWorkspaces,
     updateWorkspace,
-    deleteWorkspace,
     setPinned,
     markUnread,
     dashboardHiddenProjects,
@@ -357,7 +320,6 @@ export const DashboardView = memo(function DashboardView({
       setWorkspaceTrashed,
       trashWorkspaceWithUndo,
       updateWorkspace,
-      deleteWorkspace,
       setPinned,
       markUnread,
       enterSelectionMode,
@@ -371,7 +333,6 @@ export const DashboardView = memo(function DashboardView({
       setWorkspaceTrashed,
       trashWorkspaceWithUndo,
       updateWorkspace,
-      deleteWorkspace,
       setPinned,
       markUnread,
       enterSelectionMode,

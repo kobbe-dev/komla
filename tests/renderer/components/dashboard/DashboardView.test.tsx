@@ -48,17 +48,11 @@ vi.mock('../../../../src/renderer/components/dashboard/dashboard-view-model', ()
 let rowRenderIds: string[] = [];
 
 vi.mock('../../../../src/renderer/components/dashboard/DashboardRow', () => ({
-  DashboardRow: ({
-    workspace,
-    onSaveCustomName,
-  }: {
-    workspace: MockWorkspace;
-    onSaveCustomName: (customName: string | null) => Promise<void> | void;
-  }) => {
+  DashboardRow: ({ workspace }: { workspace: MockWorkspace }) => {
     rowRenderIds.push(workspace.id);
     return (
-      <button type="button" data-dashboard-row onClick={() => void onSaveCustomName(null)}>
-        Reset {workspace.id}
+      <button type="button" data-dashboard-row>
+        Row {workspace.id}
       </button>
     );
   },
@@ -187,35 +181,6 @@ describe('DashboardView', () => {
     workspacesState.selectedWorkspaceIds = new Set<string>();
   });
 
-  it('merges the authoritative workspace state after resetting its title', async () => {
-    const resetWorkspace = {
-      ...workspace,
-      customName: undefined,
-      promptSubmits: undefined,
-      autoNaming: false,
-      lastDynamicTitle: 'Stale persisted title',
-      terminals: [],
-    };
-    vi.mocked(window.api.updateWorkspace).mockResolvedValue(resetWorkspace);
-
-    render(<DashboardView />);
-    fireEvent.click(screen.getByRole('button', { name: `Reset ${workspace.id}` }));
-
-    await waitFor(() => {
-      expect(window.api.updateWorkspace).toHaveBeenCalledWith(workspace.id, {
-        customName: undefined,
-      });
-    });
-    expect(workspacesState.updateWorkspace).toHaveBeenLastCalledWith(workspace.id, {
-      customName: undefined,
-      customNameSource: resetWorkspace.customNameSource,
-      customNameGeneratedAt: resetWorkspace.customNameGeneratedAt,
-      promptSubmitsSinceCustomNameGeneration: resetWorkspace.promptSubmitsSinceCustomNameGeneration,
-      promptSubmits: undefined,
-      autoNaming: false,
-    });
-  });
-
   it('shows every row of a long list', () => {
     workspacesState.workspaces = Array.from({ length: 120 }, (_, i) =>
       createWorktreeWorkspace({ id: `ws-${i}`, windowId: 'window-1' })
@@ -223,7 +188,7 @@ describe('DashboardView', () => {
 
     render(<DashboardView />);
 
-    expect(screen.getAllByRole('button', { name: /^Reset ws-/ })).toHaveLength(120);
+    expect(screen.getAllByRole('button', { name: /^Row ws-/ })).toHaveLength(120);
   });
 
   it('does not re-render its rows when its parent re-renders', () => {
@@ -565,20 +530,20 @@ describe('DashboardView', () => {
     ];
 
     render(<DashboardView />);
-    expect(screen.getByRole('button', { name: `Reset ${workspace.id}` })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset ws-trashed' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Row ${workspace.id}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Row ws-trashed' })).not.toBeInTheDocument();
 
     const trashHeader = screen.getByRole('button', { name: /^Trash/ });
     expect(trashHeader).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trashHeader);
-    expect(screen.getByRole('button', { name: 'Reset ws-trashed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Row ws-trashed' })).toBeInTheDocument();
     fireEvent.click(trashHeader);
-    expect(screen.queryByRole('button', { name: 'Reset ws-trashed' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Row ws-trashed' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter workspaces' }), {
       target: { value: 'trashed' },
     });
-    expect(screen.getByRole('button', { name: 'Reset ws-trashed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Row ws-trashed' })).toBeInTheDocument();
   });
 
   it('focuses the filter when the overview opens', () => {
@@ -593,7 +558,7 @@ describe('DashboardView', () => {
       key: 'ArrowDown',
     });
 
-    expect(screen.getByRole('button', { name: 'Reset dashboard-workspace' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Row dashboard-workspace' })).toHaveFocus();
   });
 
   it('clears the filter on Escape without leaving the overview', () => {

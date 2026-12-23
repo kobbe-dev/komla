@@ -12,20 +12,29 @@ export interface UnsavedWork {
 // Each check runs git twice, so a big group is checked a few workspaces at a time.
 const CHECKS_AT_ONCE = 4;
 
+/** Asks git for each part of the workspace's unsaved work. One rejects when it can't be told. */
+export const readUnsavedWork: {
+  [Part in keyof UnsavedWork]: (workspace: Workspace) => Promise<number>;
+} = {
+  uncommittedFiles: async (workspace) =>
+    (await window.api.getWorkspaceDiff(workspace.id)).files.length,
+  unpushedCommits: async (workspace) =>
+    countUnpushedBranchCommits(
+      await window.api.getWorkspaceGitBranchStatus(workspace.id, workspace.projectId ?? undefined)
+    ),
+};
+
 /** Asks git what deleting the workspace would lose, or null when that can't be told. */
 export async function getUnsavedWork(workspace: Workspace): Promise<UnsavedWork | null> {
   // Deleting a workspace that isn't a worktree leaves its directory alone, or, for a Scratch
   // workspace, deletes all of it, which git can't tell apart and the delete dialog says.
   if (!workspace.isWorktree) return { uncommittedFiles: 0, unpushedCommits: 0 };
   try {
-    const [diff, status] = await Promise.all([
-      window.api.getWorkspaceDiff(workspace.id),
-      window.api.getWorkspaceGitBranchStatus(workspace.id, workspace.projectId ?? undefined),
+    const [uncommittedFiles, unpushedCommits] = await Promise.all([
+      readUnsavedWork.uncommittedFiles(workspace),
+      readUnsavedWork.unpushedCommits(workspace),
     ]);
-    return {
-      uncommittedFiles: diff.files.length,
-      unpushedCommits: countUnpushedBranchCommits(status),
-    };
+    return { uncommittedFiles, unpushedCommits };
   } catch {
     // E.g. its SSH host is offline.
     return null;
