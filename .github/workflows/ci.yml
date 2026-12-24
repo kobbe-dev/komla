@@ -42,7 +42,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbfile-dev
         if: runner.os == 'Linux'
       # npm ci downloads Electron from GitHub, which has failed runs on its own.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: .cache/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
