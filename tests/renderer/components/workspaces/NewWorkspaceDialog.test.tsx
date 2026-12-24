@@ -3386,11 +3386,8 @@ describe('NewWorkspaceDialog', () => {
       useSkillUsageStore.setState({ lastUsed: {} });
     });
     // The Quick Commands button lists the skills too, so look for them in the suggestions only
-    // Skills load after the agent changes, which a slow CI runner can take over a second to show.
     const findSuggestion = async (text: string) =>
-      within(
-        await screen.findByRole('listbox', { name: 'Suggestions' }, { timeout: 5000 })
-      ).findByText(text);
+      within(await screen.findByRole('listbox', { name: 'Suggestions' })).findByText(text);
     const querySuggestion = (text: string) => {
       const listbox = screen.queryByRole('listbox', { name: 'Suggestions' });
       return listbox ? within(listbox).queryByText(text) : null;
@@ -3584,6 +3581,25 @@ describe('NewWorkspaceDialog', () => {
       await user.type(textarea, '/rev');
 
       expect(await findSuggestion('/review-pr')).toBeInTheDocument();
+    });
+
+    it('keeps the suggestions open when typing starts right after the prompt gets focus back', async () => {
+      window.api.listAgentSkills = vi.fn().mockResolvedValue(skills);
+      render(<NewWorkspaceDialog open={true} onOpenChange={vi.fn()} />);
+      const textarea = await screen.findByPlaceholderText(/what should the agent work on/i);
+      await waitFor(() => expect(useAgentSkillsStore.getState().listings).not.toEqual({}));
+
+      vi.useFakeTimers();
+      // As when the agent menu takes focus and gives it back.
+      act(() => textarea.blur());
+      act(() => textarea.focus());
+      fireEvent.change(textarea, { target: { value: '$rev' } });
+      expect(querySuggestion('$review-pr')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(querySuggestion('$review-pr')).toBeInTheDocument();
     });
 
     it('completes the name the caret was moved into, leaving none of it behind', async () => {

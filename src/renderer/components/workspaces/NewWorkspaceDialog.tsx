@@ -3302,6 +3302,14 @@ function PromptArea({
             onKeyDown={onPromptKeyDown}
             onSelect={onPromptSelect}
             onPaste={onPromptPaste}
+            onFocus={() => {
+              // Focus came back before the menu closed, such as from the agent menu: a menu opened
+              // by typing since then stays open.
+              if (closeSlashMenuTimerRef.current) {
+                clearTimeout(closeSlashMenuTimerRef.current);
+                closeSlashMenuTimerRef.current = null;
+              }
+            }}
             onBlur={() => {
               // Delay to allow mouseDown on slash menu items to fire first
               if (closeSlashMenuTimerRef.current) {
