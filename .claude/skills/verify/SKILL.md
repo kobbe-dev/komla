@@ -9,20 +9,14 @@ Two halves, and a change usually needs both:
 
 - **Checks:** `npm run verify` runs what CI would for the files you changed and prints the slower
   ones left to run by hand. It never opens the app. A code change runs all of `npm test`, several
-  minutes, so while building run the test file you need with `npx vitest run <file>`.
+  minutes, so while building use `npm run verify -- --quick`: only the tests that import what changed.
 - **Seeing it:** `npm run app:screenshot` launches the built app on a throwaway sandbox, drives it
   and saves PNGs. Open them and look; a run that passes only means the clicks worked.
 
 ## Before you start
 
-You are probably inside a Komla terminal, and its environment leads back to the user's running app.
-In the shell you run e2e tests, dev builds or `npm run verify` from, first:
-
-```bash
-unset TMUX TMUX_PANE CLAUDE_CODE_ENTRYPOINT $(env | grep -o '^KOMLA_[A-Z0-9_]*')
-```
-
-(`app:screenshot` does this itself. `CLAUDE_CODE_ENTRYPOINT` makes Claude hook tests fail.)
+You are probably inside a Komla terminal. The commands here clear the environment that leads back to
+the user's running app (`scripts/outer-komla-env.mjs`); a script of your own that starts Komla must too.
 
 A worktree gets its `node_modules` from a store its siblings share, on the first npm script. If that
 says there is none for this lockfile, run `npm install`.
@@ -89,28 +83,22 @@ Always name `e2e/*.test.ts` files: a bare run also records the marketing videos 
 Run one e2e command at a time per checkout, since its tests share a sandbox, and nothing heavy beside
 it: a timeout under load isn't a failure until it also fails alone.
 
-If a check fails, run it on the base (below) before calling the failure old or the host's fault.
+If a check fails, run it in a temporary worktree of the base, beside this one, before calling the
+failure old or the host's fault.
 
 ## Before/after shots
 
-"After" is this checkout; "before" is a temporary worktree of the base **beside** it, so it finds the
-shared `node_modules`. Use the same options for both. To see only uncommitted edits, use `HEAD` in
-place of the `git merge-base`.
+Add `--before main` to any `app:screenshot` command, or `--before HEAD` for only uncommitted edits:
 
 ```bash
-shots=$(mktemp -d)
-before="$(cd .. && pwd)/before-$(basename "$PWD")"
-git worktree add --detach "$before" "$(git merge-base main HEAD)"
-
-npm run app:screenshot -- --workspace --out "$shots/after.png"
-(cd "$before" && npm run app:screenshot -- --workspace --out "$shots/before.png")
-
-git worktree remove --force "$before"
+npm run app:screenshot -- --workspace --before main --out <temp folder>/sidebar.png
 ```
 
-Pass a `--steps` file of your own by its absolute path, and one from the repo by its relative path, so
-each side runs its own copy. Compare the two images yourself, or with
-the `before-after` skill if you have it. An unchanged view should come out pixel for pixel the same.
+It saves `sidebar.png` as usual, then builds the app as it was where the branch left `main`, in a
+temporary worktree beside this one, and saves the same shots of it as `sidebar-before.png` (and
+`sidebar-before-<name>.png` for a named one). This checkout's steps file drives both, and both use its
+built CLI, so a `native/` change doesn't show. Compare them
+yourself, or with the `before-after` skill if you have it. Without a change they match pixel for pixel.
 
 ## Don't touch, don't spend
 
