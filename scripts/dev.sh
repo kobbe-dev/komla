@@ -7,9 +7,9 @@ shift || true
 
 export KOMLA_DIAGNOSTICS="${KOMLA_DIAGNOSTICS:-1}"
 
-# Run from a Baton terminal, Baton's env would give Komla's terminals its pane
-# ids, and its agent hooks would then report Komla's agents to it.
-while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep '^BATON_' || true)
+# Run from a Komla terminal, that Komla's env would give this one's terminals its
+# pane ids, and its agent hooks would then report this one's agents to it.
+while IFS= read -r name; do unset "$name"; done < <(node "$repo_root/scripts/outer-komla-env.mjs")
 
 build_companion=false
 vite_args=()

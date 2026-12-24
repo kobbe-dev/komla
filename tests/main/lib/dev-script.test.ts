@@ -50,6 +50,26 @@ describe('development launcher', () => {
     }
   );
 
+  it('drops what ties it to the Komla whose terminal it was started in', () => {
+    const names = execFileSync(
+      'bash',
+      ['-c', 'trap "compgen -e" EXIT; . "$0"', devScript, 'sandbox'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: testHome,
+          KOMLA_DEV_DRY_RUN: '1',
+          KOMLA_TERMINAL_ID: 'outer',
+          KOMLA_API_URL: 'http://127.0.0.1:1',
+        },
+      }
+    ).split('\n');
+    expect(names).toContain('KOMLA_DIAGNOSTICS');
+    expect(names).not.toContain('KOMLA_TERMINAL_ID');
+    expect(names).not.toContain('KOMLA_API_URL');
+  });
+
   it('builds the companion before starting and does not forward the opt-in flag to Vite', () => {
     const output = run(devScript, ['sandbox', '--companion', '--host', '127.0.0.1']);
 

@@ -147,18 +147,6 @@ async function settle(page: Page): Promise<void> {
   });
 }
 
-/**
- * This process's environment without what ties it to a Komla it may be running inside, such as
- * an agent's pane: its API, MCP and notify addresses, workspace and terminal, and tmux.
- */
-function detachedFromOuterKomla(): Record<string, undefined> {
-  return Object.fromEntries(
-    Object.keys(process.env)
-      .filter((key) => key.startsWith('KOMLA_') || key === 'TMUX' || key === 'TMUX_PANE')
-      .map((key) => [key, undefined])
-  );
-}
-
 test.skip(!options, 'run through `npm run app:screenshot`');
 
 test('app screenshot', async () => {
@@ -208,7 +196,6 @@ test('app screenshot', async () => {
     }
     app = await launchElectronApp(
       {
-        ...detachedFromOuterKomla(),
         ...E2E_GIT_IDENTITY_ENV,
         // Off screen and without taking focus where the OS allows it (not Linux, which has no
         // display under xvfb-run anyway), so a run doesn't take the keyboard from the user.

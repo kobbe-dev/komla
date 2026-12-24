@@ -1,5 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
+import { clearOuterKomla } from '../../scripts/outer-komla-env.mjs';
+
+// So the app it launches doesn't reach the Komla around this run.
+clearOuterKomla();
+
 // For scripts/app-screenshot.mjs only: the e2e suite's config doesn't match *.shot.ts.
 export default defineConfig({
   testDir: '.',

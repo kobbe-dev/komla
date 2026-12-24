@@ -1,6 +1,11 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'path';
 
+import { clearOuterKomla } from './scripts/outer-komla-env.mjs';
+
+// The tests inherit this process's environment, and there is no setup file to clear it.
+clearOuterKomla();
+
 /**
  * Vitest config for integration tests that drive real external resources
  * (Docker containers). Kept separate from the unit-test config so `npm test`

@@ -8,6 +8,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { clearOuterKomla } from './outer-komla-env.mjs';
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
@@ -108,6 +110,7 @@ function baseRef(argv) {
 }
 
 function main(argv) {
+  clearOuterKomla();
   const base = baseRef(argv);
   const files = changedFiles(base);
   const { run, manual } = checksFor(files, workspaceDirs());

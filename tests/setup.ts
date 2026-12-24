@@ -11,7 +11,12 @@ import { join } from 'node:path';
 
 import { vi, beforeEach, afterEach } from 'vitest';
 
+import { clearOuterKomla } from '../scripts/outer-komla-env.mjs';
+
 import { restoreHostPlatform } from './helpers/platform';
+
+// From a Komla terminal, code under test would see that app's addresses and the agent's session.
+clearOuterKomla();
 
 // Inherited from `git rebase --exec`, hooks or `git -c`, these would point the
 // real-git fixture tests at the caller's repository instead of their temp dirs.
