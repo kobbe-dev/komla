@@ -36,7 +36,19 @@ if [ "${KOMLA_FORCE_NATIVE_TESTS:-0}" != 1 ] && [ -f "$marker" ]; then
 fi
 
 # A failure or an interrupted run exits here, before anything is recorded.
-cargo test --manifest-path "$repo_root/native/Cargo.toml" --quiet
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  # CI also gets an annotation for each failed test, which cargo doesn't print.
+  log=$(mktemp)
+  status=0
+  cargo test --manifest-path "$repo_root/native/Cargo.toml" --quiet 2>&1 | tee "$log" || status=$?
+  if [ "$status" -ne 0 ]; then
+    node "$repo_root/scripts/annotate-rust-failures.mjs" "$log" || true
+  fi
+  rm -f "$log"
+  [ "$status" -eq 0 ] || exit "$status"
+else
+  cargo test --manifest-path "$repo_root/native/Cargo.toml" --quiet
+fi
 
 if ! after=$(current_key); then
   printf 'The native sources could not be listed again after the Rust tests ran, so this pass is not recorded.\n'

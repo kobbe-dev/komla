@@ -88,6 +88,7 @@ describe('native tests in npm test', () => {
         GIT_DIR: undefined,
         CARGO_LOG: join(sandbox, 'cargo.log'),
         KOMLA_FORCE_NATIVE_TESTS: undefined,
+        GITHUB_ACTIONS: undefined,
         ...env,
       },
     });
@@ -112,6 +113,25 @@ describe('native tests in npm test', () => {
     expect(readFileSync(join(sandbox, 'cargo.log'), 'utf8')).toMatch(
       /^test --manifest-path \S*\/first\/native\/Cargo\.toml --quiet\n$/
     );
+  });
+
+  it('annotates a failure in GitHub Actions and still fails, recording no pass', () => {
+    const checkout = createCheckout('first');
+    copyFileSync(
+      resolve('scripts/annotate-rust-failures.mjs'),
+      join(checkout, 'scripts/annotate-rust-failures.mjs')
+    );
+
+    let failure: { status?: number; stdout?: string } = {};
+    try {
+      runTests(checkout, { GITHUB_ACTIONS: 'true', CARGO_EXIT: '101' });
+    } catch (error) {
+      failure = error as typeof failure;
+    }
+
+    expect(failure.status).toBe(101);
+    expect(failure.stdout).toContain('::error title=cargo test::');
+    expect(cacheEntries()).toEqual([]);
   });
 
   it('skips the tests in another checkout once they passed for the same sources', () => {
