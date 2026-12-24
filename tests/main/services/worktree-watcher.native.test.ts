@@ -47,6 +47,8 @@ vi.mock('fs', async (importOriginal) => {
 let root: string;
 let dropIgnore = false;
 const streams: SubscribeCallback[] = [];
+/** The ignore globs of each file stream not yet unsubscribed. */
+const live = new Set<string[]>();
 const delivered = new Set<string>();
 vi.mock('@parcel/watcher', async (importOriginal) => {
   const parcel = await importOriginal<typeof import('@parcel/watcher')>();
@@ -64,7 +66,14 @@ vi.mock('@parcel/watcher', async (importOriginal) => {
       options
     );
     streams.push(callback);
-    return handle;
+    const ignored = (options?.ignore ?? []) as string[];
+    live.add(ignored);
+    return {
+      unsubscribe: () => {
+        live.delete(ignored);
+        return handle.unsubscribe();
+      },
+    };
   };
   return { ...parcel, subscribe };
 });
@@ -82,6 +91,7 @@ beforeEach(() => {
   temp = realpathSync(mkdtempSync(join(tmpdir(), 'komla-watch-')));
   root = join(temp, 'linked');
   streams.length = 0;
+  live.clear();
   delivered.clear();
   failPointer = dropIgnore = false;
   git(temp, 'init', '-b', 'main');
@@ -108,12 +118,24 @@ async function checkNewFile(name: string) {
   }, wait);
 }
 
+/**
+ * Waits until the only stream left follows the rules on disk. A new stream alone doesn't say so:
+ * one can open for the rules before them, and be dropped again.
+ */
+async function rulesInstalled(rules: string) {
+  await vi.waitFor(() => {
+    expect(live.size).toBe(1);
+    expect([...live][0].some((glob) => glob.includes('generated'))).toBe(rules !== '');
+  }, wait);
+}
+
 it('delivers nested edits after repeated native ignore rule swaps', async () => {
   await service.startWatching('ws', root);
   for (const [index, rules] of ['', 'generated/\n', ''].entries()) {
-    const count = streams.length;
+    // macOS can report the write before this one again, just as this one happens.
+    streams.at(-1)!(null, [{ type: 'update', path: join(root, '.gitignore') }]);
     writeFileSync(join(root, '.gitignore'), rules);
-    await vi.waitFor(() => expect(streams.length).toBeGreaterThan(count), wait);
+    await rulesInstalled(rules);
     if (!rules) await checkNewFile(`edit-${index}.txt`);
   }
 }, 45000);
@@ -127,7 +149,7 @@ it('recovers a missed ignore edit and watches private HEAD and shared refs after
   await vi.waitFor(() => expect(service.getDiagnostics().subscriptions.healthy).toBe(3), wait);
   writeFileSync(join(root, '.gitignore'), '');
   streams[0](new Error('Events were dropped by the kernel. File system must be re-scanned.'), []);
-  await vi.waitFor(() => expect(streams.length).toBeGreaterThan(1), wait);
+  await rulesInstalled('');
   await checkNewFile('recovered.txt');
 
   published.mockClear();
