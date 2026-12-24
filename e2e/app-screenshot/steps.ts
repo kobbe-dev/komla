@@ -16,7 +16,7 @@ export interface StepContext {
   workspaceDir: string | undefined;
   /** Saves a screenshot of the window now, or of `of`, another page such as the remote web app's
    *  (remote-web.ts), as `<out>-<name>.png`, and returns its path. `failed` is kept for the shot
-   *  taken when a step fails. */
+   *  taken when a step fails, and with --before, `before` and `before-…` for the old app's. */
   shot: (name: string, of?: Page) => Promise<string>;
 }
 

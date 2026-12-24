@@ -20,6 +20,7 @@ describe('app:screenshot options', () => {
       workspace: false,
       clicks: [],
       steps: null,
+      before: null,
       build: 'auto',
     });
   });
@@ -41,6 +42,8 @@ describe('app:screenshot options', () => {
         'light',
         '--size',
         '1600x1000',
+        '--before',
+        'main',
         '--no-build'
       )
     ).toMatchObject({
@@ -50,6 +53,7 @@ describe('app:screenshot options', () => {
       out: resolve(CWD, 'shots/after.png'),
       theme: 'light',
       size: [1600, 1000],
+      before: 'main',
       build: 'never',
     });
   });
@@ -57,6 +61,7 @@ describe('app:screenshot options', () => {
   it.each([
     [['--click'], '--click needs a value'],
     [['--click', '--workspace'], '--click needs a value'],
+    [['--before'], '--before needs a value'],
     [['--theme', 'sepia'], '--theme is light or dark'],
     [['--size', '1280'], '--size is <width>x<height> from 400x300 to 3840x2400, such as 1280x800'],
     [['--out', 'shot.jpg'], '--out must name a .png file'],

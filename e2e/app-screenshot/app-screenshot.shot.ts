@@ -38,6 +38,10 @@ interface Options {
   clicks: string[];
   /** Absolute path of a module default-exporting a Steps function. */
   steps: string | null;
+  /** The ref --before names, whose shots are saved with `-before` after `out`'s name. */
+  before: string | null;
+  /** The checkout whose build to launch: this one, or with --before the older one. */
+  appRoot: string;
   /** Where to write the JSON list of screenshots taken, for the CLI to print. */
   resultFile: string;
 }
@@ -151,7 +155,7 @@ test.skip(!options, 'run through `npm run app:screenshot`');
 
 test('app screenshot', async () => {
   test.setTimeout(120_000);
-  const { out, theme, size, empty, workspace, clicks, steps, resultFile } = options!;
+  const { out, theme, size, empty, workspace, clicks, steps, before, resultFile } = options!;
   const named = (name: string): string =>
     name ? out.replace(/\.png$/i, () => `-${name}.png`) : out;
 
@@ -206,7 +210,8 @@ test('app screenshot', async () => {
         ZDOTDIR: home,
       },
       sandbox,
-      path.join(sandbox, 'electron-profile')
+      path.join(sandbox, 'electron-profile'),
+      options!.appRoot
     );
     page = await firstRendererWindow(app);
     // A step waiting on something that never shows fails in seconds, with its -failed.png, rather
@@ -244,6 +249,9 @@ test('app screenshot', async () => {
 
     const shown = page;
     const shot = async (name: string, of: Page = shown): Promise<string> => {
+      if (before && /^before(-|$)/i.test(name)) {
+        throw new Error(`shot('${name}') would take the name of one of the --before shots`);
+      }
       if (name === FAILED) throw new Error(`shot('${FAILED}') is kept for when a step fails`);
       const file = named(name);
       fs.mkdirSync(path.dirname(file), { recursive: true });

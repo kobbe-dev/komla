@@ -33,7 +33,8 @@ export function sandboxShellHistory(dataDir: string): { HISTFILE: string } {
   return { HISTFILE: path.join(dataDir, 'shell-history') };
 }
 
-export const ELECTRON_ENTRY = path.join(__dirname, '..', 'out', 'main', 'index.js');
+const REPO_ROOT = path.join(__dirname, '..');
+export const ELECTRON_ENTRY = path.join(REPO_ROOT, 'out', 'main', 'index.js');
 /** Launch arguments with an Electron profile of this checkout's own, which runs would otherwise
  *  share with every unpackaged Electron app on the machine. */
 /**
@@ -149,11 +150,14 @@ export function seedDefaultProject(
  * counting them instead: Playwright can't reach one, and an open one holds macOS in its own
  * event loop, so the app couldn't close after the test and its teardown hung. Read the count
  * with nativeMenuCount(). The screenshot, demo and video fixtures still launch on their own.
+ * `appRoot` is another checkout whose build to launch instead, as app:screenshot does for a shot
+ * of the app before a change.
  */
 export async function launchElectronApp(
   env: Record<string, string | undefined> = {},
   dataDir = SANDBOX_DIR,
-  profileDir?: string
+  profileDir?: string,
+  appRoot = REPO_ROOT
 ): Promise<ElectronApplication> {
   const merged: Record<string, string | undefined> = {
     ...process.env,
@@ -167,9 +171,18 @@ export async function launchElectronApp(
     if (value !== undefined) launchEnv[key] = value;
   }
   const args = profileDir
-    ? [`--user-data-dir=${profileDir}`, ELECTRON_ENTRY, ...NO_RESTORE_PROMPT]
+    ? [
+        `--user-data-dir=${profileDir}`,
+        path.join(appRoot, 'out', 'main', 'index.js'),
+        ...NO_RESTORE_PROMPT,
+      ]
     : ELECTRON_ARGS;
-  const app = await _electron.launch({ args, env: launchEnv });
+  const app = await _electron.launch({
+    args,
+    env: launchEnv,
+    // The app finds its web files from the folder it runs in.
+    ...(appRoot === REPO_ROOT ? {} : { cwd: appRoot }),
+  });
   try {
     await app.evaluate(({ Menu }) => {
       const state = globalThis as unknown as { komlaE2eNativeMenus: number };
