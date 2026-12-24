@@ -340,9 +340,12 @@ describe.skipIf(process.platform === 'win32')(
       dir = mkdtempSync(join(tmpdir(), 'komla-agent-hang-'));
       // Like an interactive shell whose rc file blocks: it ignores SIGTERM, and so does what it starts.
       const shell = join(dir, 'shell');
+      // The pid file is renamed into place. Written directly, it exists empty for a moment, and
+      // the pid then read from it is 0: this process's own group, which never exits.
+      const pidFile = join(dir, 'child.pid');
       writeFileSync(
         shell,
-        `#!/bin/sh\ntrap '' TERM\necho __komla_agent_found__ claude\nsleep 30 &\necho $! > ${join(dir, 'child.pid')}\nwait\n`
+        `#!/bin/sh\ntrap '' TERM\necho __komla_agent_found__ claude\nsleep 30 &\necho $! > ${pidFile}.tmp\nmv ${pidFile}.tmp ${pidFile}\nwait\n`
       );
       chmodSync(shell, 0o755);
       mockGetShell.mockReturnValue(shell);
@@ -361,6 +364,7 @@ describe.skipIf(process.platform === 'win32')(
         timeout: 5_000,
       });
       const childPid = Number(readFileSync(join(dir, 'child.pid'), 'utf8'));
+      expect(childPid).toBeGreaterThan(1);
       // Lets Node read what the shell printed before the timeout fires.
       await new Promise((resolve) => realSetTimeout(resolve, 100));
 
