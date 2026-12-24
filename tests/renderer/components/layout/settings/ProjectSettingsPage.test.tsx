@@ -152,17 +152,31 @@ function renderPage(pageProject: Project = project) {
   mocks.projects = [pageProject];
   pageProps = { project: pageProject };
   const view = render(<ProjectSettingsPage {...pageProps} />);
+  let mounted = true;
   rerenderPage = (props) => {
     pageProps = props;
-    view.rerender(<ProjectSettingsPage {...props} />);
+    if (mounted) view.rerender(<ProjectSettingsPage {...props} />);
   };
   return {
-    unmount: view.unmount,
-    showProject: (next: Project) => {
-      mocks.projects = [next];
-      rerenderPage({ ...pageProps, project: next });
+    unmount: () => {
+      mounted = false;
+      view.unmount();
     },
+    showProject,
   };
+}
+
+function showProject(next: Project) {
+  mocks.projects = [next];
+  rerenderPage({ ...pageProps, project: next });
+}
+
+/**
+ * Saves as the store does: the page then shows the saved project. Without that, a save between
+ * two choices, which a slow runner leaves time for, would put the first one back.
+ */
+async function saveProject(_id: string, updates: unknown): Promise<void> {
+  showProject({ ...pageProps.project, ...(updates as Partial<Project>) });
 }
 
 /** What the page saved once it saves itself, all its saves taken together. */
@@ -198,7 +212,7 @@ function showSection(section: NonNullable<PageProps['section']>) {
 
 describe('ProjectSettingsPage', () => {
   beforeEach(() => {
-    mocks.updateProject.mockReset().mockResolvedValue(undefined);
+    mocks.updateProject.mockReset().mockImplementation(saveProject);
     mocks.deleteProject.mockReset().mockResolvedValue(undefined);
     mocks.addToast.mockReset();
     mocks.iconColors = {};
@@ -426,7 +440,7 @@ describe('ProjectSettingsPage', () => {
     expect(mocks.updateProject).toHaveBeenCalledTimes(1);
     expect(mocks.addToast).toHaveBeenCalledTimes(1);
 
-    mocks.updateProject.mockReset().mockResolvedValue(undefined);
+    mocks.updateProject.mockReset().mockImplementation(saveProject);
     await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
     await user.click(screen.getByRole('switch', { name: 'Keep in sync' }));
     expect(await savedUpdates()).toMatchObject({ keepSshSettingsInSync: true });
@@ -453,9 +467,6 @@ describe('ProjectSettingsPage', () => {
   it('keeps a space being typed when a pause saves the name, which saves trimmed', async () => {
     const user = userEvent.setup();
     const { showProject } = renderPage();
-    mocks.updateProject.mockImplementation(async (_id, updates) => {
-      showProject({ ...project, ...(updates as Partial<Project>) });
-    });
     const name = screen.getByRole('textbox', { name: 'Name' });
 
     await user.type(name, ' new ');
@@ -480,9 +491,6 @@ describe('ProjectSettingsPage', () => {
   it('saves contents typed for a Secret file when the page closes', async () => {
     const user = userEvent.setup();
     const { unmount, showProject } = renderPage();
-    mocks.updateProject.mockImplementation(async (_id, updates) => {
-      showProject({ ...project, ...(updates as Partial<Project>) });
-    });
     showSection('setup');
 
     await user.click(screen.getByRole('button', { name: 'Add test secret file' }));
@@ -933,11 +941,7 @@ describe('ProjectSettingsPage', () => {
       const user = userEvent.setup();
       mocks.iconColors = { [favicon.dataUrl]: ['#61dafb'] };
       vi.mocked(window.api.findProjectIcons).mockResolvedValue([favicon]);
-      const { showProject } = renderPage();
-      // Keep the icon selected if it autosaves before the color click.
-      mocks.updateProject.mockImplementation(async (_id, updates) => {
-        showProject({ ...project, ...(updates as Partial<Project>) });
-      });
+      renderPage();
 
       await user.click(await screen.findByRole('button', { name: favicon.path }));
       const suggested = await screen.findByRole('button', { name: 'Icon color #61dafb' });
