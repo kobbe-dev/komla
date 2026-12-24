@@ -43,6 +43,21 @@ interface FileIconInfo {
   colorClass: string;
 }
 
+/** The Blood language's logo, a solid drop: https://github.com/anomalyco/blood */
+export const BLOOD_LOGO = {
+  viewBox: '235 246 554 554',
+  path: 'M494.75 307.36a20 20 0 0 1 34.5 0L648.24 510a158 158 0 1 1-272.48 0Z',
+  color: '#dc1f3a',
+};
+
+function BloodLogo({ className }: IconProps) {
+  return (
+    <svg viewBox={BLOOD_LOGO.viewBox} width="1em" height="1em" className={className}>
+      <path fill={BLOOD_LOGO.color} d={BLOOD_LOGO.path} />
+    </svg>
+  );
+}
+
 const EXACT_NAME_MAP: Record<string, FileIconInfo> = {
   Dockerfile: { icon: FileCode, colorClass: 'text-sky-500' },
   Makefile: { icon: Terminal, colorClass: 'text-muted-foreground' },
@@ -125,6 +140,7 @@ const EXT_MAP: Record<string, FileIconInfo> = {
   '.bash': { icon: Terminal, colorClass: 'text-muted-foreground' },
   '.zsh': { icon: Terminal, colorClass: 'text-muted-foreground' },
   '.fish': { icon: Terminal, colorClass: 'text-muted-foreground' },
+  '.blood': { icon: BloodLogo, colorClass: '' },
   '.go': { icon: FileCode, colorClass: 'text-cyan-500' },
   '.rb': { icon: FileCode, colorClass: 'text-red-500' },
   '.java': { icon: FileCode, colorClass: 'text-orange-500' },

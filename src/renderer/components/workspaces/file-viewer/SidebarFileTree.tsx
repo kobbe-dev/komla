@@ -66,6 +66,7 @@ import { isMonitored } from '@/types';
 import { isBrowserPreviewableFile } from '../../../../shared/image-utils';
 
 import { BranchComparisonToggle } from './BranchComparisonToggle';
+import { BLOOD_LOGO } from './file-icon-utils';
 import { getAncestorPaths } from './file-viewer-utils';
 import { ImportedFilesSection } from './ImportedFilesSection';
 import { NotesSection } from './notes/NotesSection';
@@ -541,7 +542,7 @@ const TREE_UNSAFE_CSS = `
   }
 `;
 
-const MEDIA_FILE_TREE_ICONS: FileTreeIconConfig = {
+const FILE_TREE_ICONS: FileTreeIconConfig = {
   set: 'complete',
   colored: true,
   spriteSheet: `<svg data-icon-sprite aria-hidden="true" width="0" height="0">
@@ -552,6 +553,9 @@ const MEDIA_FILE_TREE_ICONS: FileTreeIconConfig = {
   <symbol id="komla-file-tree-audio" viewBox="0 0 16 16">
     <path fill="currentColor" d="M7 3.5v6.75A2.75 2.75 0 1 1 5.5 7.8V2.5a.5.5 0 0 1 .42-.5l6-1A.5.5 0 0 1 12.5 1.5v6.75A2.75 2.75 0 1 1 11 5.8V3z" opacity=".35"/>
     <path fill="currentColor" d="M7 3.5 11 3v2.8A2.75 2.75 0 1 0 12.5 8.25V1.5a.5.5 0 0 0-.58-.5l-6 1a.5.5 0 0 0-.42.5v5.3A2.75 2.75 0 1 0 7 10.25z"/>
+  </symbol>
+  <symbol id="komla-file-tree-blood" viewBox="${BLOOD_LOGO.viewBox}">
+    <path fill="${BLOOD_LOGO.color}" d="${BLOOD_LOGO.path}"/>
   </symbol>
 </svg>`,
   byFileExtension: {
@@ -568,6 +572,7 @@ const MEDIA_FILE_TREE_ICONS: FileTreeIconConfig = {
     aac: 'komla-file-tree-audio',
     ogg: 'komla-file-tree-audio',
     flac: 'komla-file-tree-audio',
+    blood: 'komla-file-tree-blood',
   },
 };
 
@@ -932,7 +937,7 @@ export function SidebarFileTree({
     // Pin the folders of the rows scrolled past, like VS Code's sticky scroll.
     stickyFolders: true,
     density: 'compact',
-    icons: MEDIA_FILE_TREE_ICONS,
+    icons: FILE_TREE_ICONS,
     unsafeCSS: TREE_UNSAFE_CSS,
   });
 
