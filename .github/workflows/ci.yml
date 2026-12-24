@@ -41,7 +41,21 @@ jobs:
       # keyboard-layout's native build needs the X11 and xkbfile headers.
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbfile-dev
         if: runner.os == 'Linux'
-      - run: npm ci
+      # npm ci downloads Electron from GitHub, which has failed runs on its own.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+      # Tried again after a network failure: it starts from an empty node_modules each time.
+      - run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            [ "$attempt" -eq 3 ] || { echo "::notice::npm ci failed, trying again"; sleep 20; }
+          done
+          exit 1
+        env:
+          electron_config_cache: ${{ github.workspace }}/.cache/electron
       - run: npm run format:check
         if: runner.os == 'Linux'
       - run: npm run format:native:check
