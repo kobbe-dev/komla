@@ -161,7 +161,7 @@ mod tests {
 
         // A child forked by a parallel test can hold the listener until exec.
         // Confirm the socket is stale before testing that bind replaces it.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             match UnixStream::connect(&path) {
                 Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => break,

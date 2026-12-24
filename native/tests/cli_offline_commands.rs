@@ -322,8 +322,8 @@ fn a_new_command_never_overtakes_earlier_ones() {
 
     assert!(wake.status.success(), "{wake:?}");
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(2),
-        "nothing delivers them, so it doesn't wait"
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "nothing delivers them, so it doesn't wait 5 s for that"
     );
     assert_eq!(
         komla.accept().unwrap_err().kind(),

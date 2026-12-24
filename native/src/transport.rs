@@ -602,7 +602,7 @@ mod tests {
 
     fn read_framed_request(stream: &mut TcpStream) -> Vec<u8> {
         stream
-            .set_read_timeout(Some(Duration::from_secs(1)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let mut request = Vec::new();
         let mut buffer = [0_u8; 4096];
@@ -695,27 +695,19 @@ mod tests {
         (format!("http://{address}"), receiver)
     }
 
-    fn serve_slow_responses(body: String, requests: usize) -> (String, mpsc::Receiver<()>) {
+    /// Reads one request and leaves it unanswered until the returned sender is dropped.
+    fn serve_once_held() -> (String, mpsc::Receiver<()>, mpsc::Sender<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (accepted_sender, accepted_receiver) = mpsc::channel();
+        let (release, held) = mpsc::channel::<()>();
         thread::spawn(move || {
-            for _ in 0..requests {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let _request = read_framed_request(&mut stream);
-                let _ = accepted_sender.send(());
-                thread::sleep(Duration::from_millis(300));
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-            }
+            let (mut stream, _) = listener.accept().unwrap();
+            let _request = read_framed_request(&mut stream);
+            let _ = accepted_sender.send(());
+            let _ = held.recv();
         });
-        (format!("http://{address}"), accepted_receiver)
+        (format!("http://{address}"), accepted_receiver, release)
     }
 
     fn snapshot() -> CompanionSnapshotPayload {
@@ -803,15 +795,14 @@ mod tests {
     #[test]
     fn outbound_delivery_is_non_blocking_and_bounded() {
         let payload = snapshot();
-        let (endpoint, accepted) = serve_slow_responses(String::new(), 2);
+        let (endpoint, accepted, _held) = serve_once_held();
         let transport = OutboundTransport::with_limits(client(endpoint), 1, 1);
 
-        let started = std::time::Instant::now();
         assert!(transport.submit(OutboundRequest::Snapshot {
             workspace_key: 0,
             payload: Box::new(payload.clone()),
         }));
-        accepted.recv_timeout(Duration::from_secs(1)).unwrap();
+        accepted.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(transport.submit(OutboundRequest::Snapshot {
             workspace_key: 1,
             payload: Box::new(payload.clone()),
@@ -821,6 +812,7 @@ mod tests {
             payload: Box::new(payload),
         }));
 
-        assert!(started.elapsed() < Duration::from_millis(100));
+        // The first is still unanswered, so none of them waited for a delivery.
+        assert!(transport.try_recv().is_none());
     }
 }

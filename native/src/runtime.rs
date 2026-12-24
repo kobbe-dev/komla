@@ -832,8 +832,6 @@ mod tests {
     use std::process::Command;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-    #[cfg(unix)]
-    use std::time::{Duration, Instant};
 
     #[cfg(unix)]
     use komla::FileListFingerprint;
@@ -1699,7 +1697,6 @@ mod tests {
         assert!(configured.status.success());
 
         let mut scanner = SnapshotScanner::new();
-        let started = Instant::now();
         scanner.start(
             0,
             repository,
@@ -1707,7 +1704,7 @@ mod tests {
             FileListFingerprint::Compute,
         );
 
-        assert!(started.elapsed() < Duration::from_millis(100));
+        // Had starting it waited for the scan, its result would be here.
         assert!(scanner.try_recv().is_none());
     }
 }

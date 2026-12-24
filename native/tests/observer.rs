@@ -46,7 +46,7 @@ fn detached_observer_serializes_starts_reloads_and_hands_off_without_tmux() {
     assert_eq!(fs::read_to_string(path).unwrap(), "b".repeat(64));
     assert!(!unlocked());
     fs::remove_file(dir.path().join("observer.lock")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     while !unlocked() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(50));

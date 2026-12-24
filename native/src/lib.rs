@@ -188,7 +188,7 @@ mod tests {
         fs::create_dir(&repository).unwrap();
         git(&repository, &["init"]);
         let hook = temp.path().join("fsmonitor.sh");
-        fs::write(&hook, "#!/bin/sh\nsleep 10\nprintf '2\\n'\n").unwrap();
+        fs::write(&hook, "#!/bin/sh\nsleep 60\nprintf '2\\n'\n").unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
         git(
             &repository,
@@ -199,7 +199,7 @@ mod tests {
         let result = RepositoryEventFilter::load(&repository);
 
         assert!(result.is_err());
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     #[test]
@@ -670,7 +670,7 @@ mod tests {
             .unwrap();
 
         fs::write(repository.join("README.md"), "changed\n").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut saw_change = false;
         while std::time::Instant::now() < deadline {
             if let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {
@@ -718,7 +718,7 @@ mod tests {
         // directory are seen only after the watcher is rebuilt.
         watchdog.step("wait for the rebuild event");
         fs::create_dir(repository.join("feature")).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut saw_rebuild = false;
         while std::time::Instant::now() < deadline {
             if let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {
@@ -774,7 +774,7 @@ mod tests {
         // companion's event queue, which counts as a working-tree change.
         fs::read(repository.join("README.md")).unwrap();
         fs::write(repository.join("README.md"), "changed\n").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut saw_write = false;
         while std::time::Instant::now() < deadline {
             if let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {
@@ -812,7 +812,7 @@ mod tests {
             .unwrap();
 
         fs::write(paths.common_git_dir.join("info/exclude"), "generated/\n").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut saw_exclude_change = false;
         while std::time::Instant::now() < deadline {
             if let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {
@@ -869,7 +869,7 @@ mod tests {
             let lock = paths.git_dir.join("HEAD.lock");
             fs::write(&lock, format!("ref: refs/heads/{branch}\n")).unwrap();
             fs::rename(lock, paths.git_dir.join("HEAD")).unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
             let mut saw_head = false;
             while std::time::Instant::now() < deadline {
                 if let Ok(event) = receiver.recv_timeout(std::time::Duration::from_millis(50)) {

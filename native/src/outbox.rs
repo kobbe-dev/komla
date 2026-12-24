@@ -365,7 +365,7 @@ mod tests {
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
-                .set_read_timeout(Some(std::time::Duration::from_millis(200)))
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
                 .unwrap();
             let mut request = Vec::new();
             let mut buffer = [0_u8; 4096];

@@ -105,7 +105,7 @@ impl Viewer {
     fn read(&mut self, kind: u8) -> Vec<u8> {
         let body = self
             .frames
-            .recv_timeout(Duration::from_secs(8))
+            .recv_timeout(Duration::from_secs(30))
             .expect("waiting for PTY event");
         assert_eq!(body[0], kind);
         let seq = u64::from_be_bytes(body[1..9].try_into().unwrap());
@@ -117,7 +117,7 @@ impl Viewer {
     }
     fn recover(&mut self) -> Vec<u8> {
         loop {
-            let frame = self.frames.recv_timeout(Duration::from_secs(8)).unwrap();
+            let frame = self.frames.recv_timeout(Duration::from_secs(30)).unwrap();
             let seq = u64::from_be_bytes(frame[1..9].try_into().unwrap());
             let last = self.sequence.replace(seq).unwrap();
             if frame[0] == 21 {
@@ -130,7 +130,7 @@ impl Viewer {
     }
     fn closed(&mut self) {
         assert!(matches!(
-            self.frames.recv_timeout(Duration::from_secs(5)),
+            self.frames.recv_timeout(Duration::from_secs(30)),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ));
     }
@@ -182,7 +182,8 @@ fn raw_attach_stdin_eof_detaches_cleanly_and_allows_reattachment() {
 fn viewers_share_ordered_data_and_last_active_size() {
     let run = Run::start(
         id(),
-        "stty -echo; echo ready; read a; printf '%s' \"$a\"; read b; exit 23",
+        // No line end: the terminal can deliver one on its own, after the text.
+        "stty -echo; printf ready; read a; printf '%s' \"$a\"; read b; exit 23",
     );
     let mut a = Viewer::attach(&run);
     if !a.read(17).windows(5).any(|s| s == b"ready") {
@@ -353,7 +354,8 @@ fn slow_desktop_resynchronizes_then_accepts_input() {
     assert!(snapshot.windows(8).any(|s| s == b"finished"));
     slow.send(3, b"ok\n");
     let mut text = vec![];
-    while !text.windows(7).any(|s| s == b"live-ok") {
+    // Up to the line end, which the terminal can deliver on its own, after the text.
+    while !text.windows(9).any(|s| s == b"live-ok\r\n") {
         text.extend(slow.read(18));
     }
     assert_eq!(slow.read(20), 23i32.to_be_bytes());
@@ -371,7 +373,7 @@ fn exit_reaches_a_paused_desktop_after_a_burst() {
     fast.read(17);
     fast.send(3, b"go\n");
     loop {
-        let frame = fast.frames.recv_timeout(Duration::from_secs(8)).unwrap();
+        let frame = fast.frames.recv_timeout(Duration::from_secs(30)).unwrap();
         if frame[0] == 20 {
             break;
         }
@@ -407,7 +409,10 @@ fn read_only_search_finds_primary_history_and_active_text() {
         serde_json::json!(["Find before", "Find after"])
     );
     viewer.send(3, b"still here\n");
-    assert!(viewer.read(18).windows(10).any(|s| s == b"still here"));
+    let mut echoed = Vec::new();
+    while !echoed.windows(10).any(|s| s == b"still here") {
+        echoed.extend(viewer.read(18));
+    }
 }
 
 #[test]
@@ -475,7 +480,7 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
         );
     };
     let _first = attach("61001", first_agent.to_str().unwrap());
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if std::fs::read_to_string(dir.path().join("startup")).is_ok_and(|s| s.ends_with('\n')) {
             break;
         }
@@ -530,7 +535,7 @@ fn deferred_offline_terminal_starts_immediately_and_picks_up_desktop_agent() {
         pty_dir: Some(pty_dir.clone()),
     };
     // Must start immediately without waiting for a viewer to attach.
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if std::fs::read_to_string(&env_file).is_ok_and(|s| s.ends_with('\n')) {
             break;
         }
@@ -622,7 +627,7 @@ fn shared_agent_link_fails_over_when_a_terminal_exits_or_disconnects() {
     // When terminal 2's viewer disconnects, the shared link fails over to terminal 1's live agent.
     drop(v2.child.stdin.take());
     let _ = v2.child.wait();
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
             break;
         }
@@ -638,7 +643,7 @@ fn shared_agent_link_fails_over_when_a_terminal_exits_or_disconnects() {
     let _reattached = attach(&run2.id, "61023", &agent2);
     assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent2);
     std::fs::remove_file(&agent2).unwrap();
-    for _ in 0..500 {
+    for _ in 0..1000 {
         if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
             break;
         }
@@ -713,7 +718,7 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
     );
     drop(v1b.child.stdin.take());
     let _ = v1b.child.wait();
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
             break;
         }
@@ -734,7 +739,7 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
     let _v1c = attach(&run1.id, "61036", Some(&agent2));
     assert_eq!(std::fs::read_link(&shared_link).unwrap(), agent2);
     std::fs::remove_file(&agent2).unwrap();
-    for _ in 0..500 {
+    for _ in 0..1000 {
         if std::fs::read_link(&shared_link).ok().as_deref() == Some(agent1.as_path()) {
             break;
         }
@@ -774,7 +779,7 @@ fn shared_agent_handles_same_terminal_failover_non_forwarding_viewer_and_shared_
     // The backup viewer leaves, but its listener remains reachable.
     drop(v1a.child.stdin.take());
     let _ = v1a.child.wait();
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if !shared_link.is_symlink() {
             break;
         }
@@ -803,7 +808,10 @@ fn rejects_relative_or_parent_traversal_pty_dir() {
 #[test]
 fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
     let id = id();
-    let out = command(&["start", &id, "sh", "-c", "echo finished"])
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let script = format!("echo finished; echo $$ > '{}'", pid_file.display());
+    let out = command(&["start", &id, "sh", "-c", &script])
         .env("KOMLA_WAIT_FOR_VIEWER", "1")
         .output()
         .unwrap();
@@ -814,7 +822,17 @@ fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
         run: info["run"].as_str().unwrap().to_owned(),
         pty_dir: None,
     };
-    std::thread::sleep(Duration::from_millis(300));
+    // Its process is gone only once the owner has seen it exit.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !std::fs::read_to_string(&pid_file)
+        .unwrap_or_default()
+        .trim()
+        .parse()
+        .is_ok_and(|pid| unsafe { libc::kill(pid, 0) } != 0)
+    {
+        assert!(std::time::Instant::now() < deadline, "it never finished");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let mut viewer = Viewer::desktop(&run);
     assert!(String::from_utf8_lossy(&viewer.read(17)).contains("finished"));
     assert_eq!(viewer.read(20), 0i32.to_be_bytes());
@@ -824,7 +842,7 @@ fn desktop_gets_the_exit_status_of_a_command_that_finished_before_follow() {
 fn detached_schedules_follow_the_pty_owner() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("input");
-    let run=Run::start(id(),&format!("printf '\\033]7501;state=idle:app=codex\\033\\\\'; read -r answer; printf '%s' \"$answer\" > '{}'; sleep 15",path.display()));
+    let run=Run::start(id(),&format!("printf '\\033]7501;state=idle:app=codex\\033\\\\ready'; read -r answer; printf '%s' \"$answer\" > '{}'; sleep 15",path.display()));
     let call = |request: Value| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_komla"))
             .args(["__terminal-schedule", &run.id])
@@ -843,7 +861,13 @@ fn detached_schedules_follow_the_pty_owner() {
         assert!(result.status.success(), "{result:?}");
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
-    std::thread::sleep(Duration::from_millis(350));
+    // Printed after the status, so the owner has read that too.
+    let mut viewer = Viewer::attach(&run);
+    let mut shown = viewer.read(17);
+    while !shown.windows(5).any(|s| s == b"ready") {
+        shown.extend(viewer.read(18));
+    }
+    drop(viewer);
     call(serde_json::json!({"promptThread":"thread-1"}));
     let cli = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_komla"))
@@ -866,8 +890,9 @@ fn detached_schedules_follow_the_pty_owner() {
         saved
     );
     assert!(cli(&["run", id]).status.success());
-    for _ in 0..50 {
-        if path.exists() {
+    // The shell creates the file before it writes the answer to it.
+    for _ in 0..100 {
+        if std::fs::read_to_string(&path).is_ok_and(|answer| !answer.is_empty()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));

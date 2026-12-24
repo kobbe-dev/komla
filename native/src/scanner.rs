@@ -142,8 +142,8 @@ mod tests {
             "main".into(),
             FileListFingerprint::Compute,
         );
-        let started = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let started = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(scan) = scanner.try_recv() {
                 assert!(scan.observed_at <= started);
@@ -207,10 +207,10 @@ mod tests {
         }
 
         started_receiver
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(10))
             .unwrap();
         started_receiver
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(10))
             .unwrap();
         assert!(started_receiver
             .recv_timeout(Duration::from_millis(100))
@@ -219,12 +219,12 @@ mod tests {
         let (lock, ready) = &*permits;
         *lock.lock().unwrap() = 1;
         ready.notify_one();
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while scanner.try_recv().is_none() && std::time::Instant::now() < deadline {
             std::thread::yield_now();
         }
         started_receiver
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(10))
             .unwrap();
 
         *lock.lock().unwrap() = 2;

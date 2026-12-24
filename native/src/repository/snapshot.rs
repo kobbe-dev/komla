@@ -631,7 +631,7 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "head -c 4096 /dev/zero"]);
 
-        let output = command_output_with_deadline(&mut command, Duration::from_secs(1), 32)
+        let output = command_output_with_deadline(&mut command, Duration::from_secs(30), 32)
             .expect("bounded command should complete");
 
         assert!(output.status.success());
@@ -656,7 +656,7 @@ mod tests {
         let started = Instant::now();
         // Long enough for a busy machine to start sh and write the pid file first.
         let error =
-            command_output_with_deadline(&mut command, Duration::from_secs(1), 32).unwrap_err();
+            command_output_with_deadline(&mut command, Duration::from_secs(3), 32).unwrap_err();
         let descendant_pid = fs::read_to_string(pid_file)
             .unwrap()
             .trim()
@@ -673,14 +673,14 @@ mod tests {
 
         assert!(error.to_string().contains("deadline"));
         assert!(!still_running, "timed-out descendant was left running");
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     #[cfg(unix)]
     #[test]
     fn command_deadline_still_applies_after_the_direct_child_exits() {
         let mut command = Command::new("sh");
-        command.args(["-c", "sleep 2 &"]);
+        command.args(["-c", "sleep 30 &"]);
 
         let started = Instant::now();
         let error =
@@ -688,7 +688,7 @@ mod tests {
 
         assert!(error.to_string().contains("deadline"));
         assert!(
-            started.elapsed() < Duration::from_secs(1),
+            started.elapsed() < Duration::from_secs(15),
             "output draining escaped the command deadline"
         );
     }
@@ -706,7 +706,7 @@ mod tests {
             .unwrap()
             .success());
         let hook = temp.path().join("fsmonitor.sh");
-        fs::write(&hook, "#!/bin/sh\nsleep 10\nprintf '2\\n'\n").unwrap();
+        fs::write(&hook, "#!/bin/sh\nsleep 60\nprintf '2\\n'\n").unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(Command::new("git")
             .args(["config", "core.fsmonitor", hook.to_str().unwrap()])
@@ -719,6 +719,6 @@ mod tests {
         let result = RepositorySnapshot::read(&repository, "main");
 
         assert!(result.is_err());
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

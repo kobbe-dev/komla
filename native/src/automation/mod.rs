@@ -1634,14 +1634,20 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn a_manual_run_waits_for_a_tick_in_progress() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
         let (_temp, base, caller) = host();
         let (locked, wait_for_lock) = std::sync::mpsc::channel();
+        let tick_ended = Arc::new(AtomicBool::new(false));
         let ticking = {
             let base = base.clone();
+            let released = Arc::clone(&tick_ended);
             std::thread::spawn(move || {
                 let _tick = Lock::tick(&base).unwrap().unwrap();
                 locked.send(()).unwrap();
                 std::thread::sleep(Duration::from_millis(300));
+                released.store(true, Ordering::SeqCst);
             })
         };
         wait_for_lock.recv().unwrap();
@@ -1649,7 +1655,6 @@ pub(crate) mod tests {
             started: Vec::new(),
         };
 
-        let waited = std::time::Instant::now();
         let run = run_now(
             &base,
             "auto-1",
@@ -1659,7 +1664,7 @@ pub(crate) mod tests {
         )
         .unwrap();
 
-        assert!(waited.elapsed() >= Duration::from_millis(250));
+        assert!(tick_ended.load(Ordering::SeqCst));
         assert_eq!(run.status, RunStatus::Started, "{:?}", run.message);
         ticking.join().unwrap();
     }

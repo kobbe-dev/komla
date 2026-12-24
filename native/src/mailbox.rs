@@ -576,7 +576,7 @@ mod tests {
 
     fn read_framed_request(stream: &mut TcpStream) -> Vec<u8> {
         stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
             .unwrap();
         let mut request = Vec::new();
         let mut buffer = [0_u8; 4096];
@@ -626,7 +626,7 @@ mod tests {
     }
 
     fn complete_hook_delivery(mailbox: &mut HookMailbox, transport: &OutboundTransport, now: u64) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             if let Some(OutboundResult::Hook {
                 request_id,
@@ -1133,15 +1133,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (accepted_sender, accepted_receiver) = std::sync::mpsc::channel();
+        let (_release, held) = std::sync::mpsc::channel::<()>();
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let _request = read_framed_request(&mut stream);
             accepted_sender.send(()).unwrap();
-            thread::sleep(std::time::Duration::from_millis(300));
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
+            // Leaves it unanswered until the test ends.
+            let _ = held.recv();
         });
         let transport = OutboundTransport::new(
             KomlaClient::new(format!("http://{address}/api/v1/ssh-workspace-status")),
@@ -1149,12 +1147,12 @@ mod tests {
         );
         let mut mailbox = super::HookMailbox::open(Some(inbox), 0).unwrap();
 
-        let started = std::time::Instant::now();
         mailbox.poll(0, &transport, || None);
+        // Had it waited for the delivery, its result would be here.
+        assert!(transport.try_recv().is_none());
 
         accepted_receiver
-            .recv_timeout(std::time::Duration::from_secs(1))
+            .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap();
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
     }
 }

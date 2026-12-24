@@ -63,7 +63,7 @@ fn spawn_mailbox_notify(inbox: &std::path::Path) -> (Child, ChildStdin) {
 }
 
 fn wait_for_hook(child: &mut Child) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             return status;

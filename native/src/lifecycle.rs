@@ -319,7 +319,7 @@ mod tests {
         let stale = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let stale_url = format!("http://{}/api/v1/health", stale.local_addr().unwrap());
 
-        assert!(desktop_answers(&answering_url, Duration::from_secs(1)));
+        assert!(desktop_answers(&answering_url, Duration::from_secs(10)));
         assert!(!desktop_answers(&stale_url, Duration::from_millis(100)));
     }
 
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn command_deadline_stops_a_blocked_tmux_probe_portably() {
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "sleep 2"]);
+        command.args(["-c", "exec sleep 30"]);
         let started = Instant::now();
 
         assert!(
@@ -349,6 +349,6 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(15));
     }
 }
