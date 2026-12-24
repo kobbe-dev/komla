@@ -1,6 +1,7 @@
 import { execFileSync } from 'child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -14,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { claudeProjectFolderName } from '../../../../src/main/services/workspace-move/agent-sessions';
 import {
@@ -56,27 +57,41 @@ const claudePreset = {
   continueCommand: 'claude --resume {{launchMode}}',
 } as AgentPreset;
 
+// Built once and copied for each test: starting git eight times over for every test was slow
+// enough on Windows to time the setup out.
+let template: string;
 let root: string;
 let origin: string;
 let laptopHome: string;
 let serverHome: string;
 let source: Workspace;
 
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'komla-move-'));
-  origin = join(root, 'origin.git');
-  laptopHome = join(root, 'laptop');
-  serverHome = join(root, 'server');
-  mkdirSync(laptopHome);
-  mkdirSync(serverHome);
-  git(root, 'init', '--bare', '-b', 'main', origin);
-  const folder = join(laptopHome, 'app');
-  git(root, 'clone', '-c', 'core.autocrlf=false', origin, folder);
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), 'komla-move-template-'));
+  const bare = join(template, 'origin.git');
+  git(template, 'init', '--bare', '-b', 'main', bare);
+  const folder = join(template, 'laptop', 'app');
+  git(template, 'clone', '-c', 'core.autocrlf=false', bare, folder);
   writeFileSync(join(folder, 'README.md'), 'hello\n');
   git(folder, 'add', '.');
   git(folder, 'commit', '-m', 'initial');
   git(folder, 'push', 'origin', 'main');
   git(folder, 'checkout', '-b', 'feature');
+});
+
+afterAll(() => {
+  rmSync(template, { recursive: true, force: true, maxRetries: 5 });
+});
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'komla-move-'));
+  cpSync(template, root, { recursive: true, preserveTimestamps: true });
+  origin = join(root, 'origin.git');
+  laptopHome = join(root, 'laptop');
+  serverHome = join(root, 'server');
+  mkdirSync(serverHome);
+  const folder = join(laptopHome, 'app');
+  git(folder, 'remote', 'set-url', 'origin', origin);
   writeFileSync(join(folder, 'README.md'), 'hello\nwork in progress\n');
   const claudeFolder = join(laptopHome, '.claude/projects', claudeProjectFolderName(folder));
   mkdirSync(claudeFolder, { recursive: true });
@@ -97,7 +112,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 function machine(name: string, home: string) {
@@ -280,7 +295,7 @@ describe('WorkspaceMove', () => {
     );
     expect(midTurn.created.command).toContain(' -- ');
 
-    rmSync(join(serverHome, 'worktrees'), { recursive: true, force: true });
+    rmSync(join(serverHome, 'worktrees'), { recursive: true, force: true, maxRetries: 5 });
     const idle = setup({ isAgentTurnActive: () => true });
     await idle.move.move(
       source.id,
@@ -608,7 +623,7 @@ describe('WorkspaceMove of a scratch workspace', () => {
   });
 
   it('starts it again where it was when its folder is gone', async () => {
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
     const { move, calls } = scratchSetup();
 
     await expect(move.move(source.id, { kind: 'ssh', hostId: 'build-box' })).rejects.toThrow(

@@ -64,7 +64,7 @@ describe('gitIdentityService', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    rmSync(tempDir, { recursive: true, force: true });
+    rmSync(tempDir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   async function loadService() {

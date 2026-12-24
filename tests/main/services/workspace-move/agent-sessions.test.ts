@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 /** A host whose home is a folder of its own, so two of them are two machines. */
@@ -86,6 +86,9 @@ function writeAntigravitySession(
   const uri = antigravityWorkspaceUri(workspaceFolder, true);
   mkdirSync(join(antigravityHome, 'conversations'), { recursive: true });
   const summaries = new DatabaseSync(join(antigravityHome, 'conversation_summaries.db'));
+  // SQLite otherwise flushes to disk several times a write, dozens of times a test, which a
+  // Windows CI runner's disk took longer than the test's timeout over.
+  summaries.exec('PRAGMA synchronous = OFF');
   summaries.exec(
     'CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, workspace_uris TEXT NOT NULL)'
   );
@@ -98,6 +101,7 @@ function writeAntigravitySession(
 
   const dbPath = join(antigravityHome, 'conversations', `${id}.db`);
   const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA synchronous = OFF');
   if (wal) db.exec('PRAGMA journal_mode = WAL');
   db.exec('CREATE TABLE IF NOT EXISTS trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)');
   const workspaceMsg = Buffer.concat([pbField(1, uri), pbField(2, uri), pbField(4, 'app')]);

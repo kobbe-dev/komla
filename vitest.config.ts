@@ -12,6 +12,12 @@ const domTests = readdirSync(resolve(__dirname, 'tests'), { recursive: true, enc
     /@(?:vitest|jest)-environment\s+jsdom\b/.test(readFileSync(resolve(__dirname, file), 'utf8'))
   );
 
+// A test's time limit is there to end a hang. CI's small runners, Windows above all, can take over
+// 15 s over a test that starts dozens of git processes and does nothing wrong. A test cut off then
+// also keeps running into the next one's repository. Setup starts processes too, so it gets as
+// long, not vitest's default of 10 s.
+const timeLimit = process.env.CI || process.platform === 'win32' ? 60_000 : 15_000;
+
 export default defineConfig({
   plugins: [react()],
   // Keep the optimizer cache out of node_modules: a worktree still on the old
@@ -21,7 +27,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    testTimeout: 15000,
+    testTimeout: timeLimit,
+    hookTimeout: timeLimit,
     // Integration tests (e.g. tests/integration/ssh-workspace/) drive real
     // containers and must be run via their own config — see
     // vitest.integration.config.ts and the `test:integration` script.

@@ -133,7 +133,7 @@ describe.each(['local', 'ssh'] as const)('GitBranchCleanupService integration (%
   });
 
   afterEach(() => {
-    for (const path of tempPaths) rmSync(path, { recursive: true, force: true });
+    for (const path of tempPaths) rmSync(path, { recursive: true, force: true, maxRetries: 5 });
   });
 
   // Runs about 30 git commands, which took over 15 seconds on a busy Windows runner.
@@ -453,7 +453,7 @@ describe.each(['local', 'ssh'] as const)('GitBranchCleanupService integration (%
     it('fails when the worktree is gone', async () => {
       await branchWithCommits('gone', []);
       const worktreePath = await addWorktree('gone');
-      rmSync(worktreePath, { recursive: true, force: true });
+      rmSync(worktreePath, { recursive: true, force: true, maxRetries: 5 });
       const service = await loadService();
 
       await expect(service.checkWorktree(worktreePath, 'main')).rejects.toThrow();

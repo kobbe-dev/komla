@@ -1,12 +1,30 @@
 import { execFile } from 'child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 const execFileAsync = promisify(execFile);
 
@@ -35,24 +53,35 @@ async function runGit(repoPath: string, args: string[]): Promise<string> {
 }
 
 describe('GitBranchService integration', () => {
+  // Each test gets a copy of one repository: starting git six times over for every test was slow
+  // enough on Windows to time tests out.
+  let templatePath: string;
   let repoPath: string;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
+    templatePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-template-'));
+    await runGit(templatePath, ['init']);
+    await runGit(templatePath, ['config', 'user.name', 'Komla Test']);
+    await runGit(templatePath, ['config', 'user.email', 'komla@example.com']);
+    await runGit(templatePath, ['config', 'core.autocrlf', 'false']);
+    writeFileSync(join(templatePath, 'conflict.txt'), 'base\n');
+    writeFileSync(join(templatePath, 'local.txt'), 'committed\n');
+    await runGit(templatePath, ['add', '.']);
+    await runGit(templatePath, ['commit', '-m', 'initial']);
+  });
+
+  afterAll(() => {
+    rmSync(templatePath, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  beforeEach(() => {
     vi.resetModules();
     repoPath = mkdtempSync(join(tmpdir(), 'komla-git-branch-'));
-
-    await runGit(repoPath, ['init']);
-    await runGit(repoPath, ['config', 'user.name', 'Komla Test']);
-    await runGit(repoPath, ['config', 'user.email', 'komla@example.com']);
-    await runGit(repoPath, ['config', 'core.autocrlf', 'false']);
-    writeFileSync(join(repoPath, 'conflict.txt'), 'base\n');
-    writeFileSync(join(repoPath, 'local.txt'), 'committed\n');
-    await runGit(repoPath, ['add', '.']);
-    await runGit(repoPath, ['commit', '-m', 'initial']);
+    cpSync(templatePath, repoPath, { recursive: true, preserveTimestamps: true });
   });
 
   afterEach(() => {
-    rmSync(repoPath, { recursive: true, force: true });
+    rmSync(repoPath, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it('creates a branch whose name looks like an option, rather than running that option', async () => {
@@ -88,7 +117,7 @@ describe('GitBranchService integration', () => {
       );
       await expect(runGit(clonePath, ['config', 'branch.release.merge'])).rejects.toThrow();
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -114,7 +143,7 @@ describe('GitBranchService integration', () => {
         gitBranchService.fetchOriginStartPoint(repoPath, baseBranch)
       ).resolves.toBeUndefined();
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -139,8 +168,8 @@ describe('GitBranchService integration', () => {
         upstreamHead
       );
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
-      rmSync(barePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
+      rmSync(barePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -180,7 +209,7 @@ describe('GitBranchService integration', () => {
         expect(readFileSync(store, 'utf8')).toBe('');
       } finally {
         server.close();
-        rmSync(root, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true, maxRetries: 5 });
       }
     }
   );
@@ -211,7 +240,7 @@ describe('GitBranchService integration', () => {
         expect(existsSync(join(root, 'askpass-ran'))).toBe(false);
       } finally {
         server.close();
-        rmSync(root, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true, maxRetries: 5 });
       }
     }
   );
@@ -242,7 +271,7 @@ describe('GitBranchService integration', () => {
       } finally {
         server.closeAllConnections();
         server.close();
-        rmSync(root, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true, maxRetries: 5 });
       }
     }
   );
@@ -273,7 +302,7 @@ describe('GitBranchService integration', () => {
         clock.mockRestore();
       }
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -301,7 +330,7 @@ describe('GitBranchService integration', () => {
       expect(gitBranchService.fetchedOriginRecently(clonePath, 'pushed-later')).toBe(false);
     } finally {
       await runGit(repoPath, ['branch', '-D', 'pushed-later']);
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -330,7 +359,7 @@ describe('GitBranchService integration', () => {
       await gitBranchService.fetchOriginWithoutPrompts(clonePath, true, 30_000, 0);
       expect(gitBranchService.fetchedOriginRecently(clonePath, 'any-branch')).toBe(true);
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -365,7 +394,7 @@ describe('GitBranchService integration', () => {
         status: 'behind-local',
       });
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -402,7 +431,7 @@ describe('GitBranchService integration', () => {
         third
       );
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -428,7 +457,7 @@ describe('GitBranchService integration', () => {
         gitBranchService.fetchOriginStartPoint(clonePath, baseBranch)
       ).resolves.toBeUndefined();
     } finally {
-      rmSync(clonePath, { recursive: true, force: true });
+      rmSync(clonePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -700,7 +729,7 @@ describe('GitBranchService integration', () => {
       );
       expect(await runGit(targetPath, ['rev-parse', 'HEAD'])).toBe(localTargetCommit);
     } finally {
-      rmSync(targetPath, { recursive: true, force: true });
+      rmSync(targetPath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -723,7 +752,7 @@ describe('GitBranchService integration', () => {
       expect(await runGit(targetPath, ['rev-parse', 'HEAD'])).toBe(localTargetCommit);
       expect(await runGit(targetPath, ['status', '--porcelain'])).toBe('');
     } finally {
-      rmSync(targetPath, { recursive: true, force: true });
+      rmSync(targetPath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
@@ -1149,14 +1178,14 @@ describe('GitBranchService integration', () => {
         'origin/feature'
       );
     } finally {
-      rmSync(remotePath, { recursive: true, force: true });
+      rmSync(remotePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
   it('fast-forwards a checked-out target worktree when its uncommitted changes do not collide', async () => {
     const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
     const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
-    rmSync(featurePath, { recursive: true, force: true });
+    rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     try {
       await runGit(repoPath, ['worktree', 'add', '-b', 'feature', featurePath, baseBranch]);
       writeFileSync(join(featurePath, 'feature.txt'), 'from feature\n');
@@ -1181,14 +1210,14 @@ describe('GitBranchService integration', () => {
       expect(readFileSync(join(repoPath, 'local.txt'), 'utf8')).toBe('edited locally\n');
       expect(readFileSync(join(repoPath, 'feature.txt'), 'utf8')).toBe('from feature\n');
     } finally {
-      rmSync(featurePath, { recursive: true, force: true });
+      rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
   it('refuses to fast-forward a checked-out target worktree when uncommitted changes would be overwritten', async () => {
     const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
     const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
-    rmSync(featurePath, { recursive: true, force: true });
+    rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     try {
       await runGit(repoPath, ['worktree', 'add', '-b', 'feature', featurePath, baseBranch]);
       writeFileSync(join(featurePath, 'feature.txt'), 'from feature\n');
@@ -1207,14 +1236,14 @@ describe('GitBranchService integration', () => {
       expect(result.message).toContain(expectedRepoPath);
       expect(readFileSync(join(repoPath, 'feature.txt'), 'utf8')).toBe('keep local\n');
     } finally {
-      rmSync(featurePath, { recursive: true, force: true });
+      rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
   it('names the target worktree for other fast-forward failures such as an in-progress merge', async () => {
     const baseBranch = await runGit(repoPath, ['branch', '--show-current']);
     const featurePath = mkdtempSync(join(tmpdir(), 'komla-git-branch-feature-'));
-    rmSync(featurePath, { recursive: true, force: true });
+    rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     const gitDir = await runGit(repoPath, ['rev-parse', '--git-dir']);
     const mergeHeadPath = join(repoPath, gitDir, 'MERGE_HEAD');
     try {
@@ -1235,7 +1264,7 @@ describe('GitBranchService integration', () => {
       expect(result.message).toContain('MERGE_HEAD');
     } finally {
       rmSync(mergeHeadPath, { force: true });
-      rmSync(featurePath, { recursive: true, force: true });
+      rmSync(featurePath, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

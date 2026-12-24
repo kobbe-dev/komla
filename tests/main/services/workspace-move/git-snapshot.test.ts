@@ -1,9 +1,18 @@
 import { execFileSync } from 'child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   applyGitSnapshot,
@@ -36,51 +45,65 @@ function status(cwd: string): string {
   return git(cwd, 'status', '--porcelain=v1', '--untracked-files=all');
 }
 
+// Built once and copied for each test: starting git 13 times over for every test was slow enough on
+// Windows to time the setup out.
+let template: string;
 let root: string;
-let origin: string;
 let source: string;
 let target: string;
 let local: string;
 
+beforeAll(() => {
+  template = mkdtempSync(join(tmpdir(), 'komla-move-git-template-'));
+  const origin = join(template, 'origin.git');
+  const from = join(template, 'source');
+  const to = join(template, 'target');
+  git(template, 'init', '--bare', '-b', 'main', origin);
+  git(template, 'clone', '-c', 'core.autocrlf=false', origin, from);
+  writeFileSync(join(from, 'README.md'), 'hello\n');
+  writeFileSync(join(from, 'gone.txt'), 'to be deleted\n');
+  writeFileSync(join(from, 'staged.txt'), 'one\n');
+  writeFileSync(join(from, '.gitignore'), '.env\n');
+  git(from, 'add', '.');
+  git(from, 'commit', '-m', 'initial');
+  git(from, 'push', 'origin', 'main');
+  git(template, 'clone', '-c', 'core.autocrlf=false', origin, to);
+
+  // The source's branch: a commit origin never saw, then changes of every kind.
+  git(from, 'checkout', '-b', 'feature');
+  writeFileSync(join(from, 'feature.txt'), 'committed but unpushed\n');
+  git(from, 'add', 'feature.txt');
+  git(from, 'commit', '-m', 'feature work');
+  writeFileSync(join(from, 'README.md'), 'hello\nchanged, not staged\n');
+  writeFileSync(join(from, 'staged.txt'), 'two\n');
+  git(from, 'add', 'staged.txt');
+  writeFileSync(join(from, 'staged.txt'), 'three\n');
+  unlinkSync(join(from, 'gone.txt'));
+  writeFileSync(join(from, 'untracked.txt'), 'new file\n');
+  writeFileSync(join(from, '.env'), 'SECRET=1\n');
+
+  // The target's new worktree branch, from origin's main.
+  git(to, 'checkout', '-b', 'feature');
+});
+
+afterAll(() => {
+  rmSync(template, { recursive: true, force: true, maxRetries: 5 });
+});
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'komla-move-git-'));
-  origin = join(root, 'origin.git');
+  cpSync(template, root, { recursive: true, preserveTimestamps: true });
   source = join(root, 'source');
   target = join(root, 'target');
   local = join(root, 'local');
-  execFileSync('mkdir', ['-p', local]);
-  git(root, 'init', '--bare', '-b', 'main', origin);
-  git(root, 'clone', origin, source);
-  git(source, 'config', 'core.autocrlf', 'false');
-  writeFileSync(join(source, 'README.md'), 'hello\n');
-  writeFileSync(join(source, 'gone.txt'), 'to be deleted\n');
-  writeFileSync(join(source, 'staged.txt'), 'one\n');
-  writeFileSync(join(source, '.gitignore'), '.env\n');
-  git(source, 'add', '.');
-  git(source, 'commit', '-m', 'initial');
-  git(source, 'push', 'origin', 'main');
-  git(root, 'clone', origin, target);
-  git(target, 'config', 'core.autocrlf', 'false');
-
-  // The source's branch: a commit origin never saw, then changes of every kind.
-  git(source, 'checkout', '-b', 'feature');
-  writeFileSync(join(source, 'feature.txt'), 'committed but unpushed\n');
-  git(source, 'add', 'feature.txt');
-  git(source, 'commit', '-m', 'feature work');
-  writeFileSync(join(source, 'README.md'), 'hello\nchanged, not staged\n');
-  writeFileSync(join(source, 'staged.txt'), 'two\n');
-  git(source, 'add', 'staged.txt');
-  writeFileSync(join(source, 'staged.txt'), 'three\n');
-  unlinkSync(join(source, 'gone.txt'));
-  writeFileSync(join(source, 'untracked.txt'), 'new file\n');
-  writeFileSync(join(source, '.env'), 'SECRET=1\n');
-
-  // The target's new worktree branch, from origin's main.
-  git(target, 'checkout', '-b', 'feature');
+  mkdirSync(local);
+  for (const clone of [source, target]) {
+    git(clone, 'remote', 'set-url', 'origin', join(root, 'origin.git'));
+  }
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const machines: Array<[string, () => MoveMachine]> = [
