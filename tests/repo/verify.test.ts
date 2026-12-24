@@ -55,6 +55,20 @@ describe('verify', () => {
     expect(check('tests/main/quit.test.ts').run).toEqual(['npm run format:check', 'npm test']);
   });
 
+  it('runs only the tests a change reaches with --quick, and asks for a full run after', () => {
+    const { run, manual } = checksFor(['src/main/index.ts'], WORKSPACES, 'abc123');
+    expect(run).not.toContain('npm test');
+    expect(run.indexOf('bash scripts/link-deps.sh')).toBeLessThan(run.indexOf('npm run typecheck'));
+    expect(run).toContain('bash scripts/link-deps.sh');
+    expect(run).toContain('npx vitest run tests/repo');
+    expect(run).toContain('npx vitest run --passWithNoTests --changed abc123');
+    expect(manual).toEqual(['npm run verify, without --quick, before finishing']);
+    expect(checksFor(['native/src/main.rs'], WORKSPACES, 'abc123').run).toContain(
+      'npm run test:native'
+    );
+    expect(checksFor(['AGENTS.md'], WORKSPACES, 'abc123')).toEqual({ run: [], manual: [] });
+  });
+
   it('leaves the end-to-end suite to run by hand', () => {
     // npm test still runs, as tests/repo checks how e2e tests launch the app.
     const { run, manual } = check('e2e/git-diff.test.ts');

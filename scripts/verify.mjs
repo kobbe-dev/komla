@@ -2,6 +2,7 @@
 // Runs the checks that CI would run for the files this branch changed: the committed changes since
 // it left main, the uncommitted ones and new untracked files. `npm run verify` runs it;
 // `--dry-run` only lists the checks, and `--base <ref>` compares with a ref other than main.
+// `--quick`, for while you build, runs only the tests that import what changed.
 // The end-to-end suite is too slow to run here, so a change that needs it is only reported.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -21,9 +22,11 @@ const isProse = (file) =>
 
 /**
  * What to run for a set of changed paths, relative to the root with `/` separators: `run` holds
- * commands in the order to run them, `manual` the slower checks to run by hand.
+ * commands in the order to run them, `manual` the slower checks to run by hand. With `quickSince`,
+ * a commit, npm test gives way to the tests that import a file changed since then and tests/repo,
+ * which reads files rather than importing them, as some others do: only a full run has them all.
  */
-export function checksFor(files, workspaces) {
+export function checksFor(files, workspaces, quickSince) {
   const run = [];
   const manual = [];
   const add = (command) => {
@@ -40,7 +43,16 @@ export function checksFor(files, workspaces) {
   }
   // The root typecheck and tests import the workspaces' sources, and tests/repo reads e2e/, so
   // npm test runs for any change that isn't prose.
-  if (code.length > 0) add('npm test');
+  if (code.length > 0 && !quickSince) add('npm test');
+  if (code.length > 0 && quickSince) {
+    // As npm test does first, so the checks below find this lockfile's node_modules.
+    add('bash scripts/link-deps.sh');
+    add('npm run typecheck');
+    add('npx vitest run tests/repo');
+    add(`npx vitest run --passWithNoTests --changed ${quickSince}`);
+    if (touches('native/')) add('npm run test:native');
+    manual.push('npm run verify, without --quick, before finishing');
+  }
   for (const dir of workspaces) {
     if (touches(`${dir}/`)) add(`npm --prefix ${dir} test`);
   }
@@ -70,8 +82,7 @@ function git(...args) {
     .filter(Boolean);
 }
 
-function changedFiles(base) {
-  const [mergeBase] = git('merge-base', base, 'HEAD');
+function changedFiles(mergeBase) {
   return [
     ...new Set([
       // Both sides of a move: the checks for where a file came from still apply.
@@ -112,8 +123,10 @@ function baseRef(argv) {
 function main(argv) {
   clearOuterKomla();
   const base = baseRef(argv);
-  const files = changedFiles(base);
-  const { run, manual } = checksFor(files, workspaceDirs());
+  const [mergeBase] = git('merge-base', base, 'HEAD');
+  const files = changedFiles(mergeBase);
+  const quickSince = argv.includes('--quick') ? mergeBase : undefined;
+  const { run, manual } = checksFor(files, workspaceDirs(), quickSince);
   console.log(`verify: ${files.length} changed file(s) since ${base}.`);
   if (run.length === 0) console.log('verify: nothing to run for these changes.');
   for (const command of run) {
