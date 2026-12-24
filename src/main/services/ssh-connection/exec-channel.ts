@@ -319,6 +319,10 @@ interface Lane {
   starting: boolean;
   idleTimer?: NodeJS.Timeout;
   retryAt: number;
+  /** It couldn't start because the lane's shared connection was down. */
+  needsConnection?: boolean;
+  /** When a command last said that connection is open. */
+  connectionOpenedAt?: number;
 }
 
 interface HostEntry {
@@ -375,6 +379,23 @@ export class SshExecChannels {
     return undefined;
   }
 
+  /**
+   * A command just ran on the lane's shared connection. A channel that found it down opens now
+   * rather than at its next retry, so the many commands after a reconnect, such as each
+   * workspace's Git status, don't each start an ssh process.
+   */
+  connectionOpened(host: SshHost, connectionKey: string, laneKind: ExecChannelLane): void {
+    const lane = this.entries.get(host.id)?.lanes.get(laneKind);
+    if (!lane?.needsConnection) return;
+    const now = Date.now();
+    // It may still find none, as where commands get through but can't share a connection.
+    if (now - (lane.connectionOpenedAt ?? 0) < EXEC_CHANNEL_CONNECTION_RETRY_MS) return;
+    lane.connectionOpenedAt = now;
+    lane.needsConnection = false;
+    lane.retryAt = 0;
+    this.get(host, connectionKey, laneKind);
+  }
+
   /** Lets the host's channels finish the commands they run, then closes them. */
   forget(hostId: string): void {
     const entry = this.entries.get(hostId);
@@ -403,6 +424,7 @@ export class SshExecChannels {
     } finally {
       lane.starting = false;
     }
+    lane.needsConnection = !child;
     if (!child) {
       lane.retryAt = Date.now() + EXEC_CHANNEL_CONNECTION_RETRY_MS;
       return;

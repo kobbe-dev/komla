@@ -1693,6 +1693,38 @@ describe('sshConnectionService', () => {
       expect(channelSpawns()).toHaveLength(0);
     });
 
+    it('keeps the channel of an edited host when a command from before the edit ends', async () => {
+      const { sshConnectionService } =
+        await import('../../../src/main/services/ssh-connection.service');
+      const edited = { ...channelHost, identityFile: '/keys/new' };
+      let masterUp = false;
+      let endOldCommand = () => {};
+      execFileMock.mockImplementation((_file, args: string[], _options, callback) => {
+        if (args.includes('-O')) {
+          callback(masterUp ? null : new Error('No such file'), { stdout: '', stderr: '' });
+          return undefined;
+        }
+        const end = () => callback(null, { stdout: 'exec ran', stderr: '' });
+        if (args.at(-1)?.includes('git fetch')) endOldCommand = end;
+        else end();
+        return { stdin: new PassThrough(), kill: vi.fn() };
+      });
+      const channel = fakeChannel(() => ({ stdout: 'channel ran', code: 0 }));
+      spawnChannels(channel.child);
+
+      const old = sshConnectionService.run(channelHost, 'git fetch');
+      await vi.waitFor(() => expect(commandExecs()).toHaveLength(1));
+      sshConnectionService.forgetHostConnections(channelHost.id);
+      sshConnectionService.useExecChannel(edited, '/komla');
+      await new Promise((resolve) => setImmediate(resolve));
+      endOldCommand();
+      await old;
+
+      masterUp = true;
+      await sshConnectionService.run(edited, 'git status');
+      await vi.waitFor(() => expect(channelSpawns()).toHaveLength(1));
+    });
+
     it('stops logging in a channel of its own on a host whose login asks for something', async () => {
       const { sshConnectionService } =
         await import('../../../src/main/services/ssh-connection.service');

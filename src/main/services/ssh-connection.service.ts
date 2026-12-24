@@ -881,7 +881,9 @@ class SshConnectionService {
     const generation = this.connectionHolds.generation(host.id);
     return () => {
       if (!controlPath || isSshHostDisconnected(host.id)) return;
+      if (generation !== this.connectionHolds.generation(host.id)) return;
       this.connectionHolds.hold(host, purpose.kind, controlPath, generation);
+      this.execChannels.connectionOpened(host, this.hostConnectionKey(host), purpose.kind);
     };
   }
 

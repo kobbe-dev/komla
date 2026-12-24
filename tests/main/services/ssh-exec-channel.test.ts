@@ -408,6 +408,38 @@ describe('SshExecChannels', () => {
     expect(start).toHaveBeenCalledTimes(2);
   });
 
+  it('opens as soon as a command got through on the connection it found down', async () => {
+    vi.useFakeTimers();
+    const { children, start, registry } = channels();
+    start.mockResolvedValueOnce(undefined as never);
+    registry.use(host, 'key', '/komla');
+    await vi.advanceTimersByTimeAsync(0);
+
+    registry.connectionOpened(host, 'key', 'background');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start).toHaveBeenCalledTimes(2);
+    children[0].ready();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registry.get(host, 'key', 'background')?.open).toBe(true);
+
+    registry.connectionOpened(host, 'key', 'background');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps its pace where commands get through but there is never a connection to share', async () => {
+    vi.useFakeTimers();
+    const { start, registry } = channels();
+    start.mockResolvedValue(undefined as never);
+    registry.use(host, 'key', '/komla');
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 10; i++) {
+      registry.connectionOpened(host, 'key', 'background');
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
   it('stops trying a host whose channel speaks no protocol it knows', async () => {
     vi.useFakeTimers();
     const { children, start, registry } = channels();
