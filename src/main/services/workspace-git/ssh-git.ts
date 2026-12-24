@@ -56,6 +56,7 @@ const remoteSnapshotSchema = z.object({
   statusB64: z.string(),
   numstatB64: z.string(),
   statusTooLarge: z.boolean(),
+  targetDiff: z.object({ nameStatusB64: z.string(), numstatB64: z.string() }).optional(),
   branch: z.object({
     currentBranch: z.string(),
     targetBranch: z.string(),
@@ -77,6 +78,8 @@ export interface SshWorkspaceGitSnapshot {
   statusText: string;
   numstatText: string;
   statusTooLarge: boolean;
+  /** The changes since the target branch, as `git diff -z` prints them, when the host sent them. */
+  targetDiff?: { nameStatusB64: string; numstatB64: string };
   branch: GitBranchQuickStatus;
 }
 
@@ -432,6 +435,7 @@ class SshWorkspaceGit {
       statusText: Buffer.from(snapshot.statusB64, 'base64').toString('utf8'),
       numstatText: Buffer.from(snapshot.numstatB64, 'base64').toString('utf8'),
       statusTooLarge: snapshot.statusTooLarge,
+      ...(snapshot.targetDiff ? { targetDiff: snapshot.targetDiff } : {}),
       branch: {
         ...branch,
         mainBranch: observedTargetBranch || target,

@@ -931,6 +931,72 @@ mod tests {
     }
 
     #[test]
+    fn reports_the_changes_since_the_target_branch() {
+        let temp = tempdir().unwrap();
+        let repository = temp.path().join("repository");
+        fs::create_dir(&repository).unwrap();
+        git(&repository, &["init", "-b", "main"]);
+        git(&repository, &["config", "user.email", "komla@example.com"]);
+        git(&repository, &["config", "user.name", "Komla Test"]);
+        fs::write(repository.join("tracked.txt"), "initial\n").unwrap();
+        fs::write(repository.join("old name.txt"), "a\nb\nc\n").unwrap();
+        git(&repository, &["add", "."]);
+        git(&repository, &["commit", "-m", "initial"]);
+        git(&repository, &["checkout", "-b", "feature"]);
+        git(&repository, &["mv", "old name.txt", "new name.txt"]);
+        git(&repository, &["commit", "-m", "rename"]);
+        fs::write(repository.join("tracked.txt"), "initial\nmore\n").unwrap();
+        // Main moves on; its own commit is not one of the branch's changes.
+        git(&repository, &["checkout", "-q", "--detach", "main"]);
+        fs::write(repository.join("main.txt"), "main\n").unwrap();
+        git(&repository, &["add", "main.txt"]);
+        git(&repository, &["commit", "-m", "main"]);
+        git(&repository, &["branch", "-f", "main", "HEAD"]);
+        git(&repository, &["checkout", "-q", "feature"]);
+
+        let read = || RepositorySnapshot::read(&repository, "main").unwrap();
+        let texts = |snapshot: &RepositorySnapshot| {
+            let diff = snapshot.target_diff.as_ref().unwrap();
+            [&diff.name_status_b64, &diff.numstat_b64].map(|value| {
+                String::from_utf8(
+                    base64::engine::general_purpose::STANDARD
+                        .decode(value)
+                        .unwrap(),
+                )
+                .unwrap()
+            })
+        };
+        let hash = |snapshot: RepositorySnapshot| {
+            CompanionSnapshotPayload::new("ws".to_owned(), "/repo".to_owned(), 1, 1, snapshot)
+                .unwrap()
+                .state_hash
+        };
+        let before = read();
+        assert_eq!(
+            texts(&before),
+            [
+                "R100\0old name.txt\0new name.txt\0M\0tracked.txt\0",
+                "0\t0\t\0old name.txt\0new name.txt\x001\t0\ttracked.txt\0",
+            ]
+        );
+
+        // Merged into main with nothing uncommitted: known to be empty, not unknown.
+        git(&repository, &["commit", "-am", "more"]);
+        git(&repository, &["merge", "--no-edit", "main"]);
+        git(&repository, &["branch", "-f", "main", "HEAD"]);
+        let after = read();
+        assert_eq!(texts(&after), ["", ""]);
+
+        let mut unknown = after.clone();
+        unknown.target_diff = None;
+        assert_ne!(hash(after), hash(unknown));
+        assert!(RepositorySnapshot::read(&repository, "missing")
+            .unwrap()
+            .target_diff
+            .is_none());
+    }
+
+    #[test]
     fn compares_workspaces_to_a_strictly_newer_remote_target() {
         let temp = tempdir().unwrap();
         let repository = temp.path().join("repository");
@@ -1252,6 +1318,7 @@ mod tests {
             numstat_b64: "bnVtc3RhdA==".to_owned(),
             status_too_large: false,
             file_list_hash: Some("file-list".to_owned()),
+            target_diff: None,
             branch: super::BranchObservation {
                 current_branch: "feature".to_owned(),
                 target_branch: "main".to_owned(),

@@ -2080,39 +2080,42 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
 });
 
 describe('Komla Remote Companion through Docker OpenSSH', () => {
-  it('updates ahead counts through the watcher after a CLI target merge', async () => {
+  it('updates ahead counts and the changes since the target through the watcher after a CLI target merge', async () => {
     const fixture = await startCompanionObservedWorkspace('target-status');
     try {
       await waitForCompanionSnapshot(fixture.deliveries, fixture.workspaceId);
       await container.exec([
-        'git',
-        '-C',
-        fixture.backend.remoteDirectory,
+        'sh',
         '-c',
-        'user.name=Komla Test',
-        '-c',
-        'user.email=komla@example.com',
-        'commit',
-        '--allow-empty',
-        '-m',
-        'ahead of target',
+        [
+          `cd ${shellQuote(fixture.backend.remoteDirectory)}`,
+          'echo ahead > ahead.txt',
+          'git add ahead.txt',
+          'git -c user.name="Komla Test" -c user.email=komla@example.com commit -m "ahead of target"',
+        ].join(' && '),
       ]);
       const ahead = await waitForCompanionSnapshot(
         fixture.deliveries,
         fixture.workspaceId,
         (delivery) => delivery.payload.aheadTargetBranch === 1
       );
+      expect(ahead.payload.targetDiff).toEqual({
+        nameStatusB64: Buffer.from('A\0ahead.txt\0').toString('base64'),
+        numstatB64: Buffer.from('1\t0\tahead.txt\0').toString('base64'),
+      });
       const result = await sshWorkspaceGitModule.sshWorkspaceGit.mergeToTargetBranch(
         fixture.backend
       );
       expect(result.success).toBe(true);
-      await waitForCompanionSnapshot(
+      const merged = await waitForCompanionSnapshot(
         fixture.deliveries,
         fixture.workspaceId,
         (delivery) =>
           companionSequence(delivery) > companionSequence(ahead) &&
           delivery.payload.aheadTargetBranch === 0
       );
+      const noChanges = { nameStatusB64: '', numstatB64: '' };
+      expect(merged.payload.targetDiff).toEqual(noChanges);
       const repeated = await sshWorkspaceGitModule.sshWorkspaceGit.mergeToTargetBranch(
         fixture.backend
       );
@@ -2122,6 +2125,7 @@ describe('Komla Remote Companion through Docker OpenSSH', () => {
         'main'
       );
       expect(snapshot.branch.aheadTargetBranch).toBe(0);
+      expect(snapshot.targetDiff).toEqual(noChanges);
       expect(snapshot.observedAt).toBeGreaterThan(0);
     } finally {
       await fixture.cleanup();

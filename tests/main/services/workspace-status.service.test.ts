@@ -97,6 +97,85 @@ describe('WorkspaceStatusService', () => {
     }
   );
 
+  it('answers the changes since the target branch from the last complete report', async () => {
+    const workspace = createSshWorkspace();
+    const base64 = (text: string) => Buffer.from(text).toString('base64');
+    const targetDiff = {
+      nameStatusB64: base64('R100\0old.ts\0new.ts\0M\0src/app.ts\0'),
+      numstatB64: base64('0\t0\t\0old.ts\0new.ts\x003\t1\tsrc/app.ts\0'),
+    };
+    const branch = {
+      currentBranch: 'feature/old',
+      mainBranch: 'main',
+      defaultBranch: 'main',
+      aheadTargetBranch: 0,
+      behindTargetBranch: 0,
+      hasRemote: true,
+      hasOriginRemote: true,
+      unpushedCommits: 0,
+      behindRemote: 0,
+      targetBranchHasRemote: true,
+      targetBranchAheadRemote: 0,
+      targetBranchBehindRemote: 0,
+    };
+    const service = createStatusService({
+      getWorkspace: () => workspace,
+      listWorkspaces: () => [workspace],
+      getSshSnapshot: vi.fn().mockResolvedValue({
+        statusText: '',
+        numstatText: '',
+        statusTooLarge: false,
+        targetDiff: { nameStatusB64: '', numstatB64: '' },
+        branch,
+      }),
+    });
+    let sequence = 0;
+    const report = (fields: object) =>
+      service.change({
+        kind: 'snapshot-observed',
+        snapshot: {
+          source: { kind: 'remote-companion', sequence: ++sequence },
+          workspaceId: workspace.id,
+          cwd: '/remote/project/worktree',
+          observedAt: 1_700_000_000_000 + sequence,
+          stateHash: `state-${sequence}`,
+          statusB64: base64('?? notes.txt\0'),
+          numstatB64: base64('2\t0\tnotes.txt\0'),
+          branch: { currentBranch: 'feature/old', targetBranch: 'main' },
+          ...fields,
+        },
+      });
+    const since = (name: string) =>
+      service.read({ kind: 'changes-since-branch', workspaceId: workspace.id, branch: name });
+
+    await report({ targetDiff });
+    expect(since('main')).toEqual({
+      files: [
+        expect.objectContaining({ path: 'new.ts', originalPath: 'old.ts', status: 'renamed' }),
+        expect.objectContaining({ path: 'src/app.ts', additions: 3, deletions: 1 }),
+        expect.objectContaining({ path: 'notes.txt', status: 'untracked', additions: 2 }),
+      ],
+      summary: { additions: 5, deletions: 1, filesChanged: 3 },
+    });
+    expect(since('dev')).toBeUndefined();
+
+    // Unknown, so the host has to be asked: an older helper, or changes too large to report.
+    await report({});
+    expect(since('main')).toBeUndefined();
+    await report({ targetDiff });
+    await report({ statusTooLarge: true });
+    expect(since('main')).toBeUndefined();
+
+    // Known to be none.
+    await service.change({ kind: 'refresh-requested', workspaceId: workspace.id });
+    expect(since('main')).toEqual({
+      files: [],
+      summary: { additions: 0, deletions: 0, filesChanged: 0 },
+    });
+    await service.change({ kind: 'repository-mutated', workspaceId: workspace.id });
+    expect(since('main')).toBeUndefined();
+  });
+
   it('publishes what a Remote Companion report says changed', async () => {
     const workspace = createSshWorkspace();
     const publishWorkingTreeChange = vi.fn();

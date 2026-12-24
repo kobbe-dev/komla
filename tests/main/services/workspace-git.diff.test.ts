@@ -229,7 +229,7 @@ describe('workspaceGitService', () => {
       deletions: 0,
       lineCountsUnavailable: true,
     };
-    workspaceStatusServiceMock.read.mockReturnValue({
+    const workingTree = {
       files: [
         { path: 'notes.txt', status: 'untracked', staged: false, additions: 91607, deletions: 0 },
         // Already present in the branch diff: retain its branch-relative counts.
@@ -238,7 +238,10 @@ describe('workspaceGitService', () => {
         unavailable,
       ],
       summary: { additions: 91667, deletions: 0, filesChanged: 4 },
-    });
+    };
+    workspaceStatusServiceMock.read.mockImplementation((query: { kind: string }) =>
+      query.kind === 'working-tree-for-diff' ? workingTree : undefined
+    );
     sshWorkspaceServiceMock.run.mockResolvedValue(
       [
         Buffer.from('M\0src/app.ts\0').toString('base64'),

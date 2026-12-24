@@ -11,7 +11,7 @@ import { mockElectron } from '../../../mocks/electron';
 
 vi.mock('electron', () => mockElectron());
 
-const { run } = vi.hoisted(() => ({ run: vi.fn() }));
+const { run, readStatus } = vi.hoisted(() => ({ run: vi.fn(), readStatus: vi.fn() }));
 
 vi.mock('../../../../src/main/services/ssh-workspace.service', () => ({
   sshWorkspaceService: {
@@ -20,7 +20,7 @@ vi.mock('../../../../src/main/services/ssh-workspace.service', () => ({
   },
 }));
 vi.mock('../../../../src/main/services/workspace-status.service', () => ({
-  workspaceStatusService: { read: () => undefined },
+  workspaceStatusService: { read: readStatus },
 }));
 
 import { sshWorkspaceDiff } from '../../../../src/main/services/workspace-git/ssh-diff';
@@ -74,6 +74,7 @@ describe('sshWorkspaceDiff', () => {
     await git(repo, 'add', 'a.txt');
     await git(repo, 'commit', '--quiet', '-m', 'first');
     run.mockReset().mockImplementation(hostShell);
+    readStatus.mockReset();
   });
 
   afterEach(() => {
@@ -93,6 +94,43 @@ describe('sshWorkspaceDiff', () => {
         deletions: 0,
       }),
     ]);
+  });
+
+  it("answers changes since the target branch from the host's last report", async () => {
+    await git(repo, 'checkout', '--quiet', '-b', 'feature');
+    await git(repo, 'mv', 'a.txt', 'b.txt');
+    await git(repo, 'commit', '--quiet', '-m', 'rename');
+    const reported = {
+      files: [
+        {
+          path: 'b.txt',
+          originalPath: 'a.txt',
+          status: 'renamed',
+          staged: false,
+          additions: 0,
+          deletions: 0,
+        },
+      ],
+      summary: { additions: 0, deletions: 0, filesChanged: 1 },
+    };
+    readStatus.mockImplementation((query) =>
+      query.kind === 'changes-since-branch' && query.branch === 'main' ? reported : undefined
+    );
+    const workspace = sshWorkspace(repo);
+
+    expect(await sshWorkspaceDiff.getWorkingTreeDiffAgainstBranch(workspace, 'main', true)).toBe(
+      reported
+    );
+    expect(run).not.toHaveBeenCalled();
+    // The renamed file is still compared with the path it came from.
+    expect(
+      await sshWorkspaceDiff.getFullFileDiffAgainstBranch(workspace, 'b.txt', 'main', true)
+    ).toMatchObject({ oldContent: 'one\n', newContent: 'one\n' });
+
+    // The report is about what the branch changed, not how it differs from main's tip.
+    run.mockClear();
+    await sshWorkspaceDiff.getWorkingTreeDiffAgainstBranch(workspace, 'main', false);
+    expect(run).toHaveBeenCalled();
   });
 
   it('answers no changes when the workspace folder is gone from its host', async () => {

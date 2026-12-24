@@ -2,7 +2,7 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::repository::{BranchObservation, RepositorySnapshot};
+use crate::repository::{BranchObservation, RepositorySnapshot, TargetDiff};
 
 pub const COMPANION_PROTOCOL_VERSION: u32 = 1;
 /// Past this many changed paths a snapshot reports them as unknown. Komla accepts no more.
@@ -27,6 +27,8 @@ pub struct CompanionSnapshotPayload {
     pub working_tree_changed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_list_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_diff: Option<TargetDiff>,
     /// The working-tree paths changed since the last delivered snapshot. `None` when anything
     /// may have changed, including Git's own state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,6 +64,10 @@ impl CompanionSnapshotPayload {
                 .as_bytes(),
         );
         hash.update([0]);
+        hash.update(
+            serde_json::to_vec(&snapshot.target_diff).context("could not hash target changes")?,
+        );
+        hash.update([0]);
         hash.update(serde_json::to_vec(&snapshot.branch).context("could not hash branch state")?);
         let state_hash = format!("{:x}", hash.finalize());
         Ok(Self {
@@ -77,6 +83,7 @@ impl CompanionSnapshotPayload {
             status_too_large: snapshot.status_too_large,
             working_tree_changed: true,
             file_list_hash: snapshot.file_list_hash,
+            target_diff: snapshot.target_diff,
             changed_paths: None,
             branch: snapshot.branch,
         })

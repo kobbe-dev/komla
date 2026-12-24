@@ -1,4 +1,4 @@
-import { parseNumstatZ, readPorcelainZ } from './git/git-status';
+import { parseNameStatusZ, parseNumstatZ, readPorcelainZ } from './git/git-status';
 
 import type { FileChange } from './git.service';
 
@@ -29,4 +29,21 @@ export function parsePorcelainZ(statusText: string, numstatText: string): FileCh
       deletions: stat.deletions,
     };
   });
+}
+
+/**
+ * The changes against a branch from `git diff --name-status -z` and `--numstat -z`. Those leave
+ * out untracked files, so they come from the working tree's changes, counted as the card does.
+ */
+export function parseBranchDiffZ(
+  nameStatusText: string,
+  numstatText: string,
+  workingTreeFiles: readonly FileChange[]
+): FileChange[] {
+  const files = parseNameStatusZ(nameStatusText, parseNumstatZ(numstatText));
+  const paths = new Set(files.map((file) => file.path));
+  return [
+    ...files,
+    ...workingTreeFiles.filter((file) => file.status === 'untracked' && !paths.has(file.path)),
+  ];
 }

@@ -1,7 +1,7 @@
 mod snapshot;
 mod watcher;
 
-pub use snapshot::{BranchObservation, FileListFingerprint, RepositorySnapshot};
+pub use snapshot::{BranchObservation, FileListFingerprint, RepositorySnapshot, TargetDiff};
 pub use watcher::{
     native_watchers_started_on_this_thread, RepositoryEventClassifier, RepositoryEventFilter,
     RepositoryEventKind, RepositoryWatchPaths, RepositoryWatchSignal, RepositoryWatchers,

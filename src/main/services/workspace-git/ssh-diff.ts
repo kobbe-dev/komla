@@ -4,8 +4,11 @@ import { getMimeType, isImageFile } from '../../../shared/image-utils';
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import { hasWorkspaceFiles } from '../../../shared/lib/workspace-provision-state';
 import { commitInfoLogArgs, parseCommitInfo, toCommitDiff } from '../git/git-history';
-import { parseNameStatusZ, parseNumstatZ } from '../git/git-status';
-import { parsePorcelainZ, REMOTE_UNTRACKED_NUMSTAT_COMMAND } from '../ssh-git-status';
+import {
+  parseBranchDiffZ,
+  parsePorcelainZ,
+  REMOTE_UNTRACKED_NUMSTAT_COMMAND,
+} from '../ssh-git-status';
 import { sshWorkspaceService } from '../ssh-workspace.service';
 import { workspaceStatusService } from '../workspace-status.service';
 
@@ -217,6 +220,20 @@ class SshWorkspaceDiff {
   ): Promise<WorktreeDiff> {
     if (!hasWorkspaceFiles(workspace)) return noChanges();
 
+    // The host's last report, which the workspace card shows too, has the changes since the
+    // target branch, unless they were too large or could not be read.
+    const reported = useMergeBase
+      ? workspaceStatusService.read({
+          kind: 'changes-since-branch',
+          workspaceId: workspace.id,
+          branch,
+        })
+      : undefined;
+    if (reported) {
+      this.rememberRenameSources(workspace.id, this.branchDiffKey(branch, true), reported.files);
+      return reported;
+    }
+
     const output = await this.run(
       workspace,
       [
@@ -240,18 +257,11 @@ class SshWorkspaceDiff {
     );
     assertRemoteEncodingAvailable(output);
     const [nameStatusB64 = '', numstatB64 = ''] = output.split('\n__KOMLA_NUMSTAT__\n');
-    const files = parseNameStatusZ(
-      decodeBase64(nameStatusB64),
-      parseNumstatZ(decodeBase64(numstatB64))
-    );
-    // Untracked files are absent from git diff. Reuse the working-tree counts so
-    // branch comparisons follow the same counting policy as workspace cards.
     const workingTree = await this.readWorkingTreeDiff(workspace);
-    const existingPaths = new Set(files.map((file) => file.path));
-    files.push(
-      ...workingTree.files.filter(
-        (file) => file.status === 'untracked' && !existingPaths.has(file.path)
-      )
+    const files = parseBranchDiffZ(
+      decodeBase64(nameStatusB64),
+      decodeBase64(numstatB64),
+      workingTree.files
     );
     this.rememberRenameSources(workspace.id, this.branchDiffKey(branch, useMergeBase), files);
     return { files, summary: summarize(files) };

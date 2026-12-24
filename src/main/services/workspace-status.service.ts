@@ -4,7 +4,7 @@ import { toGitBranchQuickStatus } from '../../shared/lib/workspace-branch-status
 import { isSshWorkspace } from '../../shared/types/workspace';
 import { createLogger } from '../lib/logger';
 
-import { parsePorcelainZ } from './ssh-git-status';
+import { parseBranchDiffZ, parsePorcelainZ } from './ssh-git-status';
 
 import type { GitBranchQuickStatus } from './git.service';
 import type { SshWorkspaceGitSnapshot } from './workspace-git/ssh-git';
@@ -32,6 +32,7 @@ export interface RemoteCompanionWorkspaceStatusSnapshot {
   statusB64?: string;
   numstatB64?: string;
   statusTooLarge?: boolean;
+  targetDiff?: SshWorkspaceGitSnapshot['targetDiff'];
   workingTreeChanged?: boolean;
   fileListHash?: string;
   changedPaths?: readonly string[];
@@ -118,6 +119,12 @@ interface StoredObservation {
   stateHash: string;
 }
 
+/** What an SSH host's last complete report says changed, to answer diffs without asking it. */
+interface ReportedChanges {
+  workingTree: WorkingTreeSnapshot;
+  sinceTarget?: { branch: string; diff: WorkingTreeSnapshot };
+}
+
 interface WorkspaceOperationQueue {
   readonly waiters: Array<() => void>;
 }
@@ -161,6 +168,25 @@ function summarizeWorkingTree(files: WorkingTreeSnapshot['files']): WorkingTreeS
     }),
     { additions: 0, deletions: 0, filesChanged: 0 }
   );
+}
+
+function reportedChanges(
+  { workingTree, branch }: WorkspaceObservationProjection,
+  targetDiff: SshWorkspaceGitSnapshot['targetDiff']
+): ReportedChanges {
+  if (!targetDiff) return { workingTree };
+  const files = parseBranchDiffZ(
+    Buffer.from(targetDiff.nameStatusB64, 'base64').toString('utf8'),
+    Buffer.from(targetDiff.numstatB64, 'base64').toString('utf8'),
+    workingTree.files
+  );
+  return {
+    workingTree,
+    sinceTarget: {
+      branch: branch.targetBranch,
+      diff: { files, summary: summarizeWorkingTree(files) },
+    },
+  };
 }
 
 function activityFingerprint(workingTree: WorkingTreeSnapshot): string {
@@ -214,7 +240,7 @@ export class WorkspaceStatusService {
   private readonly remoteObservationFloors = new Map<string, number>();
   private readonly observations = new Map<string, StoredObservation>();
   private readonly projections = new Map<string, WorkspaceObservationProjection>();
-  private readonly completeWorkingTrees = new Map<string, WorkingTreeSnapshot>();
+  private readonly reportedChanges = new Map<string, ReportedChanges>();
   private readonly listeners = new Set<(projection: WorkspaceObservationProjection) => void>();
   private readonly workspaceOperationQueues = new Map<string, WorkspaceOperationQueue>();
   // Reconnect refreshes that skipped the local copy sync. A snapshot such a refresh
@@ -259,7 +285,7 @@ export class WorkspaceStatusService {
     }
     if (change.kind === 'repository-mutated' || change.kind === 'workspace-removed') {
       await this.runWorkspaceOperation(change.workspaceId, async () => {
-        this.completeWorkingTrees.delete(change.workspaceId);
+        this.reportedChanges.delete(change.workspaceId);
         if (change.kind === 'workspace-removed') {
           this.remoteObservationFloors.delete(change.workspaceId);
           this.observations.delete(change.workspaceId);
@@ -290,8 +316,8 @@ export class WorkspaceStatusService {
     if (workspace.backend.scratch) return;
 
     const retainedWorkingTree =
-      this.completeWorkingTrees.get(workspace.id) ?? workspace.lastKnownGitStatus?.diff;
-    this.completeWorkingTrees.delete(workspace.id);
+      this.reportedChanges.get(workspace.id)?.workingTree ?? workspace.lastKnownGitStatus?.diff;
+    this.reportedChanges.delete(workspace.id);
     let snapshot: SshWorkspaceGitSnapshot;
     try {
       snapshot = await this.dependencies.getSshSnapshot(
@@ -349,7 +375,7 @@ export class WorkspaceStatusService {
       this.skippedReconnectSyncs.add(workspace.id);
     }
     if (!snapshot.statusTooLarge) {
-      this.completeWorkingTrees.set(workspace.id, projection.workingTree);
+      this.reportedChanges.set(workspace.id, reportedChanges(projection, snapshot.targetDiff));
     }
     const observation = this.observations.get(workspace.id);
     if (observation?.source.kind === 'remote-companion') {
@@ -537,12 +563,18 @@ export class WorkspaceStatusService {
       // The companion carries undelivered file changes into newer snapshots.
       this.skippedReconnectSyncs.delete(workspace.id);
       if (projection.confirmation.kind === 'current') {
-        this.completeWorkingTrees.set(workspace.id, projection.workingTree);
+        this.reportedChanges.set(
+          workspace.id,
+          reportedChanges(
+            projection,
+            isRemoteCompanionSnapshot(snapshot) ? snapshot.targetDiff : undefined
+          )
+        );
       } else if (
         projection.confirmation.kind === 'stale' &&
         projection.confirmation.reason === 'snapshot-failed'
       ) {
-        this.completeWorkingTrees.delete(workspace.id);
+        this.reportedChanges.delete(workspace.id);
       }
     }
 
@@ -570,15 +602,28 @@ export class WorkspaceStatusService {
     kind: 'working-tree-for-diff';
     workspaceId: string;
   }): WorkingTreeSnapshot | undefined;
+  /** Its changes since it left `branch`, when that is the target branch the host reports on. */
+  read(query: {
+    kind: 'changes-since-branch';
+    workspaceId: string;
+    branch: string;
+  }): WorkingTreeSnapshot | undefined;
   read(
-    request?: string | { kind: 'working-tree-for-diff'; workspaceId: string }
+    request?:
+      | string
+      | { kind: 'working-tree-for-diff'; workspaceId: string }
+      | { kind: 'changes-since-branch'; workspaceId: string; branch: string }
   ):
     | readonly WorkspaceObservationProjection[]
     | WorkspaceObservationProjection
     | WorkingTreeSnapshot
     | undefined {
     if (typeof request === 'object') {
-      return this.completeWorkingTrees.get(request.workspaceId);
+      const reported = this.reportedChanges.get(request.workspaceId);
+      if (request.kind === 'working-tree-for-diff') return reported?.workingTree;
+      return reported?.sinceTarget?.branch === request.branch
+        ? reported.sinceTarget.diff
+        : undefined;
     }
     return request === undefined
       ? Array.from(this.projections.values())

@@ -58,7 +58,19 @@ pub struct RepositorySnapshot {
     pub numstat_b64: String,
     pub status_too_large: bool,
     pub file_list_hash: Option<String>,
+    /// `None` when it could not be read or is too large to report, so Komla asks Git itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_diff: Option<TargetDiff>,
     pub branch: BranchObservation,
+}
+
+/// The tracked changes since the branch left its target, uncommitted ones included, as
+/// `git diff -z` prints them. The untracked files are in the snapshot's status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetDiff {
+    pub name_status_b64: String,
+    pub numstat_b64: String,
 }
 
 /// Whether a snapshot fingerprints the file list again.
@@ -135,6 +147,12 @@ impl RepositorySnapshot {
         let (behind_target_branch, ahead_target_branch) =
             revision_counts(working_tree, &target.target_ref, &current_branch);
 
+        let target_diff = if status_too_large {
+            None
+        } else {
+            target_diff(working_tree, &target.target_ref)
+        };
+
         let remote_branch = format!("origin/{current_branch}");
         let has_remote = git_succeeds(working_tree, &["rev-parse", "--verify", &remote_branch]);
         let (behind_remote, unpushed_commits) = if has_remote {
@@ -155,6 +173,7 @@ impl RepositorySnapshot {
                 FileListFingerprint::Compute => file_list_hash(working_tree),
                 FileListFingerprint::Keep(hash) => hash,
             },
+            target_diff,
             branch: BranchObservation {
                 current_branch,
                 target_branch: target_branch.to_owned(),
@@ -177,6 +196,27 @@ impl RepositorySnapshot {
             .decode(&self.status_b64)
             .context("snapshot status is not valid base64")
     }
+}
+
+fn target_diff(working_tree: &Path, target_ref: &str) -> Option<TargetDiff> {
+    let merge_base = git_text_if_success(working_tree, &["merge-base", target_ref, "HEAD"])?;
+    let read = |format: &str, limit: usize| {
+        // -M overrides a diff.renames=copies setting, as Komla's own comparison does.
+        git_bytes_bounded(
+            working_tree,
+            &["diff", &merge_base, format, "-M", "-z"],
+            limit,
+        )
+        .ok()
+        .flatten()
+    };
+    let name_status = read("--name-status", MAX_STATUS_BYTES)?;
+    let numstat = read("--numstat", MAX_STATUS_BYTES - name_status.len())?;
+    let encode = |bytes| base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(TargetDiff {
+        name_status_b64: encode(name_status),
+        numstat_b64: encode(numstat),
+    })
 }
 
 /// Fingerprints the files Komla's file tree lists: tracked and unignored untracked files, then

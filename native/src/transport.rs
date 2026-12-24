@@ -721,6 +721,7 @@ mod tests {
                 numstat_b64: String::new(),
                 status_too_large: false,
                 file_list_hash: None,
+                target_diff: None,
                 branch: BranchObservation {
                     current_branch: "feature".to_owned(),
                     target_branch: "main".to_owned(),
