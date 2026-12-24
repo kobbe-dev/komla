@@ -6,7 +6,14 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import {
+  chromium,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 import {
   E2E_GIT_IDENTITY_ENV,
@@ -190,6 +197,15 @@ test('app screenshot', async () => {
     // A home of its own, so the shot doesn't depend on this machine's agents, shell setup or name.
     const home = path.join(sandbox, 'home');
     fs.mkdirSync(home, { recursive: true });
+    // The system's startup files set a prompt over PS1 below, with the computer's name and this
+    // run's sandbox path in it, which would make every pair of shots differ.
+    for (const [file, line] of [
+      ['.bashrc', "PS1='$ '"],
+      ['.bash_profile', "PS1='$ '"],
+      ['.zshrc', "PROMPT='$ '"],
+    ]) {
+      fs.writeFileSync(path.join(home, file), `${line}\n`);
+    }
     app = await launchElectronApp(
       {
         ...detachedFromOuterKomla(),
@@ -200,6 +216,7 @@ test('app screenshot', async () => {
         HOME: home,
         USERPROFILE: home,
         PS1: '$ ',
+        ZDOTDIR: home,
       },
       sandbox,
       path.join(sandbox, 'electron-profile')
@@ -239,12 +256,12 @@ test('app screenshot', async () => {
     }
 
     const shown = page;
-    const shot = async (name: string): Promise<string> => {
+    const shot = async (name: string, of: Page = shown): Promise<string> => {
       if (name === FAILED) throw new Error(`shot('${FAILED}') is kept for when a step fails`);
       const file = named(name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      await settle(shown);
-      await shown.screenshot({ path: file, animations: 'disabled' });
+      await settle(of);
+      await of.screenshot({ path: file, animations: 'disabled' });
       taken.push(file);
       return file;
     };
@@ -263,7 +280,7 @@ test('app screenshot', async () => {
       if (typeof run !== 'function') {
         throw new Error(`--steps: ${steps} has no default export to run`);
       }
-      await run({ app, expect, page, repoDir, workspaceDir, shot });
+      await run({ app, chromium, expect, page, repoDir, workspaceDir, shot });
     }
     await shot('');
   } catch (error) {

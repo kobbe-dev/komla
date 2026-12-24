@@ -1,19 +1,23 @@
-import type { ElectronApplication, Page, expect } from '@playwright/test';
+import type { BrowserType, ElectronApplication, Page, expect } from '@playwright/test';
 
 /** What a `--steps` file's default export gets. */
 export interface StepContext {
   app: ElectronApplication;
   /** Playwright's expect, to wait on state; a steps file outside the repo can't import it. */
   expect: typeof expect;
+  /** Playwright's Chromium, for a page outside the app. Not to be imported either: a steps file
+   *  from another checkout would load a second Playwright, which refuses to run. */
+  chromium: BrowserType;
   /** The app's window. Not `window`, which would hide the renderer's own in `page.evaluate()`. */
   page: Page;
   /** The seeded project's repository, or undefined with `--empty`. */
   repoDir: string | undefined;
   /** The workspace's folder with `--workspace`, or undefined. */
   workspaceDir: string | undefined;
-  /** Saves a screenshot of the window now, as `<out>-<name>.png`, and returns its path. `failed`
-   *  is kept for the shot taken when a step fails. */
-  shot: (name: string) => Promise<string>;
+  /** Saves a screenshot of the window now, or of `of`, another page such as the remote web app's
+   *  (remote-web.ts), as `<out>-<name>.png`, and returns its path. `failed` is kept for the shot
+   *  taken when a step fails. */
+  shot: (name: string, of?: Page) => Promise<string>;
 }
 
 /**
