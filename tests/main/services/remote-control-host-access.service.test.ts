@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
 import { isoCBOR } from '@simplewebauthn/server/helpers';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockElectron } from '../../mocks/electron';
 
@@ -543,6 +543,13 @@ describe('RemoteControlHostAccessService', () => {
 describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server sync script', () => {
   let root: string;
 
+  // The first build in a fresh worktree compiles the whole crate, which outlasts a test's timeout.
+  beforeAll(() => {
+    execFileSync('cargo', ['build', '--quiet', '--manifest-path', join(COMPANION, 'Cargo.toml')], {
+      stdio: 'inherit',
+    });
+  }, 300_000);
+
   afterEach(() => {
     if (root) {
       spawnSync('tmux', ['-L', 'komla-phone-script-test', 'kill-server']);
@@ -551,9 +558,6 @@ describe.skipIf(process.platform === 'win32' || !hasTmux)('phone server sync scr
   });
 
   it('writes trust and config, starts the server once and reports Tailscale', async () => {
-    execFileSync('cargo', ['build', '--quiet', '--manifest-path', join(COMPANION, 'Cargo.toml')], {
-      stdio: 'inherit',
-    });
     root = mkdtempSync(join(tmpdir(), 'komla-phone-script-'));
     mkdirSync(join(root, 'bin'));
     writeFileSync(
