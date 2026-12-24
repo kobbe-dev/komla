@@ -24,6 +24,7 @@ import {
   SquareSplitHorizontal,
   SquareSplitVertical,
   Trash,
+  Warning,
 } from '@phosphor-icons/react';
 import { themeToTreeStyles } from '@pierre/trees';
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from '@pierre/trees/react';
@@ -128,6 +129,9 @@ interface SidebarFileTreeProps {
   targetBranchName?: string;
   onToggleBranchComparison?: () => void;
   diffLoading?: boolean;
+  /** Refreshing the changes kept failing, so the ones shown may be old. */
+  diffOutOfDate?: boolean;
+  onRefreshDiff?: () => void;
   onShowFileHistory?: (path: string) => void;
   onOpenHtmlInBrowser?: (path: string) => void;
   /** Opens a file in a pane among the workspace's terminals. */
@@ -608,6 +612,8 @@ export function SidebarFileTree({
   targetBranchName,
   onToggleBranchComparison,
   diffLoading,
+  diffOutOfDate,
+  onRefreshDiff,
   onShowFileHistory,
   onOpenHtmlInBrowser,
   onOpenInPane,
@@ -1653,6 +1659,8 @@ export function SidebarFileTree({
         useMergeBase={useMergeBase}
         targetBranchName={targetBranchName}
         diffLoading={diffLoading}
+        diffOutOfDate={diffOutOfDate}
+        onRefreshDiff={onRefreshDiff}
         isRemoteWorkspace={isRemoteWorkspace}
         onCreateFile={onCreateFile}
         onExpandAll={() => expandAll()}
@@ -1834,6 +1842,9 @@ interface SidebarFileTreeHeaderProps {
   useMergeBase?: boolean;
   targetBranchName?: string;
   diffLoading?: boolean;
+  /** Refreshing the changes kept failing, so the ones shown may be old. */
+  diffOutOfDate?: boolean;
+  onRefreshDiff?: () => void;
   isRemoteWorkspace: boolean;
   onCreateFile?: (parentDir: string) => void;
   onExpandAll: () => void;
@@ -1858,6 +1869,8 @@ function SidebarFileTreeHeader({
   useMergeBase,
   targetBranchName,
   diffLoading,
+  diffOutOfDate,
+  onRefreshDiff,
   isRemoteWorkspace,
   onCreateFile,
   onExpandAll,
@@ -1933,6 +1946,18 @@ function SidebarFileTreeHeader({
             className={cn(!includeGitIgnored && 'text-muted-foreground-80 hover:text-foreground')}
           >
             {includeGitIgnored ? <Eye className="size-3.5" /> : <EyeSlash className="size-3.5" />}
+          </IconButton>
+        )}
+        {changedFilesOnly && diffOutOfDate && onRefreshDiff && (
+          <IconButton
+            label="Changes may be out of date. Refresh"
+            size="xs"
+            tooltipSide="bottom"
+            onClick={onRefreshDiff}
+            disabled={diffLoading}
+            className="text-warning hover:text-warning"
+          >
+            <Warning className="size-3.5" weight="fill" />
           </IconButton>
         )}
         {onToggleBranchComparison && changedFilesOnly && (

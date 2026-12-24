@@ -30,6 +30,8 @@ interface CachedDiff {
   data: WorktreeDiff;
   isLoading: boolean;
   hasFullDiff: boolean; // false when populated by lightweight endpoint (no diff text)
+  /** When the first and the latest of the fetches that failed since this data arrived did. */
+  failedFetches?: { firstAt: number; lastAt: number };
 }
 
 // Cached file diff content (keyed by dirPath:filePath or dirPath:filePath:branch)
@@ -580,6 +582,7 @@ export const useFileListStore = create<FileListState>((set, get) => ({
       // Keep showing the last diff, as when its SSH host was busy, and fetch it again next time,
       // unless a newer fetch already answered.
       const superseded = diffRequests.get(cacheKey) !== request;
+      const now = Date.now();
       set((state) => {
         const newCache = new Map(state.diffCache);
         const existing = newCache.get(cacheKey);
@@ -590,6 +593,7 @@ export const useFileListStore = create<FileListState>((set, get) => ({
             ...existing,
             isLoading: false,
             hasFullDiff: false,
+            failedFetches: { firstAt: existing.failedFetches?.firstAt ?? now, lastAt: now },
           });
         }
         return { diffCache: newCache };

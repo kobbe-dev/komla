@@ -50,6 +50,12 @@ const SidebarFileTree = lazy(() =>
   }))
 );
 
+/** How long a diff that failed to load waits for its one retry, such as for a busy SSH host. */
+const DIFF_RETRY_DELAY_MS = 5_000;
+/** How long loads must keep failing before the diff is marked out of date. Below the retry delay,
+ *  so a failed retry always counts, while a burst of changes that fail together doesn't. */
+const DIFF_OUT_OF_DATE_AFTER_MS = 4_000;
+
 interface InlineFileTreePanelProps {
   workspaceId: string;
   workingDirectory: string;
@@ -157,16 +163,58 @@ export function InlineFileTreePanel({
     s.getDiff(workingDirectory, comparisonBranch, useMergeBase, workspaceId)
   );
   const diffData = cached?.data;
+  const failedFetches = cached?.failedFetches;
+  const diffOutOfDate =
+    !!failedFetches && failedFetches.lastAt - failedFetches.firstAt >= DIFF_OUT_OF_DATE_AFTER_MS;
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const comparisonLoadingRef = useRef(false);
 
-  // Fetch diff data on mount and when working directory / comparison branch changes
+  // Load the diff when it is shown or its comparison changes, and again on worktree changes.
   useEffect(() => {
     if (!isDataActive || !isGitWorkspace) return;
-    // A diff that failed to load keeps the last one, and the next look loads it again.
-    fetchDiffIfNeeded(workingDirectory, comparisonBranch, useMergeBase, workspaceId).catch(
-      () => {}
+    const diffArgs = [workingDirectory, comparisonBranch, useMergeBase, workspaceId] as const;
+    let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const load = (fetch: () => Promise<unknown>, canRetry = true): void => {
+      clearTimeout(retryTimer);
+      const handleFailure = (): void => {
+        if (disposed || !canRetry) return;
+        // A failed fetch keeps the last diff. Nothing to retry if a newer one replaced it.
+        const current = useFileListStore.getState().getDiff(...diffArgs);
+        if (current && (current.isLoading || !current.failedFetches)) return;
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => load(refetch, false), DIFF_RETRY_DELAY_MS);
+      };
+      // No diff means the fetch it joined, another caller's, failed.
+      fetch().then((diff) => {
+        if (!diff) handleFailure();
+      }, handleFailure);
+    };
+    const refetch = () => useFileListStore.getState().fetchDiff(...diffArgs);
+
+    load(() => fetchDiffIfNeeded(...diffArgs));
+    const unsubscribe = window.api.onWorktreeChanged(
+      (changedWorkspaceId, _types, _activity, pushedFiles, _git, _remote, local) => {
+        if (changedWorkspaceId !== workspaceId) return;
+        // The global hooks maintain the list and the HEAD summary this panel uses.
+        // Comparisons and capped untracked directory listings need a full diff.
+        if (
+          (local?.observed || pushedFiles) &&
+          !comparisonBranch &&
+          (!local?.untrackedExpansionLimited || local.change?.kind === 'branch')
+        )
+          return;
+        // Force re-fetch (preserves existing data during loading, unlike invalidateDiffs which
+        // clears it).
+        load(refetch);
+      }
     );
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      unsubscribe();
+    };
   }, [
     isDataActive,
     isGitWorkspace,
@@ -177,41 +225,12 @@ export function InlineFileTreePanel({
     fetchDiffIfNeeded,
   ]);
 
-  // Auto-refresh on worktree changes
-  const fetchDiffRef = useRef(useFileListStore.getState().fetchDiff);
-  fetchDiffRef.current = useFileListStore.getState().fetchDiff;
-  const comparisonBranchRef = useRef(comparisonBranch);
-  comparisonBranchRef.current = comparisonBranch;
-  const useMergeBaseRef = useRef(useMergeBase);
-  useMergeBaseRef.current = useMergeBase;
-  useEffect(() => {
-    if (!isDataActive) return;
-    const unsubscribe = window.api.onWorktreeChanged(
-      (changedWorkspaceId, _types, _activity, pushedFiles, _git, _remote, local) => {
-        if (changedWorkspaceId === workspaceId && isGitWorkspace) {
-          // The global hooks maintain the list and the HEAD summary this panel uses.
-          // Comparisons and capped untracked directory listings need a full diff.
-          if (
-            (local?.observed || pushedFiles) &&
-            !comparisonBranchRef.current &&
-            (!local?.untrackedExpansionLimited || local.change?.kind === 'branch')
-          )
-            return;
-          // Force re-fetch (preserves existing data during loading, unlike invalidateDiffs which
-          // clears it). One that fails keeps the last diff, and the next change fetches it again.
-          fetchDiffRef
-            .current(
-              workingDirectory,
-              comparisonBranchRef.current,
-              useMergeBaseRef.current,
-              workspaceId
-            )
-            .catch(() => {});
-        }
-      }
-    );
-    return unsubscribe;
-  }, [isDataActive, isGitWorkspace, workspaceId, workingDirectory]);
+  const handleRefreshDiff = useCallback(() => {
+    useFileListStore
+      .getState()
+      .fetchDiff(workingDirectory, comparisonBranch, useMergeBase, workspaceId)
+      .catch(() => {});
+  }, [workingDirectory, comparisonBranch, useMergeBase, workspaceId]);
 
   // Compute changed file items for diff mode tree (preserves isDirectory hint)
   const changedFiles = useMemo(() => {
@@ -780,6 +799,8 @@ export function InlineFileTreePanel({
             useMergeBase={useMergeBase}
             targetBranchName={targetBranch}
             diffLoading={comparisonLoading || (cached?.isLoading ?? false)}
+            diffOutOfDate={diffOutOfDate}
+            onRefreshDiff={handleRefreshDiff}
             onToggleBranchComparison={isGitWorkspace ? handleToggleBranchComparison : undefined}
             onShowFileHistory={isGitWorkspace ? handleShowFileHistory : undefined}
             onOpenHtmlInBrowser={isRemoteWorkspace ? undefined : handleOpenHtmlInBrowser}

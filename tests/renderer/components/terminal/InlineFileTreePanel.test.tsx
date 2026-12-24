@@ -19,6 +19,8 @@ vi.mock('../../../../src/renderer/components/workspaces/file-viewer/SidebarFileT
   return {
     SidebarFileTree: (props: {
       diffLoading?: boolean;
+      diffOutOfDate?: boolean;
+      onRefreshDiff?: () => void;
       isVisible?: boolean;
       onToggleBranchComparison?: () => void;
       onCutNode?: (path: string, isDirectory: boolean) => void;
@@ -45,6 +47,12 @@ vi.mock('../../../../src/renderer/components/workspaces/file-viewer/SidebarFileT
           },
           'toggle comparison'
         ),
+        props.diffOutOfDate &&
+          React.createElement(
+            'button',
+            { onClick: props.onRefreshDiff, type: 'button' },
+            'refresh old changes'
+          ),
         React.createElement(
           'button',
           { onClick: () => props.onFileSelect?.('src/a.ts'), type: 'button' },
@@ -314,6 +322,99 @@ describe('InlineFileTreePanel', () => {
     await waitFor(() => expect(cached()).toMatchObject({ data: lastDiff, isLoading: false }));
     await settleRejections();
     expect(unhandled).toEqual([]);
+  });
+
+  describe('when a diff fails to load', () => {
+    const branchDiff = {
+      files: [{ path: 'src/a.ts', status: 'modified' as const, additions: 1, deletions: 0 }],
+      summary: { additions: 1, deletions: 0, filesChanged: 1 },
+    };
+    const fetchBranchDiff = () => vi.mocked(window.api.getWorkspaceDiffAgainstBranch);
+    const panel = (isActive = true) => (
+      <InlineFileTreePanel
+        workspaceId="ws-1"
+        workingDirectory="/repo"
+        isGitWorkspace
+        isActive={isActive}
+      />
+    );
+    const cached = () => useFileListStore.getState().getDiff('/repo', 'main', true, 'ws-1');
+    const outOfDate = () => screen.queryByRole('button', { name: 'refresh old changes' });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const reportChange = () =>
+      act(async () => vi.mocked(window.api.onWorktreeChanged).mock.calls.at(-1)![0]('ws-1', []));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      useFileViewerStore.getState().setInlineFileTreeComparisonBranch('ws-1', 'main', true);
+      fetchBranchDiff().mockResolvedValue(branchDiff);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('retries once after a few seconds', async () => {
+      render(panel());
+      await wait(0);
+      fetchBranchDiff().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(emptyDiff);
+      await reportChange();
+      expect(cached()?.data).toBe(branchDiff);
+      expect(outOfDate()).toBeNull();
+
+      await wait(5_000);
+      expect(cached()?.data).toBe(emptyDiff);
+      expect(outOfDate()).toBeNull();
+      await wait(60_000);
+      expect(fetchBranchDiff()).toHaveBeenCalledTimes(3);
+    });
+
+    it('marks the list as out of date when the retry fails too, until a refresh works', async () => {
+      render(panel());
+      await wait(0);
+      fetchBranchDiff().mockRejectedValue(new Error('busy'));
+      await reportChange();
+      await reportChange();
+      expect(outOfDate()).toBeNull();
+      await wait(5_000);
+      expect(cached()?.data).toBe(branchDiff);
+      expect(outOfDate()).not.toBeNull();
+      await wait(60_000);
+      expect(fetchBranchDiff()).toHaveBeenCalledTimes(4);
+
+      fetchBranchDiff().mockResolvedValue(emptyDiff);
+      fireEvent.click(outOfDate()!);
+      await wait(0);
+      expect(cached()?.data).toBe(emptyDiff);
+      expect(outOfDate()).toBeNull();
+    });
+
+    it('retries a first load, which has no list to keep', async () => {
+      fetchBranchDiff().mockRejectedValueOnce(new Error('busy'));
+      render(panel());
+      await wait(0);
+      expect(cached()).toBeUndefined();
+      await wait(5_000);
+      expect(cached()?.data).toBe(branchDiff);
+    });
+
+    it('drops the retry when a newer load answered, or the panel is hidden', async () => {
+      const { rerender } = render(panel());
+      await wait(0);
+      let fail!: (error: Error) => void;
+      fetchBranchDiff().mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+      await reportChange();
+      await reportChange();
+      fail(new Error('busy'));
+      await wait(5_000);
+      expect(fetchBranchDiff()).toHaveBeenCalledTimes(3);
+
+      fetchBranchDiff().mockRejectedValueOnce(new Error('busy'));
+      await reportChange();
+      rerender(panel(false));
+      await wait(5_000);
+      expect(fetchBranchDiff()).toHaveBeenCalledTimes(4);
+    });
   });
 
   it('defers remote file data until terminal reconnection finishes', async () => {
