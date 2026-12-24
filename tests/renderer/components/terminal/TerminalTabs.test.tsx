@@ -386,7 +386,7 @@ describe('TerminalTabs', () => {
       render(<TerminalTabs />);
       settle();
       expect(window.api.clearTerminalAttention).not.toHaveBeenCalled();
-      act(() => useWorkspacesStore.getState().updateTerminalStatus('t1', 'running'));
+      act(() => useWorkspacesStore.getState().updateTerminalStatuses(new Map([['t1', 'running']])));
       expect(window.api.clearTerminalAttention).not.toHaveBeenCalled();
       settle();
       expect(window.api.clearTerminalAttention).toHaveBeenCalledWith('t1');

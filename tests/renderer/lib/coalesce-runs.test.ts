@@ -52,4 +52,29 @@ describe('coalesceRuns', () => {
     await expect(second).resolves.toBeUndefined();
     expect(task).toHaveBeenCalledTimes(2);
   });
+
+  it('spaces out runs of a stream of calls, and serves the last one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const task = vi.fn().mockResolvedValue(undefined);
+      const run = coalesceRuns(task, 250);
+
+      await run();
+      for (let i = 0; i < 20; i++) {
+        void run();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      expect(task).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(task).toHaveBeenCalledTimes(2);
+
+      // After a quiet spell a call runs at once again.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(task).toHaveBeenCalledTimes(2);
+      void run();
+      expect(task).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

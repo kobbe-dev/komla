@@ -3436,11 +3436,104 @@ describe('workspaces.store', () => {
     });
     useWorkspacesStore.setState({ workspaces: [changed, other] });
 
-    useWorkspacesStore.getState().updateTerminalStatus('term-1', 'stopped');
+    useWorkspacesStore.getState().updateTerminalStatuses(new Map([['term-1', 'stopped']]));
 
     const [first, second] = useWorkspacesStore.getState().workspaces;
     expect(first.terminals[0].status).toBe('stopped');
     expect(second).toBe(other);
+  });
+
+  it('changes the statuses of several terminals in one change', () => {
+    useWorkspacesStore.setState({
+      workspaces: ['1', '2', '3'].map((n) =>
+        createWorkspace({
+          id: `ws-${n}`,
+          terminals: [createTerminal({ id: `term-${n}`, status: 'running' })],
+        })
+      ),
+    });
+    const untouched = useWorkspacesStore.getState().workspaces[2];
+    const changed = vi.fn();
+    const unsubscribe = useWorkspacesStore.subscribe(changed);
+
+    useWorkspacesStore.getState().updateTerminalStatuses(
+      new Map([
+        ['term-1', 'stopped'],
+        ['term-2', 'stopped'],
+      ])
+    );
+    unsubscribe();
+
+    const { workspaces } = useWorkspacesStore.getState();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(workspaces.map((w) => w.terminals[0].status)).toEqual(['stopped', 'stopped', 'running']);
+    expect(workspaces[2]).toBe(untouched);
+  });
+
+  it('never shows a waiting terminal status over a newer read of the workspaces', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const withStatus = (status: 'running' | 'starting') => [
+        createWorkspace({
+          id: 'ws-1',
+          terminals: ['term-1', 'term-2'].map((id) => createTerminal({ id, status })),
+        }),
+      ];
+      useWorkspacesStore.setState({ workspaces: withStatus('running') });
+      // Main read these before the terminals stopped, then again once they were reconnecting.
+      const getWorkspaces = vi
+        .fn()
+        .mockResolvedValueOnce(withStatus('running'))
+        .mockResolvedValue(withStatus('starting'));
+      (globalThis as { window: { api: ApiMock } }).window = {
+        api: createApiMock({ getWorkspaces }),
+      };
+
+      const loaded = useWorkspacesStore.getState().loadWorkspaces();
+      useWorkspacesStore.getState().receiveTerminalStatus('term-1', 'stopped');
+      useWorkspacesStore.getState().receiveTerminalStatus('term-2', 'stopped');
+      await loaded;
+      vi.advanceTimersByTime(1000);
+
+      const [{ terminals }] = useWorkspacesStore.getState().workspaces;
+      expect(terminals.map((t) => t.status)).toEqual(['starting', 'starting']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the workspaces again when a terminal restarted during the read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const withStatus = (status: 'running' | 'starting') => [
+        createWorkspace({
+          id: 'ws-1',
+          terminals: ['term-1', 'term-2'].map((id) => createTerminal({ id, status })),
+        }),
+      ];
+      useWorkspacesStore.setState({ workspaces: withStatus('running') });
+      const getWorkspaces = vi
+        .fn()
+        .mockResolvedValueOnce(withStatus('starting'))
+        .mockResolvedValue(withStatus('running'));
+      (globalThis as { window: { api: ApiMock } }).window = {
+        api: createApiMock({ getWorkspaces }),
+      };
+      const { loadWorkspaces, receiveTerminalStatus } = useWorkspacesStore.getState();
+
+      receiveTerminalStatus('term-1', 'running');
+      const loaded = loadWorkspaces();
+      for (const status of ['stopped', 'starting', 'running'] as const) {
+        receiveTerminalStatus('term-2', status);
+      }
+      await loaded;
+      vi.advanceTimersByTime(1000);
+
+      const [{ terminals }] = useWorkspacesStore.getState().workspaces;
+      expect(terminals.map((t) => t.status)).toEqual(['running', 'running']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ignores a terminal status that has not changed', () => {
@@ -3451,7 +3544,7 @@ describe('workspaces.store', () => {
     useWorkspacesStore.setState({ workspaces: [workspace] });
     const workspacesBefore = useWorkspacesStore.getState().workspaces;
 
-    useWorkspacesStore.getState().updateTerminalStatus('term-1', 'running');
+    useWorkspacesStore.getState().updateTerminalStatuses(new Map([['term-1', 'running']]));
 
     expect(useWorkspacesStore.getState().workspaces).toBe(workspacesBefore);
   });

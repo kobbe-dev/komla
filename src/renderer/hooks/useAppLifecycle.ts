@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react';
 
+import { batchCalls } from '@/lib/batch-calls';
 import { isSshForwardedBrowserTab, updatePaneBrowserTabs } from '@/lib/browser-tabs';
 import {
   disposeRenderersOfRemovedTerminals,
@@ -88,6 +89,9 @@ import { useWorkspaceLayoutPersistence } from './useWorkspaceLayoutPersistence';
 
 // How long after "online" the network usually takes to resolve names and route again.
 const NETWORK_SETTLE_MS = 3000;
+// Reading every workspace again takes a while with many, and updates can stream in for seconds.
+const WORKSPACE_RELOAD_GAP_MS = 250;
+const STOPPED_TERMINALS_GAP_MS = 50;
 
 /** Extract OKLCH values from "oklch(L C H)" string format → "L C H" for CSS variables */
 interface AppLifecycleOptions {
@@ -104,7 +108,7 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
 
   // Select only what this hook reads: it runs in App, so any wider subscription re-renders it all.
   const loadWorkspaces = useWorkspacesStore((s) => s.loadWorkspaces);
-  const updateTerminalStatus = useWorkspacesStore((s) => s.updateTerminalStatus);
+  const receiveTerminalStatus = useWorkspacesStore((s) => s.receiveTerminalStatus);
   const setAttention = useWorkspacesStore((s) => s.setAttention);
   const invalidateStatus = useGitStatusStore((s) => s.invalidateStatus);
   const fetchStatus = useGitStatusStore((s) => s.fetchStatus);
@@ -370,7 +374,18 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
     const reloadWorkspaces = coalesceRuns(() => {
       lastRead = Date.now();
       return loadWorkspaces();
-    });
+    }, WORKSPACE_RELOAD_GAP_MS);
+
+    // Many terminals stop at once when an SSH host's connection drops, as after sleep.
+    const stoppedTerminals = batchCalls<string>((terminalIds) => {
+      const stopped = new Set(terminalIds);
+      for (const workspace of useWorkspacesStore.getState().workspaces) {
+        if (!workspace.workingDirectory) continue;
+        if (!workspace.terminals.some((terminal) => stopped.has(terminal.id))) continue;
+        invalidateStatus(workspace.id);
+        void fetchStatus(workspace.id, workspace.workingDirectory);
+      }
+    }, STOPPED_TERMINALS_GAP_MS);
 
     // Recover missed broadcasts, including after sleep. Only the focused window polls;
     // a busy stream of updates already reconciles the PTY statuses through workspace:list.
@@ -383,24 +398,16 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
     const cleanups = [
       () => window.clearInterval(timer),
       () => window.removeEventListener('focus', reconcile),
+      () => stoppedTerminals.flush(),
       retryPendingTerminalExitsOnChange(),
 
       window.api.onTerminalStatusChange((terminalId, status) => {
-        updateTerminalStatus(terminalId, status);
-
-        if (status === 'stopped') {
-          // Drop any host badge — a restart reuses the terminal ID, and the
-          // new session reports its host again if it runs on another one.
-          clearTerminalHost(terminalId);
-          for (const workspace of useWorkspacesStore.getState().workspaces) {
-            const terminal = workspace.terminals.find((t) => t.id === terminalId);
-            if (terminal && workspace.workingDirectory) {
-              invalidateStatus(workspace.id);
-              void fetchStatus(workspace.id, workspace.workingDirectory);
-              break;
-            }
-          }
-        }
+        receiveTerminalStatus(terminalId, status);
+        if (status !== 'stopped') return;
+        // Drop any host badge — a restart reuses the terminal ID, and the
+        // new session reports its host again if it runs on another one.
+        clearTerminalHost(terminalId);
+        stoppedTerminals.add(terminalId);
       }),
 
       window.api.onTerminalExit(handleTerminalExit),
@@ -642,7 +649,7 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
       }),
     ];
     return () => cleanups.forEach((fn) => fn());
-  }, [updateTerminalStatus, invalidateStatus, fetchStatus, setAttention, loadWorkspaces]);
+  }, [receiveTerminalStatus, invalidateStatus, fetchStatus, setAttention, loadWorkspaces]);
 
   useEffect(() => {
     if (!theme) return;

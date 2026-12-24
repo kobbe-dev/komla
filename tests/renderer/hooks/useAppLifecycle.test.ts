@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAppLifecycle } from '../../../src/renderer/hooks/useAppLifecycle';
 import { useConfigStore } from '../../../src/renderer/stores/config.store';
+import { useGitStatusStore } from '../../../src/renderer/stores/git-status.store';
 import { useProjectsStore } from '../../../src/renderer/stores/projects.store';
 import { useToastStore } from '../../../src/renderer/stores/toast.store';
 import { useWindowStore } from '../../../src/renderer/stores/window.store';
@@ -21,6 +22,7 @@ const workspace = (id: string, title: string) =>
 
 describe('useAppLifecycle', () => {
   const listeners = new Map<string, number>();
+  let sendTerminalStatus: (terminalId: string, status: string) => void;
 
   beforeEach(() => {
     listeners.clear();
@@ -30,7 +32,8 @@ describe('useAppLifecycle', () => {
       {
         get: (_target, key: string) =>
           key.startsWith('on')
-            ? () => {
+            ? (listener: never) => {
+                if (key === 'onTerminalStatusChange') sendTerminalStatus = listener;
                 listeners.set(key, (listeners.get(key) ?? 0) + 1);
                 return () => {};
               }
@@ -62,11 +65,85 @@ describe('useAppLifecycle', () => {
     act(() => {
       useWorkspacesStore.getState().setTerminalDynamicTitle('ws-2-term', 'building');
       useWorkspacesStore.getState().setTerminalDynamicTitle('ws-1-term', 'testing');
-      useWorkspacesStore.getState().updateTerminalStatus('ws-2-term', 'stopped');
+      useWorkspacesStore.getState().updateTerminalStatuses(new Map([['ws-2-term', 'stopped']]));
     });
 
     expect(renders).toBe(rendersBefore);
     expect(listeners.get('onTerminalStatusChange')).toBe(subscriptionsBefore);
+  });
+
+  // As when an SSH host's connection drops after sleep: each status is its own IPC message.
+  it('shows a burst of terminals stopping in few changes, not one each', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const terminals = Array.from({ length: 40 }, (_, i) => `t-${i}`);
+      useWorkspacesStore.setState({
+        workspaces: terminals.map((id) => ({
+          ...workspace(id, 'idle'),
+          terminals: [{ id, status: 'running' }],
+        })) as unknown as Workspace[],
+        selectedWorkspaceId: null,
+      });
+      renderHook(() =>
+        useAppLifecycle({
+          sidebarElement: null,
+          mainElement: null,
+          setNewWorkspaceDialogOpen: () => {},
+          setFeedbackOpen: () => {},
+        })
+      );
+      let changes = 0;
+      const unsubscribe = useWorkspacesStore.subscribe((state, previous) => {
+        if (state.workspaces !== previous.workspaces) changes += 1;
+      });
+
+      act(() => {
+        for (const id of terminals) sendTerminalStatus(id, 'stopped');
+        vi.advanceTimersByTime(100);
+      });
+      unsubscribe();
+
+      const { workspaces } = useWorkspacesStore.getState();
+      expect(workspaces.every((w) => w.terminals[0].status === 'stopped')).toBe(true);
+      expect(changes).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the Git status after a terminal stops, even if it starts again at once', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const fetchStatus = vi.spyOn(useGitStatusStore.getState(), 'fetchStatus');
+    try {
+      useWorkspacesStore.setState({
+        workspaces: ['ws-1', 'ws-2'].map((id) => ({
+          ...workspace(id, 'idle'),
+          workingDirectory: `/${id}`,
+        })),
+      });
+      renderHook(() =>
+        useAppLifecycle({
+          sidebarElement: null,
+          mainElement: null,
+          setNewWorkspaceDialogOpen: () => {},
+          setFeedbackOpen: () => {},
+        })
+      );
+      fetchStatus.mockClear();
+      act(() => {
+        sendTerminalStatus('ws-1-term', 'stopped');
+        sendTerminalStatus('ws-2-term', 'stopped');
+        sendTerminalStatus('ws-2-term', 'starting');
+        vi.advanceTimersByTime(100);
+      });
+      expect(fetchStatus.mock.calls).toEqual([
+        ['ws-1', '/ws-1'],
+        ['ws-2', '/ws-2'],
+      ]);
+    } finally {
+      fetchStatus.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   describe('the bottom row on the root', () => {
@@ -231,6 +308,8 @@ describe('useAppLifecycle', () => {
     await act(async () => {
       fetches.shift()?.([]);
     });
+    // Shortly after the first, so a stream of changes leaves the window time in between.
+    await vi.waitFor(() => expect(fetches).toHaveLength(1));
     // One more, started after the burst, so nothing it changed is missed.
     expect(fetches).toHaveLength(1);
     await act(async () => {

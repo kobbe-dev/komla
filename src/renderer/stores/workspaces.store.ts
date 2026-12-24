@@ -11,6 +11,7 @@ import {
 import { workspaceCreateException } from '../../shared/types/workspace';
 import { getProjectIdsWithListedGroups } from '../components/workspaces/workspace-list-filtering';
 import { getWorkspaceDisplayTitle } from '../components/workspaces/WorkspaceInfoCard';
+import { batchCalls } from '../lib/batch-calls';
 import { ipcErrorMessage } from '../lib/ipc-error-message';
 import {
   addSetupPaneSurfaces,
@@ -143,13 +144,25 @@ export function _resetPendingDeletions(): void {
 // was removed, even when the follow-up read failed and no newer snapshot reached this window.
 let mutationEpoch = 0;
 
+// Every SSH terminal stops at once when its host's connection drops, as after sleep, and each
+// status comes as its own IPC message.
+const TERMINAL_STATUS_GAP_MS = 50;
+const receivedStatuses = batchCalls<[terminalId: string, status: TerminalStatus]>((statuses) => {
+  // Even a burst that ends where it began, as a quick restart does, makes a read under way old.
+  mutationEpoch++;
+  useWorkspacesStore.getState().updateTerminalStatuses(new Map(statuses));
+}, TERMINAL_STATUS_GAP_MS);
+
 /** Main's workspaces as this window shows them while deletions and moves to the Trash finish. */
 async function fetchWorkspaces(): Promise<Workspace[]> {
   let epoch: number;
   let workspaces: Workspace[];
+  receivedStatuses.flush();
   do {
     epoch = mutationEpoch;
     workspaces = await window.api.getWorkspaces();
+    // One still waiting must not land on top of what main says now, which may be newer.
+    receivedStatuses.flush();
   } while (epoch !== mutationEpoch);
   return workspaces.flatMap((snapshot) => {
     if (pendingDeletions.has(snapshot.id)) return [];
@@ -413,7 +426,10 @@ interface WorkspacesState {
   /** Resolves undefined when unsaved edits in its file panes stay. */
   restartWorkspace: (workspaceId: string) => Promise<Terminal | undefined>;
   reorderWorkspace: (workspaceId: string, newOrder: number) => Promise<void>;
-  updateTerminalStatus: (terminalId: string, status: TerminalStatus) => void;
+  /** Shows a status main sent, together with the others of a burst. */
+  receiveTerminalStatus: (terminalId: string, status: TerminalStatus) => void;
+  /** Shows several terminals' statuses, by terminal id, in one change. */
+  updateTerminalStatuses: (statuses: ReadonlyMap<string, TerminalStatus>) => void;
   updateWorkspace: (workspaceId: string, updates: Partial<Workspace>) => void;
   /** Makes an Action picked from a list the one the workspace's run button repeats. */
   setDefaultAction: (workspaceId: string, actionId: string) => void;
@@ -1973,20 +1989,24 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     }
   },
 
-  updateTerminalStatus: (terminalId, status) => {
-    const { workspaces } = get();
-    const workspaceId = workspaces.find((w) =>
-      w.terminals.some((t) => t.id === terminalId && t.status !== status)
-    )?.id;
+  receiveTerminalStatus: (terminalId, status) => receivedStatuses.add([terminalId, status]),
+
+  updateTerminalStatuses: (statuses) => {
+    const changes = (terminal: Terminal): boolean => {
+      const status = statuses.get(terminal.id);
+      return status !== undefined && status !== terminal.status;
+    };
     // Every workspace card and pane selects from this list; leave it alone when nothing changed.
-    if (!workspaceId) return;
+    if (!get().workspaces.some((w) => w.terminals.some(changes))) return;
     mutationEpoch++;
     set((state) => ({
       workspaces: state.workspaces.map((w) =>
-        w.id === workspaceId
+        w.terminals.some(changes)
           ? {
               ...w,
-              terminals: w.terminals.map((t) => (t.id === terminalId ? { ...t, status } : t)),
+              terminals: w.terminals.map((t) =>
+                changes(t) ? { ...t, status: statuses.get(t.id) ?? t.status } : t
+              ),
             }
           : w
       ),
