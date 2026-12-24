@@ -4,7 +4,7 @@ Playwright tests that launch the **built** Electron app (`out/main/index.js`) an
 
 ## Seeing a change
 
-`npm run app:screenshot` saves a screenshot of the app as this checkout builds it, rebuilding first when the sources are newer than the build. Add `--workspace` to open a workspace, `--click <name>` (repeatable) to click through to a view, or `--steps <file.ts>` for anything more, with `shot('name')` for each state worth keeping; `--help` lists the rest. It runs `app-screenshot/app-screenshot.shot.ts` on a sandbox of its own, so it doesn't touch the suite's, and saves what the window showed if a step fails.
+To look at the app rather than test it, use `npm run app:screenshot`, as [the `verify` skill](../.claude/skills/verify/SKILL.md) describes. It runs `app-screenshot/app-screenshot.shot.ts` on a sandbox of its own, so it doesn't touch the suite's.
 
 ## Conventions
 
