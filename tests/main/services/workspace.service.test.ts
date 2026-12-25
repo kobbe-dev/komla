@@ -7502,6 +7502,33 @@ describe('WorkspaceService', () => {
           "Couldn't attach shot.png: gone"
         );
         expect(mockPtyService.spawn).not.toHaveBeenCalled();
+        // An agent that never started doesn't count as used, as when the workspace is made at once.
+        expect(mockAgentPresetService.recordPresetUsage).not.toHaveBeenCalled();
+      });
+
+      it('leaves a workspace whose chat never started free to start its agent again', async () => {
+        mockConfigService.get.mockReturnValue({ agentChatEnabled: true });
+        mockAgentPresetService.getActive.mockReturnValue(
+          createClaudePreset({ id: 'chat', openInChat: true })
+        );
+        mockWorkspaceFileService.importExternalFileInto.mockRejectedValueOnce(new Error('gone'));
+        const { workspaceService } = await import('../../../src/main/services/workspace.service');
+
+        const workspace = await workspaceService.create({
+          mode: 'worktree',
+          projectId: 'project-1',
+          branchName: 'agent/fix-login',
+          useExactBranchName: true,
+          initialPrompt: 'Fix login',
+          attachments: ['/tmp/shot.png'],
+          deferBranchNaming: true,
+        });
+        await vi.advanceTimersByTimeAsync(50000);
+
+        const failed = workspaceService.get(workspace.id);
+        expect(failed?.provisionError).toBe("Couldn't attach shot.png: gone");
+        // With this set, a restart would open a plain shell beside a chat that doesn't exist.
+        expect(failed?.agentInChat).toBeUndefined();
       });
 
       it('uploads attachments to the SSH host after the remote worktree is ready', async () => {

@@ -13,26 +13,14 @@ import {
 } from '../../../shared/lib/workspace-provision-state';
 import { isSshWorkspace } from '../../../shared/types/workspace';
 import { createLogger } from '../../lib/logger';
-import { agentPresetService } from '../agent-preset.service';
 import { configService } from '../config.service';
 import { gitService } from '../git.service';
 import { ptyService } from '../pty.service';
 import { remoteWorkspaceObservationService } from '../remote-workspace-observation.service';
 import { sshWorkspaceProvisioningService } from '../ssh-workspace-provisioning.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
-import { workspaceSetupService } from '../workspace-setup.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
-import {
-  importPromptAttachments,
-  publishCreated,
-  resolveChatLaunchAgent,
-  launchedAgentFields,
-  resolveInitialCommand,
-  startChatLaunch,
-  startsWorkingOnPrompt,
-  resolveLaunchPreset,
-} from './agent-launch';
 import { workspaceStore } from './store';
 import {
   AUTO_BRANCH_MAX_ATTEMPTS,
@@ -50,8 +38,8 @@ import {
   withBranchPrefix,
 } from './worktree-branches';
 
+import type { FirstAgent } from './first-agent';
 import type { WorkspaceNaming } from './naming';
-import type { WorkspaceTerminals } from './terminals';
 import type { CreateWorkspaceParams, Project, Workspace } from '../../../shared/types';
 import type { TerminalAttention } from '../terminal-attention/terminal-attention';
 
@@ -59,8 +47,8 @@ const logger = createLogger('WorkspaceService');
 
 export interface WorkspaceProvisioningDeps {
   attention: TerminalAttention;
+  firstAgent: FirstAgent;
   naming: WorkspaceNaming;
-  terminals: WorkspaceTerminals;
 }
 
 /** Finishes a workspace created with its name deferred: branch naming, worktree, first terminals. */
@@ -229,8 +217,8 @@ export class WorkspaceProvisioning {
           logger.error(`Failed to start watcher for workspace ${workspace.id}:`, err);
         });
 
-      // 6. Create terminal(s) and trigger optional auto-naming
-      await this.startProvisionedTerminals(workspace, params, aiTitle);
+      // 6. Start the first agent, and name the workspace if it has no title yet
+      await this.startFirstAgent(workspace, params, aiTitle);
     } catch (err) {
       await this.recordProvisioningError(workspaceId, err);
     }
@@ -325,7 +313,7 @@ export class WorkspaceProvisioning {
         return;
       }
 
-      await this.startProvisionedTerminals(workspace, params, aiTitle);
+      await this.startFirstAgent(workspace, params, aiTitle);
       sshWorkspaceProvisioningService.complete(workspace);
       workspaceStore.saveWorkspaces();
       workspaceStore.broadcastWorkspaceUpdate(workspace);
@@ -664,62 +652,13 @@ export class WorkspaceProvisioning {
     workspaceStore.saveWorkspaces();
   }
 
-  /**
-   * Pin the active preset, resolve the launch command, then either run setup
-   * steps or spawn a single terminal. Triggers separate auto-naming only when
-   * the combined AI call didn't already produce a title.
-   */
-  private async startProvisionedTerminals(
+  private async startFirstAgent(
     workspace: Workspace,
     params: CreateWorkspaceParams,
     aiTitle: string | undefined
   ): Promise<void> {
-    const activePreset = resolveLaunchPreset(params, workspace);
-    Object.assign(workspace, launchedAgentFields(activePreset, params));
-    if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
-    if (activePreset && !params.skipRecordUsage) {
-      agentPresetService.recordPresetUsage?.(
-        activePreset.id,
-        params.launchModeId,
-        params.reasoningLevelId,
-        params.modelId
-      );
-    }
-    const attachmentRefs = await importPromptAttachments(workspace, params, activePreset);
-    // A preset that opens in Agent Chat starts its agent there, and the terminal as a shell.
-    const chatAgent = resolveChatLaunchAgent(params, activePreset);
-    const command = chatAgent
-      ? null
-      : resolveInitialCommand(params, activePreset, workspace, attachmentRefs);
-    if (chatAgent) {
-      workspace.agentInChat = true;
-      workspaceStore.saveWorkspaces();
-      startChatLaunch(workspace, chatAgent, params, attachmentRefs);
-    }
-
-    const working = !chatAgent && startsWorkingOnPrompt(params, activePreset);
-    if (params.projectId) {
-      const primaryTerminal = workspaceSetupService.start(workspace, command, 'create');
-      if (primaryTerminal) {
-        if (working) this.deps.attention.agentLaunched(primaryTerminal.id);
-        workspaceStore.broadcastWorkspaceUpdate(workspace);
-        publishCreated(
-          workspace,
-          aiTitle ? undefined : this.deps.naming.maybeAutoName(workspace, params)
-        );
-        return;
-      }
-    }
-
-    const terminal = await this.deps.terminals.addTerminal(workspace.id, workspace.name, command);
-    workspace.primaryTerminalId = terminal.id;
-    if (working) this.deps.attention.agentLaunched(terminal.id);
-
-    workspaceStore.broadcastWorkspaceUpdate(workspace);
-    publishCreated(
-      workspace,
-      aiTitle ? undefined : this.deps.naming.maybeAutoName(workspace, params)
-    );
+    const agent = await this.deps.firstAgent.prepare(workspace, params);
+    await this.deps.firstAgent.start(workspace, agent, { shown: true, named: !!aiTitle });
   }
 
   /**

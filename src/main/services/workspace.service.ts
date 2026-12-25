@@ -90,6 +90,7 @@ import {
   listHostBranches,
 } from './workspace/branch-cleanup';
 import { WorkspaceCreation } from './workspace/creation';
+import { FirstAgent } from './workspace/first-agent';
 import { WorkspaceLifecycle } from './workspace/lifecycle';
 import {
   initializeLocalCopy,
@@ -359,7 +360,8 @@ class WorkspaceService {
     const { attention, sshSync } = this;
     const naming = new WorkspaceNaming();
     const terminals = new WorkspaceTerminals({ attention });
-    const provisioning = new WorkspaceProvisioning({ attention, naming, terminals });
+    const firstAgent = new FirstAgent({ attention, naming, terminals });
+    const provisioning = new WorkspaceProvisioning({ attention, firstAgent, naming });
     const lifecycle = new WorkspaceLifecycle({
       attention,
       sshSync,
@@ -370,7 +372,7 @@ class WorkspaceService {
     this.naming = naming;
     this.terminals = terminals;
     this.lifecycle = lifecycle;
-    this.creation = new WorkspaceCreation({ attention, naming, terminals, provisioning });
+    this.creation = new WorkspaceCreation({ firstAgent, provisioning });
     this.sessions = new SshSessionRecovery({ attention, sshSync });
     this.adoption = new SshWorkspaceAdoption({ attention, lifecycle, naming });
     this.sshAttention = new SshAttentionPersistence();

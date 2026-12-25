@@ -29,7 +29,6 @@ import {
 import { createLogger } from '../../lib/logger';
 import { createWorkspaceId } from '../../lib/workspace-id';
 import { actionService } from '../action.service';
-import { agentPresetService } from '../agent-preset.service';
 import { configService } from '../config.service';
 import { gitService } from '../git.service';
 import { metricsCollectorService } from '../metrics-collector.service';
@@ -39,21 +38,9 @@ import { sshHostService } from '../ssh-host.service';
 import { sshWorkspaceBasePath } from '../ssh-workspace-base-path';
 import { sshWorkspaceProvisioningService } from '../ssh-workspace-provisioning.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
-import { workspaceSetupService } from '../workspace-setup.service';
 import { worktreeWatcherService } from '../worktree-watcher.service';
 
-import {
-  assertPromptAttachmentsExist,
-  importPromptAttachments,
-  publishCreated,
-  resolveChatLaunchAgent,
-  launchedAgentFields,
-  resolveInitialCommand,
-  startChatLaunch,
-  startsWorkingOnPrompt,
-  resolveLaunchPreset,
-} from './agent-launch';
-import { dispatchAutomationGroup } from './automation-group';
+import { assertPromptAttachmentsExist } from './first-agent';
 import { initialSidebarView } from './initial-sidebar-view';
 import {
   assertScratchParams,
@@ -79,9 +66,8 @@ import {
   withBranchPrefix,
 } from './worktree-branches';
 
-import type { WorkspaceNaming } from './naming';
+import type { FirstAgent } from './first-agent';
 import type { WorkspaceProvisioning } from './provisioning';
-import type { WorkspaceTerminals } from './terminals';
 import type {
   AppConfig,
   CreateWorkspaceParams,
@@ -90,7 +76,6 @@ import type {
   Workspace,
 } from '../../../shared/types';
 import type { SshHost } from '../../../shared/types/ssh';
-import type { TerminalAttention } from '../terminal-attention/terminal-attention';
 
 const logger = createLogger('WorkspaceService');
 
@@ -181,9 +166,7 @@ function newWorkspaceSidebarView(
 }
 
 export interface WorkspaceCreationDeps {
-  attention: TerminalAttention;
-  naming: WorkspaceNaming;
-  terminals: WorkspaceTerminals;
+  firstAgent: FirstAgent;
   provisioning: WorkspaceProvisioning;
 }
 
@@ -470,29 +453,10 @@ export class WorkspaceCreation {
       backend,
     });
 
-    const activePreset = resolveLaunchPreset(params);
-    Object.assign(workspace, launchedAgentFields(activePreset, params));
-    if (params.agentCommand && !activePreset) workspace.agentCommand = [...params.agentCommand];
-    if (prepareCreatedSshWorkspace) {
-      await prepareCreatedSshWorkspace(workspace);
-    }
-    const preparedCommand = await params.beforeTerminalsStart?.(workspace);
-    const chatAgent = preparedCommand == null ? resolveChatLaunchAgent(params, activePreset) : null;
-    if (chatAgent) workspace.agentInChat = true;
-    const attachmentRefs =
-      preparedCommand == null ? await importPromptAttachments(workspace, params, activePreset) : [];
-    // A preset that opens in Agent Chat starts its agent there, and the terminal as a shell.
-    const command =
-      preparedCommand ??
-      (chatAgent ? null : resolveInitialCommand(params, activePreset, workspace, attachmentRefs));
-    if (activePreset && !params.skipRecordUsage) {
-      agentPresetService.recordPresetUsage?.(
-        activePreset.id,
-        params.launchModeId,
-        params.reasoningLevelId,
-        params.modelId
-      );
-    }
+    const agent = await this.deps.firstAgent.prepare(workspace, params, async () => {
+      await prepareCreatedSshWorkspace?.(workspace);
+      return params.beforeTerminalsStart?.(workspace);
+    });
 
     // Only publish the workspace after initial SSH preparation succeeds.
     for (const existingWorkspace of workspaceStore.workspaces.values()) {
@@ -514,13 +478,8 @@ export class WorkspaceCreation {
         });
     }
 
-    if (chatAgent) startChatLaunch(workspace, chatAgent, params, attachmentRefs);
-    return this.spawnPrimaryTerminal(
-      workspace,
-      params,
-      command,
-      !chatAgent && startsWorkingOnPrompt(params, activePreset)
-    );
+    await this.deps.firstAgent.start(workspace, agent);
+    return workspace;
   }
 
   // Its files, here or on its SSH host, are where the project's icons are found.
@@ -581,47 +540,6 @@ export class WorkspaceCreation {
   }
 
   /**
-   * Spawn the workspace's primary terminal. Worktree-mode workspaces get a
-   * chance to apply project setup steps first; if those produced a terminal,
-   * we use that as the primary instead of opening a new one.
-   */
-  private async spawnPrimaryTerminal(
-    workspace: Workspace,
-    params: CreateWorkspaceParams,
-    command: string | null,
-    working: boolean
-  ): Promise<Workspace> {
-    if (params.automationGroup) {
-      const group = params.automationGroup;
-      await dispatchAutomationGroup(
-        group,
-        workspace,
-        (name, cmd, hint) => this.deps.terminals.addTerminal(workspace.id, name, cmd, hint),
-        (id) => this.deps.attention.agentLaunched(id),
-        (primary) => {
-          if (workspace.isWorktree)
-            workspaceSetupService.start(workspace, command, 'create', primary);
-        }
-      );
-      publishCreated(workspace, this.deps.naming.maybeAutoName(workspace, params));
-      return workspace;
-    }
-    if (params.mode === 'worktree' && params.projectId) {
-      const primaryTerminal = workspaceSetupService.start(workspace, command, 'create');
-      if (primaryTerminal) {
-        if (working) this.deps.attention.agentLaunched(primaryTerminal.id);
-        publishCreated(workspace, this.deps.naming.maybeAutoName(workspace, params));
-        return workspace;
-      }
-    }
-    const terminal = await this.deps.terminals.addTerminal(workspace.id, workspace.name, command);
-    workspace.primaryTerminalId = terminal.id;
-    if (working) this.deps.attention.agentLaunched(terminal.id);
-    publishCreated(workspace, this.deps.naming.maybeAutoName(workspace, params));
-    return workspace;
-  }
-
-  /**
    * Build a placeholder workspace and kick off background provisioning.
    * Used when the caller passes deferBranchNaming so the UI gets an immediate
    * workspace row while branch naming + worktree creation run async.
@@ -650,11 +568,6 @@ export class WorkspaceCreation {
       existingWorkspace.order = (existingWorkspace.order ?? 0) + 1;
     }
 
-    // Resolve the preset once so the placeholder and the later
-    // finishProvisioning pass resolve to the same preset, even if the
-    // preset changes during async provisioning.
-    const placeholderPreset = resolveLaunchPreset(params);
-
     const placeholderBranchedFrom = computeBranchedFrom(params, project);
     const workspace: Workspace = {
       id: createWorkspaceId(),
@@ -679,7 +592,6 @@ export class WorkspaceCreation {
       status: 'active',
       terminals: [],
       defaultActionId: this.resolveInitialDefaultActionId(params, params.projectId ?? null),
-      ...(placeholderPreset ? launchedAgentFields(placeholderPreset, params) : {}),
       ...encodeWorkspaceProvision({ kind: 'provisioning' }),
       provisioningRepoPath:
         project.managed && project.managedRepoPath
@@ -688,12 +600,10 @@ export class WorkspaceCreation {
     };
 
     workspaceStore.workspaces.set(workspace.id, workspace);
+    this.deps.firstAgent.expect(workspace, params);
     workspaceStore.saveWorkspaces();
     metricsCollectorService.increment('workspacesCreated');
     this.armProjectIconPrompt(workspace);
-    if (startsWorkingOnPrompt(params, placeholderPreset)) {
-      this.deps.attention.agentLaunching(workspace.id);
-    }
 
     // Fire-and-forget: finish provisioning in the background. The outer catch
     // is a safety net — finishProvisioning has its own try/catch, but if an
@@ -782,7 +692,6 @@ export class WorkspaceCreation {
       ? placeholderSuffix
       : withBranchPrefix(placeholderSuffix, branchPrefix(project));
 
-    const placeholderPreset = resolveLaunchPreset(params);
     const sshLocation = params.location?.kind === 'ssh' ? params.location : undefined;
     if (!sshLocation) throw new Error('SSH workspace location is required');
     const workspaceStartPoint = normalizeSshStartPoint(params.baseBranch);
@@ -835,7 +744,6 @@ export class WorkspaceCreation {
       status: 'active',
       terminals: [],
       defaultActionId: this.resolveInitialDefaultActionId(params, project.id),
-      ...(placeholderPreset ? launchedAgentFields(placeholderPreset, params) : {}),
       ...encodeWorkspaceProvision({
         kind: 'provisioning',
         status: providedBranch ? 'Checking remote branch' : 'Generating branch name',
@@ -843,12 +751,10 @@ export class WorkspaceCreation {
     };
 
     workspaceStore.workspaces.set(workspace.id, workspace);
+    this.deps.firstAgent.expect(workspace, params);
     workspaceStore.saveWorkspaces();
     metricsCollectorService.increment('workspacesCreated');
     this.armProjectIconPrompt(workspace);
-    if (startsWorkingOnPrompt(params, placeholderPreset)) {
-      this.deps.attention.agentLaunching(workspace.id);
-    }
 
     this.deps.provisioning
       .finishSshProvisioning(workspace.id, params, project, gitUrl)
