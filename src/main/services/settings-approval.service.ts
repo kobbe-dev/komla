@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { app, BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import {
@@ -11,6 +12,7 @@ import {
 } from './settings-management.service';
 import { windowService } from './window.service';
 
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 import type {
   SettingsApprovalDecision,
   SettingsApprovalPrompt,
@@ -186,10 +188,14 @@ class SettingsApprovalService {
     });
   }
 
-  private sendToWindow(window: BrowserWindow, channel: string, ...args: unknown[]): boolean {
+  private sendToWindow<C extends IpcEventChannel>(
+    window: BrowserWindow,
+    channel: C,
+    ...args: IpcEvents[C]
+  ): boolean {
     if (window.isDestroyed() || window.webContents.isDestroyed()) return false;
     try {
-      window.webContents.send(channel, ...args);
+      sendIpcEvent(window.webContents, channel, ...args);
       return true;
     } catch (error) {
       logger.warn('Failed to deliver settings approval to renderer', {
@@ -226,7 +232,7 @@ class SettingsApprovalService {
     const now = Date.now();
     if (now - (this.recentFeedback.get(key) ?? 0) < 2_000) return;
     this.recentFeedback.set(key, now);
-    window.webContents.send(IPC.SETTINGS_FEEDBACK, message, tone);
+    sendIpcEvent(window.webContents, IPC.SETTINGS_FEEDBACK, message, tone);
     setTimeout(() => this.recentFeedback.delete(key), 2_000).unref();
   }
 

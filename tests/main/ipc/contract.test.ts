@@ -60,12 +60,19 @@ describe('IPC contract', () => {
   // The preload is sandboxed and zod isn't bundled into it, so a runtime import of a schema
   // would stop it loading, and every window with it.
   it('stays out of the preload at runtime', () => {
-    const preload = readFileSync(join(__dirname, '../../../src/preload/index.ts'), 'utf8');
-    const runtimeImports = [...preload.matchAll(/^import (?!type )[\s\S]*?from '([^']+)';$/gm)].map(
-      (match) => match[1]
-    );
+    const runtimeImports = (file: string): string[] =>
+      [
+        ...readFileSync(join(SRC_DIR, 'preload', file), 'utf8').matchAll(
+          /^import (?!type )[\s\S]*?from '([^']+)';$/gm
+        ),
+      ]
+        .map((match) => match[1])
+        .sort();
+    const allowed = ['../shared/constants/ipc-channels', './subscribe', 'electron'];
 
-    expect(runtimeImports.sort()).toEqual(['../shared/constants/ipc-channels', 'electron']);
+    expect(runtimeImports('index.ts')).toEqual(allowed);
+    expect(runtimeImports('quick-look.ts')).toEqual(allowed);
+    expect(runtimeImports('subscribe.ts')).toEqual(['electron']);
   });
 
   it('gives every channel exactly one handler in main, of its kind', () => {
@@ -89,6 +96,26 @@ describe('IPC contract', () => {
     );
 
     expect(contractChannels('invoke', 'send', 'sync').filter((c) => !called.has(c))).toEqual([]);
+  });
+
+  it('gives every event main sends a subscriber in a preload', () => {
+    const subscribed = new Set(
+      ['index.ts', 'quick-look.ts'].flatMap((file) =>
+        channelsPassedTo(readFileSync(join(SRC_DIR, 'preload', file), 'utf8'), ['subscribe'])
+      )
+    );
+    const events = Object.values(IPC).filter((channel) => !(channel in ipcContract));
+
+    expect(events.filter((channel) => !subscribed.has(channel))).toEqual([]);
+  });
+
+  // webContents.send takes any channel and any payload, so going around sendIpcEvent would compile.
+  it('is the only way to send a page an event', () => {
+    const rawSends = readMainSources()
+      .filter(({ source }) => /\b(?:webContents|sender)\??\.send\(/.test(source))
+      .map(({ file }) => file);
+
+    expect(rawSends).toEqual([]);
   });
 
   // ipcMain.handle takes any channel and any handler, so going around the contract would compile.

@@ -41,6 +41,7 @@ import {
   pickWorkspaceAttention,
   resolveWorkspaceTargetBranch,
 } from '../../shared/types/workspace';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import { actionService } from './action.service';
@@ -77,6 +78,7 @@ import { windowService } from './window.service';
 import { workspaceService } from './workspace.service';
 
 import type { TerminalAttention } from './terminal-attention/terminal-attention';
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 import type { SshWorkspaceMode } from '../../shared/lib/ssh-workspace-mode';
 import type {
   ActivePresetEntry,
@@ -113,7 +115,7 @@ const LOCAL_ACTIONS_OFF =
 function notifyDesktopWorkspacesChanged(): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send(IPC.WORKSPACES_CHANGED);
+      sendIpcEvent(window.webContents, IPC.WORKSPACES_CHANGED);
     }
   }
 }
@@ -258,7 +260,7 @@ interface GitServiceLike {
 
 interface WindowServiceLike {
   getMainWindowId(): string | null;
-  broadcastWhenReady(channel: string, ...args: unknown[]): void;
+  broadcastWhenReady<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void;
 }
 
 interface VoiceServiceLike {

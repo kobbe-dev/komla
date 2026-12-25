@@ -16,12 +16,14 @@ import {
   themeMode,
 } from '../../shared/lib/appearance';
 import { writeFileAtomicSync } from '../lib/atomic-write';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { MultiFileWatcher } from './file-watcher';
 import { getKomlaBasePath } from './paths';
 import { windowService } from './window.service';
 
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 import type {
   AppearanceSettings,
   ThemeConfig,
@@ -311,11 +313,11 @@ class CustomizationService {
     await this.watcher.start();
   }
 
-  private notifyRenderer(channel: string, data: unknown): void {
+  private notifyRenderer<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(channel, data);
+        sendIpcEvent(window.webContents, channel, ...args);
       }
     }
   }

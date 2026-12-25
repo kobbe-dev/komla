@@ -6,6 +6,7 @@ import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { IPC } from '../../shared/constants/ipc-channels';
 import { appendDraft } from '../../shared/lib/prompt-draft-text';
 import { PROMPT_DRAFT_MAX_LENGTH, PROMPT_DRAFT_MIN_SIZE } from '../../shared/types';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 
 import {
@@ -16,6 +17,7 @@ import {
   windowService,
 } from './window.service';
 
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 import type {
   AgentsMenuBarTheme,
   PromptDraftRect,
@@ -118,7 +120,7 @@ class PromptDraftWindowService {
     const window = this.window;
     if (window && !window.isDestroyed()) {
       window.setBounds(this.bounds);
-      window.webContents.send(IPC.PROMPT_DRAFT_WINDOW_DRAFT, this.draft);
+      sendIpcEvent(window.webContents, IPC.PROMPT_DRAFT_WINDOW_DRAFT, this.draft);
     }
     this.show();
   }
@@ -358,9 +360,9 @@ class PromptDraftWindowService {
     );
   }
 
-  private sendToPage(channel: string, ...args: unknown[]): void {
+  private sendToPage<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     const window = this.window;
-    if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
+    if (window && !window.isDestroyed()) sendIpcEvent(window.webContents, channel, ...args);
   }
 
   /** Tells Komla's windows whether the draft is popped out and shows, as that changes. */

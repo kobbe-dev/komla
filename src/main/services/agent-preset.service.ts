@@ -9,6 +9,7 @@ import { escapePosixPrompt } from '../../shared/lib/agent-preset-prompt';
 import { inheritableEffortAndModel } from '../../shared/lib/launch-mode-permissions';
 import { moveItem } from '../../shared/lib/move-item';
 import { writeFileAtomicSync } from '../lib/atomic-write';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 import {
   escapeNativeArgument,
@@ -975,7 +976,7 @@ class AgentPresetService {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.AGENT_PRESETS_CHANGED, data);
+        sendIpcEvent(window.webContents, IPC.AGENT_PRESETS_CHANGED, data);
       }
     }
   }

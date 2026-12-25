@@ -6,6 +6,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { writeFileAtomicSync } from '../lib/atomic-write';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { FileWatcher } from './file-watcher';
@@ -131,7 +132,7 @@ class CategoryService {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.CATEGORIES_CHANGED, categories);
+        sendIpcEvent(window.webContents, IPC.CATEGORIES_CHANGED, categories);
       }
     }
   }

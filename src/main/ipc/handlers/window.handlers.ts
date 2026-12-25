@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { customizationService } from '../../services/customization.service';
 import { localCopyService } from '../../services/local-copy.service';
 import { ptyService } from '../../services/pty.service';
@@ -26,7 +27,7 @@ export function registerWindowHandlers(): void {
       windowService.markRendererReady(windowId);
     }
     for (const status of localCopyService.getSyncStatuses()) {
-      event.sender.send(IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, status);
+      sendIpcEvent(event.sender, IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, status);
     }
   });
 
@@ -146,7 +147,7 @@ export function moveWorkspaceToWindow(
 
   // Broadcast to all windows
   for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send(IPC.WORKSPACE_WINDOW_CHANGED, workspaceId, windowId);
+    sendIpcEvent(win.webContents, IPC.WORKSPACE_WINDOW_CHANGED, workspaceId, windowId);
   }
 
   // Tell the target window to apply layout and select this workspace.

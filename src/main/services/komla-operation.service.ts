@@ -3,6 +3,7 @@ import { BrowserWindow } from 'electron';
 import { IPC } from '../../shared/constants/ipc-channels';
 import { normalizeWorkspaceTags } from '../../shared/lib/workspace-tags';
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import { agentPresetService } from './agent-preset.service';
@@ -163,22 +164,22 @@ const productionDependencies: KomlaOperationDependencies = {
     statusItemsService.set(workspaceId, id, content) !== undefined,
   clearStatusItems: (workspaceId, id) => statusItemsService.clear(workspaceId, id),
   refreshStatusCommand: (workspaceId, id) => statusCommandsService.refresh(workspaceId, id),
-  publish: (channel, payload) => {
+  publish: (channel, ...args) => {
     if (channel === IPC.WORKSPACE_OPEN_DEV_PREVIEW || channel === IPC.VIRTUAL_DESKTOP_STARTED) {
       // One window opens the page or says the desktop started: the one showing the workspace,
       // else the main window, else the next one to open.
-      const { workspaceId } = payload as { workspaceId: string };
+      const { workspaceId } = args[0] as { workspaceId: string };
       windowService.sendToWindowOrNext(
         workspaceService.get(workspaceId)?.windowId,
         channel,
-        payload
+        ...args
       );
       return;
     }
     if (channel === IPC.NEW_WORKSPACE_DRAFT) {
       // The window showing the calling workspace opens New Workspace, brought forward since the
       // call can come from a terminal outside Komla.
-      const { workspaceId } = payload as NewWorkspaceDraft;
+      const { workspaceId } = args[0] as NewWorkspaceDraft;
       const windowId =
         (workspaceId && workspaceService.get(workspaceId)?.windowId) ||
         windowService.getMainWindowId();
@@ -188,18 +189,18 @@ const productionDependencies: KomlaOperationDependencies = {
         window.show();
         window.focus();
       }
-      windowService.sendToWindowOrNext(windowId, channel, payload);
+      windowService.sendToWindowOrNext(windowId, channel, ...args);
       return;
     }
     if (channel === IPC.WORKSPACE_CREATED) {
       for (const windowId of windowService.getAllWindowIds()) {
-        windowService.sendWhenReady(windowId, channel, payload);
+        windowService.sendWhenReady(windowId, channel, ...args);
       }
       return;
     }
     for (const window of BrowserWindow.getAllWindows()) {
       try {
-        window.webContents.send(channel, payload);
+        sendIpcEvent(window.webContents, channel, ...args);
       } catch (error) {
         logger.warn('Failed to publish Komla operation result', {
           channel,
@@ -270,7 +271,7 @@ const productionDependencies: KomlaOperationDependencies = {
     }
     const hosts = sshHostService.list();
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(IPC.SSH_HOSTS_CHANGED, hosts);
+      if (!window.isDestroyed()) sendIpcEvent(window.webContents, IPC.SSH_HOSTS_CHANGED, hosts);
     }
   },
   approveLaunchMode,

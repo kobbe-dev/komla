@@ -10,6 +10,7 @@ import { app, BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { onIpc } from '../ipc/validation/ipc-validators';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { opensshMarksServerPrompts, sshKeyPathFromPrompt } from '../lib/ssh-askpass-prompt';
 import { sshAskpassVars } from '../lib/ssh-client';
@@ -404,7 +405,7 @@ class AskpassService {
       canRemember,
       expiresAt: Date.now() + DIALOG_TIMEOUT_MS,
     };
-    window.webContents.send(IPC.ASKPASS_REQUEST, request);
+    sendIpcEvent(window.webContents, IPC.ASKPASS_REQUEST, request);
     window.focus();
   }
 
@@ -531,11 +532,9 @@ class AskpassService {
       this.pendingRequests.delete(id);
       if (remember && passphrase && pending.canRemember) {
         void this.rememberPassphrase(pending.prompt, passphrase).then((remembered) => {
-          if (!remembered && !pending.window.isDestroyed()) {
-            pending.window.webContents.send(
-              IPC.ASKPASS_NOT_REMEMBERED,
-              sshKeyPathFromPrompt(pending.prompt)
-            );
+          const keyPath = sshKeyPathFromPrompt(pending.prompt);
+          if (!remembered && keyPath && !pending.window.isDestroyed()) {
+            sendIpcEvent(pending.window.webContents, IPC.ASKPASS_NOT_REMEMBERED, keyPath);
           }
         });
       }
@@ -543,7 +542,7 @@ class AskpassService {
         this.answer(socket, passphrase);
       }
       if (!pending.window.isDestroyed()) {
-        pending.window.webContents.send(IPC.ASKPASS_ENDED, id);
+        sendIpcEvent(pending.window.webContents, IPC.ASKPASS_ENDED, id);
       }
       // Never log the actual passphrase for security
       logger.debug('Resolved passphrase request', { id, provided: passphrase !== null });

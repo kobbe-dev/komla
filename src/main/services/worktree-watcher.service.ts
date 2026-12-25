@@ -7,6 +7,7 @@ import { BrowserWindow } from 'electron';
 import ignore, { Ignore } from 'ignore';
 
 import { IPC } from '../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { publishWorkingTreeEvents } from '../lib/komla-events';
 import { createLogger } from '../lib/logger';
 import * as watcher from '../lib/parcel-watcher';
@@ -1324,7 +1325,8 @@ class WorktreeWatcherService {
     });
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(
+        sendIpcEvent(
+          window.webContents,
           IPC.GIT_STATUS_WORKTREE_CHANGED,
           sessionId,
           changeTypes,

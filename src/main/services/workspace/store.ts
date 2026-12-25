@@ -5,6 +5,7 @@ import { BrowserWindow } from 'electron';
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { isRunningHere } from '../../../shared/lib/terminal-execution-state';
 import { writeFileAtomic } from '../../lib/atomic-write';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 import { publishRemoteWorkspaceChange } from '../remote-workspace-events';
 
@@ -202,7 +203,7 @@ class WorkspaceStore {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.WORKSPACE_UPDATED, workspace);
+        sendIpcEvent(window.webContents, IPC.WORKSPACE_UPDATED, workspace);
       }
     }
     notifyListeners(this.workspaceUpdateListeners, workspace);
@@ -212,7 +213,7 @@ class WorkspaceStore {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.WORKSPACES_CHANGED);
+        sendIpcEvent(window.webContents, IPC.WORKSPACES_CHANGED);
       }
     }
   }

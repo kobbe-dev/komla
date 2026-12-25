@@ -8,6 +8,7 @@ import {
   hasWorkspaceFiles,
 } from '../../../shared/lib/workspace-provision-state';
 import { isSshWorkspace } from '../../../shared/types';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 import { actionService } from '../../services/action.service';
 import { detectInstalledAgents } from '../../services/agent-detection.service';
@@ -237,7 +238,7 @@ export function registerProjectHandlers(): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     const project = await projectService.createFromRemote(params, (percent, stage) => {
       if (window && !window.isDestroyed()) {
-        window.webContents.send(IPC.GIT_PROGRESS, {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
           operation: 'clone',
           repoPath: params.remoteUrl,
           percent,

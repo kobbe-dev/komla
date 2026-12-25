@@ -21,6 +21,7 @@ import {
 } from '../../shared/lib/terminal-escape';
 import { EscapeInterrupts } from '../lib/escape-interrupt';
 import { extractHostOsc, isLocalHost, splitPendingOsc } from '../lib/host-osc';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { powerShellCommandArgs } from '../lib/powershell-native-arguments';
 import {
@@ -70,6 +71,7 @@ import { isWslMode, windowsPathToWsl } from '../lib/wsl';
 import { configService } from './config.service';
 import { NativePty, type NativePtyLaunch } from './native-pty';
 
+import type { IpcEvents, IpcEventChannel } from '../../shared/ipc/contract/events';
 import type { TerminalOscNotificationState } from '../../shared/lib/terminal-escape';
 import type { ProgramResume, TerminalHostInfo, TerminalStatus } from '../../shared/types';
 import type { SshTerminalPoolAssignment } from '../lib/terminal-control';
@@ -378,6 +380,11 @@ const SHUTDOWN_EXIT_TIMEOUT_MS = 1000;
 // promptly; we just need enough time for the reap + TSFN to flow through.
 const SHUTDOWN_FORCE_KILL_GRACE_MS = 250;
 const RESTART_FOCUS_REPORT_SUPPRESS_MS = 5000;
+
+/** The events that start with the id of the terminal they are about. */
+type TerminalEventChannel = {
+  [C in IpcEventChannel]: IpcEvents[C] extends [terminalId: string, ...unknown[]] ? C : never;
+}[IpcEventChannel];
 
 class PtyService {
   private processes: Map<string, PtyProcess> = new Map();
@@ -1227,22 +1234,24 @@ class PtyService {
   }
 
   // Broadcast to all windows (for events that need global visibility)
-  private broadcastToAll(channel: string, ...args: unknown[]): void {
+  private broadcastToAll<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     const windows = BrowserWindow.getAllWindows();
     for (const win of windows) {
       if (!win.isDestroyed()) {
-        win.webContents.send(channel, ...args);
+        sendIpcEvent(win.webContents, channel, ...args);
       }
     }
   }
 
-  private sendToRenderer(channel: string, terminalId: string, ...args: unknown[]): void {
+  /** Sends an event of a terminal, whose id it starts with, to the window showing it. */
+  private sendToRenderer<C extends TerminalEventChannel>(channel: C, ...args: IpcEvents[C]): void {
+    const [terminalId] = args;
     // Try to send to specific window first
     const targetWindowId = this.terminalToWindow.get(terminalId);
     if (targetWindowId !== undefined) {
       const targetWindow = BrowserWindow.fromId(targetWindowId);
       if (targetWindow && !targetWindow.isDestroyed()) {
-        targetWindow.webContents.send(channel, terminalId, ...args);
+        sendIpcEvent(targetWindow.webContents, channel, ...args);
         return;
       }
     }
@@ -1251,7 +1260,7 @@ class PtyService {
     const windows = BrowserWindow.getAllWindows();
     for (const win of windows) {
       if (!win.isDestroyed()) {
-        win.webContents.send(channel, terminalId, ...args);
+        sendIpcEvent(win.webContents, channel, ...args);
       }
     }
   }

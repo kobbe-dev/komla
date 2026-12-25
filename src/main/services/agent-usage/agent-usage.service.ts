@@ -5,6 +5,7 @@ import {
   AGENT_USAGE_RATE_LIMITED_BACKOFF_MS,
 } from '../../../shared/constants/agent-usage';
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 
 import {
@@ -121,7 +122,8 @@ export class AgentUsageService {
     if (JSON.stringify(reading) === JSON.stringify(this.usage[reading.source])) return;
     this.usage = { ...this.usage, [reading.source]: reading };
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(IPC.AGENT_USAGE_CHANGED, this.usage);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.AGENT_USAGE_CHANGED, this.usage);
     }
   }
 

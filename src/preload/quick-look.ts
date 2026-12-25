@@ -2,14 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import { IPC } from '../shared/constants/ipc-channels';
 
-import type { AgentsMenuBarTheme, QuickLookWindowPayload } from '../shared/types';
-import type { ViewerFile, ViewerFileSource } from '../shared/types/viewer-file';
+import { subscribe } from './subscribe';
 
-function onChannel<T>(channel: string, callback: (value: T) => void): () => void {
-  const listener = (_event: Electron.IpcRendererEvent, value: T) => callback(value);
-  ipcRenderer.on(channel, listener);
-  return () => ipcRenderer.removeListener(channel, listener);
-}
+import type { ViewerFile, ViewerFileSource } from '../shared/types/viewer-file';
 
 /**
  * Minimal preload for popped-out Quick Look windows: exposes only the viewer, clipboard,
@@ -20,10 +15,8 @@ const api = {
 
   // Popped-out Quick Look window lifecycle & state
   requestQuickLookWindowState: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
-  onQuickLookWindowState: (callback: (payload: QuickLookWindowPayload) => void): (() => void) =>
-    onChannel(IPC.QUICK_LOOK_WINDOW_STATE, callback),
-  onQuickLookWindowTheme: (callback: (theme: AgentsMenuBarTheme) => void): (() => void) =>
-    onChannel(IPC.QUICK_LOOK_WINDOW_THEME, callback),
+  onQuickLookWindowState: subscribe(IPC.QUICK_LOOK_WINDOW_STATE),
+  onQuickLookWindowTheme: subscribe(IPC.QUICK_LOOK_WINDOW_THEME),
   quickLookWindowReady: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_READY),
 
   // Read-only viewer operations
@@ -72,11 +65,9 @@ const api = {
   maximizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MAXIMIZE),
   closeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_CLOSE),
   isWindowMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
-  onWindowMaximizedChange: (callback: (isMaximized: boolean) => void): (() => void) =>
-    onChannel(IPC.WINDOW_MAXIMIZED_CHANGE, callback),
+  onWindowMaximizedChange: subscribe(IPC.WINDOW_MAXIMIZED_CHANGE),
   isWindowFullscreen: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_FULLSCREEN),
-  onWindowFullscreenChange: (callback: (isFullscreen: boolean) => void): (() => void) =>
-    onChannel(IPC.WINDOW_FULLSCREEN_CHANGE, callback),
+  onWindowFullscreenChange: subscribe(IPC.WINDOW_FULLSCREEN_CHANGE),
   setTitleBarOverlay: (colors: { color: string; symbolColor: string }): Promise<void> =>
     ipcRenderer.invoke(IPC.WINDOW_SET_TITLE_BAR_OVERLAY, colors),
 };

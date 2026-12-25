@@ -11,6 +11,7 @@ import {
   workspaceAgents,
 } from '../../shared/lib/agent-state';
 import { AGENTS_MENU_BAR_CARD } from '../../shared/types';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 
@@ -388,7 +389,7 @@ class AgentsMenuBarService {
       projects: this.deps.listProjects(),
       theme: this.theme,
     };
-    popover.webContents.send(IPC.AGENTS_MENU_BAR_STATE, state);
+    sendIpcEvent(popover.webContents, IPC.AGENTS_MENU_BAR_STATE, state);
   }
 
   private togglePopover(): void {

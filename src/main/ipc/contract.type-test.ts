@@ -1,9 +1,11 @@
 // Checked by `npm run typecheck` and never imported: each @ts-expect-error fails the check if the
 // contract stops rejecting that mistake.
 import { IPC } from '../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../lib/ipc-events';
 
 import { handleIpc, onIpc, onIpcSync } from './validation/ipc-validators';
 
+import type { IpcChannel } from '../../shared/constants/ipc-channels';
 import type {
   IpcArgsInput,
   IpcContract,
@@ -11,6 +13,8 @@ import type {
   IpcResult,
   TypedIpcRenderer,
 } from '../../shared/ipc/contract';
+import type { IpcEventChannel } from '../../shared/ipc/contract/events';
+import type { WebContents } from 'electron';
 
 declare const ipcRenderer: TypedIpcRenderer;
 
@@ -87,6 +91,27 @@ export function _messagesAreCheckedAgainstTheContract(): void {
   // @ts-expect-error a message the renderer may block on has to answer
   onIpc(IPC.WORKSPACE_SAVE_LAYOUTS_ON_CLOSE, () => {});
 }
+
+export function _eventsAreCheckedAgainstTheContract(page: WebContents): void {
+  sendIpcEvent(page, IPC.TERMINAL_EXIT, 'terminal', 0);
+  sendIpcEvent(page, IPC.TERMINAL_EXIT, 'terminal', 0, 15);
+  sendIpcEvent(page, IPC.WORKSPACES_CHANGED);
+
+  // @ts-expect-error the exit code is a number
+  sendIpcEvent(page, IPC.TERMINAL_EXIT, 'terminal', '0');
+  // @ts-expect-error the exit code is required
+  sendIpcEvent(page, IPC.TERMINAL_EXIT, 'terminal');
+  // @ts-expect-error the event carries nothing
+  sendIpcEvent(page, IPC.WORKSPACES_CHANGED, 'extra');
+  // @ts-expect-error the renderer calls this, main doesn't send it
+  sendIpcEvent(page, IPC.VOICE_WARMUP);
+}
+
+/** Any channels listed here are neither a call in the contract nor an event. */
+type UndeclaredChannels = Exclude<IpcChannel, keyof IpcContract | IpcEventChannel>;
+export const _everyChannelIsDeclared: [UndeclaredChannels] extends [never]
+  ? true
+  : UndeclaredChannels = true;
 
 // A caller passes the schema's input, which a transform can change: idSchema trims, for one.
 export const _callersPassTheSchemasInput: IpcArgsInput<typeof IPC.VOICE_MODEL_DELETE> = [];

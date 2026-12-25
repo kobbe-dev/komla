@@ -4,6 +4,7 @@ import { BrowserWindow, type WebContents } from 'electron';
 
 import { turnedOffQueuedCommands } from '../../shared/constants/agent-capabilities';
 import { IPC } from '../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import { agentsMenuBarService } from './agents-menu-bar.service';
@@ -109,7 +110,7 @@ const EFFECTS: readonly SettingsEffect[] = [
 function tellWindows(config: StoredConfig, savedBy?: WebContents): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed() && window.webContents !== savedBy) {
-      window.webContents.send(IPC.CONFIG_CHANGED, config);
+      sendIpcEvent(window.webContents, IPC.CONFIG_CHANGED, config);
     }
   }
 }

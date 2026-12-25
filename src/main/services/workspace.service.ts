@@ -30,6 +30,7 @@ import {
 } from '../../shared/types/workspace';
 import { writeFileAtomic } from '../lib/atomic-write';
 import { publishAttentionHookEvent, publishHookEvent } from '../lib/hook-events';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { publishWorkingTreeEvents } from '../lib/komla-events';
 import { createLogger } from '../lib/logger';
 import { sshConnectionFailure } from '../lib/ssh-connection-failure';
@@ -260,7 +261,7 @@ class WorkspaceService {
         layoutChanged: (workspaceId, { addedTerminalIds, arranged }) => {
           for (const window of BrowserWindow.getAllWindows()) {
             if (window.isDestroyed()) continue;
-            window.webContents.send(IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE, {
+            sendIpcEvent(window.webContents, IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE, {
               workspaceId,
               terminalIds: addedTerminalIds,
               arranged,
@@ -443,7 +444,8 @@ class WorkspaceService {
         for (const window of BrowserWindow.getAllWindows()) {
           if (!window.isDestroyed()) {
             // SSH workspaces push no file or git status here; the observation carries it.
-            window.webContents.send(
+            sendIpcEvent(
+              window.webContents,
               IPC.GIT_STATUS_WORKTREE_CHANGED,
               workspaceId,
               changeTypes,
@@ -583,7 +585,7 @@ class WorkspaceService {
     localCopyService.onSyncStatus((status) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) {
-          window.webContents.send(IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, status);
+          sendIpcEvent(window.webContents, IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, status);
         }
       }
     });

@@ -11,6 +11,7 @@ import {
 import { IPC } from '../../shared/constants/ipc-channels';
 import { buildProjectSetupPrompt } from '../../shared/constants/project-setup-prompt';
 import { writeFileAtomicSync } from '../lib/atomic-write';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { FileWatcher } from './file-watcher';
@@ -334,7 +335,7 @@ export class ActionService {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.ACTIONS_CHANGED, actions);
+        sendIpcEvent(window.webContents, IPC.ACTIONS_CHANGED, actions);
       }
     }
   }

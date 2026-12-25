@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { isUserAway } from '../../lib/user-presence';
 import { windowService } from '../window.service';
 
@@ -38,7 +39,7 @@ export const electronAttentionWindows: TerminalAttentionWindows = {
     const windows = BrowserWindow.getAllWindows();
     const delivered = { ...event, userAway: isUserAway() };
     for (const window of windows) {
-      window.webContents.send(IPC.WORKSPACE_NEEDS_ATTENTION, delivered);
+      sendIpcEvent(window.webContents, IPC.WORKSPACE_NEEDS_ATTENTION, delivered);
     }
     for (const listener of attentionListeners) listener(event);
   },

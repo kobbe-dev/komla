@@ -16,6 +16,7 @@ import {
   SETUP_TRIGGERS,
 } from '../../shared/types';
 import { writeFileAtomicSync } from '../lib/atomic-write';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { migrate } from '../lib/migration';
 import { removePathSync } from '../lib/remove-path';
@@ -297,7 +298,7 @@ class ProjectService {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.PROJECTS_CHANGED, projects);
+        sendIpcEvent(window.webContents, IPC.PROJECTS_CHANGED, projects);
       }
     }
   }

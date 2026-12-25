@@ -94,6 +94,7 @@ import {
 import type { AgentTurnEnd } from './agent-turn-end';
 import type { KomlaOperationResults } from './result-schema';
 import type { KomlaOperation } from './schema';
+import type { IpcEventChannel, IpcEvents } from '../../../shared/ipc/contract/events';
 import type { TerminalScheduleRequest } from '../../../shared/terminal-schedule';
 import type {
   AgentPreset,
@@ -611,7 +612,7 @@ export interface KomlaOperationDependencies {
     workspaceId: string,
     id: string
   ): Promise<{ content: StatusItemContent | null; error?: string } | 'unavailable' | undefined>;
-  publish(channel: string, payload: unknown): void;
+  publish<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void;
   getMainWindowId(): string | null;
   /** The app this computer opens vnc:// links with, such as Screen Sharing; '' when none. */
   getVncAppName(): string;
@@ -1256,6 +1257,14 @@ export class KomlaOperationService {
     return workspace;
   }
 
+  /** Tells the windows of a workspace. Operations see only some of the fields of the one stored. */
+  private publishWorkspace(
+    channel: typeof IPC.WORKSPACE_CREATED | typeof IPC.WORKSPACE_UPDATED,
+    workspace: KomlaOperationWorkspace
+  ): void {
+    this.dependencies.publish(channel, workspace as Workspace);
+  }
+
   private setWorkspaceTitle(
     context: KomlaOperationContext,
     operation: Extract<KomlaOperation, { type: 'workspace.title' }>
@@ -1272,7 +1281,7 @@ export class KomlaOperationService {
         404
       );
     }
-    this.dependencies.publish(IPC.WORKSPACE_UPDATED, updated);
+    this.publishWorkspace(IPC.WORKSPACE_UPDATED, updated);
     return {
       workspace: {
         id: workspace.id,
@@ -2148,7 +2157,7 @@ export class KomlaOperationService {
         links
       );
     } finally {
-      this.dependencies.publish(IPC.WORKSPACES_CHANGED, undefined);
+      this.dependencies.publish(IPC.WORKSPACES_CHANGED);
     }
   }
 
@@ -2190,7 +2199,7 @@ export class KomlaOperationService {
         404
       );
     }
-    this.dependencies.publish(IPC.WORKSPACE_UPDATED, updated);
+    this.publishWorkspace(IPC.WORKSPACE_UPDATED, updated);
   }
 
   private setStatusItem(
@@ -2473,7 +2482,7 @@ export class KomlaOperationService {
       await this.requireRemoteForHost(target.project, params.environment);
     }
     const created = await this.dependencies.createWorkspace(params);
-    this.dependencies.publish(IPC.WORKSPACE_CREATED, created);
+    this.publishWorkspace(IPC.WORKSPACE_CREATED, created);
     return {
       state: isProvisioning(created) ? 'provisioning' : 'started',
       destination: {

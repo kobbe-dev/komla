@@ -15,6 +15,7 @@ import {
   UtilityOpenRouterKeyStatus,
   type AppConfig,
 } from '../../../shared/types';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { categoryService, Category } from '../../services/category.service';
 import { configService } from '../../services/config.service';
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
@@ -34,7 +35,7 @@ function broadcastSshHostsChanged(): void {
   const hosts = sshHostService.list();
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send(IPC.SSH_HOSTS_CHANGED, hosts);
+      sendIpcEvent(window.webContents, IPC.SSH_HOSTS_CHANGED, hosts);
     }
   }
 }
@@ -42,7 +43,7 @@ function broadcastSshHostsChanged(): void {
 function broadcastSshIntegrationUpdates(updates: Record<string, SshIntegrationUpdates>): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send(IPC.SSH_INTEGRATION_UPDATES_CHANGED, updates);
+      sendIpcEvent(window.webContents, IPC.SSH_INTEGRATION_UPDATES_CHANGED, updates);
     }
   }
 }
@@ -79,7 +80,8 @@ export function registerConfigHandlers(): void {
   );
   sshHostStatusService.onChange((statuses) => {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(IPC.SSH_HOST_STATUSES_CHANGED, statuses);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.SSH_HOST_STATUSES_CHANGED, statuses);
     }
   });
 

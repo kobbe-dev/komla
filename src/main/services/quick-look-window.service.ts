@@ -5,6 +5,7 @@ import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { attachEditContextMenu } from '../lib/edit-context-menu';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 
 import { configService } from './config.service';
@@ -125,7 +126,7 @@ class QuickLookWindowService {
     if (existing && !existing.window.isDestroyed()) {
       existing.payload = payload;
       existing.window.setTitle(fileNameOf(payload.item.path));
-      existing.window.webContents.send(IPC.QUICK_LOOK_WINDOW_STATE, payload);
+      sendIpcEvent(existing.window.webContents, IPC.QUICK_LOOK_WINDOW_STATE, payload);
       if (existing.window.isMinimized()) existing.window.restore();
       if (existing.shown) {
         if (!existing.window.isVisible()) showWindow(existing.window);
@@ -213,16 +214,20 @@ class QuickLookWindowService {
     window.webContents.on('will-navigate', (event) => event.preventDefault());
 
     window.on('maximize', () => {
-      if (!window.isDestroyed()) window.webContents.send(IPC.WINDOW_MAXIMIZED_CHANGE, true);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.WINDOW_MAXIMIZED_CHANGE, true);
     });
     window.on('unmaximize', () => {
-      if (!window.isDestroyed()) window.webContents.send(IPC.WINDOW_MAXIMIZED_CHANGE, false);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.WINDOW_MAXIMIZED_CHANGE, false);
     });
     window.on('enter-full-screen', () => {
-      if (!window.isDestroyed()) window.webContents.send(IPC.WINDOW_FULLSCREEN_CHANGE, true);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.WINDOW_FULLSCREEN_CHANGE, true);
     });
     window.on('leave-full-screen', () => {
-      if (!window.isDestroyed()) window.webContents.send(IPC.WINDOW_FULLSCREEN_CHANGE, false);
+      if (!window.isDestroyed())
+        sendIpcEvent(window.webContents, IPC.WINDOW_FULLSCREEN_CHANGE, false);
     });
 
     window.on('closed', () => {
@@ -243,7 +248,7 @@ class QuickLookWindowService {
   sendState(webContentsId: number): void {
     const entry = this.entryFor(webContentsId);
     if (!entry) return;
-    entry.window.webContents.send(IPC.QUICK_LOOK_WINDOW_STATE, entry.payload);
+    sendIpcEvent(entry.window.webContents, IPC.QUICK_LOOK_WINDOW_STATE, entry.payload);
   }
 
   /** Shows and focuses the window once its page has applied the theme and drawn. */
@@ -262,7 +267,7 @@ class QuickLookWindowService {
     for (const entry of this.entries.values()) {
       if (entry.window.isDestroyed()) continue;
       entry.payload = { ...entry.payload, theme };
-      entry.window.webContents.send(IPC.QUICK_LOOK_WINDOW_THEME, theme);
+      sendIpcEvent(entry.window.webContents, IPC.QUICK_LOOK_WINDOW_THEME, theme);
     }
   }
 

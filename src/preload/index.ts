@@ -2,19 +2,18 @@ import { contextBridge, ipcRenderer as electronIpcRenderer, webUtils } from 'ele
 
 import { IPC } from '../shared/constants/ipc-channels';
 
+import { subscribe } from './subscribe';
+
 import type {
   Workspace,
   UpdatedWorkspace,
   WorkspaceCreateResult,
   WorkspaceCreateBatchResult,
   WorkspaceObservationProjection,
-  LocalWorktreeNotification,
-  RemoteWorkingTreeChange,
   RestartTerminalOptions,
   AddAgentTabOptions,
   Terminal,
   TerminalExecutionLocation,
-  TerminalStatus,
   TerminalLaunchLocation,
   TerminalHostInfo,
   AppConfig,
@@ -55,8 +54,6 @@ import type {
   ContentSearchOptions,
   CommitDiff,
   BlameHunk,
-  TerminalOpenedEvent,
-  WorkspaceAttentionEvent,
   RemoteControlDirectPairingOffer,
   RemoteControlDirectServerInfo,
   RemoteControlDirectStartOptions,
@@ -79,7 +76,6 @@ import type {
   LocalPortHolder,
   SshPreviewForward,
   SshPortForwardStatus,
-  SettingsApprovalPrompt,
   SettingsApprovalDecision,
 } from '../renderer/types';
 import type { TypedIpcRenderer } from '../shared/ipc/contract';
@@ -88,38 +84,28 @@ import type { ManagedTmuxFindResult } from '../shared/lib/ssh-tmux-attach';
 import type { TerminalScheduleRequest, TerminalScheduleResult } from '../shared/terminal-schedule';
 import type {
   CommandShell,
-  AskpassRequest,
   BranchDeletionResult,
   DevPreviewBounds,
   DevPreviewNavigationDirection,
-  DevPreviewNavigationState,
-  DevPreviewOpenTabRequest,
   DevPreviewServiceDetection,
-  DevPreviewSnapshot,
-  DevPreviewTabRef,
   LeftoverBranches,
   WorkspaceCleanupStatus,
   SecretFileStatus,
   SecretFilesStatus,
   LinkPreview,
   LinkPreviewRequest,
-  AgentsMenuBarDrawRequest,
   AgentsMenuBarImage,
-  AgentsMenuBarState,
   AgentsMenuBarTheme,
   PromptDraftRect,
   PromptDraftText,
   PromptDraftWindowContext,
   PromptDraftWindowStatus,
   QuickLookWindowPayload,
-  ToastOverlayContent,
   ToastOverlayEvent,
   ToastOverlayState,
-  LocalCopySyncStatus,
 } from '../shared/types';
 import type {
   AgentChatAvailability,
-  AgentChatEvent,
   AgentChatQuestionAnswers,
   AgentChatStartRequest,
   AgentChatState,
@@ -142,11 +128,9 @@ import type {
   SaveAutomationParams,
 } from '../shared/types/automation';
 import type { CommitGraph, CommitGraphQuery } from '../shared/types/commit-graph';
-import type { VirtualDesktopStartedEvent } from '../shared/types/dev-preview';
 import type { GitIdentityStatus } from '../shared/types/git-identity';
 import type { GitSyncResult } from '../shared/types/git-sync';
 import type { HexDictationAction, HexDictationResult, HexStatus } from '../shared/types/hex';
-import type { KomlaEvent } from '../shared/types/komla-events';
 import type { KomlaSkillStatus } from '../shared/types/komla-skill';
 import type { NoteSummary } from '../shared/types/notes';
 import type { NotificationIntegrationUpdate } from '../shared/types/notification-integration';
@@ -172,11 +156,7 @@ import type {
   SshHostProjectImport,
   SshHostProjectImportResult,
 } from '../shared/types/ssh-project-manifest';
-import type {
-  RemoteSshWorkspace,
-  SshWorkspaceRemovedOnOtherDevice,
-  SshWorkspaceLayoutChangedOnOtherDevice,
-} from '../shared/types/ssh-workspace-manifest';
+import type { RemoteSshWorkspace } from '../shared/types/ssh-workspace-manifest';
 import type {
   StatusCommandList,
   StatusButtonRunResult,
@@ -186,13 +166,6 @@ import type {
   WindowStatusItem,
 } from '../shared/types/status-items';
 import type { ViewerFile, ViewerFileSource, ViewerFolderFile } from '../shared/types/viewer-file';
-import type {
-  NewWorkspaceDraft,
-  OpenDevPreviewEvent,
-  WorkspaceCreatedOrigin,
-  WorkspaceMoveProgress,
-  AgentTrashResult,
-} from '../shared/types/workspace';
 
 export type IpcCallback = (event: Electron.IpcRendererEvent, ...args: unknown[]) => void;
 
@@ -231,7 +204,7 @@ window.addEventListener(
   },
   true
 );
-ipcRenderer.on(IPC.TERMINAL_INPUT_PROBE, (_, started: number, id?: string) => {
+subscribe(IPC.TERMINAL_INPUT_PROBE)((started, id) => {
   ipcRenderer.send(IPC.TERMINAL_INPUT_REPORT, started, {
     terminalTarget: lastTerminalTarget >= started,
     rendererKey: lastRendererKey >= started,
@@ -543,11 +516,7 @@ const api = {
   ): Promise<AutomationCommandPreview> =>
     ipcRenderer.invoke(IPC.AUTOMATION_PREVIEW_COMMAND, params),
 
-  onAutomationsChange: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.AUTOMATIONS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.AUTOMATIONS_CHANGED, handler);
-  },
+  onAutomationsChange: subscribe(IPC.AUTOMATIONS_CHANGED),
 
   // Category operations
   getCategories: (): Promise<Category[]> => ipcRenderer.invoke(IPC.CATEGORY_LIST),
@@ -603,13 +572,7 @@ const api = {
     ipcRenderer.invoke(IPC.SECRET_REQUEST_ANSWER, id, answer),
 
   /** The Secret requests waiting for the user, whenever they change. */
-  onSecretRequestsChanged: (callback: (requests: SecretRequest[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, requests: SecretRequest[]): void => {
-      callback(requests);
-    };
-    ipcRenderer.on(IPC.SECRET_REQUESTS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SECRET_REQUESTS_CHANGED, handler);
-  },
+  onSecretRequestsChanged: subscribe(IPC.SECRET_REQUESTS_CHANGED),
 
   validateProjectRepo: (path: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC.PROJECT_VALIDATE_REPO, path),
@@ -721,13 +684,7 @@ const api = {
     ipcRenderer.invoke(IPC.CONFIG_UPDATE, updates),
 
   /** Another window saved the config. */
-  onConfigChanged: (callback: (config: AppConfig) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, config: AppConfig): void => {
-      callback(config);
-    };
-    ipcRenderer.on(IPC.CONFIG_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.CONFIG_CHANGED, handler);
-  },
+  onConfigChanged: subscribe(IPC.CONFIG_CHANGED),
 
   saveOpenRouterApiKey: (apiKey: string): Promise<void> =>
     ipcRenderer.invoke(IPC.CONFIG_SAVE_OPENROUTER_API_KEY, apiKey),
@@ -753,13 +710,7 @@ const api = {
 
   saveSshHost: (host: SshHost): Promise<SshHost> => ipcRenderer.invoke(IPC.SSH_SAVE_HOST, host),
 
-  onSshHostsChange: (callback: (hosts: SshHost[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, hosts: SshHost[]): void => {
-      callback(hosts);
-    };
-    ipcRenderer.on(IPC.SSH_HOSTS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SSH_HOSTS_CHANGED, handler);
-  },
+  onSshHostsChange: subscribe(IPC.SSH_HOSTS_CHANGED),
 
   getSshHostStatuses: (): Promise<SshHostStatus[]> => ipcRenderer.invoke(IPC.SSH_HOST_STATUSES_GET),
   /** Runs a quick command on the host to learn whether it answers. */
@@ -771,13 +722,7 @@ const api = {
    */
   setSshHostConnected: (hostId: string, connected: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC.SSH_HOST_SET_CONNECTED, hostId, connected),
-  onSshHostStatusesChange: (callback: (statuses: SshHostStatus[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, statuses: SshHostStatus[]): void => {
-      callback(statuses);
-    };
-    ipcRenderer.on(IPC.SSH_HOST_STATUSES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SSH_HOST_STATUSES_CHANGED, handler);
-  },
+  onSshHostStatusesChange: subscribe(IPC.SSH_HOST_STATUSES_CHANGED),
 
   deleteSshHost: (
     hostId: string,
@@ -792,18 +737,7 @@ const api = {
   getCachedSshIntegrationUpdates: (): Promise<Record<string, SshIntegrationUpdates>> =>
     ipcRenderer.invoke(IPC.SSH_GET_CACHED_INTEGRATION_UPDATES),
 
-  onSshIntegrationUpdatesChange: (
-    callback: (updates: Record<string, SshIntegrationUpdates>) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      updates: Record<string, SshIntegrationUpdates>
-    ): void => {
-      callback(updates);
-    };
-    ipcRenderer.on(IPC.SSH_INTEGRATION_UPDATES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SSH_INTEGRATION_UPDATES_CHANGED, handler);
-  },
+  onSshIntegrationUpdatesChange: subscribe(IPC.SSH_INTEGRATION_UPDATES_CHANGED),
 
   getSshPortForwardStatus: (hostId: string): Promise<SshPortForwardStatus> =>
     ipcRenderer.invoke(IPC.SSH_GET_PORT_FORWARD_STATUS, hostId),
@@ -1393,16 +1327,7 @@ const api = {
   getWorkspaceObservations: (): Promise<readonly WorkspaceObservationProjection[]> =>
     ipcRenderer.invoke(IPC.WORKSPACE_OBSERVATIONS_GET),
 
-  onWorkspaceObservation: (
-    callback: (projection: WorkspaceObservationProjection) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      projection: WorkspaceObservationProjection
-    ): void => callback(projection);
-    ipcRenderer.on(IPC.WORKSPACE_OBSERVATION_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_OBSERVATION_CHANGED, handler);
-  },
+  onWorkspaceObservation: subscribe(IPC.WORKSPACE_OBSERVATION_CHANGED),
 
   // Shell operations
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_EXTERNAL, url),
@@ -1444,13 +1369,7 @@ const api = {
   /** Deletes a note for good; with onlyIfBlank, only a note with no text. Returns whether it did. */
   deleteNote: (scopeId: string, name: string, onlyIfBlank: boolean): Promise<boolean> =>
     ipcRenderer.invoke(IPC.NOTES_DELETE, scopeId, name, onlyIfBlank),
-  onNotesChanged: (callback: (scopeId: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, scopeId: string): void => {
-      callback(scopeId);
-    };
-    ipcRenderer.on(IPC.NOTES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.NOTES_CHANGED, handler);
-  },
+  onNotesChanged: subscribe(IPC.NOTES_CHANGED),
 
   // Agent chats
   startAgentChat: (request: AgentChatStartRequest): Promise<AgentChatState> =>
@@ -1486,13 +1405,7 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_CHAT_LAUNCH_OPENED, workspaceId, chatId),
   agentChatAvailability: (workspaceId: string): Promise<AgentChatAvailability> =>
     ipcRenderer.invoke(IPC.AGENT_CHAT_AVAILABILITY, workspaceId),
-  onAgentChatEvent: (callback: (event: AgentChatEvent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: AgentChatEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.AGENT_CHAT_EVENT, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENT_CHAT_EVENT, handler);
-  },
+  onAgentChatEvent: subscribe(IPC.AGENT_CHAT_EVENT),
 
   // Sounds
   listCustomSounds: (): Promise<string[]> => ipcRenderer.invoke(IPC.SOUNDS_LIST_CUSTOM),
@@ -1501,92 +1414,19 @@ const api = {
   openSoundsDirectory: (): Promise<void> => ipcRenderer.invoke(IPC.SOUNDS_OPEN_DIRECTORY),
 
   // Event subscriptions
-  onPtyData: (callback: (terminalId: string, data: string, seq: number) => void): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      terminalId: string,
-      data: string,
-      seq: number
-    ): void => {
-      callback(terminalId, data, seq);
-    };
-    ipcRenderer.on(IPC.PTY_DATA, handler);
-    return () => ipcRenderer.removeListener(IPC.PTY_DATA, handler);
-  },
+  onPtyData: subscribe(IPC.PTY_DATA),
 
-  onTerminalStatusChange: (
-    callback: (terminalId: string, status: TerminalStatus) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      terminalId: string,
-      status: TerminalStatus
-    ): void => {
-      callback(terminalId, status);
-    };
-    ipcRenderer.on(IPC.TERMINAL_STATUS_CHANGE, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_STATUS_CHANGE, handler);
-  },
+  onTerminalStatusChange: subscribe(IPC.TERMINAL_STATUS_CHANGE),
 
-  onTerminalExit: (
-    callback: (terminalId: string, exitCode: number, signal?: number) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      terminalId: string,
-      exitCode: number,
-      signal?: number
-    ): void => {
-      callback(terminalId, exitCode, signal);
-    };
-    ipcRenderer.on(IPC.TERMINAL_EXIT, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_EXIT, handler);
-  },
+  onTerminalExit: subscribe(IPC.TERMINAL_EXIT),
 
-  onTerminalHostChanged: (
-    callback: (terminalId: string, hostname: string, isLocal: boolean) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      terminalId: string,
-      hostname: string,
-      isLocal: boolean
-    ): void => {
-      callback(terminalId, hostname, isLocal);
-    };
-    ipcRenderer.on(IPC.TERMINAL_HOST_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_HOST_CHANGED, handler);
-  },
+  onTerminalHostChanged: subscribe(IPC.TERMINAL_HOST_CHANGED),
 
-  onTerminalReset: (callback: (terminalId: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, terminalId: string): void => {
-      callback(terminalId);
-    };
-    ipcRenderer.on(IPC.TERMINAL_RESET, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_RESET, handler);
-  },
+  onTerminalReset: subscribe(IPC.TERMINAL_RESET),
 
-  onTerminalSizeAuthorityChanged: (
-    callback: (terminalId: string, remoteOwned: boolean, cols: number, rows: number) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      terminalId: string,
-      remoteOwned: boolean,
-      cols: number,
-      rows: number
-    ): void => callback(terminalId, remoteOwned, cols, rows);
-    ipcRenderer.on(IPC.TERMINAL_SIZE_AUTHORITY, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_SIZE_AUTHORITY, handler);
-  },
+  onTerminalSizeAuthorityChanged: subscribe(IPC.TERMINAL_SIZE_AUTHORITY),
 
-  onTerminalError: (callback: (terminalId: string, error: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, terminalId: string, error: string): void => {
-      callback(terminalId, error);
-    };
-    ipcRenderer.on(IPC.TERMINAL_ERROR, handler);
-    return () => ipcRenderer.removeListener(IPC.TERMINAL_ERROR, handler);
-  },
+  onTerminalError: subscribe(IPC.TERMINAL_ERROR),
 
   // Notification operations
   enableNotifications: (): Promise<void> => ipcRenderer.invoke(IPC.NOTIFICATIONS_ENABLE),
@@ -1702,205 +1542,43 @@ const api = {
     results: { agent: string; success: boolean; error?: string }[];
   }> => ipcRenderer.invoke(IPC.MCP_RECONFIGURE_ALL),
 
-  onWorkspaceNeedsAttention: (callback: (event: WorkspaceAttentionEvent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: WorkspaceAttentionEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_NEEDS_ATTENTION, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_NEEDS_ATTENTION, handler);
-  },
+  onWorkspaceNeedsAttention: subscribe(IPC.WORKSPACE_NEEDS_ATTENTION),
 
-  onWorkspaceCreated: (
-    callback: (workspace: Workspace, origin?: WorkspaceCreatedOrigin) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      workspace: Workspace,
-      origin?: WorkspaceCreatedOrigin
-    ): void => {
-      callback(workspace, origin);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_CREATED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_CREATED, handler);
-  },
+  onWorkspaceCreated: subscribe(IPC.WORKSPACE_CREATED),
 
-  onWorkspaceUpdated: (callback: (workspace: Workspace) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, workspace: Workspace): void => {
-      callback(workspace);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_UPDATED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_UPDATED, handler);
-  },
+  onWorkspaceUpdated: subscribe(IPC.WORKSPACE_UPDATED),
 
-  onLocalCopySyncStatus: (callback: (status: LocalCopySyncStatus) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, status: LocalCopySyncStatus): void => {
-      callback(status);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS, handler);
-  },
+  onLocalCopySyncStatus: subscribe(IPC.WORKSPACE_LOCAL_COPY_SYNC_STATUS),
 
-  onWorkspacesChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => {
-      callback();
-    };
-    ipcRenderer.on(IPC.WORKSPACES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACES_CHANGED, handler);
-  },
+  onWorkspacesChanged: subscribe(IPC.WORKSPACES_CHANGED),
 
-  onWorkspaceRemovedOnOtherDevice: (
-    callback: (event: SshWorkspaceRemovedOnOtherDevice) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      event: SshWorkspaceRemovedOnOtherDevice
-    ): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_REMOVED_ON_OTHER_DEVICE, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_REMOVED_ON_OTHER_DEVICE, handler);
-  },
+  onWorkspaceRemovedOnOtherDevice: subscribe(IPC.WORKSPACE_REMOVED_ON_OTHER_DEVICE),
 
-  onWorkspaceLayoutChangedOnOtherDevice: (
-    callback: (event: SshWorkspaceLayoutChangedOnOtherDevice) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      event: SshWorkspaceLayoutChangedOnOtherDevice
-    ): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE, handler);
-  },
+  onWorkspaceLayoutChangedOnOtherDevice: subscribe(IPC.WORKSPACE_LAYOUT_CHANGED_ON_OTHER_DEVICE),
 
-  onAgentTabAdded: (callback: (event: TerminalOpenedEvent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: TerminalOpenedEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_AGENT_TAB_ADDED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_AGENT_TAB_ADDED, handler);
-  },
+  onAgentTabAdded: subscribe(IPC.WORKSPACE_AGENT_TAB_ADDED),
 
   /** `komla desktop run` started a virtual desktop for the workspace without opening it yet. */
-  onVirtualDesktopStarted: (
-    callback: (event: VirtualDesktopStartedEvent) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: VirtualDesktopStartedEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.VIRTUAL_DESKTOP_STARTED, handler);
-    return () => ipcRenderer.removeListener(IPC.VIRTUAL_DESKTOP_STARTED, handler);
-  },
+  onVirtualDesktopStarted: subscribe(IPC.VIRTUAL_DESKTOP_STARTED),
 
   /** An agent or `komla preview` offered a page, or opened it or the workspace's browser in Komla. */
-  onOpenDevPreview: (callback: (event: OpenDevPreviewEvent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: OpenDevPreviewEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_OPEN_DEV_PREVIEW, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_OPEN_DEV_PREVIEW, handler);
-  },
+  onOpenDevPreview: subscribe(IPC.WORKSPACE_OPEN_DEV_PREVIEW),
 
   /** `komla launch --draft`, or a panel's draft launch, asks this window to open New Workspace. */
-  onNewWorkspaceDraft: (callback: (draft: NewWorkspaceDraft) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, draft: NewWorkspaceDraft): void => {
-      callback(draft);
-    };
-    ipcRenderer.on(IPC.NEW_WORKSPACE_DRAFT, handler);
-    return () => ipcRenderer.removeListener(IPC.NEW_WORKSPACE_DRAFT, handler);
-  },
+  onNewWorkspaceDraft: subscribe(IPC.NEW_WORKSPACE_DRAFT),
 
   /** `komla launch --host` named an SSH host Komla doesn't know, as user@host[:port]. */
-  onOpenAddSshHost: (callback: (address: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, address: string): void => {
-      callback(address);
-    };
-    ipcRenderer.on(IPC.SSH_OPEN_ADD_HOST, handler);
-    return () => ipcRenderer.removeListener(IPC.SSH_OPEN_ADD_HOST, handler);
-  },
+  onOpenAddSshHost: subscribe(IPC.SSH_OPEN_ADD_HOST),
 
   /** A workspace started moving to another machine, moved, or couldn't. */
-  onWorkspaceMoveProgress: (callback: (event: WorkspaceMoveProgress) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: WorkspaceMoveProgress): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_MOVE_PROGRESS, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_MOVE_PROGRESS, handler);
-  },
+  onWorkspaceMoveProgress: subscribe(IPC.WORKSPACE_MOVE_PROGRESS),
 
   /** An agent ran `komla trash`. */
-  onAgentTrashResult: (callback: (result: AgentTrashResult) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, result: AgentTrashResult): void => {
-      callback(result);
-    };
-    ipcRenderer.on(IPC.AGENT_TRASH_RESULT, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENT_TRASH_RESULT, handler);
-  },
+  onAgentTrashResult: subscribe(IPC.AGENT_TRASH_RESULT),
 
-  onWorktreeChanged: (
-    callback: (
-      sessionId: string,
-      changeTypes: string[],
-      activityAt?: number,
-      pushedFileStatus?: {
-        files: FileChange[];
-        summary: { additions: number; deletions: number; filesChanged: number };
-      },
-      pushedGitStatus?: GitBranchQuickStatus,
-      remoteChange?: RemoteWorkingTreeChange,
-      local?: LocalWorktreeNotification
-    ) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      sessionId: string,
-      changeTypes?: string[],
-      activityAt?: number,
-      pushedFileStatus?: {
-        files: FileChange[];
-        summary: { additions: number; deletions: number; filesChanged: number };
-      },
-      pushedGitStatus?: GitBranchQuickStatus,
-      remoteChange?: RemoteWorkingTreeChange,
-      local?: LocalWorktreeNotification
-    ): void => {
-      callback(
-        sessionId,
-        changeTypes ?? ['file'],
-        activityAt,
-        pushedFileStatus,
-        pushedGitStatus,
-        remoteChange,
-        local
-      );
-    };
-    ipcRenderer.on(IPC.GIT_STATUS_WORKTREE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.GIT_STATUS_WORKTREE_CHANGED, handler);
-  },
+  onWorktreeChanged: subscribe(IPC.GIT_STATUS_WORKTREE_CHANGED),
 
-  onGitProgress: (
-    callback: (data: {
-      operation: 'fetch' | 'push' | 'pull' | 'clone';
-      repoPath: string;
-      percent: number;
-      stage: string;
-    }) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      data: {
-        operation: 'fetch' | 'push' | 'pull' | 'clone';
-        repoPath: string;
-        percent: number;
-        stage: string;
-      }
-    ): void => {
-      callback(data);
-    };
-    ipcRenderer.on(IPC.GIT_PROGRESS, handler);
-    return () => ipcRenderer.removeListener(IPC.GIT_PROGRESS, handler);
-  },
+  onGitProgress: subscribe(IPC.GIT_PROGRESS),
 
   // Customization operations
   getTheme: (): Promise<ThemeConfig> => ipcRenderer.invoke(IPC.CUSTOMIZATION_GET_THEME),
@@ -1916,21 +1594,9 @@ const api = {
 
   resetTheme: (): Promise<ThemeConfig> => ipcRenderer.invoke(IPC.CUSTOMIZATION_RESET_THEME),
 
-  onThemeChange: (callback: (theme: ThemeConfig) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, theme: ThemeConfig): void => {
-      callback(theme);
-    };
-    ipcRenderer.on(IPC.CUSTOMIZATION_THEME_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.CUSTOMIZATION_THEME_CHANGED, handler);
-  },
+  onThemeChange: subscribe(IPC.CUSTOMIZATION_THEME_CHANGED),
 
-  onTerminalConfigChange: (callback: (config: TerminalConfig) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, config: TerminalConfig): void => {
-      callback(config);
-    };
-    ipcRenderer.on(IPC.CUSTOMIZATION_TERMINAL_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.CUSTOMIZATION_TERMINAL_CHANGED, handler);
-  },
+  onTerminalConfigChange: subscribe(IPC.CUSTOMIZATION_TERMINAL_CHANGED),
 
   // Shortcuts operations
   getShortcuts: (): Promise<ShortcutsConfig> => ipcRenderer.invoke(IPC.SHORTCUTS_GET),
@@ -1940,13 +1606,7 @@ const api = {
 
   resetShortcuts: (): Promise<ShortcutsConfig> => ipcRenderer.invoke(IPC.SHORTCUTS_RESET),
 
-  onShortcutsChange: (callback: (config: ShortcutsConfig) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, config: ShortcutsConfig): void => {
-      callback(config);
-    };
-    ipcRenderer.on(IPC.SHORTCUTS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SHORTCUTS_CHANGED, handler);
-  },
+  onShortcutsChange: subscribe(IPC.SHORTCUTS_CHANGED),
 
   // Action operations
   listActions: (): Promise<Action[]> => ipcRenderer.invoke(IPC.ACTION_LIST),
@@ -1981,46 +1641,15 @@ const api = {
   recordActionUsage: (id: string, userInput?: string, pasted?: boolean): Promise<Action> =>
     ipcRenderer.invoke(IPC.ACTION_RECORD_USAGE, { id, userInput, pasted }),
 
-  onActionsChange: (callback: (actions: Action[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, actions: Action[]): void => {
-      callback(actions);
-    };
-    ipcRenderer.on(IPC.ACTIONS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.ACTIONS_CHANGED, handler);
-  },
+  onActionsChange: subscribe(IPC.ACTIONS_CHANGED),
 
-  onHookNotice: (callback: (message: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, message: string): void => callback(message);
-    ipcRenderer.on(IPC.HOOK_NOTICE, handler);
-    return () => ipcRenderer.removeListener(IPC.HOOK_NOTICE, handler);
-  },
+  onHookNotice: subscribe(IPC.HOOK_NOTICE),
 
-  onSettingsFeedback: (
-    callback: (message: string, tone: 'error' | 'info') => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      message: string,
-      tone?: 'error' | 'info'
-    ): void => callback(message, tone === 'info' ? 'info' : 'error');
-    ipcRenderer.on(IPC.SETTINGS_FEEDBACK, handler);
-    return () => ipcRenderer.removeListener(IPC.SETTINGS_FEEDBACK, handler);
-  },
+  onSettingsFeedback: subscribe(IPC.SETTINGS_FEEDBACK),
 
-  onSettingsApprovalRequested: (
-    callback: (prompt: SettingsApprovalPrompt) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, prompt: SettingsApprovalPrompt): void =>
-      callback(prompt);
-    ipcRenderer.on(IPC.SETTINGS_APPROVAL_REQUESTED, handler);
-    return () => ipcRenderer.removeListener(IPC.SETTINGS_APPROVAL_REQUESTED, handler);
-  },
+  onSettingsApprovalRequested: subscribe(IPC.SETTINGS_APPROVAL_REQUESTED),
 
-  onSettingsApprovalDismissed: (callback: (id: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, id: string): void => callback(id);
-    ipcRenderer.on(IPC.SETTINGS_APPROVAL_DISMISSED, handler);
-    return () => ipcRenderer.removeListener(IPC.SETTINGS_APPROVAL_DISMISSED, handler);
-  },
+  onSettingsApprovalDismissed: subscribe(IPC.SETTINGS_APPROVAL_DISMISSED),
 
   requestPendingSettingsApproval: (): Promise<boolean> =>
     ipcRenderer.invoke(IPC.SETTINGS_APPROVAL_REQUEST_PENDING),
@@ -2036,12 +1665,7 @@ const api = {
 
   listStatusItems: (): Promise<WindowStatusItem[]> => ipcRenderer.invoke(IPC.STATUS_ITEMS_LIST),
 
-  onStatusItemsChange: (callback: (items: WindowStatusItem[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, items: WindowStatusItem[]): void =>
-      callback(items);
-    ipcRenderer.on(IPC.STATUS_ITEMS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.STATUS_ITEMS_CHANGED, handler);
-  },
+  onStatusItemsChange: subscribe(IPC.STATUS_ITEMS_CHANGED),
 
   listStatusCommands: (workspaceId: string): Promise<StatusCommandList> =>
     ipcRenderer.invoke(IPC.STATUS_COMMANDS_LIST, workspaceId),
@@ -2071,19 +1695,10 @@ const api = {
   ): Promise<StatusButtonRunResult> =>
     ipcRenderer.invoke(IPC.STATUS_BUTTON_RUN, workspaceId, id, name),
 
-  onStatusCommandsChange: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.STATUS_COMMANDS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.STATUS_COMMANDS_CHANGED, handler);
-  },
+  onStatusCommandsChange: subscribe(IPC.STATUS_COMMANDS_CHANGED),
 
   /** Runs of status-items.json items that `komla status refresh` asked for. */
-  onStatusCommandResult: (callback: (result: StatusCommandResult) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, result: StatusCommandResult): void =>
-      callback(result);
-    ipcRenderer.on(IPC.STATUS_COMMAND_RESULT, handler);
-    return () => ipcRenderer.removeListener(IPC.STATUS_COMMAND_RESULT, handler);
-  },
+  onStatusCommandResult: subscribe(IPC.STATUS_COMMAND_RESULT),
 
   /** The sidebar panels a workspace shows, from sidebar-panels.json and the plugins that run. */
   listSidebarPanels: (workspaceId: string): Promise<SidebarPanelList> =>
@@ -2124,22 +1739,13 @@ const api = {
   ): Promise<SidebarPanelOperationResult> =>
     ipcRenderer.invoke(IPC.SIDEBAR_PANEL_OPERATION, workspaceId, id, request, options),
 
-  onSidebarPanelsChange: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.SIDEBAR_PANELS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SIDEBAR_PANELS_CHANGED, handler);
-  },
+  onSidebarPanelsChange: subscribe(IPC.SIDEBAR_PANELS_CHANGED),
 
   /** The data plugin code posted for panels' pages. */
   listSidebarPanelStates: (): Promise<SidebarPanelState[]> =>
     ipcRenderer.invoke(IPC.SIDEBAR_PANEL_STATES),
 
-  onSidebarPanelStateChange: (callback: (state: SidebarPanelState) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: SidebarPanelState): void =>
-      callback(state);
-    ipcRenderer.on(IPC.SIDEBAR_PANEL_STATE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SIDEBAR_PANEL_STATE_CHANGED, handler);
-  },
+  onSidebarPanelStateChange: subscribe(IPC.SIDEBAR_PANEL_STATE_CHANGED),
 
   /** Opens the window's developer tools, to inspect a panel's page. */
   inspectSidebarPanel: (): Promise<void> => ipcRenderer.invoke(IPC.SIDEBAR_PANEL_INSPECT),
@@ -2154,11 +1760,7 @@ const api = {
     ipcRenderer.invoke(IPC.SIDEBAR_PANEL_MESSAGE, workspaceId, id, message, options),
 
   /** What happens in workspaces, for refreshOn and panel pages' `komla.on`. */
-  onKomlaEvent: (callback: (event: KomlaEvent) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, event: KomlaEvent): void => callback(event);
-    ipcRenderer.on(IPC.KOMLA_EVENT, handler);
-    return () => ipcRenderer.removeListener(IPC.KOMLA_EVENT, handler);
-  },
+  onKomlaEvent: subscribe(IPC.KOMLA_EVENT),
 
   /** The plugins in the plugins folder, read again first. */
   listPlugins: (): Promise<PluginInfo[]> => ipcRenderer.invoke(IPC.PLUGINS_LIST),
@@ -2195,106 +1797,34 @@ const api = {
   deletePlugin: (folder: string): Promise<PluginInfo[]> =>
     ipcRenderer.invoke(IPC.PLUGINS_DELETE, folder),
 
-  onPluginsChange: (callback: (plugins: PluginInfo[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, plugins: PluginInfo[]): void =>
-      callback(plugins);
-    ipcRenderer.on(IPC.PLUGINS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.PLUGINS_CHANGED, handler);
-  },
+  onPluginsChange: subscribe(IPC.PLUGINS_CHANGED),
 
-  onSettingsHistoryChange: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.SETTINGS_HISTORY_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.SETTINGS_HISTORY_CHANGED, handler);
-  },
+  onSettingsHistoryChange: subscribe(IPC.SETTINGS_HISTORY_CHANGED),
 
   /** `page` is the browser pane the shortcut was pressed in, if any. */
-  onPaneCloseShortcut: (callback: (page?: DevPreviewTabRef) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, page?: DevPreviewTabRef): void => callback(page);
-    ipcRenderer.on(IPC.SHORTCUT_PANE_CLOSE, handler);
-    return () => ipcRenderer.removeListener(IPC.SHORTCUT_PANE_CLOSE, handler);
-  },
+  onPaneCloseShortcut: subscribe(IPC.SHORTCUT_PANE_CLOSE),
 
-  onForwardedShortcut: (callback: (actionId: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, actionId: string): void => callback(actionId);
-    ipcRenderer.on(IPC.SHORTCUT_FORWARDED, handler);
-    return () => ipcRenderer.removeListener(IPC.SHORTCUT_FORWARDED, handler);
-  },
+  onForwardedShortcut: subscribe(IPC.SHORTCUT_FORWARDED),
 
-  onMenuAddProject: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.MENU_ADD_PROJECT, handler);
-    return () => ipcRenderer.removeListener(IPC.MENU_ADD_PROJECT, handler);
-  },
+  onMenuAddProject: subscribe(IPC.MENU_ADD_PROJECT),
 
   /** `path` is set for a folder from Open Recent. */
-  onMenuOpenFolder: (callback: (path?: string) => void): (() => void) => {
-    const handler = (_event: unknown, path?: string): void => callback(path);
-    ipcRenderer.on(IPC.MENU_OPEN_FOLDER, handler);
-    return () => ipcRenderer.removeListener(IPC.MENU_OPEN_FOLDER, handler);
-  },
+  onMenuOpenFolder: subscribe(IPC.MENU_OPEN_FOLDER),
 
-  onMenuNewWorkspace: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.MENU_NEW_WORKSPACE, handler);
-    return () => ipcRenderer.removeListener(IPC.MENU_NEW_WORKSPACE, handler);
-  },
+  onMenuNewWorkspace: subscribe(IPC.MENU_NEW_WORKSPACE),
 
-  onMenuOpenSettings: (callback: (tab: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, tab: string): void => callback(tab);
-    ipcRenderer.on(IPC.MENU_OPEN_SETTINGS, handler);
-    return () => ipcRenderer.removeListener(IPC.MENU_OPEN_SETTINGS, handler);
-  },
+  onMenuOpenSettings: subscribe(IPC.MENU_OPEN_SETTINGS),
 
-  onMenuOpenFeedback: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.MENU_OPEN_FEEDBACK, handler);
-    return () => ipcRenderer.removeListener(IPC.MENU_OPEN_FEEDBACK, handler);
-  },
+  onMenuOpenFeedback: subscribe(IPC.MENU_OPEN_FEEDBACK),
 
-  onHoldToQuitHint: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.HOLD_TO_QUIT_HINT, handler);
-    return () => ipcRenderer.removeListener(IPC.HOLD_TO_QUIT_HINT, handler);
-  },
+  onHoldToQuitHint: subscribe(IPC.HOLD_TO_QUIT_HINT),
 
   // Settings change listeners for hot-reload
-  onProjectsChange: (callback: (projects: Project[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, projects: Project[]): void => {
-      callback(projects);
-    };
-    ipcRenderer.on(IPC.PROJECTS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.PROJECTS_CHANGED, handler);
-  },
+  onProjectsChange: subscribe(IPC.PROJECTS_CHANGED),
 
-  onCategoriesChange: (callback: (categories: Category[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, categories: Category[]): void => {
-      callback(categories);
-    };
-    ipcRenderer.on(IPC.CATEGORIES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.CATEGORIES_CHANGED, handler);
-  },
+  onCategoriesChange: subscribe(IPC.CATEGORIES_CHANGED),
 
-  onAgentPresetsChange: (
-    callback: (data: {
-      presets: AgentPreset[];
-      activePreset: AgentPreset | null;
-      activePresets: ActivePresetEntry[];
-    }) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      data: {
-        presets: AgentPreset[];
-        activePreset: AgentPreset | null;
-        activePresets: ActivePresetEntry[];
-      }
-    ): void => {
-      callback(data);
-    };
-    ipcRenderer.on(IPC.AGENT_PRESETS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENT_PRESETS_CHANGED, handler);
-  },
+  onAgentPresetsChange: subscribe(IPC.AGENT_PRESETS_CHANGED),
 
   // Announcement operations
   getAnnouncements: (): Promise<
@@ -2313,38 +1843,7 @@ const api = {
   dismissAnnouncement: (id: string): Promise<void> =>
     ipcRenderer.invoke(IPC.ANNOUNCEMENTS_DISMISS, id),
 
-  onAnnouncementsUpdated: (
-    callback: (
-      announcements: {
-        id: string;
-        type: 'info' | 'tip' | 'whats-new' | 'warning';
-        title: string;
-        body: string;
-        date: string;
-        dismissible?: boolean;
-        displayMode: 'banner' | 'dialog' | 'both';
-        action?: { label: string; url: string };
-      }[]
-    ) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      announcements: {
-        id: string;
-        type: 'info' | 'tip' | 'whats-new' | 'warning';
-        title: string;
-        body: string;
-        date: string;
-        dismissible?: boolean;
-        displayMode: 'banner' | 'dialog' | 'both';
-        action?: { label: string; url: string };
-      }[]
-    ): void => {
-      callback(announcements);
-    };
-    ipcRenderer.on(IPC.ANNOUNCEMENTS_UPDATED, handler);
-    return () => ipcRenderer.removeListener(IPC.ANNOUNCEMENTS_UPDATED, handler);
-  },
+  onAnnouncementsUpdated: subscribe(IPC.ANNOUNCEMENTS_UPDATED),
 
   // System metrics
   getSystemMetrics: (): Promise<{ cpuPercent: number; memoryMB: number }> =>
@@ -2358,13 +1857,7 @@ const api = {
 
   /** Disks running out of space, on this computer and SSH hosts with workspaces. */
   getDiskSpaceAlerts: (): Promise<DiskSpaceAlert[]> => ipcRenderer.invoke(IPC.DISK_SPACE_GET),
-  onDiskSpaceAlertsChange: (callback: (alerts: DiskSpaceAlert[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, alerts: DiskSpaceAlert[]): void => {
-      callback(alerts);
-    };
-    ipcRenderer.on(IPC.DISK_SPACE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.DISK_SPACE_CHANGED, handler);
-  },
+  onDiskSpaceAlertsChange: subscribe(IPC.DISK_SPACE_CHANGED),
 
   // Agent plan usage limits
   getAgentUsage: (): Promise<AgentUsage> => ipcRenderer.invoke(IPC.AGENT_USAGE_GET),
@@ -2373,13 +1866,7 @@ const api = {
     sources: AgentUsageSource[];
     force?: boolean;
   }): Promise<AgentUsage> => ipcRenderer.invoke(IPC.AGENT_USAGE_REFRESH, options),
-  onAgentUsageChange: (callback: (usage: AgentUsage) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, usage: AgentUsage): void => {
-      callback(usage);
-    };
-    ipcRenderer.on(IPC.AGENT_USAGE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENT_USAGE_CHANGED, handler);
-  },
+  onAgentUsageChange: subscribe(IPC.AGENT_USAGE_CHANGED),
 
   // Update operations
   getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.APP_GET_VERSION),
@@ -2449,45 +1936,16 @@ const api = {
   ): Promise<void> =>
     ipcRenderer.invoke(IPC.VIRTUAL_DESKTOP_FORGET, workspaceId, vncPorts, checkedAt),
 
-  onDevPreviewFocused: (callback: (page: DevPreviewTabRef) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, page: DevPreviewTabRef): void => callback(page);
-    ipcRenderer.on(IPC.DEV_PREVIEW_FOCUSED, handler);
-    return () => ipcRenderer.removeListener(IPC.DEV_PREVIEW_FOCUSED, handler);
-  },
+  onDevPreviewFocused: subscribe(IPC.DEV_PREVIEW_FOCUSED),
 
-  onDevPreviewNavigationStateChanged: (
-    callback: (state: DevPreviewNavigationState) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, state: DevPreviewNavigationState): void => {
-      callback(state);
-    };
-    ipcRenderer.on(IPC.DEV_PREVIEW_NAVIGATION_STATE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.DEV_PREVIEW_NAVIGATION_STATE_CHANGED, handler);
-  },
+  onDevPreviewNavigationStateChanged: subscribe(IPC.DEV_PREVIEW_NAVIGATION_STATE_CHANGED),
 
-  onDevPreviewSnapshotUpdated: (callback: (snapshot: DevPreviewSnapshot) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, snapshot: DevPreviewSnapshot): void => {
-      callback(snapshot);
-    };
-    ipcRenderer.on(IPC.DEV_PREVIEW_SNAPSHOT_UPDATED, handler);
-    return () => ipcRenderer.removeListener(IPC.DEV_PREVIEW_SNAPSHOT_UPDATED, handler);
-  },
+  onDevPreviewSnapshotUpdated: subscribe(IPC.DEV_PREVIEW_SNAPSHOT_UPDATED),
 
-  onDevPreviewOpenTab: (callback: (request: DevPreviewOpenTabRequest) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, request: DevPreviewOpenTabRequest): void => {
-      callback(request);
-    };
-    ipcRenderer.on(IPC.DEV_PREVIEW_OPEN_TAB, handler);
-    return () => ipcRenderer.removeListener(IPC.DEV_PREVIEW_OPEN_TAB, handler);
-  },
+  onDevPreviewOpenTab: subscribe(IPC.DEV_PREVIEW_OPEN_TAB),
 
   // The macOS menu bar's agents item: its image, drawn here, and its popover page.
-  onAgentsMenuBarDraw: (callback: (request: AgentsMenuBarDrawRequest) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, request: AgentsMenuBarDrawRequest): void =>
-      callback(request);
-    ipcRenderer.on(IPC.AGENTS_MENU_BAR_DRAW, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENTS_MENU_BAR_DRAW, handler);
-  },
+  onAgentsMenuBarDraw: subscribe(IPC.AGENTS_MENU_BAR_DRAW),
 
   setAgentsMenuBarImage: (image: AgentsMenuBarImage): void =>
     ipcRenderer.send(IPC.AGENTS_MENU_BAR_IMAGE, image),
@@ -2495,12 +1953,7 @@ const api = {
   setAgentsMenuBarTheme: (theme: AgentsMenuBarTheme): void =>
     ipcRenderer.send(IPC.AGENTS_MENU_BAR_THEME, theme),
 
-  onAgentsMenuBarState: (callback: (state: AgentsMenuBarState) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, state: AgentsMenuBarState): void =>
-      callback(state);
-    ipcRenderer.on(IPC.AGENTS_MENU_BAR_STATE, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENTS_MENU_BAR_STATE, handler);
-  },
+  onAgentsMenuBarState: subscribe(IPC.AGENTS_MENU_BAR_STATE),
 
   requestAgentsMenuBarState: (): void => ipcRenderer.send(IPC.AGENTS_MENU_BAR_STATE_REQUEST),
 
@@ -2526,71 +1979,32 @@ const api = {
   getPromptDraftWindowStatus: (): Promise<PromptDraftWindowStatus> =>
     ipcRenderer.invoke(IPC.PROMPT_DRAFT_STATUS_REQUEST),
 
-  onPromptDraftWindowStatus: (
-    callback: (status: PromptDraftWindowStatus) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, status: PromptDraftWindowStatus): void =>
-      callback(status);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_STATUS, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_STATUS, handler);
-  },
+  onPromptDraftWindowStatus: subscribe(IPC.PROMPT_DRAFT_STATUS),
 
   setPromptDraftContext: (context: PromptDraftWindowContext): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_CONTEXT, context),
 
-  onPromptDraftReferenceRequest: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.PROMPT_DRAFT_REFERENCE_REQUEST, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_REFERENCE_REQUEST, handler);
-  },
+  onPromptDraftReferenceRequest: subscribe(IPC.PROMPT_DRAFT_REFERENCE_REQUEST),
 
   sendPromptDraftReference: (reference: string | null): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_REFERENCE, reference),
 
-  onPromptDraftSaveAsNote: (
-    callback: (workspaceId: string, text: string) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, workspaceId: string, text: string): void =>
-      callback(workspaceId, text);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_SAVE_AS_NOTE, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_SAVE_AS_NOTE, handler);
-  },
+  onPromptDraftSaveAsNote: subscribe(IPC.PROMPT_DRAFT_SAVE_AS_NOTE),
 
   sendPromptDraftNoteSaved: (saved: boolean): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_NOTE_SAVED, saved),
 
-  onPromptDraftCopied: (callback: () => void): (() => void) => {
-    const handler = (): void => callback();
-    ipcRenderer.on(IPC.PROMPT_DRAFT_COPIED, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_COPIED, handler);
-  },
+  onPromptDraftCopied: subscribe(IPC.PROMPT_DRAFT_COPIED),
 
-  onPromptDraftPoppedIn: (callback: (draft: PromptDraftText) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, draft: PromptDraftText): void => callback(draft);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_POPPED_IN, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_POPPED_IN, handler);
-  },
+  onPromptDraftPoppedIn: subscribe(IPC.PROMPT_DRAFT_POPPED_IN),
 
   // The popped-out prompt draft's own page.
   requestPromptDraftWindowState: (): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_STATE_REQUEST),
 
-  onPromptDraftWindowDraft: (callback: (draft: PromptDraftText) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, draft: PromptDraftText): void => callback(draft);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_WINDOW_DRAFT, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_WINDOW_DRAFT, handler);
-  },
+  onPromptDraftWindowDraft: subscribe(IPC.PROMPT_DRAFT_WINDOW_DRAFT),
 
-  onPromptDraftWindowContext: (
-    callback: (context: PromptDraftWindowContext | null) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      context: PromptDraftWindowContext | null
-    ): void => callback(context);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_WINDOW_CONTEXT, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_WINDOW_CONTEXT, handler);
-  },
+  onPromptDraftWindowContext: subscribe(IPC.PROMPT_DRAFT_WINDOW_CONTEXT),
 
   promptDraftWindowReady: (): void => ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_READY),
 
@@ -2600,20 +2014,12 @@ const api = {
   requestPromptDraftWindowReference: (): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_REQUEST_REFERENCE),
 
-  onPromptDraftWindowInsert: (callback: (reference: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, reference: string): void => callback(reference);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_WINDOW_INSERT, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_WINDOW_INSERT, handler);
-  },
+  onPromptDraftWindowInsert: subscribe(IPC.PROMPT_DRAFT_WINDOW_INSERT),
 
   savePromptDraftWindowAsNote: (text: string): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_SAVE_AS_NOTE, text),
 
-  onPromptDraftWindowNoteSaved: (callback: (saved: boolean) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, saved: boolean): void => callback(saved);
-    ipcRenderer.on(IPC.PROMPT_DRAFT_WINDOW_NOTE_SAVED, handler);
-    return () => ipcRenderer.removeListener(IPC.PROMPT_DRAFT_WINDOW_NOTE_SAVED, handler);
-  },
+  onPromptDraftWindowNoteSaved: subscribe(IPC.PROMPT_DRAFT_WINDOW_NOTE_SAVED),
 
   closePromptDraftWindow: (options: { copied: boolean }): void =>
     ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_CLOSE, options),
@@ -2626,19 +2032,9 @@ const api = {
 
   requestQuickLookWindowState: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
 
-  onQuickLookWindowState: (callback: (payload: QuickLookWindowPayload) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, payload: QuickLookWindowPayload): void =>
-      callback(payload);
-    ipcRenderer.on(IPC.QUICK_LOOK_WINDOW_STATE, handler);
-    return () => ipcRenderer.removeListener(IPC.QUICK_LOOK_WINDOW_STATE, handler);
-  },
+  onQuickLookWindowState: subscribe(IPC.QUICK_LOOK_WINDOW_STATE),
 
-  onQuickLookWindowTheme: (callback: (theme: AgentsMenuBarTheme) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, theme: AgentsMenuBarTheme): void =>
-      callback(theme);
-    ipcRenderer.on(IPC.QUICK_LOOK_WINDOW_THEME, handler);
-    return () => ipcRenderer.removeListener(IPC.QUICK_LOOK_WINDOW_THEME, handler);
-  },
+  onQuickLookWindowTheme: subscribe(IPC.QUICK_LOOK_WINDOW_THEME),
 
   quickLookWindowReady: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_READY),
 
@@ -2647,75 +2043,23 @@ const api = {
 
   hideToastOverlay: (): void => ipcRenderer.send(IPC.TOAST_OVERLAY_HIDE),
 
-  onToastOverlayEvent: (callback: (event: ToastOverlayEvent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, event: ToastOverlayEvent): void => {
-      callback(event);
-    };
-    ipcRenderer.on(IPC.TOAST_OVERLAY_EVENT, handler);
-    return () => ipcRenderer.removeListener(IPC.TOAST_OVERLAY_EVENT, handler);
-  },
+  onToastOverlayEvent: subscribe(IPC.TOAST_OVERLAY_EVENT),
 
   // Used by the toast overlay page (src/renderer/toast-overlay.tsx), not the main window.
-  onToastOverlayContent: (callback: (content: ToastOverlayContent) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, content: ToastOverlayContent): void => {
-      callback(content);
-    };
-    ipcRenderer.on(IPC.TOAST_OVERLAY_CONTENT, handler);
-    return () => ipcRenderer.removeListener(IPC.TOAST_OVERLAY_CONTENT, handler);
-  },
+  onToastOverlayContent: subscribe(IPC.TOAST_OVERLAY_CONTENT),
 
   sendToastOverlayEvent: (event: ToastOverlayEvent): void =>
     ipcRenderer.send(IPC.TOAST_OVERLAY_EVENT, event),
 
   releaseToastOverlayFocus: (): void => ipcRenderer.send(IPC.TOAST_OVERLAY_POINTER_UP),
 
-  onUpdateAvailable: (
-    callback: (info: {
-      version: string;
-      releaseNotes: string | null;
-      releaseName: string | null;
-      /** Set where Komla can't update itself, so the new version is a download. */
-      downloadUrl?: string;
-    }) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      info: {
-        version: string;
-        releaseNotes: string | null;
-        releaseName: string | null;
-        downloadUrl?: string;
-      }
-    ): void => {
-      callback(info);
-    };
-    ipcRenderer.on(IPC.APP_UPDATE_AVAILABLE, handler);
-    return () => ipcRenderer.removeListener(IPC.APP_UPDATE_AVAILABLE, handler);
-  },
+  onUpdateAvailable: subscribe(IPC.APP_UPDATE_AVAILABLE),
 
-  onUpdateNotAvailable: (callback: () => void): (() => void) => {
-    const handler = (): void => {
-      callback();
-    };
-    ipcRenderer.on(IPC.APP_UPDATE_NOT_AVAILABLE, handler);
-    return () => ipcRenderer.removeListener(IPC.APP_UPDATE_NOT_AVAILABLE, handler);
-  },
+  onUpdateNotAvailable: subscribe(IPC.APP_UPDATE_NOT_AVAILABLE),
 
-  onUpdateDownloaded: (callback: (version: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, version: string): void => {
-      callback(version);
-    };
-    ipcRenderer.on(IPC.APP_UPDATE_DOWNLOADED, handler);
-    return () => ipcRenderer.removeListener(IPC.APP_UPDATE_DOWNLOADED, handler);
-  },
+  onUpdateDownloaded: subscribe(IPC.APP_UPDATE_DOWNLOADED),
 
-  onUpdateError: (callback: (message: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, message: string): void => {
-      callback(message);
-    };
-    ipcRenderer.on(IPC.APP_UPDATE_ERROR, handler);
-    return () => ipcRenderer.removeListener(IPC.APP_UPDATE_ERROR, handler);
-  },
+  onUpdateError: subscribe(IPC.APP_UPDATE_ERROR),
 
   // Window operations
   createWindow: (): Promise<string> => ipcRenderer.invoke(IPC.WINDOW_CREATE),
@@ -2772,76 +2116,17 @@ const api = {
     cancelId?: number;
   }): Promise<number> => ipcRenderer.invoke(IPC.DIALOG_SHOW_MESSAGE_BOX, options),
 
-  onWindowMaximizedChange: (callback: (isMaximized: boolean) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, isMaximized: boolean): void => {
-      callback(isMaximized);
-    };
-    ipcRenderer.on(IPC.WINDOW_MAXIMIZED_CHANGE, handler);
-    return () => ipcRenderer.removeListener(IPC.WINDOW_MAXIMIZED_CHANGE, handler);
-  },
+  onWindowMaximizedChange: subscribe(IPC.WINDOW_MAXIMIZED_CHANGE),
 
-  onWindowFullscreenChange: (callback: (isFullscreen: boolean) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, isFullscreen: boolean): void => {
-      callback(isFullscreen);
-    };
-    ipcRenderer.on(IPC.WINDOW_FULLSCREEN_CHANGE, handler);
-    return () => ipcRenderer.removeListener(IPC.WINDOW_FULLSCREEN_CHANGE, handler);
-  },
+  onWindowFullscreenChange: subscribe(IPC.WINDOW_FULLSCREEN_CHANGE),
 
-  onWorkspaceWindowChanged: (
-    callback: (workspaceId: string, windowId: string | null) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      workspaceId: string,
-      windowId: string | null
-    ): void => {
-      callback(workspaceId, windowId);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_WINDOW_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_WINDOW_CHANGED, handler);
-  },
+  onWorkspaceWindowChanged: subscribe(IPC.WORKSPACE_WINDOW_CHANGED),
 
-  onWorkspaceSelect: (
-    callback: (workspaceId: string, terminalId?: string) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      workspaceId: string,
-      terminalId?: string
-    ): void => {
-      callback(workspaceId, terminalId);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_SELECT, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_SELECT, handler);
-  },
+  onWorkspaceSelect: subscribe(IPC.WORKSPACE_SELECT),
 
-  onWorkspaceMovedHere: (
-    callback: (workspaceId: string, layoutData: unknown) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      workspaceId: string,
-      layoutData: unknown
-    ): void => {
-      callback(workspaceId, layoutData);
-    };
-    ipcRenderer.on(IPC.WORKSPACE_MOVED_HERE, handler);
-    return () => ipcRenderer.removeListener(IPC.WORKSPACE_MOVED_HERE, handler);
-  },
+  onWorkspaceMovedHere: subscribe(IPC.WORKSPACE_MOVED_HERE),
 
-  onWindowListUpdated: (
-    callback: (windows: { id: string; displayNumber: number }[]) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      windows: { id: string; displayNumber: number }[]
-    ): void => {
-      callback(windows);
-    };
-    ipcRenderer.on(IPC.WINDOW_LIST_UPDATED, handler);
-    return () => ipcRenderer.removeListener(IPC.WINDOW_LIST_UPDATED, handler);
-  },
+  onWindowListUpdated: subscribe(IPC.WINDOW_LIST_UPDATED),
 
   notifyRendererReady: (): void => {
     ipcRenderer.send(IPC.WINDOW_RENDERER_READY);
@@ -2894,29 +2179,11 @@ const api = {
   } | null> => ipcRenderer.invoke(IPC.PROJECT_SYNC_REFRESH, projectId, skipFetch),
 
   // Askpass operations (SSH passphrase prompting)
-  onAskpassRequest: (callback: (data: AskpassRequest) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, data: AskpassRequest): void => {
-      callback(data);
-    };
-    ipcRenderer.on(IPC.ASKPASS_REQUEST, handler);
-    return () => ipcRenderer.removeListener(IPC.ASKPASS_REQUEST, handler);
-  },
+  onAskpassRequest: subscribe(IPC.ASKPASS_REQUEST),
 
-  onAskpassEnded: (callback: (id: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, id: string): void => {
-      callback(id);
-    };
-    ipcRenderer.on(IPC.ASKPASS_ENDED, handler);
-    return () => ipcRenderer.removeListener(IPC.ASKPASS_ENDED, handler);
-  },
+  onAskpassEnded: subscribe(IPC.ASKPASS_ENDED),
 
-  onAskpassNotRemembered: (callback: (keyPath: string) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, keyPath: string): void => {
-      callback(keyPath);
-    };
-    ipcRenderer.on(IPC.ASKPASS_NOT_REMEMBERED, handler);
-    return () => ipcRenderer.removeListener(IPC.ASKPASS_NOT_REMEMBERED, handler);
-  },
+  onAskpassNotRemembered: subscribe(IPC.ASKPASS_NOT_REMEMBERED),
 
   sendAskpassResponse: (id: string, passphrase: string | null, remember?: boolean): void =>
     ipcRenderer.send(IPC.ASKPASS_RESPONSE, { id, passphrase, remember }),
@@ -3003,23 +2270,7 @@ const api = {
   voiceHexDictation: (action: HexDictationAction): Promise<HexDictationResult> =>
     ipcRenderer.invoke(IPC.VOICE_HEX_DICTATION, action),
 
-  onVoiceDownloadProgress: (
-    callback: (progress: {
-      percent: number;
-      downloadedMB: number;
-      totalMB: number;
-      status?: string;
-    }) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      progress: { percent: number; downloadedMB: number; totalMB: number; status?: string }
-    ): void => {
-      callback(progress);
-    };
-    ipcRenderer.on(IPC.VOICE_MODEL_DOWNLOAD_PROGRESS, handler);
-    return () => ipcRenderer.removeListener(IPC.VOICE_MODEL_DOWNLOAD_PROGRESS, handler);
-  },
+  onVoiceDownloadProgress: subscribe(IPC.VOICE_MODEL_DOWNLOAD_PROGRESS),
 
   copyToClipboard: (text: string): void => {
     void ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text);
@@ -3060,15 +2311,7 @@ const api = {
     ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_CANCEL_PAIRING),
   remoteControlDirectGetState: (): Promise<RemoteControlDirectState> =>
     ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_GET_STATE),
-  onRemoteControlDirectStateChanged: (
-    callback: (state: RemoteControlDirectState) => void
-  ): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, state: RemoteControlDirectState): void => {
-      callback(state);
-    };
-    ipcRenderer.on(IPC.REMOTE_CONTROL_DIRECT_STATE_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.REMOTE_CONTROL_DIRECT_STATE_CHANGED, handler);
-  },
+  onRemoteControlDirectStateChanged: subscribe(IPC.REMOTE_CONTROL_DIRECT_STATE_CHANGED),
 
   // Paired devices registry operations
   pairedDevicesList: (): Promise<PairedDeviceRecord[]> =>
@@ -3080,29 +2323,12 @@ const api = {
     enabled: boolean
   ): Promise<RemoteControlHostAccessStatus> =>
     ipcRenderer.invoke(IPC.REMOTE_CONTROL_HOST_ACCESS_SET, { hostId, enabled }),
-  onRemoteControlHostAccessChanged: (
-    callback: (statuses: RemoteControlHostAccessStatus[]) => void
-  ): (() => void) => {
-    const handler = (
-      _: Electron.IpcRendererEvent,
-      statuses: RemoteControlHostAccessStatus[]
-    ): void => {
-      callback(statuses);
-    };
-    ipcRenderer.on(IPC.REMOTE_CONTROL_HOST_ACCESS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.REMOTE_CONTROL_HOST_ACCESS_CHANGED, handler);
-  },
+  onRemoteControlHostAccessChanged: subscribe(IPC.REMOTE_CONTROL_HOST_ACCESS_CHANGED),
   pairedDevicesRename: (credentialId: string, label: string): Promise<PairedDeviceRecord> =>
     ipcRenderer.invoke(IPC.PAIRED_DEVICES_RENAME, { credentialId, label }),
   pairedDevicesRemove: (credentialId: string): Promise<void> =>
     ipcRenderer.invoke(IPC.PAIRED_DEVICES_REMOVE, { credentialId }),
-  onPairedDevicesChanged: (callback: (devices: PairedDeviceRecord[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, devices: PairedDeviceRecord[]): void => {
-      callback(devices);
-    };
-    ipcRenderer.on(IPC.PAIRED_DEVICES_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.PAIRED_DEVICES_CHANGED, handler);
-  },
+  onPairedDevicesChanged: subscribe(IPC.PAIRED_DEVICES_CHANGED),
 
   // Agent Tokens for Outside Agents (ADR 0013)
   agentTokensList: (): Promise<AgentTokenSummary[]> => ipcRenderer.invoke(IPC.AGENT_TOKENS_LIST),
@@ -3110,13 +2336,7 @@ const api = {
     ipcRenderer.invoke(IPC.AGENT_TOKENS_REVOKE, { id }),
   agentTokensCreate: (request: AgentTokenCreateRequest): Promise<AgentTokenCreated> =>
     ipcRenderer.invoke(IPC.AGENT_TOKENS_CREATE, request),
-  onAgentTokensChanged: (callback: (tokens: AgentTokenSummary[]) => void): (() => void) => {
-    const handler = (_: Electron.IpcRendererEvent, tokens: AgentTokenSummary[]): void => {
-      callback(tokens);
-    };
-    ipcRenderer.on(IPC.AGENT_TOKENS_CHANGED, handler);
-    return () => ipcRenderer.removeListener(IPC.AGENT_TOKENS_CHANGED, handler);
-  },
+  onAgentTokensChanged: subscribe(IPC.AGENT_TOKENS_CHANGED),
 };
 
 export type ElectronAPI = typeof api;

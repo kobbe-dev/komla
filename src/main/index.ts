@@ -30,6 +30,7 @@ import { cleanupTmpFilesRecursiveAsync } from './lib/atomic-write';
 import { checkGitInstalled } from './lib/git-requirement';
 import { createHoldToQuit } from './lib/hold-to-quit';
 import { installBundledSkills } from './lib/install-skills';
+import { sendIpcEvent } from './lib/ipc-events';
 import { installKomlaCli } from './lib/komla-cli';
 import { followHookEventsAsKomlaEvents } from './lib/komla-events';
 import { createLogger, getLogsPath } from './lib/logger';
@@ -120,6 +121,8 @@ import { workspaceStatusService } from './services/workspace-status.service';
 import { workspaceTrash } from './services/workspace-trash.service';
 import { workspaceService } from './services/workspace.service';
 import { worktreeWatcherService } from './services/worktree-watcher.service';
+
+import type { IpcEventChannel, IpcEvents } from '../shared/ipc/contract/events';
 
 declare const __KOMLA_ENV__: string;
 
@@ -341,21 +344,21 @@ shortcutsService.onGlobalShortcut = (action) => {
 
 // Menu clicks hand over the focused BaseWindow; only Komla's windows host the app. With another
 // of Komla's focused, such as the popped-out prompt draft, the Komla window used last comes forward.
-function sendToMenuWindow(
+function sendToMenuWindow<C extends IpcEventChannel>(
   window: Electron.BaseWindow | undefined,
-  channel: string,
-  ...args: unknown[]
+  channel: C,
+  ...args: IpcEvents[C]
 ): void {
   if (!(window instanceof BrowserWindow)) return;
   if (windowService.getWindowId(window.webContents.id)) {
-    window.webContents.send(channel, ...args);
+    sendIpcEvent(window.webContents, channel, ...args);
     return;
   }
   const active = windowService.getActiveWindow();
   if (!active) return;
   active.show();
   active.focus();
-  active.webContents.send(channel, ...args);
+  sendIpcEvent(active.webContents, channel, ...args);
 }
 
 const HOLD_TO_QUIT_PLATFORM = process.platform === 'darwin' || process.platform === 'linux';
@@ -388,7 +391,8 @@ function quitMenuItem(label: string, accelerator: string): Electron.MenuItemCons
 }
 
 function showHoldToQuitHint(): void {
-  BrowserWindow.getFocusedWindow()?.webContents.send(IPC.HOLD_TO_QUIT_HINT);
+  const window = BrowserWindow.getFocusedWindow();
+  if (window) sendIpcEvent(window.webContents, IPC.HOLD_TO_QUIT_HINT);
 }
 
 if (HOLD_TO_QUIT_PLATFORM) {

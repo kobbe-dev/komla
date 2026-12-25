@@ -15,5 +15,5 @@
       "@/*": ["./src/renderer/*"]
     }
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*", "src/preload/index.ts"]
+  "include": ["src/renderer/**/*", "src/shared/**/*", "src/preload/index.ts", "src/preload/subscribe.ts"]
 }

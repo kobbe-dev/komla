@@ -4,6 +4,7 @@ import { app, dialog, BrowserWindow } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { projectRepoPath } from '../../../shared/lib/project-repo-path';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { extractGitError } from '../../services/git/git-exec';
 import {
   gitService,
@@ -52,7 +53,7 @@ export function registerGitHandlers(): void {
     workspaceStatusService.observe((projection) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) {
-          window.webContents.send(IPC.WORKSPACE_OBSERVATION_CHANGED, projection);
+          sendIpcEvent(window.webContents, IPC.WORKSPACE_OBSERVATION_CHANGED, projection);
         }
       }
     });
@@ -500,7 +501,7 @@ export function registerGitHandlers(): void {
       return workspaceGitService.push(workspaceId, (workingDirectory) => {
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!window || window.isDestroyed()) return;
-        window.webContents.send(IPC.GIT_PROGRESS, {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
           operation: 'fetch',
           repoPath: workingDirectory,
           percent: 0,
@@ -523,7 +524,7 @@ export function registerGitHandlers(): void {
       return workspaceGitService.pushTargetBranch(workspaceId, (workingDirectory) => {
         const window = BrowserWindow.fromWebContents(event.sender);
         if (!window || window.isDestroyed()) return;
-        window.webContents.send(IPC.GIT_PROGRESS, {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
           operation: 'fetch',
           repoPath: workingDirectory,
           percent: 0,
@@ -601,7 +602,7 @@ export function registerGitHandlers(): void {
       const window = BrowserWindow.fromWebContents(event.sender);
       return workspaceGitService.fetchPath(repoPath, (percent, stage) => {
         if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC.GIT_PROGRESS, {
+          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
             operation: 'fetch',
             repoPath,
             percent,
@@ -619,7 +620,7 @@ export function registerGitHandlers(): void {
       const window = BrowserWindow.fromWebContents(event.sender);
       return gitService.push(worktreePath, (percent, stage) => {
         if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC.GIT_PROGRESS, {
+          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
             operation: 'push',
             repoPath: worktreePath,
             percent,
@@ -635,7 +636,7 @@ export function registerGitHandlers(): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     return gitService.pull(worktreePath, (percent, stage) => {
       if (window && !window.isDestroyed()) {
-        window.webContents.send(IPC.GIT_PROGRESS, {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
           operation: 'pull',
           repoPath: worktreePath,
           percent,
@@ -650,7 +651,7 @@ export function registerGitHandlers(): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     return gitService.pullRebase(worktreePath, (percent, stage) => {
       if (window && !window.isDestroyed()) {
-        window.webContents.send(IPC.GIT_PROGRESS, {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
           operation: 'pull',
           repoPath: worktreePath,
           percent,
@@ -667,7 +668,7 @@ export function registerGitHandlers(): void {
       const window = BrowserWindow.fromWebContents(event.sender);
       return gitService.pushTargetBranch(worktreePath, (percent, stage) => {
         if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC.GIT_PROGRESS, {
+          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
             operation: 'push',
             repoPath: worktreePath,
             percent,
@@ -685,7 +686,7 @@ export function registerGitHandlers(): void {
       const window = BrowserWindow.fromWebContents(event.sender);
       return gitService.pullTargetBranch(worktreePath, (percent, stage) => {
         if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC.GIT_PROGRESS, {
+          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
             operation: 'pull',
             repoPath: worktreePath,
             percent,

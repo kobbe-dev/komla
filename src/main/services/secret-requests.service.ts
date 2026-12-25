@@ -4,6 +4,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
 import { isSshWorkspace } from '../../shared/types/workspace';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import { projectService } from './project.service';
@@ -79,7 +80,7 @@ export const secretRequestService = new SecretRequestService({
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.isDestroyed()) continue;
       try {
-        window.webContents.send(IPC.SECRET_REQUESTS_CHANGED, requests);
+        sendIpcEvent(window.webContents, IPC.SECRET_REQUESTS_CHANGED, requests);
       } catch (error) {
         logger.warn('Failed to show Secret requests', error);
       }

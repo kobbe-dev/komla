@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, nativeTheme, screen, shell } from 'electron
 import { IPC } from '../../shared/constants/ipc-channels';
 import { describeUnsavedFiles } from '../../shared/lib/unsaved-files';
 import { attachEditContextMenu } from '../lib/edit-context-menu';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 import { interceptPaneCloseShortcut } from '../lib/pane-close-shortcut';
@@ -17,6 +18,8 @@ import { configService } from './config.service';
 import { errorReportingService } from './error-reporting.service';
 import { ptyService } from './pty.service';
 import { shortcutsService } from './shortcuts.service';
+
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 
 // Set by the release script so e2e runs don't pop windows up over the desktop.
 // A window that is never shown paints about once a second, which stalls tests, so
@@ -83,6 +86,9 @@ export interface WindowInfo {
   displayNumber: number;
 }
 
+/** An event held for a window whose page isn't ready for it yet. */
+type QueuedEvent = (page: Electron.WebContents) => void;
+
 class WindowService {
   private windows: Map<string, BrowserWindow> = new Map();
   private mainWindowId: string | null = null;
@@ -90,8 +96,8 @@ class WindowService {
   private displayNumbers: Map<string, number> = new Map();
   private nextDisplayNumber = 1;
   private readyWindows: Set<string> = new Set();
-  private pendingMessages: Map<string, Array<{ channel: string; args: unknown[] }>> = new Map();
-  private messagesForNextWindow: Array<{ channel: string; args: unknown[] }> = [];
+  private pendingMessages: Map<string, QueuedEvent[]> = new Map();
+  private messagesForNextWindow: QueuedEvent[] = [];
   private readonly inputWatches = new Map<number, TerminalInputWatch>();
 
   inputWatch(webContentsId: number): TerminalInputWatch | undefined {
@@ -196,7 +202,7 @@ class WindowService {
 
     const inputWatch = new TerminalInputWatch(
       (id) => ptyService.inputSnapshot(id),
-      (started, id) => window.webContents.send(IPC.TERMINAL_INPUT_PROBE, started, id),
+      (started, id) => sendIpcEvent(window.webContents, IPC.TERMINAL_INPUT_PROBE, started, id),
       createLogger('TerminalInput')
     );
     this.inputWatches.set(window.webContents.id, inputWatch);
@@ -309,16 +315,16 @@ class WindowService {
 
     // Broadcast maximize state changes to renderer (for Linux custom controls)
     window.on('maximize', () => {
-      window.webContents.send(IPC.WINDOW_MAXIMIZED_CHANGE, true);
+      sendIpcEvent(window.webContents, IPC.WINDOW_MAXIMIZED_CHANGE, true);
     });
     window.on('unmaximize', () => {
-      window.webContents.send(IPC.WINDOW_MAXIMIZED_CHANGE, false);
+      sendIpcEvent(window.webContents, IPC.WINDOW_MAXIMIZED_CHANGE, false);
     });
     window.on('enter-full-screen', () => {
-      window.webContents.send(IPC.WINDOW_FULLSCREEN_CHANGE, true);
+      sendIpcEvent(window.webContents, IPC.WINDOW_FULLSCREEN_CHANGE, true);
     });
     window.on('leave-full-screen', () => {
-      window.webContents.send(IPC.WINDOW_FULLSCREEN_CHANGE, false);
+      sendIpcEvent(window.webContents, IPC.WINDOW_FULLSCREEN_CHANGE, false);
     });
 
     // Broadcast updated window list to all windows
@@ -548,10 +554,10 @@ class WindowService {
     this.broadcastWhenReady(IPC.WINDOW_LIST_UPDATED, this.getAllWindows_info());
   }
 
-  broadcastToAll(channel: string, ...args: unknown[]): void {
+  broadcastToAll<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     for (const window of this.windows.values()) {
       if (!window.isDestroyed()) {
-        window.webContents.send(channel, ...args);
+        sendIpcEvent(window.webContents, channel, ...args);
       }
     }
   }
@@ -573,8 +579,8 @@ class WindowService {
     if (pending) {
       const window = this.windows.get(windowId);
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
-        for (const { channel, args } of pending) {
-          window.webContents.send(channel, ...args);
+        for (const send of pending) {
+          send(window.webContents);
         }
       }
       this.pendingMessages.delete(windowId);
@@ -584,19 +590,23 @@ class WindowService {
   /**
    * Send a message to a window, queuing it if the renderer isn't ready yet.
    */
-  sendWhenReady(windowId: string, channel: string, ...args: unknown[]): void {
+  sendWhenReady<C extends IpcEventChannel>(
+    windowId: string,
+    channel: C,
+    ...args: IpcEvents[C]
+  ): void {
     const window = this.windows.get(windowId);
     if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
 
     if (this.readyWindows.has(windowId)) {
-      window.webContents.send(channel, ...args);
+      sendIpcEvent(window.webContents, channel, ...args);
     } else {
       let queue = this.pendingMessages.get(windowId);
       if (!queue) {
         queue = [];
         this.pendingMessages.set(windowId, queue);
       }
-      queue.push({ channel, args });
+      queue.push((page) => sendIpcEvent(page, channel, ...args));
     }
   }
 
@@ -604,20 +614,20 @@ class WindowService {
    * Send a message to the window, or else the main window, or else the next window whose renderer
    * gets ready, as when every window is closed on macOS.
    */
-  sendToWindowOrNext(
+  sendToWindowOrNext<C extends IpcEventChannel>(
     windowId: string | null | undefined,
-    channel: string,
-    ...args: unknown[]
+    channel: C,
+    ...args: IpcEvents[C]
   ): void {
     const target = windowId && this.windows.has(windowId) ? windowId : this.getMainWindowId();
     if (target) this.sendWhenReady(target, channel, ...args);
-    else this.messagesForNextWindow.push({ channel, args });
+    else this.messagesForNextWindow.push((page) => sendIpcEvent(page, channel, ...args));
   }
 
   /**
    * Broadcast a message to all windows, queuing for any that aren't ready yet.
    */
-  broadcastWhenReady(channel: string, ...args: unknown[]): void {
+  broadcastWhenReady<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     for (const windowId of this.windows.keys()) {
       this.sendWhenReady(windowId, channel, ...args);
     }

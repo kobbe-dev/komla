@@ -12,6 +12,7 @@ import {
   type SshWorktreeBackend,
 } from '../../../shared/types/workspace';
 import { gitRemoteIdentity } from '../../lib/git-remote-identity';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 import { agentPresetService } from '../agent-preset.service';
 import { gitService } from '../git.service';
@@ -108,7 +109,7 @@ export class SshWorkspaceAdoption {
     await this.deps.lifecycle.delete(workspaceId, true, false, { skipBackendCleanup: true });
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
-        window.webContents.send(IPC.WORKSPACE_REMOVED_ON_OTHER_DEVICE, event);
+        sendIpcEvent(window.webContents, IPC.WORKSPACE_REMOVED_ON_OTHER_DEVICE, event);
       }
     }
   }

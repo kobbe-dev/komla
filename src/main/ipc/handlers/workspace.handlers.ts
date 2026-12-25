@@ -11,6 +11,7 @@ import {
   type WorkspaceCreateError,
   type WorkspaceCreateResult,
 } from '../../../shared/types/workspace';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { sshPortForwardService } from '../../services/ssh-port-forward.service';
 import { sshWorkspaceService } from '../../services/ssh-workspace.service';
 import { updateWorkspace } from '../../services/update-workspace';
@@ -264,7 +265,7 @@ export function registerWorkspaceHandlers(): void {
     const senderId = event.sender?.id;
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed() && win.webContents.id !== senderId) {
-        win.webContents.send(IPC.WORKSPACES_CHANGED);
+        sendIpcEvent(win.webContents, IPC.WORKSPACES_CHANGED);
       }
     }
   });

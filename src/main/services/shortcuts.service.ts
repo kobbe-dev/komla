@@ -12,10 +12,13 @@ import {
 } from '../../shared/constants/shortcut-scopes';
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { GlobalShortcuts } from '../lib/global-shortcuts';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { FileWatcher } from './file-watcher';
 import { getKomlaBasePath } from './paths';
+
+import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
 
 // keyboard-layout is a native module compiled for the host platform.
 // On cross-compiled builds (e.g. Windows built from macOS) it may not load.
@@ -443,11 +446,11 @@ export class ShortcutsService {
     await this.watcher.start();
   }
 
-  private notifyRenderer(channel: string, data: unknown): void {
+  private notifyRenderer<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
     const windows = BrowserWindow.getAllWindows();
     for (const window of windows) {
       if (!window.isDestroyed()) {
-        window.webContents.send(channel, data);
+        sendIpcEvent(window.webContents, channel, ...args);
       }
     }
   }

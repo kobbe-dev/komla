@@ -7,6 +7,7 @@ import { app, session, WebContentsView } from 'electron';
 import { IPC } from '../../shared/constants/ipc-channels';
 import { isBrowserUrl } from '../../shared/lib/browser-tabs';
 import { isPaneSurfaceId } from '../../shared/lib/pane-surface-id';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 import { interceptForwardedShortcut, interceptPaneCloseShortcut } from '../lib/pane-close-shortcut';
 
@@ -423,7 +424,7 @@ export class DevPreviewService {
       ) {
         slot.lastOpenTabAt = now;
         const request: DevPreviewOpenTabRequest = { workspaceId, tabId, url };
-        owner.webContents.send(IPC.DEV_PREVIEW_OPEN_TAB, request);
+        sendIpcEvent(owner.webContents, IPC.DEV_PREVIEW_OPEN_TAB, request);
       }
       return { action: 'deny' };
     });
@@ -453,7 +454,7 @@ export class DevPreviewService {
     view.webContents.on('focus', () => {
       if (owner.webContents.isDestroyed()) return;
       const page: DevPreviewTabRef = { workspaceId, tabId };
-      owner.webContents.send(IPC.DEV_PREVIEW_FOCUSED, page);
+      sendIpcEvent(owner.webContents, IPC.DEV_PREVIEW_FOCUSED, page);
     });
     view.webContents.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) slot.loadError = null;
@@ -520,7 +521,7 @@ export class DevPreviewService {
       canGoForward: history.canGoForward(),
       loadError: slot.loadError,
     };
-    slot.owner.webContents.send(IPC.DEV_PREVIEW_NAVIGATION_STATE_CHANGED, state);
+    sendIpcEvent(slot.owner.webContents, IPC.DEV_PREVIEW_NAVIGATION_STATE_CHANGED, state);
   }
 
   private async publishSnapshot(slot: PreviewSlot): Promise<void> {
@@ -539,7 +540,7 @@ export class DevPreviewService {
       ) {
         return;
       }
-      slot.owner.webContents.send(IPC.DEV_PREVIEW_SNAPSHOT_UPDATED, {
+      sendIpcEvent(slot.owner.webContents, IPC.DEV_PREVIEW_SNAPSHOT_UPDATED, {
         workspaceId: slot.workspaceId,
         tabId: slot.tabId,
         dataUrl,

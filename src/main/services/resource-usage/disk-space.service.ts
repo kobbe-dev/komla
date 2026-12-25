@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { diskAlerts } from '../../../shared/lib/disk-space';
+import { sendIpcEvent } from '../../lib/ipc-events';
 import { workspaceService } from '../workspace.service';
 
 import { readLocalDisks } from './local-disks';
@@ -119,7 +120,7 @@ export const diskSpaceService = new DiskSpaceService({
   onMachineRead: (listener) => resourceUsageService.onRead(listener),
   broadcast: (alerts) => {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(IPC.DISK_SPACE_CHANGED, alerts);
+      if (!window.isDestroyed()) sendIpcEvent(window.webContents, IPC.DISK_SPACE_CHANGED, alerts);
     }
   },
 });

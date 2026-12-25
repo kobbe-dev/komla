@@ -4,6 +4,7 @@ import { is } from '@electron-toolkit/utils';
 import { webContents as allWebContents, WebContentsView } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
+import { sendIpcEvent } from '../lib/ipc-events';
 import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 import { interceptPaneCloseShortcut } from '../lib/pane-close-shortcut';
 
@@ -78,7 +79,7 @@ export class ToastOverlayService {
     // An action can open Komla UI, such as a dialog that hides the preview, so
     // the keyboard goes to the window rather than back to the page.
     if (event.type !== 'remove') overlay.owner.webContents.focus();
-    overlay.owner.webContents.send(IPC.TOAST_OVERLAY_EVENT, event);
+    sendIpcEvent(overlay.owner.webContents, IPC.TOAST_OVERLAY_EVENT, event);
   }
 
   // Clicking a toast focuses this view, where typing and shortcuts do nothing.
@@ -185,7 +186,7 @@ export class ToastOverlayService {
 
   private publish(overlay: ToastOverlay, content: ToastOverlayContent): void {
     if (overlay.view.webContents.isDestroyed()) return;
-    overlay.view.webContents.send(IPC.TOAST_OVERLAY_CONTENT, content);
+    sendIpcEvent(overlay.view.webContents, IPC.TOAST_OVERLAY_CONTENT, content);
   }
 }
 

@@ -4074,7 +4074,7 @@ describe('KomlaOperationService', () => {
         'workspace-2',
         'workspace-3',
       ]);
-      expect(setup.publish).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED, undefined);
+      expect(setup.publish).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED);
     });
 
     it('unlinks the workspaces it names, and keeps the rest', async () => {
@@ -4188,7 +4188,7 @@ describe('KomlaOperationService', () => {
           "EACCES: permission denied, symlink '/work/workspace-3'. The workspace is linked to workspace-2.",
         details: { workspaceId: 'workspace-1', linkedWorkspaceIds: ['workspace-2'] },
       });
-      expect(setup.publish).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED, undefined);
+      expect(setup.publish).toHaveBeenCalledWith(IPC.WORKSPACES_CHANGED);
     });
 
     it('is off when the user turned it off', async () => {
