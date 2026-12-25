@@ -726,6 +726,9 @@ class WorkspaceService {
     }
   }
 
+  /** Whether dispose() got as far as its save. */
+  private savedAtQuit = false;
+
   // Always snapshot last-known SSH session activity before the app quits,
   // even when no other workspace metadata is waiting to be persisted.
   async dispose(): Promise<void> {
@@ -741,6 +744,12 @@ class WorkspaceService {
     }
     await workspaceSetupService.dispose();
     await workspaceStore.saveWorkspacesImmediate();
+    this.savedAtQuit = true;
+  }
+
+  /** Saves the workspaces at quit when dispose() was left behind before it had. */
+  saveUnlessDisposed(): void {
+    if (!this.savedAtQuit) workspaceStore.saveWorkspacesSync();
   }
 
   /** Tags the workspace for where its pull request stands, as `pullRequestTagUpdate` decides. */

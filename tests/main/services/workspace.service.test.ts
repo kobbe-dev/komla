@@ -43,8 +43,10 @@ import type { Workspace } from '../../../src/shared/types/workspace';
 vi.mock('electron', () => mockElectron());
 
 const mockWriteFileAtomic = vi.fn(() => Promise.resolve());
+const mockWriteFileAtomicSync = vi.fn();
 vi.mock('../../../src/main/lib/atomic-write', () => ({
   writeFileAtomic: mockWriteFileAtomic,
+  writeFileAtomicSync: mockWriteFileAtomicSync,
 }));
 /** Writes of workspaces.json, leaving out other files such as the SSH sync state. */
 const workspaceFileWrites = () =>
@@ -3145,6 +3147,41 @@ describe('WorkspaceService', () => {
   });
 
   describe('dispose', () => {
+    it('lets a save under way replace the last one at quit only when it is newer', async () => {
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const commits = (): (() => void)[] =>
+        (mockWriteFileAtomic.mock.calls as unknown as [string, string, number, () => void][])
+          .filter(([path]) => path.endsWith('workspaces.json'))
+          .map(([, , , beforeCommit]) => beforeCommit);
+      mockWriteFileAtomic.mockClear();
+      await workspaceService.saveWorkspacesImmediate();
+
+      // One that fails replaces nothing, so the save under way still counts.
+      mockWriteFileAtomicSync.mockImplementationOnce(() => {
+        throw new Error('no space');
+      });
+      expect(() => workspaceService.saveUnlessDisposed()).toThrow('no space');
+      expect(commits()[0]).not.toThrow();
+
+      workspaceService.saveUnlessDisposed();
+      await workspaceService.saveWorkspacesImmediate();
+
+      expect(commits()[0]).toThrow(/later save/);
+      expect(commits()[1]).not.toThrow();
+    });
+
+    it('is made up for by a save on the main thread only when it never got to save', async () => {
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      mockWriteFileAtomicSync.mockClear();
+
+      workspaceService.saveUnlessDisposed();
+      expect(mockWriteFileAtomicSync).toHaveBeenCalledTimes(1);
+
+      await workspaceService.dispose();
+      workspaceService.saveUnlessDisposed();
+      expect(mockWriteFileAtomicSync).toHaveBeenCalledTimes(1);
+    });
+
     it('does not launch a managed SSH terminal after shutdown begins', async () => {
       let finishPreparation!: () => void;
       mockSshWorkspaceService.supportsPersistentTerminalSessions.mockImplementationOnce(

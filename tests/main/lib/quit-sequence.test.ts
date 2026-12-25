@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { APP_QUIT_WAIT_MS, createQuitSequence } from '../../../src/main/lib/quit-sequence';
+import {
+  createQuitSequence,
+  HURRIED_PHASE_MS,
+  LONG_PHASE_WAIT_MS,
+  QUIT_WAIT_MS,
+} from '../../../src/main/lib/quit-sequence';
 import { createDeferred } from '../../setup';
 
 import type { QuitPhase, QuitStepFailure } from '../../../src/main/lib/quit-sequence';
@@ -9,16 +14,24 @@ import type { QuitPhase, QuitStepFailure } from '../../../src/main/lib/quit-sequ
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /** A sequence over `phases` whose steps, failures and quit are written to `log` as they happen. */
-function setUp(phases: (log: string[]) => QuitPhase[], options: { confirm?: () => boolean } = {}) {
+function setUp(
+  phases: (log: string[]) => QuitPhase[],
+  options: { confirm?: () => boolean; fileWorkRuns?: () => Promise<boolean> } = {}
+) {
   const log: string[] = [];
   const failures: QuitStepFailure[] = [];
+  const outcomes: { clean: boolean }[] = [];
   const sequence = createQuitSequence({
     confirm: options.confirm ?? (() => true),
     phases: phases(log),
-    quit: () => log.push('quit'),
+    quit: (outcome) => {
+      log.push('quit');
+      outcomes.push(outcome);
+    },
+    fileWorkRuns: options.fileWorkRuns,
     onStepFailed: (failure) => failures.push(failure),
   });
-  return { sequence, log, failures };
+  return { sequence, log, failures, outcomes };
 }
 
 describe('createQuitSequence', () => {
@@ -94,7 +107,7 @@ describe('createQuitSequence', () => {
     const rejected = new Error('rejected');
     const thrown = new Error('thrown');
     const slow = createDeferred<void>();
-    const { sequence, log, failures } = setUp((log) => [
+    const { sequence, log, failures, outcomes } = setUp((log) => [
       {
         name: 'failing',
         steps: {
@@ -116,6 +129,8 @@ describe('createQuitSequence', () => {
     slow.resolve();
     await turn();
     expect(log).toEqual(['slow', 'next', 'quit']);
+    // Nothing is left running, so the app can tear down as usual.
+    expect(outcomes).toEqual([{ clean: true }]);
     expect(failures).toEqual([
       { phase: 'failing', step: 'throws', error: thrown },
       { phase: 'failing', step: 'rejects', error: rejected },
@@ -237,102 +252,192 @@ describe('createQuitSequence', () => {
       expect(sequence.letsQuitThrough()).toBe(true);
     });
 
-    it('lets a quit asked for again while the phases run through, as for a step that never settles', () => {
-      const { sequence } = setUp(() => [
-        { name: 'stuck', steps: { a: () => createDeferred<void>().promise } },
-      ]);
-
-      sequence.request();
-
-      expect(sequence.letsQuitThrough()).toBe(true);
-    });
-
-    it('holds the one quit the app said it would ask for while the phases run, as macOS updates do', async () => {
+    it('holds a quit asked for again while the phases run', async () => {
       const pending = createDeferred<void>();
-      const { sequence, log } = setUp((log) => [
+      const { sequence, log, outcomes } = setUp((log) => [
         { name: 'first', steps: { a: () => pending.promise } },
         { name: 'save', steps: { save: () => log.push('save') } },
       ]);
-
-      sequence.expectQuitFromApp();
-      expect(sequence.letsQuitThrough()).toBe(false);
       sequence.request();
 
       expect(sequence.letsQuitThrough()).toBe(false);
-      expect(sequence.letsQuitThrough()).toBe(true);
-
+      expect(sequence.letsQuitThrough()).toBe(false);
       pending.resolve();
       await turn();
+
+      expect(log).toEqual(['save', 'quit']);
+      expect(outcomes).toEqual([{ clean: true }]);
+    });
+  });
+
+  describe('with steps that never settle', () => {
+    const never = (): Promise<void> => createDeferred<void>().promise;
+    const stuckTwice = (log: string[]): QuitPhase[] => [
+      { name: 'first', steps: { stuck: never, done: () => Promise.resolve() } },
+      { name: 'second', steps: { alsoStuck: never, save: () => log.push('save') } },
+    ];
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('leaves them behind by name once asked again, and still runs the later phases', async () => {
+      const { sequence, log, failures, outcomes } = setUp(stuckTwice);
+      sequence.request();
+      sequence.letsQuitThrough();
+
+      await vi.advanceTimersByTimeAsync(HURRIED_PHASE_MS - 1);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(log).toEqual(['save']);
+      await vi.advanceTimersByTimeAsync(HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['save', 'quit']);
+      expect(failures.map(({ phase, step }) => [phase, step])).toEqual([
+        ['first', 'stuck'],
+        ['second', 'alsoStuck'],
+      ]);
+      expect(outcomes).toEqual([{ clean: false }]);
+      expect(sequence.letsQuitThrough()).toBe(true);
+    });
+
+    it('hurries by itself once the phases have run too long', async () => {
+      const { sequence, log } = setUp(stuckTwice);
+      sequence.request();
+
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS + HURRIED_PHASE_MS - 1);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1 + HURRIED_PHASE_MS);
+
       expect(log).toEqual(['save', 'quit']);
     });
 
-    it('lets the held quit through once the phases have run too long, as for a step that never settles', () => {
-      vi.useFakeTimers();
-      try {
-        const { sequence, log } = setUp(() => [
-          { name: 'stuck', steps: { a: () => createDeferred<void>().promise } },
-        ]);
-
-        sequence.expectQuitFromApp();
-        sequence.request();
-        expect(sequence.letsQuitThrough()).toBe(false);
-
-        vi.advanceTimersByTime(APP_QUIT_WAIT_MS - 1);
-        expect(log).toEqual([]);
-        vi.advanceTimersByTime(1);
-        expect(log).toEqual(['quit']);
-        expect(sequence.letsQuitThrough()).toBe(true);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('does not quit again once the phases are over in time', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      try {
-        const pending = createDeferred<void>();
-        const { sequence, log } = setUp(() => [
-          { name: 'only', steps: { a: () => pending.promise } },
-        ]);
-
-        sequence.expectQuitFromApp();
-        sequence.request();
-        sequence.letsQuitThrough();
-        pending.resolve();
-        await turn();
-        vi.advanceTimersByTime(APP_QUIT_WAIT_MS);
-
-        expect(log).toEqual(['quit']);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('forgets the quit the app expected once told it no longer comes', () => {
-      const { sequence } = setUp(() => [
-        { name: 'stuck', steps: { a: () => createDeferred<void>().promise } },
+    it('waits longer for a phase that may take long, unless asked again', async () => {
+      const { sequence, log } = setUp((log) => [
+        { name: 'long', mayTakeLong: true, steps: { stuck: never } },
+        { name: 'save', steps: { save: () => log.push('save') } },
       ]);
-
-      sequence.expectQuitFromApp();
-      sequence.forgetQuitFromApp();
       sequence.request();
+      await vi.advanceTimersByTimeAsync(LONG_PHASE_WAIT_MS - 1);
+      expect(log).toEqual([]);
 
-      expect(sequence.letsQuitThrough()).toBe(true);
+      sequence.letsQuitThrough();
+      await vi.advanceTimersByTimeAsync(HURRIED_PHASE_MS);
+      expect(log).toEqual(['save', 'quit']);
     });
 
-    it('forgets the quit the app expected once the user declines quitting', () => {
-      let answer = false;
-      const { sequence } = setUp(
-        () => [{ name: 'stuck', steps: { a: () => createDeferred<void>().promise } }],
-        { confirm: () => answer }
-      );
+    it('leaves a phase that may take long behind in the end', async () => {
+      const { sequence, log } = setUp(() => [
+        { name: 'long', mayTakeLong: true, steps: { stuck: never } },
+      ]);
+      sequence.request();
 
+      await vi.advanceTimersByTimeAsync(LONG_PHASE_WAIT_MS + HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['quit']);
+    });
+
+    it('does not hurry for one late answer about file work', async () => {
+      const fileWorkRuns = vi.fn(() => Promise.resolve(true)).mockResolvedValueOnce(false);
+      const { sequence, log, outcomes } = setUp(
+        () => [{ name: 'long', mayTakeLong: true, steps: { stuck: never } }],
+        { fileWorkRuns }
+      );
+      sequence.request();
+
+      await vi.advanceTimersByTimeAsync(LONG_PHASE_WAIT_MS);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(HURRIED_PHASE_MS);
+      expect(outcomes).toEqual([{ clean: false }]);
+    });
+
+    it('hurries when file work gets stuck later on', async () => {
+      let runs = true;
+      const { sequence, log, outcomes } = setUp(
+        () => [{ name: 'long', mayTakeLong: true, steps: { stuck: never } }],
+        { fileWorkRuns: () => Promise.resolve(runs) }
+      );
+      sequence.request();
+      await vi.advanceTimersByTimeAsync(10_000);
+      runs = false;
+
+      await vi.advanceTimersByTimeAsync(2_000 + HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['quit']);
+      expect(outcomes).toEqual([{ clean: false }]);
+    });
+
+    it('limits a phase that may take long when the app asked to quit, as to install an update', async () => {
+      const { sequence, log } = setUp(() => [
+        { name: 'long', mayTakeLong: true, steps: { stuck: never } },
+      ]);
       sequence.expectQuitFromApp();
       sequence.request();
+      sequence.letsQuitThrough();
+
+      await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS + HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['quit']);
+    });
+
+    it('hurries when file work is stuck', async () => {
+      const { sequence, log, outcomes } = setUp(stuckTwice, {
+        fileWorkRuns: () => Promise.resolve(false),
+      });
+      sequence.request();
+
+      await vi.advanceTimersByTimeAsync(2 * HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['save', 'quit']);
+      expect(outcomes).toEqual([{ clean: false }]);
+    });
+
+    it('does not hurry for the one quit the app said it would ask for, as macOS updates do', async () => {
+      const { sequence, log } = setUp(stuckTwice);
+      sequence.expectQuitFromApp();
+      sequence.request();
+
+      expect(sequence.letsQuitThrough()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * HURRIED_PHASE_MS);
+      expect(log).toEqual([]);
+
+      expect(sequence.letsQuitThrough()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * HURRIED_PHASE_MS);
+      expect(log).toEqual(['save', 'quit']);
+    });
+
+    it.each([
+      ['told it no longer comes', false],
+      ['the user declines quitting', true],
+    ])('forgets the quit the app expected once %s', async (_, declines) => {
+      let answer = !declines;
+      const { sequence, log } = setUp(stuckTwice, { confirm: () => answer });
+      sequence.expectQuitFromApp();
+      if (declines) sequence.request();
+      else sequence.forgetQuitFromApp();
       answer = true;
       sequence.request();
+      sequence.letsQuitThrough();
 
-      expect(sequence.letsQuitThrough()).toBe(true);
+      await vi.advanceTimersByTimeAsync(2 * HURRIED_PHASE_MS);
+
+      expect(log).toEqual(['save', 'quit']);
     });
+  });
+
+  it('is not clean when file work turns out stuck although every step settled', async () => {
+    const checked = createDeferred<boolean>();
+    const { sequence, log, outcomes } = setUp(() => [], { fileWorkRuns: () => checked.promise });
+    sequence.request();
+    await turn();
+    expect(log).toEqual([]);
+
+    checked.resolve(false);
+    await turn();
+
+    expect(outcomes).toEqual([{ clean: false }]);
   });
 });

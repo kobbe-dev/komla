@@ -30,6 +30,7 @@ import {
   extractProgramResumeBodies,
   verifyProgramResumeReport,
 } from '../lib/program-resume-osc';
+import { trackPtyExit } from '../lib/pty-exits';
 import { createPtyInput, type PtyInput } from '../lib/pty-input';
 import {
   exitWaiters,
@@ -365,6 +366,7 @@ function spawnPty(
     }
   }
   guardPtyInputSocket(spawned.ptyProcess, logger, { terminalId });
+  trackPtyExit(spawned.ptyProcess);
   return spawned;
 }
 

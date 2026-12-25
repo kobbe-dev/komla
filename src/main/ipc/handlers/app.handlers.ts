@@ -211,12 +211,11 @@ export function registerAppHandlers(): void {
     const basePath = getKomlaBasePath();
 
     // Stop all services that hold file handles in the data directory.
-    // ptyService.killAll() is awaited so node-pty's exit TSFN drains before
+    // Both killAll()s are awaited so node-pty's exit TSFN drains before
     // we proceed (and eventually call app.quit()) — see pty.service.ts.
     await worktreeWatcherService.stopAll();
     await notesService.stopWatching();
-    backgroundProcessService.killAll();
-    await ptyService.killAll();
+    await Promise.all([backgroundProcessService.killAll(), ptyService.killAll()]);
 
     // Delete all workspaces (cleans up worktrees on disk)
     await workspaceService.deleteAll();

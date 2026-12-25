@@ -4,7 +4,7 @@ import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { isRunningHere } from '../../../shared/lib/terminal-execution-state';
-import { writeFileAtomic } from '../../lib/atomic-write';
+import { writeFileAtomic, writeFileAtomicSync } from '../../lib/atomic-write';
 import { sendIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 import { publishRemoteWorkspaceChange } from '../remote-workspace-events';
@@ -67,6 +67,9 @@ class WorkspaceStore {
   private owner: WorkspaceStoreOwner | null = null;
   private saveDebounceTimer: NodeJS.Timeout | null = null;
   private pendingSave = false;
+  /** Counts saves, so one made before the last save at quit can't replace it. */
+  private saveCount = 0;
+  private savedAtQuit = 0;
   private writePromise: Promise<void> = Promise.resolve();
   private persistenceTransactionActive = false;
   private readonly persistenceTransactionWaiters: Array<() => void> = [];
@@ -108,6 +111,35 @@ class WorkspaceStore {
     return this.doSaveWorkspaces(true);
   }
 
+  /**
+   * Saves now on this thread, past any save under way. Only for quitting when that one didn't
+   * finish, as when the worker pool that writes it is stuck.
+   */
+  saveWorkspacesSync(): void {
+    if (this.saveDebounceTimer) {
+      clearTimeout(this.saveDebounceTimer);
+      this.saveDebounceTimer = null;
+    }
+    const { path, data, save } = this.serialized();
+    writeFileAtomicSync(path, data, WORKSPACES_FILE_MODE);
+    this.savedAtQuit = save;
+  }
+
+  /** The workspaces as they are saved, and where. */
+  private serialized(): { path: string; data: string; save: number } {
+    this.pendingSave = false;
+    const save = ++this.saveCount;
+    this.owner?.saving(this.workspaces.values());
+    // Local terminals are ephemeral. SSH terminal identities are durable because
+    // their managed tmux sessions can outlive the local Komla process.
+    if (!this.owner) throw new Error('The workspace store has no owner to save for');
+    const { workspacesPath, persistedSources } = this.owner;
+    const workspacesList = Array.from(this.workspaces.values()).map((w) =>
+      serializeWorkspace(w, persistedSources, this.runningAtQuitIds.has(w.id))
+    );
+    return { path: workspacesPath, data: JSON.stringify(workspacesList, null, 2), save };
+  }
+
   async withPersistenceTransaction<T>(
     transaction: (save: () => Promise<void>) => Promise<T>
   ): Promise<T> {
@@ -143,21 +175,13 @@ class WorkspaceStore {
   }
 
   private doSaveWorkspacesUnlocked(propagateError = false): Promise<void> {
-    this.pendingSave = false;
-    this.owner?.saving(this.workspaces.values());
     try {
-      // Local terminals are ephemeral. SSH terminal identities are durable because
-      // their managed tmux sessions can outlive the local Komla process.
-      if (!this.owner) throw new Error('The workspace store has no owner to save for');
-      const { workspacesPath, persistedSources } = this.owner;
-      const workspacesList = Array.from(this.workspaces.values()).map((w) =>
-        serializeWorkspace(w, persistedSources, this.runningAtQuitIds.has(w.id))
-      );
-
+      const { path, data, save } = this.serialized();
       // Serialize async writes to prevent concurrent writes racing on the same .tmp file
-      const data = JSON.stringify(workspacesList, null, 2);
       const write = this.writePromise.then(() =>
-        writeFileAtomic(workspacesPath, data, WORKSPACES_FILE_MODE)
+        writeFileAtomic(path, data, WORKSPACES_FILE_MODE, () => {
+          if (save < this.savedAtQuit) throw new Error('A later save at quit replaced this one');
+        })
       );
       this.writePromise = write.catch((error) => {
         logger.error('Failed to save workspaces:', error);

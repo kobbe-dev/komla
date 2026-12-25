@@ -74,7 +74,8 @@ describe('workspaceStore', () => {
     expect(writeFileAtomic).toHaveBeenCalledWith(
       '/data/workspaces.json',
       expect.any(String),
-      0o600
+      0o600,
+      expect.any(Function)
     );
   });
 

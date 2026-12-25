@@ -477,7 +477,7 @@ describe('BackgroundProcessService', () => {
       backgroundProcessService.spawn('workspace-2', 'npm run dev', '/path/to/cwd', 'dev server');
       backgroundProcessService.spawn('workspace-3', 'npm run dev', '/path/to/cwd', 'dev server');
 
-      backgroundProcessService.killAll();
+      void backgroundProcessService.killAll();
 
       expect(spawnedPtys[0].kill).toHaveBeenCalled();
       expect(spawnedPtys[1].kill).toHaveBeenCalled();
@@ -489,8 +489,83 @@ describe('BackgroundProcessService', () => {
       const { backgroundProcessService } =
         await import('../../../src/main/services/background-process.service');
 
-      // Should not throw
-      expect(() => backgroundProcessService.killAll()).not.toThrow();
+      await expect(backgroundProcessService.killAll()).resolves.toBeUndefined();
+    });
+
+    it('waits for every exit, also of a process killed before', async () => {
+      onUnix();
+      const { backgroundProcessService } =
+        await import('../../../src/main/services/background-process.service');
+      const exits: (() => void)[] = [];
+      for (const workspaceId of ['closed', 'open']) {
+        const pty = backgroundProcessService.spawn(workspaceId, 'npm run dev', '/cwd', 'dev');
+        const listeners = vi.mocked(pty.onExit).mock.calls.map(([listener]) => listener);
+        vi.mocked(pty.onExit).mockImplementation((listener) => {
+          listeners.push(listener);
+          return { dispose: vi.fn() };
+        });
+        exits.push(() => listeners.forEach((listener) => listener({ exitCode: 0 })));
+      }
+      backgroundProcessService.killForWorkspace('closed');
+
+      let settled = false;
+      const killed = backgroundProcessService.killAll().then(() => (settled = true));
+      exits[1]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      exits[0]();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(true);
+      await killed;
+    });
+
+    it('kills one that ignores the stop for good, then gives up waiting', async () => {
+      onUnix();
+      const { backgroundProcessService } =
+        await import('../../../src/main/services/background-process.service');
+      const pty = backgroundProcessService.spawn('workspace-1', 'npm run dev', '/cwd', 'dev');
+
+      const killed = backgroundProcessService.killAll();
+      expect(pty.kill).toHaveBeenCalledWith('SIGTERM');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(pty.kill).toHaveBeenCalledWith('SIGKILL');
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      await expect(killed).resolves.toBeUndefined();
+    });
+
+    it('does not report how a command it cut off went', async () => {
+      onUnix();
+      const { backgroundProcessService } =
+        await import('../../../src/main/services/background-process.service');
+      const onExit = vi.fn();
+      backgroundProcessService.spawn('workspace-1', 'build', '/cwd', 'build', { onExit });
+      // The first listener is node-pty's word to the exit count, the second the service's own.
+      const reportExit = vi.mocked(spawnedPtys[0].onExit).mock.calls[1][0];
+
+      void backgroundProcessService.killAll();
+      reportExit({ exitCode: 0, signal: 9 });
+
+      expect(onExit).not.toHaveBeenCalled();
+    });
+
+    it('kills only once on Windows, where the PID may be reused before the exit is reported', async () => {
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      try {
+        const { backgroundProcessService } =
+          await import('../../../src/main/services/background-process.service');
+        backgroundProcessService.spawn('workspace-1', 'npm run dev', '/cwd', 'dev');
+        mockChildProcessSpawn.mockClear();
+
+        const killed = backgroundProcessService.killAll();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await killed;
+
+        expect(mockChildProcessSpawn).toHaveBeenCalledTimes(1);
+      } finally {
+        platform.mockRestore();
+      }
     });
   });
 

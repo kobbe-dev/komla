@@ -59,11 +59,31 @@ describe('the quit sequence', () => {
       )
     );
 
-    expect(listeners).toEqual(['index.ts: before-quit']);
+    // The `quit` one tears nothing down: it ends a Komla whose teardown would hang or abort.
+    expect(listeners).toEqual(['index.ts: quit', 'index.ts: before-quit']);
+  });
+
+  it('listens for `quit` only to end the process, once Chromium was told to save', () => {
+    const forcedExit = descendants(index).find(
+      (node): node is ts.FunctionDeclaration =>
+        ts.isFunctionDeclaration(node) && node.name?.text === 'exitWithoutTeardown'
+    );
+    const calls = descendants(forcedExit!)
+      .filter(ts.isCallExpression)
+      .map((call) => call.expression.getText());
+
+    expect(calls.toSorted()).toEqual([
+      'app.once',
+      'process.kill',
+      'session.defaultSession.flushStorageData',
+      'setTimeout',
+    ]);
   });
 
   it('is all that the before-quit listener runs', () => {
-    const [listener] = quitListeners(index);
+    const listener = quitListeners(index).find(
+      (call) => (call.arguments[0] as ts.StringLiteral).text === 'before-quit'
+    )!;
     const calls = descendants(listener.arguments[1])
       .filter(ts.isCallExpression)
       .map((call) => call.expression.getText());

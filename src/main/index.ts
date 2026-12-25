@@ -15,6 +15,7 @@ import {
   nativeImage,
   powerMonitor,
   protocol,
+  session,
   webContents,
 } from 'electron';
 
@@ -37,9 +38,10 @@ import { createLogger, getLogsPath } from './lib/logger';
 import { MAIN_BUNDLE_DIR } from './lib/module-path';
 import { watcherCallsInFlight } from './lib/parcel-watcher';
 import { reportChildProcessGone } from './lib/process-gone-reporter';
+import { allPtysExited } from './lib/pty-exits';
 import { createQuitSequence, type QuitPhase } from './lib/quit-sequence';
 import { captureThreads } from './lib/thread-capture';
-import { watchWorkerPool } from './lib/worker-pool-watch';
+import { watchWorkerPool, workerPoolAnswers } from './lib/worker-pool-watch';
 import { actionService, registerActionUsageTracker } from './services/action.service';
 import { agentChatService } from './services/agent-chat/agent-chat.service';
 import { agentPresetService } from './services/agent-preset.service';
@@ -1019,6 +1021,7 @@ const QUIT_PHASES: readonly QuitPhase[] = [
   {
     // A Trash deletion under way finishes before workspaces are saved for the last time.
     name: 'finish Trash deletion',
+    mayTakeLong: true,
     steps: {
       Trash: () => workspaceTrash.stop(),
     },
@@ -1064,9 +1067,29 @@ const QUIT_PHASES: readonly QuitPhase[] = [
       'HTTP server': () => httpServerService.stop(),
       askpass: () => unregisterAskpassHandlers(),
       settings: () => configService.flush(),
+      'workspaces not saved yet': () => workspaceService.saveUnlessDisposed(),
     },
   },
 ];
+
+/** How long file work may take at quit before the worker pool counts as stuck. */
+const QUIT_POOL_WAIT_MS = 2_000;
+/** How long Electron gets to close down before Komla ends without it. */
+const FORCED_EXIT_WAIT_MS = 5_000;
+
+/**
+ * Ends Komla once Electron has closed its windows, without Node's teardown. That teardown waits
+ * for file work under way, for good when the worker pool is stuck, and aborts when a PTY's exit is
+ * reported during it. Everything is saved by now. A signal, as exit() runs parts of the teardown.
+ */
+function exitWithoutTeardown(): void {
+  const end = (): void => void process.kill(process.pid, 'SIGKILL');
+  // Registered last, so it runs after the listeners that install an update.
+  app.once('quit', end);
+  setTimeout(end, FORCED_EXIT_WAIT_MS);
+  // Chromium writes what the windows keep, such as chat drafts, a while after they set it.
+  session.defaultSession.flushStorageData();
+}
 
 const quitSequence = createQuitSequence({
   confirm: () => {
@@ -1074,7 +1097,15 @@ const quitSequence = createQuitSequence({
     return windowService.confirmQuit();
   },
   phases: QUIT_PHASES,
-  quit: () => {
+  fileWorkRuns: () => workerPoolAnswers(QUIT_POOL_WAIT_MS),
+  quit: ({ clean }) => {
+    if (!clean || !allPtysExited()) {
+      logger.warn('Quitting without the usual teardown, as something is still under way', {
+        clean,
+        ptysExited: allPtysExited(),
+      });
+      exitWithoutTeardown();
+    }
     if (process.platform === 'win32') logger.info('Quit phases complete', { pid: process.pid });
     app.quit();
   },
@@ -1084,17 +1115,15 @@ const quitSequence = createQuitSequence({
 });
 
 app.on('before-quit', (event) => {
-  // The quit the sequence asks for itself, once every phase is over, and a quit asked for again
-  // while it is stopping things, which goes through so that a step that never settles, such as
-  // one waiting on an unreachable SSH host, can't leave Komla running with its windows hidden.
+  // Only the quit the sequence asks for itself, once every phase is over, goes ahead. One asked for
+  // again while it is stopping things hurries it, but never skips saving or stopping terminals.
   if (quitSequence.letsQuitThrough()) return;
   event.preventDefault();
   quitSequence.request();
 });
 
 // Restarting to update on macOS closes every window, which starts quitting, and then quits again
-// itself. Let through, that second quit would end Komla before it saved which workspaces were
-// running, so the next launch wouldn't offer to restart them. An install that fails quits no more.
+// itself. That second quit is no reason to hurry. An install that fails quits no more.
 if (process.platform === 'darwin') {
   nativeAutoUpdater.on('before-quit-for-update', () => quitSequence.expectQuitFromApp());
   nativeAutoUpdater.on('error', () => quitSequence.forgetQuitFromApp());

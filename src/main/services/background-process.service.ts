@@ -8,6 +8,7 @@ import {
   powerShellCommandArgs,
   powerShellCommandWithExitCode,
 } from '../lib/powershell-native-arguments';
+import { trackPtyExit } from '../lib/pty-exits';
 import { guardPtyInputSocket } from '../lib/pty-socket-guard';
 import { buildTerminalEnv, getShell, getShellArgs } from '../lib/shell';
 import { isWslShell } from '../lib/shell-command';
@@ -23,9 +24,15 @@ interface TrackedProcess {
   name: string;
   exited: boolean;
   pendingCommandTimeoutId: NodeJS.Timeout | null;
+  /** Stopped by Komla quitting, so its exit says nothing about how its command went. */
+  cutOff?: boolean;
 }
 
 const GRACEFUL_SHUTDOWN_TIMEOUT_MS = 3000;
+/** The same as Komla quits, which shouldn't take long. */
+const QUIT_SHUTDOWN_TIMEOUT_MS = 1000;
+/** On Windows, where node-pty reports an exit a second late. */
+const WINDOWS_QUIT_EXIT_TIMEOUT_MS = 3000;
 
 // Delay after last shell output before writing the pending command (see
 // pty.service.ts for the full rationale: canonical mode MAX_CANON truncation).
@@ -42,6 +49,8 @@ export interface BackgroundProcessCallbacks {
 
 class BackgroundProcessService {
   private processes: Map<string, TrackedProcess[]> = new Map();
+  /** Every process that hasn't exited, also those killed and no longer in `processes`. */
+  private readonly live = new Set<TrackedProcess>();
 
   /**
    * Spawn a background process using a real PTY (same shell, env, and login
@@ -87,6 +96,7 @@ class BackgroundProcessService {
       cwd,
       env,
     });
+    trackPtyExit(ptyProcess);
     guardPtyInputSocket(ptyProcess, logger, { workspaceId, name });
 
     const tracked: TrackedProcess = {
@@ -96,6 +106,8 @@ class BackgroundProcessService {
       exited: false,
       pendingCommandTimeoutId: null,
     };
+
+    this.live.add(tracked);
 
     // Get or create the array for this workspace
     let workspaceProcesses = this.processes.get(workspaceId);
@@ -153,7 +165,8 @@ class BackgroundProcessService {
         signal,
       });
       tracked.exited = true;
-      callbacks?.onExit?.({ exitCode, signal });
+      this.live.delete(tracked);
+      if (!tracked.cutOff) callbacks?.onExit?.({ exitCode, signal });
       if (tracked.pendingCommandTimeoutId) {
         clearTimeout(tracked.pendingCommandTimeoutId);
         tracked.pendingCommandTimeoutId = null;
@@ -286,16 +299,16 @@ class BackgroundProcessService {
   }
 
   /**
-   * Kill all tracked background processes (called on app exit).
+   * Kills every background process and waits for its exit, as ptyService.killAll() does and for
+   * the same reason: called on app exit, and an exit reported while Node tears down aborts Komla.
+   * One that ignores the kill gets SIGKILL a second later, and the wait gives up a second after.
+   * Windows gets no second kill: the first is final, and its PID may be another program's by then.
    */
-  killAll(): void {
-    const totalCount = Array.from(this.processes.values()).reduce(
-      (sum, arr) => sum + arr.length,
-      0
-    );
-    if (totalCount === 0) return;
+  async killAll(): Promise<void> {
+    const live = [...this.live];
+    if (live.length === 0) return;
 
-    logger.debug(`Killing all ${totalCount} background process(es)`);
+    logger.debug(`Killing all ${live.length} background process(es)`);
 
     for (const [, workspaceProcesses] of this.processes) {
       for (const tracked of workspaceProcesses) {
@@ -304,6 +317,30 @@ class BackgroundProcessService {
     }
 
     this.processes.clear();
+
+    await Promise.all(
+      live.map(async (tracked) => {
+        tracked.cutOff = true;
+        if (process.platform === 'win32') {
+          await this.waitForExit(tracked, WINDOWS_QUIT_EXIT_TIMEOUT_MS);
+          return;
+        }
+        await this.waitForExit(tracked, QUIT_SHUTDOWN_TIMEOUT_MS);
+        await this.killAndAwaitExit(tracked);
+      })
+    );
+  }
+
+  /** Waits for a process already told to stop, for at most `timeoutMs`. */
+  private waitForExit(tracked: TrackedProcess, timeoutMs: number): Promise<void> {
+    if (tracked.exited) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      tracked.pty.onExit(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
   }
 
   /**

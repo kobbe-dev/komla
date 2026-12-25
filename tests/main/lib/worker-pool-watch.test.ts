@@ -4,6 +4,7 @@ import {
   watchWorkerPool,
   WORKER_POOL_PROBE_MS,
   WORKER_POOL_RECAPTURE_MS,
+  workerPoolAnswers,
 } from '../../../src/main/lib/worker-pool-watch';
 
 describe('watchWorkerPool', () => {
@@ -101,5 +102,20 @@ describe('watchWorkerPool', () => {
     tick();
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn.mock.calls[0][1]).not.toHaveProperty('threadCapture');
+  });
+});
+
+describe('workerPoolAnswers', () => {
+  it('is true once a file operation comes back', async () => {
+    vi.useRealTimers();
+    await expect(workerPoolAnswers(10_000)).resolves.toBe(true);
+  });
+
+  it('is false when none has in time', async () => {
+    vi.useFakeTimers();
+    const answers = workerPoolAnswers(2_000, () => {});
+    vi.advanceTimersByTime(2_000);
+    await expect(answers).resolves.toBe(false);
+    vi.useRealTimers();
   });
 });

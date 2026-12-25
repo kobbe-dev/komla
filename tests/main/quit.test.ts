@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { pinPlatform } from '../helpers/platform';
 import { createMockBrowserWindow, mockElectron } from '../mocks/electron';
@@ -17,6 +17,8 @@ const quit = vi.hoisted(() => {
     failing,
     /** Whether the user lets the quit discard unsaved edits. */
     confirmed: true,
+    poolAnswers: true,
+    ptysExited: true,
     /** A teardown that is over when it returns. */
     step: (name: string) => (): void => record(name),
     /** A teardown that is over when its promise settles. */
@@ -54,7 +56,8 @@ electronMock.app.on = vi.fn((event: string, handler: (...args: never[]) => void)
 // The ready handler would start services these tests don't have.
 electronMock.app.whenReady = vi.fn(() => new Promise<void>(() => {}));
 electronMock.app.quit = vi.fn(quit.step('app.quit'));
-vi.mock('electron', () => electronMock);
+const flushStorageData = vi.fn();
+vi.mock('electron', () => ({ ...electronMock, session: { defaultSession: { flushStorageData } } }));
 
 vi.mock('@electron-toolkit/utils', () => ({
   electronApp: { setAppUserModelId: vi.fn() },
@@ -65,6 +68,11 @@ vi.mock('../../src/main/lib/logger', () => ({ createLogger: () => mockLogger }))
 vi.mock('../../src/main/lib/atomic-write', () => ({
   cleanupTmpFiles: vi.fn(() => Promise.resolve()),
 }));
+vi.mock('../../src/main/lib/worker-pool-watch', () => ({
+  watchWorkerPool: vi.fn(),
+  workerPoolAnswers: vi.fn(() => Promise.resolve(quit.poolAnswers)),
+}));
+vi.mock('../../src/main/lib/pty-exits', () => ({ allPtysExited: () => quit.ptysExited }));
 vi.mock('../../src/main/ipc/handlers', () => ({ registerIpcHandlers: vi.fn() }));
 vi.mock('../../src/main/ipc/handlers/askpass.handlers', () => ({
   unregisterAskpassHandlers: quit.step('unregisterAskpassHandlers'),
@@ -217,6 +225,7 @@ vi.mock('../../src/main/services/workspace.service', () => ({
   workspaceService: {
     rememberRunningAtQuit: quit.step('workspace.rememberRunningAtQuit'),
     dispose: quit.asyncStep('workspace.dispose'),
+    saveUnlessDisposed: quit.step('workspace.saveUnlessDisposed'),
   },
 }));
 vi.mock('../../src/main/services/worktree-watcher.service', () => ({
@@ -267,6 +276,7 @@ const AFTER_THE_TERMINALS = [
   'httpServer.stop',
   'unregisterAskpassHandlers',
   'config.flush',
+  'workspace.saveUnlessDisposed',
   'app.quit',
 ];
 
@@ -288,15 +298,30 @@ function requestQuit(): boolean {
 }
 
 describe('quitting', () => {
+  let kill: MockInstance<typeof process.kill>;
+
   beforeEach(() => {
     quit.log.length = 0;
     quit.failing.clear();
     quit.confirmed = true;
+    quit.poolAnswers = true;
+    quit.ptysExited = true;
+    // A quit a test leaves unfinished must not go on in a later one, where it could end the run.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Ending without teardown would end the test run.
+    kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    electronMock.app.once = vi.fn();
+    mockLogger.error.mockClear();
     electronMock.autoUpdater.removeAllListeners();
     const window = createMockBrowserWindow({ hide: vi.fn(quit.step('window.hide')) });
     (
       electronMock.BrowserWindow as unknown as { getAllWindows: ReturnType<typeof vi.fn> }
     ).getAllWindows.mockReturnValue([window]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    kill.mockRestore();
   });
 
   it('stops everything in order: the Trash before the last saves, the terminals before the app quits', async () => {
@@ -344,16 +369,60 @@ describe('quitting', () => {
     expect(quit.log).toEqual(['window.confirmQuit', ...BEFORE_THE_TRASH]);
   });
 
-  // A step that never settles, such as one waiting on an unreachable SSH host, would otherwise
-  // leave Komla running with its windows hidden and no way to quit it.
-  it('lets a quit asked for while it is stopping things go through, without starting over', async () => {
+  it('still saves and stops the terminals when quit again while it is stopping things', async () => {
     await launch('darwin');
     requestQuit();
 
-    expect(requestQuit()).toBe(false);
+    expect(requestQuit()).toBe(true);
+    quit.release('workspaceTrash.stop');
+    await turn();
+    quit.release('pty.killAll');
     await turn();
 
-    expect(quit.log).toEqual(BEFORE_THE_TRASH);
+    expect(quit.log).toEqual([...BEFORE_THE_TRASH, ...AFTER_THE_TRASH, ...AFTER_THE_TERMINALS]);
+  });
+
+  /** Quits with nothing held open, and returns what Komla listens for once Electron has quit. */
+  async function quitThrough(): Promise<(() => void) | undefined> {
+    await launch('darwin');
+    requestQuit();
+    await turn();
+    quit.release('workspaceTrash.stop');
+    await turn();
+    quit.release('pty.killAll');
+    await turn();
+    expect(quit.log.at(-1)).toBe('app.quit');
+    const calls = vi.mocked(electronMock.app.once).mock.calls as unknown as [string, () => void][];
+    return calls.find(([event]) => event === 'quit')?.[1];
+  }
+
+  it('leaves the teardown to Electron when everything has stopped', async () => {
+    expect(await quitThrough()).toBeUndefined();
+    vi.advanceTimersByTime(60_000);
+    expect(kill).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the worker pool is stuck', () => (quit.poolAnswers = false)],
+    ["a terminal's exit was never reported", () => (quit.ptysExited = false)],
+  ])('ends without the teardown when %s', async (_, arrange) => {
+    arrange();
+
+    const onQuit = await quitThrough();
+    expect(kill).not.toHaveBeenCalled();
+    expect(flushStorageData).toHaveBeenCalled();
+    onQuit?.();
+
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGKILL');
+  });
+
+  it('ends without the teardown even if Electron never gets to quitting', async () => {
+    quit.poolAnswers = false;
+
+    await quitThrough();
+    vi.advanceTimersByTime(5_000);
+
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGKILL');
   });
 
   it('logs a step that fails by name and still stops the rest, then quits', async () => {
@@ -419,24 +488,6 @@ describe('quitting', () => {
     quit.release('pty.killAll');
     await turn();
     expect(quit.log).toEqual([...BEFORE_THE_TRASH, ...AFTER_THE_TRASH, ...AFTER_THE_TERMINALS]);
-  });
-
-  it('lets a quit asked for again go through once the update failed to install', async () => {
-    await launch('darwin');
-    electronMock.autoUpdater.emit('before-quit-for-update');
-    electronMock.autoUpdater.emit('error', new Error('Squirrel could not install'));
-    requestQuit();
-
-    expect(requestQuit()).toBe(false);
-  });
-
-  it('still lets a quit the user asks for again go through after the update quit again', async () => {
-    await launch('darwin');
-    electronMock.autoUpdater.emit('before-quit-for-update');
-    requestQuit();
-    requestQuit();
-
-    expect(requestQuit()).toBe(false);
   });
 
   it('lets through the quit it asks for once everything has stopped', async () => {

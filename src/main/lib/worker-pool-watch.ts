@@ -12,12 +12,12 @@ export const WORKER_POOL_RECAPTURE_MS = 15_000;
 
 type Probe = (done: () => void) => void;
 
-const DEFAULT_PROBES: Record<string, Probe> = {
+const DEFAULT_PROBES = {
   // A file operation, like a terminal's input once was.
   stat: (done) => stat(process.execPath, () => done()),
   // No file system: a stuck stat alone means one slow file, both mean every worker is held.
   crypto: (done) => randomFill(Buffer.alloc(1), () => done()),
-};
+} satisfies Record<string, Probe>;
 
 /**
  * Watches Node's worker pool (see worker-pool-size), which carries file operations, hostname
@@ -38,7 +38,7 @@ export function watchWorkerPool(
   } = {}
 ): () => void {
   const probeMs = options.probeMs ?? WORKER_POOL_PROBE_MS;
-  const probes = options.probes ?? DEFAULT_PROBES;
+  const probes: Record<string, Probe> = options.probes ?? DEFAULT_PROBES;
   const activeResources = options.activeResources ?? (() => process.getActiveResourcesInfo());
   const now = options.now ?? Date.now;
   let round: { startedAt: number; pending: Set<string> } | null = null;
@@ -96,6 +96,20 @@ export function watchWorkerPool(
   }, probeMs);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** Whether the worker pool finishes a file operation within `withinMs`. A stuck one never does. */
+export function workerPoolAnswers(
+  withinMs: number,
+  probe: Probe = DEFAULT_PROBES.stat
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), withinMs);
+    probe(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
 }
 
 function countResources(resources: string[]): Record<string, number> {
