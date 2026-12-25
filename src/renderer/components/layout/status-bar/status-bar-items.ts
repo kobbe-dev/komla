@@ -2,7 +2,7 @@ import { hiddenInProjectUpdate, isHiddenInProject } from '@/lib/project-hidden-i
 
 import { DEFAULT_MORE_ITEMS } from '../../../../shared/lib/status-bar-size';
 
-import type { AppConfig } from '@/types';
+import type { AppConfig, AppConfigUpdate } from '@/types';
 
 /** Status bar items the user can show or hide from the bar's right-click menu. */
 export type StatusBarItemId =
@@ -106,7 +106,7 @@ export function statusBarItemVisibilityUpdate(
   id: StatusBarItemId | CustomStatusItemKey,
   shown: boolean,
   projectId?: string | null
-): Partial<AppConfig> {
+): AppConfigUpdate {
   if (shown && projectId && isHiddenInProject(config, projectId, id)) {
     return {
       ...hiddenInProjectUpdate(config, projectId, id, false),
@@ -133,7 +133,7 @@ function isBarItemKey(key: string): boolean {
  * The config change that puts every item back as a new install shows it, in every project too.
  * Panels the user hid in a project stay hidden there.
  */
-export function statusBarItemsReset(config: StatusBarItemConfig | null): Partial<AppConfig> {
+export function statusBarItemsReset(config: StatusBarItemConfig | null): AppConfigUpdate {
   const projectHiddenItems: Record<string, string[]> = {};
   for (const [projectId, keys] of Object.entries(config?.projectHiddenItems ?? {})) {
     const panels = keys.filter((key) => !isBarItemKey(key));
@@ -275,7 +275,7 @@ export function statusBarItemMoveUpdate(
   id: StatusBarPlacedId,
   side: StatusBarSide,
   index: number
-): Partial<AppConfig> {
+): AppConfigUpdate {
   const placement = statusBarPlacement(config, customKeys);
   const known = new Set<string>([...placement.left, ...placement.right]);
   const left = placement.left.filter((item) => item !== id);

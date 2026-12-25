@@ -28,7 +28,8 @@ import {
   DEFAULT_WORKSPACE_NAMING_PROMPT,
 } from '../../../src/shared/constants/utility-prompts';
 
-import type { AppConfig, UtilityInferenceConfig } from '../../../src/main/services/config.service';
+import type { UtilityInferenceConfig } from '../../../src/main/services/config.service';
+import type { StoredConfig } from '../../../src/shared/types';
 import type { UtilityProviderId } from '../../../src/shared/types';
 
 const FULL_RESULT = {
@@ -91,7 +92,7 @@ function createService(
           utilityProvider: utilityConfig.provider,
           openRouterModel: utilityConfig.openRouterModel,
           openRouterBaseUrl: utilityConfig.openRouterBaseUrl,
-        }) as AppConfig
+        }) as StoredConfig
     ),
     getUtilityInferenceConfig: vi.fn(() => utilityConfig),
   };

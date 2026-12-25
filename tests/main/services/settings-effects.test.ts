@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockBrowserWindow, mockElectron } from '../../mocks/electron';
 
-import type { AppConfig } from '../../../src/main/services/config.service';
+import type { StoredConfig } from '../../../src/shared/types';
 
 vi.mock('electron', () => mockElectron());
 
@@ -116,7 +116,7 @@ describe('settings effects', () => {
     const { voiceTranscriptionService } =
       await import('../../../src/main/services/voice-transcription.service');
     let shown = configService.get();
-    window.webContents.send.mockImplementation((_channel: string, config: AppConfig) => {
+    window.webContents.send.mockImplementation((_channel: string, config: StoredConfig) => {
       shown = config;
     });
     const model = voiceTranscriptionService
@@ -130,7 +130,7 @@ describe('settings effects', () => {
     expect(configService.get().voice).toMatchObject({ modelId: model.id, autoRecord: true });
   });
 
-  it.each<[Partial<AppConfig>, Effect, unknown[]]>([
+  it.each<[Partial<StoredConfig>, Effect, unknown[]]>([
     [{ zoomLevel: 1 }, 'setZoomLevelAll', [1]],
     [{ keepAwakeMode: 'always' }, 'setKeepAwakeMode', ['always']],
     [{ directRemoteEnabled: true }, 'syncRemoteKeepAwake', [true, false]],
@@ -150,7 +150,7 @@ describe('settings effects', () => {
     }
   });
 
-  it.each<[keyof AppConfig, Effect]>([
+  it.each<[keyof StoredConfig, Effect]>([
     ['showAgentsInMenuBar', 'setEnabled'],
     ['directRemoteLocalAccess', 'publishRemoteWorkspaceChange'],
   ])('applies %s as it is switched', (setting, effect) => {

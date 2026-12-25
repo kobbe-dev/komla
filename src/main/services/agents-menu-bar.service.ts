@@ -17,8 +17,8 @@ import { MAIN_BUNDLE_DIR } from '../lib/module-path';
 import { onRemoteWorkspaceChange } from './remote-workspace-events';
 import { windowService } from './window.service';
 
-import type { AppConfig } from './config.service';
 import type {
+  AppConfig,
   AgentsMenuBarCounts,
   AgentsMenuBarDrawRequest,
   AgentsMenuBarImage,

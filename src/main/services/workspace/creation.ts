@@ -79,11 +79,11 @@ import {
   withBranchPrefix,
 } from './worktree-branches';
 
-import type { AppConfig } from '../config.service';
 import type { WorkspaceNaming } from './naming';
 import type { WorkspaceProvisioning } from './provisioning';
 import type { WorkspaceTerminals } from './terminals';
 import type {
+  AppConfig,
   CreateWorkspaceParams,
   Project,
   SshScratchBackend,

@@ -21,7 +21,8 @@ import {
 
 import { invoke } from './define';
 
-import type { AppConfig, Category } from '../../../renderer/types';
+import type { Category } from '../../../renderer/types';
+import type { AppConfig } from '../../types';
 import type {
   LocalPortHolder,
   SshConfigHost,

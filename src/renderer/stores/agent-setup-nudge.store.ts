@@ -14,7 +14,7 @@ import type {
   AgentIntegrationFilter,
   SectionKey,
 } from '../components/layout/settings/AgentIntegrations';
-import type { AgentPreset, AppConfig, Workspace } from '../types';
+import type { AgentPreset, AppConfigUpdate, Workspace } from '../types';
 
 export interface AgentSetupNudge {
   /** The agent the workspace launched with. */
@@ -75,7 +75,7 @@ function show(
   const { config, updateConfig } = useConfigStore.getState();
   if (config?.[flag] !== true) return;
   useAgentSetupNudgeStore.setState({ open: true, nudge });
-  const updates: Partial<AppConfig> = {};
+  const updates: AppConfigUpdate = {};
   updates[flag] = false;
   void updateConfig(updates);
 }

@@ -21,6 +21,7 @@ import {
   isSshHostLaunchTarget,
   isSshKomlaFolder,
   isValidSshHostname,
+  type AppConfigUpdate,
   type SshHostLaunchTarget,
   SETUP_DESTINATIONS,
   SETUP_STEP_KINDS,
@@ -140,6 +141,7 @@ const setupStepSchema = z
   })
   .strip();
 
+/** Drops keys it doesn't name, so it has to name every setting a window may change. */
 const appConfigUpdateSchema = z
   .object({
     agentSetupComplete: z.boolean().optional(),
@@ -323,7 +325,7 @@ const appConfigUpdateSchema = z
       })
       .strip()
       .optional(),
-  })
+  } satisfies { [K in keyof AppConfigUpdate]-?: z.ZodType<AppConfigUpdate[K]> })
   .strip();
 
 const categoryUpdateSchema = z

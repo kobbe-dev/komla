@@ -7,7 +7,7 @@ import { IPC } from '../../shared/constants/ipc-channels';
 import { createLogger } from '../lib/logger';
 
 import { agentsMenuBarService } from './agents-menu-bar.service';
-import { configService, type AppConfig } from './config.service';
+import { configService } from './config.service';
 import { keepAwakeService } from './keep-awake.service';
 import { metricsCollectorService } from './metrics-collector.service';
 import { remoteControlHostAccessService } from './remote-control-host-access.service';
@@ -18,12 +18,14 @@ import { sshHostService } from './ssh-host.service';
 import { telemetryService } from './telemetry.service';
 import { windowService } from './window.service';
 
+import type { StoredConfig } from '../../shared/types';
+
 const logger = createLogger('SettingsEffects');
 
 interface SettingsEffect {
   /** The settings that run it when any of them changes. */
-  on: ReadonlyArray<keyof AppConfig>;
-  run: (config: AppConfig, previous: AppConfig) => void;
+  on: ReadonlyArray<keyof StoredConfig>;
+  run: (config: StoredConfig, previous: StoredConfig) => void;
 }
 
 const EFFECTS: readonly SettingsEffect[] = [
@@ -104,7 +106,7 @@ const EFFECTS: readonly SettingsEffect[] = [
  * saved gets the settings as its reply; sent to it here too, they could undo a newer change it
  * already shows and is still saving.
  */
-function tellWindows(config: AppConfig, savedBy?: WebContents): void {
+function tellWindows(config: StoredConfig, savedBy?: WebContents): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed() && window.webContents !== savedBy) {
       window.webContents.send(IPC.CONFIG_CHANGED, config);
@@ -119,7 +121,7 @@ function tellWindows(config: AppConfig, savedBy?: WebContents): void {
  */
 export function startSettingsEffects(): () => void {
   return configService.onChange((config, previous, savedBy) => {
-    const changed = (key: keyof AppConfig) => !isDeepStrictEqual(config[key], previous[key]);
+    const changed = (key: keyof StoredConfig) => !isDeepStrictEqual(config[key], previous[key]);
     const runs = [
       () => tellWindows(config, savedBy),
       ...EFFECTS.filter(({ on }) => on.some(changed)).map(

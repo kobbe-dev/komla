@@ -18,6 +18,7 @@ import type {
   TerminalLaunchLocation,
   TerminalHostInfo,
   AppConfig,
+  AppConfigUpdate,
   Category,
   CreateWorkspaceParams,
   WorktreeDiff,
@@ -716,7 +717,7 @@ const api = {
   // Config operations
   getConfig: (): Promise<AppConfig> => ipcRenderer.invoke(IPC.CONFIG_GET),
 
-  updateConfig: (updates: Partial<AppConfig>): Promise<AppConfig> =>
+  updateConfig: (updates: AppConfigUpdate): Promise<AppConfig> =>
     ipcRenderer.invoke(IPC.CONFIG_UPDATE, updates),
 
   /** Another window saved the config. */

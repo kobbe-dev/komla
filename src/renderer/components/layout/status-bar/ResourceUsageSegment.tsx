@@ -32,7 +32,13 @@ import { useConfigStore } from '@/stores/config.store';
 import { useSshHostsStore } from '@/stores/ssh-hosts.store';
 import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
-import { isSshWorkspace, type AppConfig, type SshHost, type Workspace } from '@/types';
+import {
+  isSshWorkspace,
+  type AppConfig,
+  type AppConfigUpdate,
+  type SshHost,
+  type Workspace,
+} from '@/types';
 
 import { diskLevel } from '../../../../shared/lib/disk-space';
 
@@ -1101,7 +1107,7 @@ export function resourceUsageBarChoice(source: BarSource): string {
 }
 
 /** The config change that picks a choice. */
-export function resourceUsageBarChoiceUpdate(choice: string): Partial<AppConfig> {
+export function resourceUsageBarChoiceUpdate(choice: string): AppConfigUpdate {
   const separator = choice.indexOf(':');
   const shows = separator === -1 ? choice : choice.slice(0, separator);
   if (isHostShows(shows)) {

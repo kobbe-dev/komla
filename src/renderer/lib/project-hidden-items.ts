@@ -1,4 +1,4 @@
-import type { AppConfig } from '@/types';
+import type { AppConfig, AppConfigUpdate } from '@/types';
 
 type HiddenConfig = Pick<AppConfig, 'projectHiddenItems'> | null | undefined;
 
@@ -20,7 +20,7 @@ export function hiddenInProjectUpdate(
   projectId: string,
   key: string,
   hidden: boolean
-): Partial<AppConfig> {
+): AppConfigUpdate {
   const { [projectId]: listed = [], ...others } = config?.projectHiddenItems ?? {};
   const rest = listed.filter((item) => item !== key);
   const next = hidden ? [...rest, key] : rest;

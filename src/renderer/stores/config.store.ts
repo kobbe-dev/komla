@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { DEFAULT_ACTIVITY_SPINNER } from '../../shared/lib/activity-spinner';
 import { DEFAULT_REMOTE_PASSKEY_WINDOW_MINUTES } from '../../shared/lib/remote-passkey-window';
 
-import type { AppConfig, UtilityOpenRouterKeyStatus } from '../types';
+import type { AppConfig, AppConfigUpdate, UtilityOpenRouterKeyStatus } from '../types';
 
 interface ConfigState {
   config: AppConfig | null;
@@ -16,7 +16,7 @@ interface ConfigState {
 
   // Actions
   loadConfig: () => Promise<void>;
-  updateConfig: (updates: Partial<AppConfig>) => Promise<{ ok: boolean; error: string | null }>;
+  updateConfig: (updates: AppConfigUpdate) => Promise<{ ok: boolean; error: string | null }>;
   subscribeToChanges: () => () => void;
   loadOpenRouterKeyStatus: () => Promise<void>;
   saveOpenRouterApiKey: (apiKey: string) => Promise<boolean>;

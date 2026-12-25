@@ -58,7 +58,7 @@ import {
 import { StatusBarPositionControl } from './StatusBarPositionControl';
 import { StatusBarSizeControl } from './StatusBarSizeControl';
 
-import type { AppConfig } from '@/types';
+import type { AppConfig, AppConfigUpdate } from '@/types';
 import type * as React from 'react';
 
 const ITEM_ICONS: Record<StatusBarItemId, Icon> = {
@@ -186,7 +186,7 @@ function PlacementSections({ customEntries }: { customEntries: CustomStatusItemE
   const customKeys = customEntries.map((entry) => entry.key);
   // The last move sent, until it saves: the next move starts from it, as the store only updates
   // once a save returns.
-  const [unsaved, setUnsaved] = useState<Partial<AppConfig> | null>(null);
+  const [unsaved, setUnsaved] = useState<AppConfigUpdate | null>(null);
   const saves = useRef(0);
   const placed = unsaved ? { ...config, ...unsaved } : config;
   const placement = statusBarPlacement(placed, customKeys);

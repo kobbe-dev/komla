@@ -13,9 +13,10 @@ import {
   SshForwardedPort,
   SshPortForwardStatus,
   UtilityOpenRouterKeyStatus,
+  type AppConfig,
 } from '../../../shared/types';
 import { categoryService, Category } from '../../services/category.service';
-import { configService, AppConfig } from '../../services/config.service';
+import { configService } from '../../services/config.service';
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
 import { listSshConfigHosts } from '../../services/ssh-config-hosts';
 import { sshConnectionService } from '../../services/ssh-connection.service';

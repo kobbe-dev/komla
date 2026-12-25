@@ -17,6 +17,8 @@ export type { LocalCopySyncStatus } from './local-copy';
 export type { SshWorkspaceMode } from '../lib/ssh-workspace-mode';
 export { resolveSshWorkspaceMode } from '../lib/ssh-workspace-mode';
 
+export type { AppConfig, AppConfigUpdate, StoredConfig } from './app-config';
+
 // Workspace types
 export type {
   Workspace,
