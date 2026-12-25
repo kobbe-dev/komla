@@ -99,7 +99,7 @@ vi.mock('../../src/main/ipc/handlers', () => ({
   registerIpcHandlers: vi.fn(),
 }));
 vi.mock('../../src/main/lib/atomic-write', () => ({
-  cleanupTmpFilesRecursiveAsync: vi.fn(() => Promise.resolve()),
+  cleanupTmpFiles: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('@electron-toolkit/utils', () => ({
   electronApp: { setAppUserModelId: vi.fn() },

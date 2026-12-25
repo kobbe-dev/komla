@@ -7,6 +7,7 @@ import { isSshWorkspace } from '../../shared/types/workspace';
 import { sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
+import { getKomlaBasePath } from './paths';
 import { projectService } from './project.service';
 import { secretFileStore } from './secret-files.service';
 import { SecretRequestService } from './secret-requests/secret-request-service';
@@ -124,8 +125,9 @@ export const secretRequestService = new SecretRequestService({
   },
   write: async (workspaceId, file, contents) => {
     const at = filesAt(workspaceId);
-    if (at.kind === 'local') writeLocalSecretFile(at.root, file, contents);
-    else await runOnHost(at.hostId, remoteSecretFileCommand(at.root, file), contents);
+    if (at.kind === 'local') {
+      writeLocalSecretFile(at.root, file, contents, getKomlaBasePath());
+    } else await runOnHost(at.hostId, remoteSecretFileCommand(at.root, file), contents);
   },
   keep: (workspaceId, file, update) => {
     const workspace = workspaceService.get(workspaceId);

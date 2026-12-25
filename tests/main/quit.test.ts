@@ -63,7 +63,7 @@ vi.mock('@electron-toolkit/utils', () => ({
 }));
 vi.mock('../../src/main/lib/logger', () => ({ createLogger: () => mockLogger }));
 vi.mock('../../src/main/lib/atomic-write', () => ({
-  cleanupTmpFilesRecursiveAsync: vi.fn(() => Promise.resolve()),
+  cleanupTmpFiles: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../../src/main/ipc/handlers', () => ({ registerIpcHandlers: vi.fn() }));
 vi.mock('../../src/main/ipc/handlers/askpass.handlers', () => ({

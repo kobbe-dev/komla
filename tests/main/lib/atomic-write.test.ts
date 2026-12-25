@@ -1,5 +1,3 @@
-import { join } from 'path';
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createVirtualFs } from '../../mocks/fs';
 
@@ -239,84 +237,6 @@ describe('atomic-write', () => {
       const tmpPaths = openedPaths.filter((p) => p.endsWith('.tmp'));
       expect(tmpPaths).toHaveLength(2);
       expect(tmpPaths[0]).not.toBe(tmpPaths[1]);
-    });
-  });
-
-  describe('cleanupTmpFilesRecursive', () => {
-    it('should delete .tmp files in the directory', async () => {
-      // Set up directory structure with .tmp files
-      vfs.mock.existsSync.mockReturnValue(true);
-      vfs.mock.readdirSync.mockReturnValue(['config.json', 'config.json.tmp', 'workspaces.json']);
-      vfs.mock.statSync.mockImplementation(() => ({
-        isDirectory: () => false,
-        isFile: () => true,
-        size: 100,
-        mtime: new Date(),
-      }));
-
-      const { cleanupTmpFilesRecursive } = await import('../../../src/main/lib/atomic-write');
-
-      cleanupTmpFilesRecursive('/mock/home/.komla');
-
-      // Should only delete .tmp files
-      const dir = '/mock/home/.komla';
-      expect(vfs.mock.unlinkSync).toHaveBeenCalledWith(join(dir, 'config.json.tmp'));
-      expect(vfs.mock.unlinkSync).not.toHaveBeenCalledWith(join(dir, 'config.json'));
-      expect(vfs.mock.unlinkSync).not.toHaveBeenCalledWith(join(dir, 'workspaces.json'));
-    });
-
-    it('should recurse into subdirectories', async () => {
-      vfs.mock.existsSync.mockReturnValue(true);
-      vfs.mock.readdirSync
-        .mockReturnValueOnce(['settings', 'orphaned.tmp'])
-        .mockReturnValueOnce(['theme.json.tmp']);
-      vfs.mock.statSync.mockImplementation((path: string) => ({
-        isDirectory: () => path.endsWith('settings'),
-        isFile: () => !path.endsWith('settings'),
-        size: 100,
-        mtime: new Date(),
-      }));
-
-      const { cleanupTmpFilesRecursive } = await import('../../../src/main/lib/atomic-write');
-
-      cleanupTmpFilesRecursive('/mock/home/.komla');
-
-      // Should clean up both the top-level .tmp and the nested one
-      const dir = '/mock/home/.komla';
-      expect(vfs.mock.unlinkSync).toHaveBeenCalledWith(join(dir, 'orphaned.tmp'));
-      expect(vfs.mock.unlinkSync).toHaveBeenCalledWith(join(dir, 'settings', 'theme.json.tmp'));
-    });
-
-    it('should not fail if directory does not exist', async () => {
-      vfs.mock.existsSync.mockReturnValue(false);
-
-      const { cleanupTmpFilesRecursive } = await import('../../../src/main/lib/atomic-write');
-
-      // Should not throw
-      expect(() => cleanupTmpFilesRecursive('/nonexistent')).not.toThrow();
-    });
-
-    it('should continue on unlink errors', async () => {
-      vfs.mock.existsSync.mockReturnValue(true);
-      vfs.mock.readdirSync.mockReturnValue(['file1.tmp', 'file2.tmp']);
-      vfs.mock.statSync.mockReturnValue({
-        isDirectory: () => false,
-        isFile: () => true,
-        size: 100,
-        mtime: new Date(),
-      });
-      // First unlink fails, second succeeds
-      vfs.mock.unlinkSync
-        .mockImplementationOnce(() => {
-          throw new Error('Permission denied');
-        })
-        .mockImplementationOnce(() => {});
-
-      const { cleanupTmpFilesRecursive } = await import('../../../src/main/lib/atomic-write');
-
-      // Should not throw, should continue to next file
-      expect(() => cleanupTmpFilesRecursive('/mock/home/.komla')).not.toThrow();
-      expect(vfs.mock.unlinkSync).toHaveBeenCalledTimes(2);
     });
   });
 });

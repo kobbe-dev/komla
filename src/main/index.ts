@@ -26,7 +26,7 @@ import { registerIpcHandlers } from './ipc/handlers';
 import { unregisterAskpassHandlers } from './ipc/handlers/askpass.handlers';
 import { moveWorkspaceToWindow } from './ipc/handlers/window.handlers';
 import { onIpcSync } from './ipc/validation/ipc-validators';
-import { cleanupTmpFilesRecursiveAsync } from './lib/atomic-write';
+import { cleanupTmpFiles } from './lib/atomic-write';
 import { checkGitInstalled } from './lib/git-requirement';
 import { createHoldToQuit } from './lib/hold-to-quit';
 import { installBundledSkills } from './lib/install-skills';
@@ -912,7 +912,7 @@ void app.whenReady().then(async () => {
   workspaceTrash.start();
   startSshProjectSync();
   startSshPluginCopies();
-  void cleanupTmpFilesRecursiveAsync(getKomlaBasePath());
+  void cleanupTmpFiles(getKomlaBasePath());
   httpServerService.onStarted(() => {
     installBundledSkills();
     // Agents' copies of the Komla skill follow the one just installed.

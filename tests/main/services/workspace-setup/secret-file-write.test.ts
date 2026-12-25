@@ -242,29 +242,41 @@ describe.skipIf(process.platform === 'win32')('remoteSecretFileCommand', () => {
 describe.skipIf(process.platform === 'win32')('writeLocalSecretFile', () => {
   let dir: string;
   let outside: string;
+  /** Stands in for Komla's data folder. */
+  let temp: string;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'komla-secret-file-'));
     outside = mkdtempSync(join(tmpdir(), 'komla-secret-outside-'));
+    temp = mkdtempSync(join(tmpdir(), 'komla-secret-temp-'));
   });
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
   });
 
   it('writes the file, making the folders it needs, readable by the user alone', () => {
-    writeLocalSecretFile(dir, './apps/web/.env', CONTENTS);
+    writeLocalSecretFile(dir, './apps/web/.env', CONTENTS, temp);
 
     expect(readFileSync(join(dir, 'apps/web/.env'), 'utf-8')).toBe(CONTENTS);
     expect(statSync(join(dir, 'apps/web/.env')).mode & 0o777).toBe(0o600);
+  });
+
+  // A crash before the rename leaves the temporary file, which must not be one Git could pick up.
+  it('keeps its temporary file out of the folder it writes in', () => {
+    rmSync(temp, { recursive: true });
+
+    expect(() => writeLocalSecretFile(dir, '.env', CONTENTS, temp)).toThrow(/ENOENT/);
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('replaces a link at the file rather than writing through it', () => {
     writeFileSync(join(outside, 'target'), 'keep me');
     symlinkSync(join(outside, 'target'), join(dir, '.env'));
 
-    writeLocalSecretFile(dir, '.env', CONTENTS);
+    writeLocalSecretFile(dir, '.env', CONTENTS, temp);
 
     expect(lstatSync(join(dir, '.env')).isSymbolicLink()).toBe(false);
     expect(readFileSync(join(outside, 'target'), 'utf-8')).toBe('keep me');
@@ -273,7 +285,7 @@ describe.skipIf(process.platform === 'win32')('writeLocalSecretFile', () => {
   it('refuses a folder on the way that links elsewhere, as a repository could commit', () => {
     symlinkSync(outside, join(dir, 'cfg'));
 
-    expect(() => writeLocalSecretFile(dir, 'cfg/authorized_keys', CONTENTS)).toThrow(
+    expect(() => writeLocalSecretFile(dir, 'cfg/authorized_keys', CONTENTS, temp)).toThrow(
       /cfg is a link/
     );
     expect(readdirSync(outside)).toEqual([]);
@@ -282,7 +294,7 @@ describe.skipIf(process.platform === 'win32')('writeLocalSecretFile', () => {
   it('never makes the folder it writes in, which may be a workspace removed meanwhile', () => {
     const removed = join(dir, 'removed-workspace');
 
-    expect(() => writeLocalSecretFile(removed, '.env', CONTENTS)).toThrow();
+    expect(() => writeLocalSecretFile(removed, '.env', CONTENTS, temp)).toThrow();
     expect(existsSync(removed)).toBe(false);
   });
 });

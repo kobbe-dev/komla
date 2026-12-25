@@ -5,14 +5,13 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
-  readdirSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
+  type Dirent,
 } from 'fs';
-import { mkdir, rename, unlink, stat, readdir, open } from 'fs/promises';
-import { dirname, join } from 'path';
+import { lstat, mkdir, open, readdir, rename, unlink } from 'fs/promises';
+import { basename, dirname, join } from 'path';
 
 /**
  * On Windows, fsync can fail with EPERM when antivirus software (e.g. Windows Defender)
@@ -37,14 +36,17 @@ function isWindowsFsyncError(error: unknown): boolean {
  * 2. fsync to flush to disk
  * 3. rename temp → target (atomic on POSIX/NTFS)
  * 4. On error, delete temp file
+ *
+ * `tempFolder` is where the temp file goes, on the same volume; beside the file by default.
  */
 export function writeFileAtomicSync(
   filePath: string,
   data: string,
   mode?: number,
-  beforeCommit?: () => void
+  beforeCommit?: () => void,
+  tempFolder: string = dirname(filePath)
 ): void {
-  const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
+  const tempPath = join(tempFolder, `${basename(filePath)}.${randomBytes(6).toString('hex')}.tmp`);
 
   try {
     // Ensure parent directory exists in case it was deleted while app is running
@@ -83,12 +85,14 @@ export function writeFileAtomicSync(
 }
 
 /**
- * Async version of atomic file write.
+ * Async version of atomic file write. `beforeCommit` runs just before the rename, with nothing in
+ * between; the file stays as it was when it throws.
  */
 export async function writeFileAtomic(
   filePath: string,
   data: string,
-  mode?: number
+  mode?: number,
+  beforeCommit?: () => void
 ): Promise<void> {
   const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
 
@@ -110,7 +114,12 @@ export async function writeFileAtomic(
     }
 
     // Atomic rename
-    await rename(tempPath, filePath);
+    if (beforeCommit) {
+      beforeCommit();
+      renameSync(tempPath, filePath);
+    } else {
+      await rename(tempPath, filePath);
+    }
   } catch (error) {
     // Clean up temp file on error
     try {
@@ -122,79 +131,52 @@ export async function writeFileAtomic(
   }
 }
 
+/** The temporary names the writes above use: `{name}.{12 hex digits}.tmp`. */
+const TEMP_FILE_PATTERN = /\.[0-9a-f]{12}\.tmp$/;
+
+/** The folders in Komla's data folder, besides itself, that the writes above write into. */
+const WRITTEN_FOLDERS = ['settings', 'notes'];
+
 /**
- * Clean up orphaned .tmp files from a directory tree.
- * Call this on app startup to remove any temp files left from crashes.
+ * Deletes temporary files that writes cut short by a crash left in Komla's data folder.
+ *
+ * It looks only where Komla writes, never in worktrees, repositories or other folders holding the
+ * user's files, whose `.tmp` files aren't Komla's to delete. It doesn't follow links: one that
+ * leads back to a folder above it would keep it going for good. Files newer than this process are
+ * left, as they may be writes under way.
  */
-export function cleanupTmpFilesRecursive(directory: string): void {
-  if (!existsSync(directory)) {
-    return;
-  }
-
-  try {
-    const entries = readdirSync(directory);
-
-    for (const entry of entries) {
-      const fullPath = join(directory, entry);
-
-      try {
-        const stats = statSync(fullPath);
-
-        if (stats.isDirectory()) {
-          // Recurse into subdirectories
-          cleanupTmpFilesRecursive(fullPath);
-        } else if (stats.isFile() && entry.endsWith('.tmp')) {
-          // Delete orphaned .tmp files
-          try {
-            unlinkSync(fullPath);
-          } catch {
-            // Ignore deletion errors (file may be in use)
-          }
-        }
-      } catch {
-        // Ignore stat errors (file may have been deleted)
-      }
-    }
-  } catch {
-    // Ignore readdir errors
+export async function cleanupTmpFiles(
+  komlaPath: string,
+  startedAt: number = performance.timeOrigin
+): Promise<void> {
+  await deleteTempFiles(komlaPath, startedAt, false);
+  for (const folder of WRITTEN_FOLDERS) {
+    await deleteTempFiles(join(komlaPath, folder), startedAt, true);
   }
 }
 
-/**
- * Async version of cleanup for .tmp files.
- */
-export async function cleanupTmpFilesRecursiveAsync(directory: string): Promise<void> {
+async function deleteTempFiles(
+  directory: string,
+  startedAt: number,
+  recursive: boolean
+): Promise<void> {
+  let entries: Dirent[];
   try {
-    await stat(directory);
+    entries = await readdir(directory, { withFileTypes: true });
   } catch {
-    return; // Directory doesn't exist
+    return; // Not there, or not readable
   }
-
-  try {
-    const entries = await readdir(directory);
-
-    for (const entry of entries) {
-      const fullPath = join(directory, entry);
-
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    // A link is neither a directory nor a file here.
+    if (entry.isDirectory()) {
+      if (recursive) await deleteTempFiles(path, startedAt, recursive);
+    } else if (entry.isFile() && TEMP_FILE_PATTERN.test(entry.name)) {
       try {
-        const stats = await stat(fullPath);
-
-        if (stats.isDirectory()) {
-          // Recurse into subdirectories
-          await cleanupTmpFilesRecursiveAsync(fullPath);
-        } else if (stats.isFile() && entry.endsWith('.tmp')) {
-          // Delete orphaned .tmp files
-          try {
-            await unlink(fullPath);
-          } catch {
-            // Ignore deletion errors (file may be in use)
-          }
-        }
+        if ((await lstat(path)).mtimeMs < startedAt) await unlink(path);
       } catch {
-        // Ignore stat errors (file may have been deleted)
+        // Gone already, or not deletable
       }
     }
-  } catch {
-    // Ignore readdir errors
   }
 }

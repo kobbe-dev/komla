@@ -76,8 +76,17 @@ const LINKED_FOLDER = 'is a link or not a folder, which Komla doesn’t write th
  * renamed over it, so a link at `file` is replaced rather than followed. It makes the folders it
  * needs inside `root`, but never `root` itself, which may be a workspace removed meanwhile, and it
  * refuses a folder on the way that is a link, which a repository could point anywhere.
+ *
+ * The temporary file goes in `tempFolder`, Komla's data folder, where the next start deletes one
+ * that a crash left, rather than in the repository, where it could be committed. On another volume
+ * than `root`, which a rename can't cross, it goes beside the file.
  */
-export function writeLocalSecretFile(root: string, file: string, contents: string): void {
+export function writeLocalSecretFile(
+  root: string,
+  file: string,
+  contents: string,
+  tempFolder: string
+): void {
   if (!statSync(root).isDirectory()) throw new Error(`${root} isn’t a folder`);
   const { folders, name } = secretFilePath(file);
   let folder = root;
@@ -97,7 +106,12 @@ export function writeLocalSecretFile(root: string, file: string, contents: strin
   const target = join(folder, name);
   const existing = lstatSync(target, { throwIfNoEntry: false });
   if (existing?.isDirectory()) throw new Error(`${file} is a folder`);
-  writeFileAtomicSync(target, contents, 0o600);
+  try {
+    writeFileAtomicSync(target, contents, 0o600, undefined, tempFolder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+    writeFileAtomicSync(target, contents, 0o600);
+  }
 }
 
 /**

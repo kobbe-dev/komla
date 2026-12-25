@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 
 import { buildGitEnv } from '../git/git-exec';
+import { getKomlaBasePath } from '../paths';
 import { secretFileStore } from '../secret-files.service';
 import { sshWorkspaceService } from '../ssh-workspace.service';
 
@@ -30,7 +31,8 @@ export function gitIgnoresLocally(cwd: string, file: string): Promise<boolean | 
 
 const writing: SecretFileWriteDependencies = {
   read: (projectId, stepId) => secretFileStore.read(projectId, stepId),
-  writeLocal: writeLocalSecretFile,
+  writeLocal: (root, file, contents) =>
+    writeLocalSecretFile(root, file, contents, getKomlaBasePath()),
   gitIgnoresLocally,
   runOnHost: (hostId, command, input) =>
     sshWorkspaceService.runWithInput(sshWorkspaceService.getHost(hostId), command, input),
