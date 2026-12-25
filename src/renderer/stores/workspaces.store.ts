@@ -1723,7 +1723,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
   reconnectSshTerminal: async (terminalId, cols, rows) => {
     try {
       cancelDynamicTitleDebounce(terminalId);
-      await window.api.reconnectSshTerminal(terminalId, cols, rows);
+      await window.api.reconnectSshTerminal(terminalId, cols, rows, true);
       const workspaces = clearAttentionForSelected(
         await fetchWorkspaces(),
         get().selectedWorkspaceId

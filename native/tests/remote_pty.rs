@@ -446,9 +446,13 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
         pty_dir: Some(pty_dir.clone()),
     };
     assert!(!dir.path().join("startup").exists());
-    let attach = |port: &str, agent: &str| {
+    let connect_viewer = |port: &str, agent: &str, background: bool| {
         let child = command(&["follow", &run.id, "current"])
             .env("KOMLA_PTY_DIR", &pty_dir)
+            .env(
+                "KOMLA_BACKGROUND_VIEWER",
+                if background { "1" } else { "0" },
+            )
             .env("KOMLA_VIEWER_PORT", port)
             .env("KOMLA_VIEWER_INSTALLATION", format!("desktop-{port}"))
             .env("KOMLA_VIEWER_INBOX", format!("/inbox/{port}"))
@@ -479,6 +483,7 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
             agent.map(std::path::Path::new)
         );
     };
+    let attach = |port: &str, agent: &str| connect_viewer(port, agent, false);
     let _first = attach("61001", first_agent.to_str().unwrap());
     for _ in 0..1000 {
         if std::fs::read_to_string(dir.path().join("startup")).is_ok_and(|s| s.ends_with('\n')) {
@@ -502,6 +507,17 @@ fn desktop_input_reclaims_the_route_and_forwarded_agent_together() {
     check(61001, first_agent.to_str());
     let _third = attach("61003", "");
     check(61003, None);
+    let mut warm = connect_viewer("61004", "/fourth", true);
+    check(61003, None);
+    let size = [0, 100, 0, 30];
+    warm.send(4, &size);
+    // The active desktop still gets output at its original size.
+    let mut active = _third;
+    active.send(3, b"x");
+    warm.read(18);
+    warm.send(3, b"hello\n");
+    assert_eq!(warm.read(19), size);
+    check(61004, Some("/fourth"));
 }
 
 #[test]

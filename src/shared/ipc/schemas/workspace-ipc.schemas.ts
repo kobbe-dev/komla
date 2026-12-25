@@ -252,6 +252,7 @@ export const workspaceReconnectSshTerminalArgsSchema = z.tuple([
   idSchema,
   terminalDimensionSchema,
   terminalDimensionSchema,
+  z.boolean().optional(),
 ]);
 export const workspaceFindInSshTerminalArgsSchema = z.tuple([
   idSchema,

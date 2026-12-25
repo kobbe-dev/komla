@@ -155,6 +155,7 @@ struct Client {
     closed: bool,
     hung_up: bool,
     recoverable: bool,
+    passive: bool,
     needs_snapshot: bool,
     status_revision: u64,
     route: Option<DesktopRoute>,
@@ -172,6 +173,7 @@ impl Client {
             closed: false,
             hung_up: false,
             recoverable: false,
+            passive: false,
             needs_snapshot: false,
             status_revision: 0,
             route: None,
@@ -392,6 +394,11 @@ impl Terminal {
             .clients
             .iter()
             .rposition(|c| c.size.is_some() && c.route.as_ref().is_some_and(|r| r.agent.is_some()))
+            .or_else(|| {
+                self.clients
+                    .iter()
+                    .rposition(|c| c.size.is_some() && c.route.is_some())
+            })
         {
             let _ = self.activate(next);
             return;
@@ -453,9 +460,13 @@ impl Terminal {
             let Some(size) = Size::from_bytes(size) else {
                 return Action::Close;
             };
+            // Warming another desktop must leave a live viewer's dimensions and
+            // routing alone. Its first input will activate it with its own size.
+            let passive = desktop_route.as_ref().is_some_and(|route| route.background);
+            let keep_route = passive && self.clients.iter().any(|client| client.size.is_some());
             if !matches!(kind, ATTACH | ATTACH_RECOVERABLE)
                 || self.clients.iter().filter(|c| c.size.is_some()).count() >= MAX_VIEWERS
-                || !self.resize(size)
+                || (!passive && !self.resize(size))
             {
                 return Action::Close;
             }
@@ -465,7 +476,7 @@ impl Terminal {
                 return Action::Close;
             };
             self.clients[i].route = desktop_route;
-            if self.activate(i).is_err() {
+            if !keep_route && self.activate(i).is_err() {
                 return Action::Close;
             }
             let client = &mut self.clients[i];
@@ -474,6 +485,7 @@ impl Terminal {
             client.snapshot_pending = client.output.len();
             client.status_revision = self.reports.revision;
             client.recoverable = kind == ATTACH_RECOVERABLE;
+            client.passive = passive;
             client.size = Some(size);
             return Action::Continue;
         };
@@ -482,13 +494,14 @@ impl Terminal {
                 if self.activate(i).is_err() || !self.resize(last_size) {
                     return Action::Close;
                 }
+                self.clients[i].passive = false;
                 self.input.extend(body);
             }
             RESIZE => {
                 let Some(size) = Size::from_bytes(body) else {
                     return Action::Close;
                 };
-                if !self.resize(size) {
+                if !self.clients[i].passive && !self.resize(size) {
                     return Action::Close;
                 }
                 self.clients[i].size = Some(size);
@@ -504,10 +517,9 @@ impl Terminal {
             return;
         }
         self.broadcast(OUTPUT, data);
-        let detached = !self
-            .clients
-            .iter()
-            .any(|c| c.size.is_some() && !c.closed && !c.hung_up && !c.needs_snapshot);
+        let detached = !self.clients.iter().any(|c| {
+            c.size.is_some() && !c.passive && !c.closed && !c.hung_up && !c.needs_snapshot
+        });
         let replies = self.screen.feed(data, detached);
         if self.input.len() + replies.len() <= MAX_INPUT {
             self.input.extend(replies);

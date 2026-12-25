@@ -338,9 +338,13 @@ export class ManagedRemoteTerminalLifecycleService {
     if (this.pendingExitObservations.get(hostId) !== pending) return;
     this.pendingExitObservations.delete(hostId);
     try {
-      const activeIds = await this.adapters.session.observe(pending.backend, [
-        ...pending.terminals.keys(),
-      ]);
+      const activeIds = await this.adapters.session.observe(
+        pending.backend,
+        [...pending.terminals.keys()],
+        [...pending.terminals.values()].some(({ detached }) => detached.background)
+          ? { background: true }
+          : undefined
+      );
       let changed = false;
       for (const [terminalId, { context, detached, generation }] of pending.terminals) {
         if (!this.isCurrent(terminalId, generation)) continue;
@@ -479,6 +483,25 @@ export class ManagedRemoteTerminalLifecycleService {
       return this.fastReconnect(context, current, request);
     }
     return this.attachExisting(request, 'reconnect');
+  }
+
+  /** A successful host inventory already established persistence. Never launch a replacement. */
+  reconnectObserved(terminalId: string): void {
+    this.assertAttachmentAllowed(terminalId);
+    const context = this.requireContext(terminalId);
+    this.adapters.session.assertConnected(context.backend);
+    const current = this.currentOrHydratedState(context);
+    if (current.attachment.kind !== 'absent') return;
+    this.fastReconnect(
+      context,
+      { ...current, persistence: 'supported' },
+      {
+        terminalId,
+        command: null,
+        keepShellOpenAfterCommand: false,
+      },
+      true
+    );
   }
 
   recover(workspaceId: string): Promise<ManagedRemoteTerminalRecovery> {
@@ -649,6 +672,7 @@ export class ManagedRemoteTerminalLifecycleService {
     const generation = this.nextGeneration(request.terminalId);
     const starting: ManagedRemoteTerminalState = {
       ...previous,
+      background: false,
       generation,
       attachment: { kind: 'starting', generation },
       remoteSession: { kind: 'unknown' },
@@ -724,11 +748,13 @@ export class ManagedRemoteTerminalLifecycleService {
   private fastReconnect(
     context: ManagedRemoteTerminalContext,
     previous: ManagedRemoteTerminalState,
-    request: Omit<ReplaceManagedRemoteTerminalRequest, 'explicit'>
+    request: Omit<ReplaceManagedRemoteTerminalRequest, 'explicit'>,
+    background = false
   ): ManagedRemoteTerminalAttachmentResult {
     const generation = this.nextGeneration(request.terminalId);
     const starting: ManagedRemoteTerminalState = {
       ...previous,
+      background,
       generation,
       attachment: { kind: 'starting', generation },
       remoteSession: { kind: 'unknown' },
@@ -743,6 +769,7 @@ export class ManagedRemoteTerminalLifecycleService {
         terminalId: request.terminalId,
         command: request.command,
         action: 'reconnect',
+        ...(background ? { background: true } : {}),
         keepShellOpenAfterCommand: request.keepShellOpenAfterCommand,
         companion: preparedContext.companion,
       });

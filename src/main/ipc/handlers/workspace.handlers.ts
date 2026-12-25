@@ -156,12 +156,9 @@ export function registerWorkspaceHandlers(): void {
     }
   );
 
-  handleIpc(
-    IPC.WORKSPACE_RECONNECT_SSH_TERMINAL,
-    async (_, [terminalId, cols, rows]): Promise<Terminal> => {
-      return workspaceService.reconnectSshTerminal(terminalId, cols, rows);
-    }
-  );
+  handleIpc(IPC.WORKSPACE_RECONNECT_SSH_TERMINAL, async (_, args): Promise<Terminal> => {
+    return workspaceService.reconnectSshTerminal(...args);
+  });
 
   handleIpc(
     IPC.WORKSPACE_FIND_IN_SSH_TERMINAL,

@@ -230,6 +230,7 @@ export interface SshRemoteCompanionLaunch {
 }
 
 export interface SshTerminalLaunchOptions {
+  background?: boolean;
   keepShellOpenAfterCommand?: boolean;
   companion?: SshRemoteCompanionLaunch;
 }
@@ -1130,6 +1131,7 @@ function ifSessionRuns(terminalId: string): string {
 
 /** What the session check read of a Managed Remote Terminal Session that runs on its host. */
 export interface TerminalSessionRead {
+  foregroundOnly?: boolean;
   /** What its program last reported (OSC 7501), if it reports. */
   status?: TerminalProgramStatus;
   /** Its Hook Journal, in no order. */
@@ -3187,7 +3189,8 @@ class SshWorkspaceService {
       host,
       sshWorkspaceBasePath(backend),
       terminalIds,
-      background
+      background,
+      { fresh: true }
     );
     const legacy = terminalIds.filter((id) => !isNativeTerminal(id));
     if (!legacy.length) return native;
@@ -3199,7 +3202,10 @@ class SshWorkspaceService {
             `${ifSessionRuns(terminalId)} printf '%s\\n' ${shellQuotePosix(terminalId)}; fi`
         )
         .join('\n'),
-      { purpose: { kind: background ? 'background' : 'interactive' } }
+      {
+        purpose: { kind: background ? 'background' : 'interactive' },
+        ...(background ? { prompt: false } : {}),
+      }
     );
     const expected = new Set(legacy);
     for (const id of output.split('\n').map((line) => line.trim()))
@@ -3227,11 +3233,13 @@ class SshWorkspaceService {
   ): Promise<Map<string, TerminalSessionRead>> {
     if (terminalIds.length === 0) return new Map();
     const host = this.getHost(backend.hostId);
+    const foregroundOnly = new Set<string>();
     const native = await nativeTerminalIds(
       host,
       sshWorkspaceBasePath(backend),
       terminalIds,
-      background
+      background,
+      { foregroundOnly }
     );
     const sentAt = Date.now();
     const output = await this.run(
@@ -3251,7 +3259,8 @@ class SshWorkspaceService {
               : '';
           if (isNativeTerminal(terminalId))
             return native.has(terminalId) ? `printf 'S\\t%s\\t\\n' ${id};${journal}` : '';
-          return `${ifSessionRuns(terminalId)} printf 'S\\t%s\\t%s\\n' ${id} ${status};${journal} fi`;
+          const attached = `tmux -L ${TMUX_SOCKET_NAME} display-message -p -t ${window} '#{session_attached}' 2>/dev/null`;
+          return `${ifSessionRuns(terminalId)} if [ "$(${attached})" = 0 ]; then tag=S; else tag=A; fi; printf '%s\\t%s\\t%s\\n' "$tag" ${id} ${status};${journal} fi`;
         }),
       ].join('\n'),
       { purpose: { kind: background ? 'background' : 'interactive' } }
@@ -3269,8 +3278,9 @@ class SshWorkspaceService {
       }
       if (!terminalId || !expected.has(terminalId)) continue;
       const value = rest.join('\t').trim();
-      if (tag === 'S') {
+      if (tag === 'S' || tag === 'A') {
         sessions.set(terminalId, {
+          ...(tag === 'A' || foregroundOnly.has(terminalId) ? { foregroundOnly: true } : {}),
           status: value ? extractTerminalProgramStatuses(`\x1b]7501;${value}\x1b\\`)[0] : undefined,
           journal: [],
         });
@@ -3462,6 +3472,7 @@ class SshWorkspaceService {
       const token = remoteProgramResumeToken(terminalId);
       const viewer = [
         ...(agentLink ? [`export KOMLA_LEGACY_AGENT_LINK=${shellQuotePosix(agentLink)}`] : []),
+        ...(options.background ? ['export KOMLA_BACKGROUND_VIEWER=1'] : []),
         `export KOMLA_VIEWER_PORT=${dataPort}`,
         `export KOMLA_VIEWER_INBOX=${shellQuotePosix(options.companion?.hookInbox ?? '')}`,
         `export KOMLA_VIEWER_INSTALLATION=${shellQuotePosix(options.companion?.installationKey ?? '')}`,
@@ -3494,7 +3505,8 @@ class SshWorkspaceService {
             '',
           ].join('\n'),
         viewer,
-        forwardsAgent
+        forwardsAgent,
+        options.background
       );
       return { startupMode: 'wait-for-marker', localLoginShell: false, command: '', nativePty };
     }
@@ -3514,16 +3526,27 @@ class SshWorkspaceService {
       action === 'reconnect'
         ? [
             `if tmux -L ${TMUX_SOCKET_NAME} has-session -t ${tmuxExactTarget(terminalId)} 2>/dev/null; then`,
+            // Legacy tmux has no passive viewer. Leave occupied sessions to foreground selection.
+            ...(options.background
+              ? [
+                  `  [ "$(tmux -L ${TMUX_SOCKET_NAME} display-message -p -t ${tmuxExactTarget(terminalId)}: '#{session_attached}')" = 0 ] || exit 1`,
+                ]
+              : []),
             ...reattachRemoteTerminalSessionCommands(
               terminalEnvironment,
               terminalId,
               agentLink
             ).map((line) => `  ${line}`),
             `  ${REMOTE_READY_SHELL_COMMAND}`,
-            `  ${TMUX_ATTACH} ${tmuxExactTarget(terminalId)} && exit 0`,
+            // A background viewer must never detach another client, even on older tmux.
+            `  ${options.background ? `tmux -u -L ${TMUX_SOCKET_NAME} attach-session -t` : TMUX_ATTACH} ${tmuxExactTarget(terminalId)} && exit 0`,
             'fi',
-            'printf "\\033[33m[komla] saved managed remote terminal session ended; starting a new shell\\033[0m\\n"',
-            creationCommand,
+            ...(options.background
+              ? ['exit 1']
+              : [
+                  'printf "\\033[33m[komla] saved managed remote terminal session ended; starting a new shell\\033[0m\\n"',
+                  creationCommand,
+                ]),
           ].join('\n')
         : creationCommand;
     return {
@@ -3533,7 +3556,8 @@ class SshWorkspaceService {
         host,
         terminalId,
         remoteCommand,
-        action === 'reconnect'
+        action === 'reconnect',
+        options.background
       ),
     };
   }

@@ -1408,6 +1408,22 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
       ).resolves.toEqual(new Set());
       await Promise.race([startExit, delay(5_000)]);
       expect(startExited).toBe(true);
+
+      // A stale inventory entry must never cause an unattended shell to appear.
+      const background = sshWorkspaceService.buildTerminalLaunchCommand(
+        backend,
+        null,
+        terminalId,
+        'ssh-integration-tmux-workspace',
+        'reconnect',
+        { background: true }
+      );
+      await expect(
+        execFileAsync('/bin/sh', ['-lc', background.command], { timeout: 5000 })
+      ).rejects.toMatchObject({ code: 1 });
+      await expect(
+        sshWorkspaceService.findTerminalSessions(backend, [terminalId])
+      ).resolves.toEqual(new Set());
     } finally {
       await sshWorkspaceService.killTerminalSessions(backend, [terminalId]).catch(() => {});
       startProcess.kill('SIGTERM');
@@ -1459,6 +1475,20 @@ describe('SSH remote workspace through Docker OpenSSH', () => {
 
     try {
       await expect.poll(clientCount, { timeout: 20_000 }).toBe('1');
+      const inventory = await sshWorkspaceService.readTerminalSessions(backend, [terminalId]);
+      expect(inventory.get(terminalId)?.foregroundOnly).toBe(true);
+      const warm = sshWorkspaceService.buildTerminalLaunchCommand(
+        backend,
+        null,
+        terminalId,
+        'shared-workspace',
+        'reconnect',
+        { background: true }
+      );
+      await expect(
+        execFileAsync('/bin/sh', ['-lc', warm.command], { timeout: 5000 })
+      ).rejects.toMatchObject({ code: 1 });
+      expect(await routedTo()).toBe(routedToDevice('a'));
       second = attach('reconnect', 'b');
       await expect.poll(clientCount, { timeout: 20_000 }).toBe('2');
       expect(await routedTo()).toBe(routedToDevice('b'));

@@ -2180,7 +2180,7 @@ describe('workspaces.store', () => {
 
     await useWorkspacesStore.getState().reconnectSshTerminal('term-1', 120, 30);
 
-    expect(api.reconnectSshTerminal).toHaveBeenCalledWith('term-1', 120, 30);
+    expect(api.reconnectSshTerminal).toHaveBeenCalledWith('term-1', 120, 30, true);
     expect(api.restartTerminal).not.toHaveBeenCalled();
   });
 

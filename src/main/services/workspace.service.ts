@@ -373,7 +373,11 @@ class WorkspaceService {
     this.terminals = terminals;
     this.lifecycle = lifecycle;
     this.creation = new WorkspaceCreation({ firstAgent, provisioning });
-    this.sessions = new SshSessionRecovery({ attention, sshSync });
+    this.sessions = new SshSessionRecovery({
+      attention,
+      sshSync,
+      canReconnect: (id) => lifecycle.canReconnectInBackground(id),
+    });
     this.adoption = new SshWorkspaceAdoption({ attention, lifecycle, naming });
     this.sshAttention = new SshAttentionPersistence();
     onTerminalTitle((terminalId, title) => {
@@ -659,6 +663,7 @@ class WorkspaceService {
           if (isResumable(workspace, terminal)) {
             void managedRemoteTerminalLifecycleService.attachmentExited(terminalId).then(() => {
               if (sessionEndedHere(workspace, terminal)) this.attention.ended(terminalId);
+              else this.sessions.afterAttachmentExit(workspace, terminal);
             });
           } else {
             this.attention.ended(terminalId);
@@ -1294,7 +1299,7 @@ class WorkspaceService {
     return this.terminals.restartTerminal(...args);
   }
 
-  reconnectSshTerminal(...args: Parameters<WorkspaceTerminals['reconnectSshTerminal']>) {
+  reconnectSshTerminal(...args: Parameters<WorkspaceLifecycle['reconnect']>) {
     return this.lifecycle.reconnect(...args);
   }
 

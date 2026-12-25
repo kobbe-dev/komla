@@ -36,8 +36,10 @@ const productionAdapters: ManagedRemoteTerminalLifecycleAdapters = {
     },
     supportsPersistence: (backend, terminalId) =>
       sshWorkspaceService.supportsPersistentTerminalSessions(backend, terminalId),
-    observe: (backend, terminalIds) =>
-      sshWorkspaceService.findTerminalSessions(backend, terminalIds),
+    observe: (backend, terminalIds, options) =>
+      options
+        ? sshWorkspaceService.findTerminalSessions(backend, terminalIds, options)
+        : sshWorkspaceService.findTerminalSessions(backend, terminalIds),
     stopAndConfirmAbsent: (backend, terminalIds) =>
       sshWorkspaceService.killTerminalSessions(backend, terminalIds),
     buildAttachment: (request) => {
@@ -49,6 +51,7 @@ const productionAdapters: ManagedRemoteTerminalLifecycleAdapters = {
         request.action,
         {
           keepShellOpenAfterCommand: request.keepShellOpenAfterCommand,
+          ...(request.background ? { background: true } : {}),
           ...(request.companion ? { companion: request.companion } : {}),
         }
       );

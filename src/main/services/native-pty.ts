@@ -5,6 +5,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export interface NativePtyLaunch {
   hostId: string;
+  background?: boolean;
   prepare?(): Promise<void>;
   action?: 'start' | 'reconnect' | 'replace';
   open(
@@ -46,6 +47,7 @@ export class NativePty implements IPty {
   private readonly controller = new AbortController();
   private child?: ChildProcessWithoutNullStreams;
   private paused = false;
+  private passive: boolean;
   private ended = false;
   private decoder = new StringDecoder('utf8');
   private sequence?: bigint;
@@ -63,6 +65,7 @@ export class NativePty implements IPty {
     public rows: number,
     private readonly reportAttach?: (elapsedMs: number, snapshotBytes: number | null) => void
   ) {
+    this.passive = launch.background === true;
     // Match node-pty's asynchronous events even when installation fails immediately.
     queueMicrotask(() => void this.connect());
   }
@@ -197,6 +200,13 @@ export class NativePty implements IPty {
   }
 
   write(data: string | Buffer): void {
+    if (this.passive) {
+      // The owner answers DECRQM until our first input. A mounted xterm can
+      // answer too, which would otherwise steal focus from another desktop.
+      // oxlint-disable-next-line no-control-regex -- matches the ESC in a mode reply
+      if (/^(?:\x1b\[\?\d+;[0-4]\$y)+$/.test(data.toString())) return;
+      if (data.length) this.passive = false;
+    }
     this.flushResize();
     const bytes = Buffer.from(data);
     if ((this.child?.stdin.writableLength ?? 0) + bytes.length > MAX_QUEUE)

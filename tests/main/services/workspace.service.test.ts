@@ -6864,10 +6864,11 @@ describe('WorkspaceService', () => {
         const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
         const terminal = await workspaceService.addTerminal('ssh-ws-1', 'Agent', 'npm test');
+        workspaceService.updateTerminalStatus(terminal.id, 'running');
         mockSshWorkspaceService.buildTerminalLaunchCommand.mockClear();
         mockPtyService.restart.mockClear();
 
-        await workspaceService.reconnectSshTerminal(terminal.id);
+        await workspaceService.reconnectSshTerminal(terminal.id, 120, 30, true);
 
         expect(mockSshWorkspaceService.buildTerminalLaunchCommand).toHaveBeenCalledWith(
           existingWorkspaces[0].backend,
@@ -11196,7 +11197,7 @@ describe('WorkspaceService', () => {
       const { workspaceService } = await import('../../../src/main/services/workspace.service');
 
       await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
-      await vi.advanceTimersByTimeAsync(600);
+      // Before the background attachment starts, only the host has seen this session.
 
       expect(mockSshWorkspaceService.findTerminalSessions).toHaveBeenCalledWith(
         expect.objectContaining({ hostId: 'ssh-dev' }),
@@ -11205,10 +11206,89 @@ describe('WorkspaceService', () => {
       );
       const [other] = workspaceService.get('ws-other')!.terminals;
       expect(other).toMatchObject({ remoteSessionOnHost: true });
-      // Only what is shown changes: reconnecting and limits still go by what this device saw.
       expect(other?.remoteSessionActive).toBeUndefined();
       expect(workspaceService.get('ws-42')?.terminals[0]?.remoteSessionOnHost).toBe(false);
       expect(vfs.getFile('/mock/home/.komla/workspaces.json')).not.toContain('remoteSessionOnHost');
+    });
+
+    it('attaches confirmed sessions without selecting a workspace and shares the attachment with selection', async () => {
+      mockPtyService.getStatus.mockReturnValue(undefined);
+      onHost(startedElsewhere);
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      mockSshWorkspaceService.readTerminalSessions.mockResolvedValueOnce(
+        new Map([['t-other', { journal: [] }]])
+      );
+      await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
+      expect(mockPtyService.restart).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(1);
+      expect(mockPtyService.restart.mock.calls[0]?.[0]).toBe('t-other');
+      await workspaceService.reconnectSshTerminal('t-other');
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('reattaches a dropped stream when the exit probe confirms the session, without a retry loop', async () => {
+      mockPtyService.getStatus.mockReturnValue(undefined);
+      onHost(startedElsewhere);
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      mockSshWorkspaceService.findTerminalSessions.mockResolvedValue(new Set(['t-other']));
+      await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
+      await vi.advanceTimersByTimeAsync(500);
+      workspaceService.updateTerminalStatus('t-other', 'running');
+      await vi.advanceTimersByTimeAsync(30_000);
+      const exit = mockPtyService.onExit.mock.calls.at(-1)?.[0] as (id: string) => void;
+      exit('t-other');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockSshWorkspaceService.findTerminalSessions).toHaveBeenLastCalledWith(
+        expect.anything(),
+        ['t-other'],
+        { background: true }
+      );
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(2);
+      exit('t-other');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(2);
+    });
+
+    it('limits concurrent starts and skips a queued terminal when the host disconnects', async () => {
+      mockPtyService.getStatus.mockReturnValue(undefined);
+      const terminals = ['t-other', 'second', 'third', 'fourth'].map((id) => ({
+        id,
+        name: id,
+        createdAt: 3000,
+      }));
+      onHost({ ...startedElsewhere, terminals });
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      const { markSshHostDisconnected } =
+        await import('../../../src/main/services/ssh-host-disconnection');
+      mockSshWorkspaceService.findTerminalSessions.mockResolvedValue(
+        new Set(terminals.map((t) => t.id))
+      );
+      await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(2);
+      workspaceService.updateTerminalStatus('t-other', 'running');
+      await vi.advanceTimersByTimeAsync(250);
+      expect(mockPtyService.restart).toHaveBeenCalledTimes(3);
+      markSshHostDisconnected('ssh-dev', true);
+      try {
+        workspaceService.updateTerminalStatus('second', 'running');
+        await vi.advanceTimersByTimeAsync(500);
+        expect(mockPtyService.restart).toHaveBeenCalledTimes(3);
+      } finally {
+        markSshHostDisconnected('ssh-dev', false);
+      }
+    });
+
+    it('skips a queued session that ended before attachment', async () => {
+      mockPtyService.getStatus.mockReturnValue(undefined);
+      onHost(startedElsewhere);
+      const { workspaceService } = await import('../../../src/main/services/workspace.service');
+      mockSshWorkspaceService.findTerminalSessions.mockResolvedValueOnce(new Set(['t-other']));
+      await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
+      await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(mockPtyService.restart).not.toHaveBeenCalled();
     });
 
     it("shows the spinner of a tab whose session's program works, unopened", async () => {
@@ -11224,6 +11304,9 @@ describe('WorkspaceService', () => {
       await vi.advanceTimersByTimeAsync(600);
       expect(workspaceService.get('ws-other')?.agentActive).toBe(true);
 
+      const { managedRemoteTerminalLifecycleService } =
+        await import('../../../src/main/services/managed-remote-terminal-lifecycle.service');
+      managedRemoteTerminalLifecycleService.detach({ workspaceId: 'ws-other' });
       // How its turn ends is the hooks' to tell: background work may still hold it.
       mockSshWorkspaceService.readTerminalSessions.mockResolvedValueOnce(
         new Map([['t-other', { status: { state: 'idle', app: 'claude-code' }, journal: [] }]])
@@ -11267,6 +11350,9 @@ describe('WorkspaceService', () => {
       expect(workspaceService.get('ws-other')?.agentActive).toBe(true);
 
       // The turn ended while this installation was away.
+      const { managedRemoteTerminalLifecycleService } =
+        await import('../../../src/main/services/managed-remote-terminal-lifecycle.service');
+      managedRemoteTerminalLifecycleService.detach({ workspaceId: 'ws-other' });
       workspaceService.attention.hostConnected('ssh-dev');
       mockSshWorkspaceService.readTerminalSessions.mockResolvedValueOnce(
         new Map([
@@ -11327,6 +11413,9 @@ describe('WorkspaceService', () => {
       await vi.advanceTimersByTimeAsync(600);
       expect(workspaceService.get('ws-other')?.agentActive).toBe(true);
 
+      const { managedRemoteTerminalLifecycleService } =
+        await import('../../../src/main/services/managed-remote-terminal-lifecycle.service');
+      managedRemoteTerminalLifecycleService.detach({ workspaceId: 'ws-other' });
       workspaceService.attention.hostConnected('ssh-dev');
       mockSshWorkspaceService.readTerminalSessions.mockRejectedValueOnce(new Error('timed out'));
       await workspaceService.sshSync.syncSoon('ssh-dev', { now: true });

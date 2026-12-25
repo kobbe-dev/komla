@@ -18,6 +18,7 @@ export interface ManagedRemoteTerminalState {
   workspaceId: string;
   generation: number;
   attachment: TerminalAttachmentState;
+  background?: boolean;
   remoteSession: ManagedRemoteTerminalSessionState;
   persistence: 'unknown' | 'supported' | 'unsupported';
   failure?: { phase: 'preparation' | 'attachment'; message: string };
@@ -52,7 +53,11 @@ export interface ManagedRemoteSessionAdapter {
   /** Throws when the user disconnected from the host. */
   assertConnected(backend: SshWorkspaceBackend): void;
   supportsPersistence(backend: SshWorkspaceBackend, terminalId: string): Promise<boolean>;
-  observe(backend: SshWorkspaceBackend, terminalIds: string[]): Promise<Set<string>>;
+  observe(
+    backend: SshWorkspaceBackend,
+    terminalIds: string[],
+    options?: { background: boolean }
+  ): Promise<Set<string>>;
   stopAndConfirmAbsent(backend: SshWorkspaceBackend, terminalIds: string[]): Promise<void>;
   buildAttachment(request: {
     backend: SshWorkspaceBackend;
@@ -60,6 +65,7 @@ export interface ManagedRemoteSessionAdapter {
     terminalId: string;
     command: string | null;
     action: SshTerminalSessionAction;
+    background?: boolean;
     keepShellOpenAfterCommand: boolean;
     companion?: SshRemoteCompanionLaunch;
   }): {

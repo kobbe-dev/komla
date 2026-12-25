@@ -195,13 +195,33 @@ export class WorkspaceLifecycle {
     return tail;
   }
 
-  reconnect(terminalId: string, cols?: number, rows?: number): Terminal | Promise<Terminal> {
+  canReconnectInBackground(workspaceId: string): boolean {
+    return !this.tails.has(workspaceId) && !movingWorkspaceIds.has(workspaceId);
+  }
+
+  reconnect(
+    terminalId: string,
+    cols?: number,
+    rows?: number,
+    refresh = false
+  ): Terminal | Promise<Terminal> {
     const workspace = workspaceStore.findWorkspaceByTerminalId(terminalId);
     if (!workspace) throw new Error(`SSH terminal ${terminalId} not found`);
     // Never replay a reconnect against a session a stop just ended. The managed session
     // lifecycle can cancel a pending attachment, so Stop must not wait behind its host probe.
     if (this.tails.has(workspace.id)) {
       throw new Error('The workspace is changing. Try reconnecting when it finishes.');
+    }
+    // A background attachment may have won the race with a window selecting this pane.
+    const terminal = workspace.terminals.find((item) => item.id === terminalId);
+    if (
+      !refresh &&
+      terminal &&
+      isSshWorkspace(workspace) &&
+      terminal.executionLocation !== 'local-copy' &&
+      terminal.status !== 'stopped'
+    ) {
+      return terminal;
     }
     return this.deps.terminals.reconnectSshTerminal(terminalId, cols, rows);
   }

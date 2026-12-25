@@ -307,8 +307,13 @@ const api = {
       rows,
       options
     ),
-  reconnectSshTerminal: (terminalId: string, cols?: number, rows?: number): Promise<Terminal> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RECONNECT_SSH_TERMINAL, terminalId, cols, rows),
+  reconnectSshTerminal: (
+    terminalId: string,
+    cols?: number,
+    rows?: number,
+    refresh = false
+  ): Promise<Terminal> =>
+    ipcRenderer.invoke(IPC.WORKSPACE_RECONNECT_SSH_TERMINAL, terminalId, cols, rows, refresh),
   findInSshTerminal: (terminalId: string, query: string): Promise<ManagedTmuxFindResult> =>
     ipcRenderer.invoke(IPC.WORKSPACE_FIND_IN_SSH_TERMINAL, terminalId, query),
   recoverSshSessions: (workspaceId: string): Promise<Workspace | undefined> =>

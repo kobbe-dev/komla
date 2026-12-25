@@ -16,7 +16,7 @@ function frame(kind: number, seq: number, body: Buffer) {
   return b;
 }
 
-async function setup() {
+async function setup(background = false) {
   const child = Object.assign(new EventEmitter(), {
     pid: 17,
     stdout: new PassThrough(),
@@ -26,7 +26,11 @@ async function setup() {
   });
   const report = vi.fn();
   const pty = new NativePty(
-    { hostId: 'linux', open: async () => child as unknown as ChildProcessWithoutNullStreams },
+    {
+      hostId: 'linux',
+      background,
+      open: async () => child as unknown as ChildProcessWithoutNullStreams,
+    },
     80,
     24,
     report
@@ -155,4 +159,16 @@ it('coalesces resize bursts and flushes the latest size before input', async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('ignores automatic mode replies until the passive viewer takes input', async () => {
+  const { child, pty } = await setup(true);
+  child.stdout.write(frame(17, 0, size));
+  const reply = '\x1b[?2004;1$y';
+  pty.write(reply);
+  expect(child.stdin.read()).toBeNull();
+  pty.write('a');
+  child.stdin.read();
+  pty.write(reply);
+  expect(child.stdin.read().subarray(5).toString()).toBe(reply);
 });

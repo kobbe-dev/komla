@@ -55,8 +55,10 @@ import type { ChildProcess, ChildProcessWithoutNullStreams } from 'child_process
 
 const execFileAsync = promisify(execFile);
 
-function terminalSshEnv(agent?: string) {
-  const env = buildSshEnv(askpassService);
+function terminalSshEnv(agent?: string, background = false) {
+  const env: NodeJS.ProcessEnv = background
+    ? { ...process.env, SSH_ASKPASS_REQUIRE: 'never' }
+    : buildSshEnv(askpassService);
   if (agent !== undefined) env.SSH_AUTH_SOCK = agent;
   return env;
 }
@@ -348,14 +350,16 @@ class SshConnectionService {
     host: SshHost,
     remoteCommand: string,
     signal: AbortSignal,
-    terminalAgent?: string
+    terminalAgent?: string,
+    background = false
   ): Promise<ChildProcessWithoutNullStreams> {
     assertSshHostConnected(host);
     signal.throwIfAborted();
     const open = (args: string[]) => {
+      if (background) args.unshift('-o', 'BatchMode=yes');
       args.splice(args.length - 2, 0, '-T');
       return spawn('ssh', args, {
-        env: terminalSshEnv(terminalAgent),
+        env: terminalSshEnv(terminalAgent, background),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     };
@@ -461,7 +465,8 @@ class SshConnectionService {
     host: SshHost,
     terminalId: string,
     remoteCommand: string,
-    reconnect: boolean
+    reconnect: boolean,
+    background = false
   ): string {
     // Until a check answers, the config may set a timeout, which this would override.
     const setsConnectTimeout =
@@ -471,8 +476,13 @@ class SshConnectionService {
       terminalId,
       remoteCommand,
       reconnect,
-      this.terminalAskpassEnv(),
-      setsConnectTimeout ? [] : ['-o', `ConnectTimeout=${SSH_TERMINAL_CONNECT_TIMEOUT_SECONDS}`]
+      background ? { SSH_ASKPASS_REQUIRE: 'never' } : this.terminalAskpassEnv(),
+      [
+        ...(background ? ['-o', 'BatchMode=yes'] : []),
+        ...(setsConnectTimeout
+          ? []
+          : ['-o', `ConnectTimeout=${SSH_TERMINAL_CONNECT_TIMEOUT_SECONDS}`]),
+      ]
     );
   }
 

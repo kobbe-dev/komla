@@ -2875,6 +2875,19 @@ describe('sshWorkspaceService', () => {
     expect(start).toContain('new-session -d -s');
     expect(reconnect.indexOf('attach-session')).toBeLessThan(reconnect.indexOf('new-session'));
     expect(reconnect).not.toContain('codex --resume');
+    const background = sshWorkspaceService.buildTerminalLaunchCommand(
+      backend,
+      null,
+      'term-quoted',
+      'ws-1',
+      'reconnect',
+      { background: true }
+    ).command;
+    expect(background).toContain('BatchMode=yes');
+    expect(background).toContain('#{session_attached}');
+    expect(background).toContain('attach-session -t');
+    expect(background).not.toContain('new-session');
+    expect(background).not.toContain('echo -d');
     expect(replace).toContain('claude');
     expect(replace.indexOf('kill-session')).toBeLessThan(replace.indexOf('new-session'));
     expect(start).toContain('@komla_config_version');

@@ -40,7 +40,8 @@ it('attaches once after losing a start reply without resubmitting the command', 
     host,
     expect.stringContaining(run),
     expect.any(AbortSignal),
-    undefined
+    undefined,
+    false
   );
 });
 
@@ -52,7 +53,8 @@ it('lets the helper resolve the current owner without listing sessions or starti
     host,
     expect.stringMatching(/follow .*current.* 80 24$/),
     expect.any(AbortSignal),
-    undefined
+    undefined,
+    false
   );
 });
 
@@ -64,7 +66,8 @@ it('pins a successful start to the returned run without a separate lookup', asyn
     host,
     expect.stringContaining(run),
     expect.any(AbortSignal),
-    undefined
+    undefined,
+    false
   );
 });
 
@@ -80,20 +83,24 @@ it('shares overlapping host inventories without caching stale runs', async () =>
   expect(ssh.run).toHaveBeenCalledTimes(2);
 });
 
-it('checks foreground replacement eligibility with a fresh inventory', async () => {
-  let finish!: (value: string) => void;
-  ssh.run
-    .mockReturnValueOnce(
-      new Promise<string>((resolve) => {
-        finish = resolve;
-      })
-    )
-    .mockResolvedValueOnce(live);
-  const check = () => nativeTerminalIds(host, '/home/dev', [id], false);
-  const earlier = check();
-  await vi.waitFor(() => expect(ssh.run).toHaveBeenCalledOnce());
-  const later = check();
-  await vi.waitFor(() => expect(ssh.run).toHaveBeenCalledTimes(2));
-  finish('[]');
-  expect(await Promise.all([earlier, later])).toEqual([new Set(), new Set([id])]);
-});
+it.each([false, true])(
+  'checks replacement or exit with a fresh inventory (background %s)',
+  async (background) => {
+    let finish!: (value: string) => void;
+    ssh.run
+      .mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        })
+      )
+      .mockResolvedValueOnce(live);
+    const check = () =>
+      nativeTerminalIds(host, '/home/dev', [id], background, { fresh: background });
+    const earlier = nativeTerminalIds(host, '/home/dev', [id], true);
+    await vi.waitFor(() => expect(ssh.run).toHaveBeenCalledOnce());
+    const later = check();
+    await vi.waitFor(() => expect(ssh.run).toHaveBeenCalledTimes(2));
+    finish('[]');
+    expect(await Promise.all([earlier, later])).toEqual([new Set(), new Set([id])]);
+  }
+);

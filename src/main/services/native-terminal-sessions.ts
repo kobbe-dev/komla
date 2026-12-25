@@ -8,6 +8,7 @@ import type { SshHost } from '../../shared/types';
 
 interface Owner {
   version: number;
+  passive_viewers?: boolean;
   id: string;
   run: string;
 }
@@ -58,6 +59,7 @@ async function inventory(
 ): Promise<Map<string, Owner>> {
   const result = await sshConnectionService.run(host, cli + ' list', {
     purpose: { kind: background ? 'background' : 'interactive' },
+    ...(background ? { prompt: false } : {}),
   });
   const entries: unknown = JSON.parse(result);
   if (!Array.isArray(entries)) throw new Error('Invalid native terminal inventory');
@@ -73,7 +75,8 @@ export async function nativeTerminalIds(
   host: SshHost,
   base: string,
   ids: string[],
-  background: boolean
+  background: boolean,
+  { foregroundOnly, fresh = false }: { foregroundOnly?: Set<string>; fresh?: boolean } = {}
 ): Promise<Set<string>> {
   const targets = ids.filter(isNativeTerminal);
   if (!targets.length) return new Set();
@@ -82,8 +85,8 @@ export async function nativeTerminalIds(
   );
   // Foreground checks can authorize replacement. They must observe the
   // owner after the request, even if a different check is still in flight.
-  if (!background) {
-    const live = await inventory(host, await helper(host, base));
+  if (!background || fresh) {
+    const live = await inventory(host, await helper(host, base), background);
     return new Set(targets.filter((id) => live.has(id)));
   }
   const scope = JSON.stringify([host, base]);
@@ -100,6 +103,11 @@ export async function nativeTerminalIds(
     reads.set(scope, read);
   }
   const live = await read;
+  if (foregroundOnly) {
+    for (const id of targets) {
+      if (live.get(id)?.passive_viewers !== true) foregroundOnly.add(id);
+    }
+  }
   return new Set(targets.filter((id) => live.has(id)));
 }
 
@@ -138,10 +146,12 @@ export function nativeTerminalLaunch(
   action: 'start' | 'reconnect' | 'replace',
   startScript: (cli: string) => string,
   beforeAttach: string,
-  forwardsAgent = false
+  forwardsAgent = false,
+  background = false
 ): NativePtyLaunch {
   return {
     hostId: host.id,
+    background,
     action,
     async prepare() {
       try {
@@ -197,7 +207,8 @@ export function nativeTerminalLaunch(
         host,
         [beforeAttach, command].filter(Boolean).join('\n'),
         signal,
-        agent
+        agent,
+        background
       );
     },
   };

@@ -5,9 +5,11 @@ import {
   endsIfGoneFromHost,
   hostCheckStamp,
   needsHostCheck,
+  showsTerminalRunning,
 } from '../../../shared/lib/terminal-execution-state';
 import {
   isMissingFromHost,
+  isProvisioning,
   workspaceProvisionFieldsAfter,
 } from '../../../shared/lib/workspace-provision-state';
 import { isSshWorkspace, type SshWorkspaceBackend } from '../../../shared/types/workspace';
@@ -18,7 +20,7 @@ import {
 } from '../managed-remote-terminal-lifecycle.service';
 import { publishRemoteWorkspaceChange } from '../remote-workspace-events';
 import { remoteWorkspaceObservationService } from '../remote-workspace-observation.service';
-import { isSshHostDisconnected } from '../ssh-host-disconnection';
+import { isSshHostDisconnected, sshHostDisconnects } from '../ssh-host-disconnection';
 import { normalizePersistedTerminalLayout } from '../ssh-workspace-sync/terminal-layout';
 import { sshWorkspaceService, type TerminalSessionRead } from '../ssh-workspace.service';
 
@@ -33,11 +35,91 @@ const logger = createLogger('WorkspaceService');
 export interface SshSessionRecoveryDeps {
   attention: TerminalAttention;
   sshSync: SshWorkspaceSync;
+  canReconnect: (workspaceId: string) => boolean;
 }
 
 /** Finds what Managed Remote Terminal Sessions still run on SSH hosts, and reconciles Terminals to them. */
 export class SshSessionRecovery {
   constructor(private readonly deps: SshSessionRecoveryDeps) {}
+
+  private readonly pending = new Map<string, () => Terminal | undefined>();
+  private readonly starting = new Map<Terminal, number>();
+  private readonly lastAttempt = new WeakMap<Terminal, number>();
+  private timer?: NodeJS.Timeout;
+
+  /** A dropped stream can leave the host and its tunnel healthy. Retry when the exit
+   * probe found the session, but leave repeated failures to the next host sync. */
+  afterAttachmentExit(workspace: Workspace, terminal: Terminal): void {
+    const state = managedRemoteTerminalLifecycleService.hostCheckBaseline(terminal.id);
+    if (state?.remoteSession.kind !== 'present' || state.attachment.kind !== 'absent') return;
+    const last = this.lastAttempt.get(terminal);
+    if (last !== undefined && Date.now() - last < 30_000) return;
+    this.queueAttachment(workspace, terminal);
+  }
+
+  /** Give foreground selections a head start. Spawning SSH returns before its first screen,
+   * so count slots until the actual PTY status changes. No polling once the queue drains. */
+  private schedule(): void {
+    if (this.timer || !this.pending.size) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      // A removed workspace may no longer receive status updates.
+      for (const [terminal, since] of this.starting) {
+        if (terminal.status !== 'starting' || Date.now() - since >= 30_000) {
+          this.starting.delete(terminal);
+        }
+      }
+      for (const [id, attach] of this.pending) {
+        if (this.starting.size >= 2) break;
+        this.pending.delete(id);
+        try {
+          const terminal = attach();
+          if (terminal) {
+            this.starting.set(terminal, Date.now());
+            break;
+          }
+        } catch (error) {
+          logger.debug('Could not attach a remote terminal in the background', {
+            terminalId: id,
+            error,
+          });
+        }
+      }
+      this.schedule();
+    }, 250);
+  }
+
+  private queueAttachment(workspace: Workspace, terminal: Terminal): void {
+    if (!isSshWorkspace(workspace)) return;
+    const { hostId } = workspace.backend;
+    if (isSshHostDisconnected(hostId)) return;
+    const disconnects = sshHostDisconnects(hostId);
+    const baseline = managedRemoteTerminalLifecycleService.hostCheckBaseline(terminal.id);
+    this.pending.set(terminal.id, () => {
+      if (
+        isSshHostDisconnected(hostId) ||
+        sshHostDisconnects(hostId) !== disconnects ||
+        !sshWorkspaceService.hasHost(hostId) ||
+        workspaceStore.workspaces.get(workspace.id) !== workspace ||
+        workspace.status !== 'active' ||
+        workspace.backend.hostId !== hostId ||
+        workspaceStore.isDeleting(workspace.id) ||
+        isMissingFromHost(workspace) ||
+        isProvisioning(workspace) ||
+        !this.deps.canReconnect(workspace.id) ||
+        !workspace.terminals.includes(terminal) ||
+        managedRemoteTerminalLifecycleService.hostCheckBaseline(terminal.id) !== baseline ||
+        !needsHostCheck(workspace, terminal) ||
+        !showsTerminalRunning(workspace, terminal)
+      ) {
+        return;
+      }
+      this.lastAttempt.set(terminal, Date.now());
+      managedRemoteTerminalLifecycleService.reconnectObserved(terminal.id);
+      return terminal;
+    });
+    this.schedule();
+  }
 
   async recoverSshSessions(workspaceId: string): Promise<Workspace | undefined> {
     const workspace = workspaceStore.workspaces.get(workspaceId);
@@ -49,10 +131,8 @@ export class SshSessionRecovery {
   }
 
   /**
-   * Notes which tabs not attached here have a tmux session on the host, such
-   * as those another device runs, so the sidebar shows them running, their
-   * changes are observed, and selecting the workspace or its pane reattaches
-   * to them rather than starting their agents again. Limits don't count them.
+   * Mark unattached sessions running as soon as the host confirms them, then
+   * attach in the background. Selecting a pane can still attach it immediately.
    * A tab last seen running whose session is gone, e.g. one another device
    * stopped, is ended through the lifecycle: it shows stopped and selecting
    * the workspace starts its agents again.
@@ -172,6 +252,8 @@ export class SshSessionRecovery {
         continue;
       }
       Object.assign(terminal, encodeTerminalExecution({ kind: 'host-checked', onHost }));
+      if (read && !read.foregroundOnly) this.queueAttachment(workspace, terminal);
+      else this.pending.delete(terminal.id);
       if (hostCheckStamp(terminal) !== seen.stamp) changed.add(workspace);
     }
     // Once what was read confirmed what it could.
@@ -279,7 +361,7 @@ export class SshSessionRecovery {
       });
     }
     // Restore mailbox delivery for persisted remote sessions even when their workspace is
-    // never selected. Terminal probing and attachment remain lazy.
+    // never selected. The host sync queues attachments after confirming live sessions.
     void remoteWorkspaceObservationService.reconcileAfterReconnect().catch((error) => {
       logger.warn('Could not restore SSH observation during startup', error);
     });

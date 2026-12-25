@@ -69,6 +69,8 @@ pub(crate) struct DesktopRoute {
     pub inbox: Option<String>,
     installation: Option<String>,
     agent: Option<String>,
+    #[serde(default)]
+    background: bool,
 }
 
 impl DesktopRoute {
@@ -89,6 +91,7 @@ impl DesktopRoute {
             installation: std::env::var("KOMLA_VIEWER_INSTALLATION")
                 .ok()
                 .filter(|v| !v.is_empty()),
+            background: std::env::var("KOMLA_BACKGROUND_VIEWER").as_deref() == Ok("1"),
             agent: std::env::var("SSH_AUTH_SOCK")
                 .ok()
                 .filter(|v| !v.is_empty()),
@@ -118,6 +121,8 @@ pub(crate) struct Session {
     resync: bool,
     #[serde(default)]
     routing: bool,
+    #[serde(default)]
+    passive_viewers: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) route: Option<DesktopRoute>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,6 +140,7 @@ impl Session {
             pid,
             resync: true,
             routing: true,
+            passive_viewers: true,
             route: None,
             installation: std::env::var("KOMLA_INSTALLATION_KEY").ok(),
         })
@@ -257,6 +263,10 @@ fn subscribe(
     // A previous owner only understands the original four-byte size.
     if recover {
         if let Some(route) = DesktopRoute::viewer() {
+            ensure!(
+                !route.background || session.passive_viewers,
+                "owner requires foreground attachment"
+            );
             if session.routing {
                 key.extend(serde_json::to_vec(&route)?);
             } else if let Some(link) = std::env::var_os("KOMLA_LEGACY_AGENT_LINK") {

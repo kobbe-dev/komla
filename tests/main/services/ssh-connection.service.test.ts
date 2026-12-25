@@ -125,6 +125,23 @@ describe('sshConnectionService', () => {
     expect(path(5)).toBe('ControlPath=none');
   });
 
+  it('suppresses askpass even for jump hosts on a background terminal stream', async () => {
+    const { sshConnectionService } =
+      await import('../../../src/main/services/ssh-connection.service');
+    await sshConnectionService.openTerminalStream(
+      { ...host, forwardAgent: true },
+      'follow',
+      new AbortController().signal,
+      '/login/agent',
+      true
+    );
+    expect(spawnMock.mock.calls[0][2].env).toMatchObject({
+      SSH_AUTH_SOCK: '/login/agent',
+      SSH_ASKPASS_REQUIRE: 'never',
+    });
+    expect(spawnMock.mock.calls[0][1]).toContain('BatchMode=yes');
+  });
+
   it('keeps agent forwarding on a dedicated binary stream', async () => {
     const { sshConnectionService } =
       await import('../../../src/main/services/ssh-connection.service');
