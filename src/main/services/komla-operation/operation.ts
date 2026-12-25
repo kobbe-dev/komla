@@ -93,22 +93,15 @@ import {
 
 import type { AgentTurnEnd } from './agent-turn-end';
 import type { KomlaOperationResults } from './result-schema';
+import type { KomlaOperation } from './schema';
 import type { TerminalScheduleRequest } from '../../../shared/terminal-schedule';
 import type {
   AgentPreset,
   ActivePresetEntry,
   ReasoningLevel,
 } from '../../../shared/types/agent-preset';
-import type {
-  VirtualDesktopStartedEvent,
-  VirtualDesktopViewer,
-} from '../../../shared/types/dev-preview';
-import type {
-  StatusItemContent,
-  StatusItemStyle,
-  StatusItemTone,
-  StatusItemSegment,
-} from '../../../shared/types/status-items';
+import type { VirtualDesktopStartedEvent } from '../../../shared/types/dev-preview';
+import type { StatusItemContent } from '../../../shared/types/status-items';
 import type { CommandRun, TerminalStatus } from '../../../shared/types/terminal';
 import type {
   AddAgentTabOptions,
@@ -762,187 +755,6 @@ export interface WorkspaceNotification {
   icon?: string;
   iconColor?: string;
 }
-
-export type KomlaOperation =
-  | { type: 'context.get' }
-  | { type: 'agent.presets'; includeInactive?: boolean; project?: string }
-  | {
-      type: 'agent.launch';
-      destination: 'tab' | 'workspace';
-      project?: string;
-      /** Starts a Scratch workspace in a new empty folder outside any project. */
-      scratch?: true;
-      preset?: string;
-      mode?: string;
-      /** One of the agent's reasoning levels, by id or name, as `agent.presets` lists them. */
-      effort?: string;
-      prompt?: string;
-      name?: string;
-      description?: string;
-      branch?: string;
-      fromCurrentBranch?: boolean;
-      /** Opens New Workspace with the launch filled in, for the user to start, in place of it. */
-      draft?: true;
-      /** A program and its arguments the agent starts from, as typed, in place of a preset. */
-      command?: string[];
-      /** The machine a new workspace starts on: `local`, or an SSH host by name, id or user@hostname. */
-      host?: string;
-    }
-  | { type: 'workspace.list'; includeTrashed?: boolean; project?: string }
-  /** The projects a workspace launch can name. */
-  | { type: 'project.list' }
-  /** The user's tags, which `workspace.tag` gives a workspace with the look the user gave it. */
-  | { type: 'tag.list' }
-  | { type: 'workspace.title'; title: string; description?: string }
-  /**
-   * `until` is as `parseSnoozeUntil` reads it, in the desktop's time zone. `untilNotified` also
-   * ends the snooze at the workspace's next notification; it needs no `until`.
-   */
-  | { type: 'workspace.snooze'; until?: string; untilNotified?: true }
-  | { type: 'workspace.wake' }
-  /**
-   * Without a tag, takes the workspace's tag off. A tag missing from the list joins it with `tone`
-   * and `icon` (a base64 image data URL); one in the list keeps the user's look. With `ifTag`,
-   * changes only a workspace that has that tag. `spinner` shows the tag as `workspace.progress`
-   * does, and `ifTag` names progress too, as scripts asked before progress had its own operation.
-   */
-  | {
-      type: 'workspace.tag';
-      tag?: string;
-      tooltip?: string;
-      tone?: WorkspaceTagTone;
-      icon?: string;
-      spinner?: boolean;
-      ifTag?: string;
-    }
-  /**
-   * Shows the `progress` marker with a spinner, or takes it off without a label. With `ifLabel`,
-   * changes only progress of that label.
-   */
-  | {
-      type: 'workspace.progress';
-      label?: string;
-      tooltip?: string;
-      tone?: WorkspaceTagTone;
-      ifLabel?: string;
-    }
-  /**
-   * Shows the marker under `key`, or takes it off without a label. With `ifLabel`, changes only a
-   * marker that shows that label. `all`, in place of `key`, takes every marker off.
-   */
-  | {
-      type: 'workspace.mark';
-      key?: string;
-      all?: true;
-      label?: string;
-      tooltip?: string;
-      tone?: WorkspaceTagTone;
-      /** An HTTP or HTTPS page clicking the marker opens. */
-      link?: string;
-      spinner?: boolean;
-      ifLabel?: string;
-    }
-  | { type: 'workspace.trash' }
-  /** Deletes the `--workspace` it names, which must be in the Trash, for good. */
-  | { type: 'workspace.delete' }
-  /** `host` is `local` or an SSH host by name, id or user@hostname. */
-  | { type: 'workspace.move'; host: string }
-  /** `icon` is a base64 image data URL. */
-  | ({ type: 'workspace.notify' } & Omit<WorkspaceNotification, 'cwd' | 'kind' | 'source'> &
-      Partial<Pick<WorkspaceNotification, 'kind' | 'source'>>)
-  /** Links or unlinks the workspace and each of `workspaceIds`, as Link Workspaces does. */
-  | { type: 'workspace.link' | 'workspace.unlink'; workspaceIds: string[] }
-  /** `path` is absolute, on this computer. */
-  | { type: 'folder.open'; path: string }
-  | {
-      type: 'status.set';
-      id: string;
-      /** May carry terminal colors; segments name their colors instead. One of the two is set. */
-      text?: string;
-      /** Icons are SVG markup or image data URLs. */
-      segments?: StatusItemSegment[];
-      /** An icon before the text, as icons in segments are. */
-      icon?: string;
-      iconColor?: string;
-      tone?: StatusItemTone;
-      style?: StatusItemStyle;
-      color?: string;
-      tooltip?: string;
-      link?: string;
-      /** A sandboxed HTML page for the popover. */
-      popover?: string;
-      /** Plain Markdown for the popover, in place of a page. */
-      popoverMarkdown?: string;
-    }
-  | { type: 'status.clear'; id?: string }
-  /** Runs a status-items.json item again now. */
-  | { type: 'status.refresh'; id: string }
-  | { type: 'preview.open'; url?: string; open?: boolean }
-  | {
-      type: 'terminal.schedule';
-      thread?: string;
-      terminal?: string;
-      shell?: boolean;
-      request: TerminalScheduleRequest;
-    }
-  /** The calling workspace's terminals, with what each one's agent is doing. */
-  | { type: 'terminal.list' }
-  /** `terminal` is a terminal's id or its tab's name; `history` lines above the screen. */
-  | { type: 'terminal.read'; terminal: string; history?: number }
-  /**
-   * Types `text` into the terminal and submits it. Refused while its agent waits for the user,
-   * unless `force`. With `wait`, then waits as `terminal.wait` does for the turn it started.
-   */
-  | {
-      type: 'terminal.send';
-      terminal: string;
-      text: string;
-      force?: boolean;
-      wait?: boolean;
-      timeoutMs?: number;
-    }
-  /** Waits for the terminal's agent to end its turn or need the user, or for `output`. */
-  | {
-      type: 'terminal.wait';
-      terminal: string;
-      output?: string;
-      timeoutMs?: number;
-    }
-  /**
-   * Opens a terminal running `command`, a program and its arguments, through `komla notify --`,
-   * so its tab shows working until the command ends. In a new tab, or with `split` in a pane
-   * beside the caller's. With `wait`, then waits for it to end as `terminal.wait` does.
-   */
-  | {
-      type: 'terminal.run';
-      command: string[];
-      name?: string;
-      split?: 'right' | 'below';
-      wait?: boolean;
-      timeoutMs?: number;
-      notify?: boolean;
-    }
-  /**
-   * Asks the user for a value in the workspace, and writes it to `file` there: as `name`'s value in
-   * that dotenv file, or as the whole file without `name`.
-   */
-  | {
-      type: 'secret.ask';
-      name?: string;
-      file: string;
-      reason?: string;
-      timeoutMs?: number;
-    }
-  | {
-      type: 'desktop.open';
-      vncPort: number;
-      url?: string;
-      viewer?: VirtualDesktopViewer;
-      vncPassword?: string;
-      vncPorts?: number[];
-      /** What the desktop is named after: the app's command, shortened. */
-      app?: string;
-    };
 
 type AgentLaunchOperation = Extract<KomlaOperation, { type: 'agent.launch' }>;
 

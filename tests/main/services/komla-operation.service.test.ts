@@ -6,7 +6,6 @@ import {
   TERMINAL_SEND_APPROVAL_MS,
   komlaCommandContext,
   KomlaOperationService,
-  type KomlaOperation,
   type KomlaOperationDependencies,
   type KomlaOperationWorkspace,
 } from '../../../src/main/services/komla-operation/operation';
@@ -15,7 +14,10 @@ import {
   SecretAskError,
   type SecretAskOutcome,
 } from '../../../src/main/services/secret-requests/secret-request-service';
-import { parseKomlaOperation } from '../../../src/main/services/komla-operation/schema';
+import {
+  type KomlaOperation,
+  parseKomlaOperation,
+} from '../../../src/main/services/komla-operation/schema';
 import { IPC } from '../../../src/shared/constants/ipc-channels';
 import {
   MAX_WORKSPACE_MARKERS,

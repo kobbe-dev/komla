@@ -10,9 +10,10 @@ import {
 import {
   komlaCommandContext,
   KomlaOperationError,
-  type KomlaOperation,
   type KomlaOperationContext,
 } from './komla-operation/operation';
+
+import type { KomlaOperation } from './komla-operation/schema';
 
 /*
  * Komla Operations a sidebar panel's page sends through `komla.call`, the end of its SDK client

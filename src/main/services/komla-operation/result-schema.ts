@@ -5,7 +5,7 @@ import { terminalScheduleResult } from '../../../shared/terminal-schedule';
 import { STATUS_ITEM_STYLES, STATUS_ITEM_TONES } from '../../../shared/types/status-items';
 import { WORKSPACE_ATTENTION_KINDS } from '../../../shared/types/workspace';
 
-import type { KomlaOperation } from './operation';
+import type { KomlaOperation } from './schema';
 
 /**
  * What each Komla Operation resolves to. The operation service's return types are derived from

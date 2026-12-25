@@ -1,4 +1,4 @@
-import type { KomlaOperation } from './operation';
+import type { KomlaOperation } from './schema';
 import type { AgentCapabilityId } from '../../../shared/constants/agent-capabilities';
 
 /**

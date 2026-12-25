@@ -32,7 +32,7 @@ import { statusIconDataUrl } from '../../lib/status-icon';
 import { segmentsPlainText, visibleStatusText } from '../../lib/status-item-text';
 import { MAX_TERMINAL_TEXT_HISTORY } from '../../lib/terminal-text';
 
-import { KomlaOperationError, type KomlaOperation } from './operation';
+import { KomlaOperationError } from './operation';
 
 // Length caps are generous — they exist to bound abuse, not to constrain real payloads.
 export const MAX_PATH_LEN = 4096;
@@ -181,6 +181,7 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     })
     .strict()
     .describe('Reads what a terminal shows, as its pane shows it.'),
+  // Refused while the terminal's agent waits for the user, unless `force`.
   z
     .object({
       type: z.literal('terminal.send'),
@@ -372,6 +373,7 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('workspace.snooze'),
+      // Read by `parseSnoozeUntil`.
       until: z
         .string()
         .trim()
@@ -418,6 +420,8 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
     .object({ type: z.literal('project.list') })
     .strict()
     .describe('The projects a workspace launch can name with `project`.'),
+  // A tag already in the user's list keeps the look the user gave it. `spinner`, and `ifTag` naming
+  // progress, are how scripts asked for progress before it had its own operation.
   z
     .object({
       type: z.literal('workspace.tag'),
@@ -680,6 +684,7 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
       viewer: z.enum(VIRTUAL_DESKTOP_VIEWERS).optional(),
       vncPassword: z.string().min(1).max(MAX_VNC_PASSWORD_LENGTH).optional(),
       vncPorts: z.array(z.number().int().min(1).max(65535)).max(100).optional(),
+      // What the desktop is named after: the app's command, shortened.
       app: z.string().min(1).max(MAX_VIRTUAL_DESKTOP_NAME_LENGTH).optional(),
     })
     .strict()
@@ -687,6 +692,9 @@ export const komlaOperationSchema = z.discriminatedUnion('type', [
       "Lists a virtual desktop under the workspace's globe button, and opens it where `viewer` asks."
     ),
 ]);
+
+/** An operation as this schema parses it: a request that passed. */
+export type KomlaOperation = z.output<typeof komlaOperationSchema>;
 
 /**
  * The Komla Operation a request body asks for, as the CLI sends it. Throws INVALID_OPERATION,
@@ -701,24 +709,3 @@ export function parseKomlaOperation(raw: unknown): KomlaOperation {
   }
   return parsed.data;
 }
-
-/** The variant of a union whose `type` takes T, even one that two types share. */
-type VariantOf<U, T> = U extends { type: infer V } ? (T extends V ? U : never) : never;
-type Flat<T> = { [K in keyof T]: T[K] };
-type Equal<A, B> =
-  (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false;
-type OperationsMatchingSchema = {
-  [T in KomlaOperation['type']]: Equal<
-    Flat<VariantOf<z.output<typeof komlaOperationSchema>, T>>,
-    Flat<VariantOf<KomlaOperation, T>>
-  >;
-};
-/**
- * The `KomlaOperation` union reads exactly as this schema parses requests, field for field, so
- * neither drifts; a mismatch names the operation.
- */
-export const OPERATION_TYPE_MATCHES_SCHEMA: {
-  [
-    T in keyof OperationsMatchingSchema as OperationsMatchingSchema[T] extends true ? never : T
-  ]: 'differs from its schema';
-} = {};

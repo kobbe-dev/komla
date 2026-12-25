@@ -45,11 +45,11 @@ const logger = createLogger('KomlaOperationService');
 
 export type {
   AgentLaunchResult,
-  KomlaOperation,
   KomlaOperationContext,
   KomlaOperationDependencies,
   KomlaOperationResult,
 } from './komla-operation/operation';
+export type { KomlaOperation } from './komla-operation/schema';
 export {
   komlaCommandContext,
   KomlaOperationError,
