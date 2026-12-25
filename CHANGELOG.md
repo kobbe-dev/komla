@@ -16,18 +16,28 @@
 
 ### Improvements
 
-- Switching between workspaces is faster when many workspaces are open, and first visits paint the selection and loading state immediately while deferring GPU setup during brief visits.
+- Switching between workspaces is faster when many workspaces are open, first visits paint the selection and loading state immediately while deferring GPU setup during brief visits, and confirmed SSH terminals warm in the background so switching doesn't wait for SSH to attach.
+- Waking from sleep keeps the window responsive while SSH workspaces reconnect by batching redraws and workspace refreshes and launching far fewer SSH processes.
+- Multi-select and bulk workspace actions are easier to reach: Stop and Select sit above More in workspace menus, the sidebar selection bar offers one-click Stop, Move to Trash, and Delete Permanently actions, and Overview supports Cmd/Ctrl+Click alongside Shift+Click.
 - Phone and remote web views now display project icons in the workspace list and New Workspace project picker.
+- `.blood` files now show the Blood logo in the file tree, tabs, file headers, and file lists.
 
 ### Fixes
 
 - Local terminals on macOS and Linux now write keystrokes directly to the PTY so typing stays responsive even when background worker tasks stall.
+- Quitting Komla now always saves workspace state and exits cleanly even when background worker threads are stuck, and startup temp-file cleanup no longer follows symlinks in worktrees or removes unrelated `.tmp` files.
 - Terminal prompts stay aligned instead of overwriting the divider when switching workspaces before the renderer settles.
 - New SSH terminals (desktop, phone, automations, and offline launches) now use native sessions even if a host previously saved a tmux override, while existing tmux tabs stay attached until they finish.
+- SSH workspaces keep working host Git origins instead of overriding them with a local HTTPS URL, retrying plain hosted URLs over the alternate transport when needed.
 - Forwarded SSH agent sockets automatically recover from another attached viewer when the active socket disappears.
+- The SSH Diff panel now updates from the same host report as workspace cards, retries failed refreshes automatically, and warns with a refresh button when changes may be out of date.
+- Restarting an agent fresh, opening another agent tab, or launching an SSH workspace from a phone or while offline now preserves each agent's chosen effort and model.
 - Codex folder trust prompts (including Codex 0.179's updated shortcut) are reliably flagged as needing input across redraws and cleared if the agent exits.
 - Unread completion badges now persist across restarts and connecting terminals—keeping the highest-priority notice on local workspaces—and clear across desktop and phone once opened.
 - Fast-forwarding a target branch now succeeds even when its checked-out worktree has unrelated local edits or untracked files.
+- Deleting a workspace permanently from Overview now checks Git and warns about uncommitted changes or unpushed commits, matching the sidebar.
+- Agent approval prompts re-verify current permission settings after you allow them, so disabling a capability while a prompt is open takes effect immediately.
+- Changing another voice setting no longer resets the selected voice model, and prompt suggestions in New Workspace stay open when focus briefly leaves and returns.
 - Quick Look can now preview standalone HTML files larger than 5 MiB both locally and over SSH.
 - Creating a workspace from remote web now waits up to 3 minutes for SSH setup instead of timing out after 15 seconds.
 - Delete dialogs in the file tree, diff tree and File Viewer now focus Delete by default so Enter confirms immediately.
