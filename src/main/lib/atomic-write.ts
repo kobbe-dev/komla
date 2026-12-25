@@ -44,9 +44,10 @@ export function writeFileAtomicSync(
   data: string,
   mode?: number,
   beforeCommit?: () => void,
-  tempFolder: string = dirname(filePath)
+  tempFolder?: string
 ): void {
-  const tempPath = join(tempFolder, `${basename(filePath)}.${randomBytes(6).toString('hex')}.tmp`);
+  const base = tempFolder === undefined ? filePath : join(tempFolder, basename(filePath));
+  const tempPath = `${base}.${randomBytes(6).toString('hex')}.tmp`;
 
   try {
     // Ensure parent directory exists in case it was deleted while app is running
