@@ -129,6 +129,7 @@ const SSH_WORKTREE_PATH_CONFLICT_MARKER = '__KOMLA_SSH_WORKTREE_PATH_CONFLICT__'
 const SSH_WORKTREE_PATH_CONFLICT_CODE = 'SSH_WORKTREE_PATH_CONFLICT';
 const SSH_WORKSPACE_BRANCH_CREATED_MARKER = '__KOMLA_SSH_WORKSPACE_BRANCH_CREATED__';
 const SSH_WORKSPACE_WORKTREE_CREATED_MARKER = '__KOMLA_SSH_WORKSPACE_WORKTREE_CREATED__';
+const SSH_ORIGIN_MARKER = '__KOMLA_SSH_ORIGIN__=';
 const SSH_WORKSPACE_TARGET_MARKER = '__KOMLA_SSH_WORKSPACE_TARGET__=';
 const SSH_BRANCH_DELETE_FAILED_MESSAGE = '[komla] failed to delete remote workspace branch';
 const WRITE_SKIPPED = '__KOMLA_WRITE_SKIPPED__';
@@ -323,6 +324,33 @@ function httpsGitUrlToSsh(gitUrl: string): string | null {
   const repoPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
   if (!repoPath || !repoPath.includes('/')) return null;
   return `git@${parsed.hostname}:${repoPath.endsWith('.git') ? repoPath : `${repoPath}.git`}`;
+}
+
+function fallbackSshUrl(gitUrl: string): string | null {
+  // A local HTTPS checkout says nothing about the SSH host's credentials. Only
+  // pair plain forge URLs, never tokens, custom ports, or ambiguous paths.
+  return /^https:\/\/[a-zA-Z0-9.-]+\/(?:[\w.-]+\/)+[\w.-]+\/?$/.test(gitUrl) &&
+    !gitUrl.split('/').some((part) => part === '.' || part === '..')
+    ? httpsGitUrlToSsh(gitUrl)
+    : null;
+}
+
+// Only accept equivalent, credential-free spellings of the requested repository from stdout.
+function resolvedOrigin(requested: string, stdout: string): string | undefined {
+  const ssh = fallbackSshUrl(requested);
+  if (!ssh) return;
+  const url = stdout
+    .split(/\r?\n/)
+    .findLast((line) => line.startsWith(SSH_ORIGIN_MARKER))
+    ?.slice(SSH_ORIGIN_MARKER.length);
+  if (!url || url === requested) return;
+  const match = /^(?:git@([\w.-]+):|(?:ssh:\/\/git@|https:\/\/)([\w.-]+)\/)\/?([\w./-]+)$/.exec(
+    url
+  );
+  if (!match) return;
+  const host = (match[1] ?? match[2]).toLowerCase();
+  const path = match[3].replace(/\/$/, '').replace(/\.git$/, '');
+  if (ssh === `git@${host}:${path}.git`) return url;
 }
 
 function remoteGitUrlFromSource(host: SshHost, args: CreateSshWorkspaceArgs): string {
@@ -1184,6 +1212,7 @@ class SshWorkspaceService {
   ): Promise<{
     createdBranch: boolean;
     createdWorktree: boolean;
+    gitUrl?: string;
     baseBranch?: string;
     defaultBranch?: string;
   }> {
@@ -1215,7 +1244,9 @@ class SshWorkspaceService {
         .map((line) => line.trim())
         .find((line) => line.startsWith(SSH_WORKSPACE_TARGET_MARKER))
         ?.slice(SSH_WORKSPACE_TARGET_MARKER.length);
+      const gitUrl = resolvedOrigin(backend.gitUrl, stdout);
       return {
+        ...(gitUrl ? { gitUrl } : {}),
         createdBranch: createdWorkspace,
         createdWorktree,
         ...(!backend.baseBranch && defaultBranch ? { baseBranch: defaultBranch } : {}),
@@ -2530,13 +2561,36 @@ class SshWorkspaceService {
     const recentStart = needsRemoteDefaultStartPoint
       ? undefined
       : recentStartCheck(backend, startPoint, originStartPoint);
+    const sshUrl = fallbackSshUrl(backend.gitUrl);
     const fetchOriginLines = [
-      `if ! git -C ${repo} fetch origin --prune; then`,
+      'fetch_origin() {',
+      ...(sshUrl
+        ? [
+            `  try_git -C ${repo} fetch origin --prune && return 0`,
+            '  for alternate_url in "$requested_url" "$ssh_url"; do',
+            '    [ "$alternate_url" != "$git_url" ] || continue',
+            '    if [ "$alternate_url" = "$ssh_url" ]; then',
+            '      case "$git_url" in git@*|ssh://*) continue ;; esac',
+            '      prepare_ssh',
+            '    fi',
+            '    printf "[komla] retrying fetch with another Git URL\\n"',
+            // Fetch before changing the shared origin. Other worktrees may be using it.
+            `    if try_git -C ${repo} fetch --prune "$alternate_url" ${shellQuotePosix(ORIGIN_FETCH_REFSPEC)}; then`,
+            `      git -C ${repo} config remote.origin.url "$alternate_url"`,
+            '      git_url=$alternate_url',
+            '      printf "%s\\n" "$git_url" > "$git_url_path"',
+            '      return 0',
+            '    fi',
+            '  done',
+            '  printf "%s" "$git_errors" >&2',
+          ]
+        : [`  git -C ${repo} fetch origin --prune && return 0`]),
       '  if [ -n "$origin_url_changed" ]; then',
       `    git -C ${repo} config remote.origin.url "$existing_git_url"`,
       '  fi',
       '  exit 1',
-      'fi',
+      '}',
+      'fetch_origin',
       ...recordOriginFetchLines(backend.remoteRepoPath),
     ];
     const projectRepoRoot = remoteProjectRepoRoot(backend.remoteRepoPath);
@@ -2565,7 +2619,7 @@ class SshWorkspaceService {
       '  command -v ssh >/dev/null 2>&1 &&',
       '  ssh -o StrictHostKeyChecking=accept-new -G localhost >/dev/null 2>&1; then',
       `  export GIT_SSH_COMMAND=${shellQuotePosix('ssh -o StrictHostKeyChecking=accept-new')}`,
-      ...publishedHostKeyLines(backend.gitUrl),
+      ...(sshUrl ? ['  komla_default_ssh=1'] : publishedHostKeyLines(backend.gitUrl)),
       'fi',
       `if [ ! -d ${shellQuotePosix(backend.remoteRepoPath)} ] || [ ! -d ${shellQuotePosix(
         backend.remoteDirectory
@@ -2689,6 +2743,24 @@ class SshWorkspaceService {
       `project_name_path=${shellQuotePosix(projectNamePath)}`,
       `git_url_path=${shellQuotePosix(gitUrlPath)}`,
       'origin_url_changed=',
+      ...(sshUrl
+        ? [
+            `ssh_url=${shellQuotePosix(sshUrl)}`,
+            'requested_url=$git_url',
+            // Authentication errors from recovered attempts would mask later setup failures.
+            'git_errors=',
+            'try_git() {',
+            '  if diagnostic=$(git "$@" 2>&1); then git_errors=; return 0; fi',
+            '  git_errors="${git_errors}${diagnostic}\n"',
+            '  return 1',
+            '}',
+            'prepare_ssh() {',
+            '  if [ "${komla_default_ssh:-}" = 1 ]; then',
+            ...publishedHostKeyLines(sshUrl),
+            '  fi',
+            '}',
+          ]
+        : []),
       ...(isManagedLayout
         ? [
             `if [ -d ${shellQuotePosix(movedRepoPath)} ] && [ ! -e ${shellQuotePosix(
@@ -2700,9 +2772,16 @@ class SshWorkspaceService {
         : []),
       `if [ ! -d ${shellQuotePosix(backend.remoteRepoPath)} ]; then`,
       '  printf "\\033[2m[komla] cloning remote bare repo\\033[0m\\n"',
-      `  git clone --bare -- ${shellQuotePosix(backend.gitUrl)} ${shellQuotePosix(
-        backend.remoteRepoPath
-      )}`,
+      ...(sshUrl
+        ? [
+            `  if ! try_git clone --bare -- "$git_url" ${repo}; then`,
+            '    prepare_ssh',
+            '    printf "[komla] retrying clone over SSH\\n"',
+            `    try_git clone --bare -- "$ssh_url" ${repo} || { printf "%s" "$git_errors" >&2; exit 1; }`,
+            '    git_url=$ssh_url',
+            '  fi',
+          ]
+        : [`  git clone --bare -- "$git_url" ${repo}`]),
       // The clone has no copies of origin's branches yet, whatever an earlier clone fetched.
       ...forgetOriginFetchLines(backend.remoteRepoPath).map((line) => `  ${line}`),
       'else',
@@ -2725,6 +2804,18 @@ class SshWorkspaceService {
       )} "$(without_git_url_credentials "$existing_git_url")" "$(without_git_url_credentials "$git_url")" >&2`,
       '    exit 1',
       '  fi',
+      ...(sshUrl
+        ? [
+            // Identity was checked above. Prefer the host's own working SSH key.
+            '  case "$existing_git_url" in',
+            '    git@*:*|ssh://git@*)',
+            '      prepare_ssh',
+            '      git_url=$existing_git_url ;;',
+            '    https://*@*) ;;',
+            '    https://*) git_url=$existing_git_url ;;',
+            '  esac',
+          ]
+        : []),
       '  if [ "$existing_git_url" != "$git_url" ]; then',
       `    if ! git -C ${shellQuotePosix(backend.remoteRepoPath)} ls-remote "$git_url" >/dev/null; then`,
       '      printf "\\033[31m[komla] could not access the requested Git transport\\033[0m\\n" >&2',
@@ -2912,6 +3003,7 @@ class SshWorkspaceService {
     }
 
     lines.push('fi');
+    if (sshUrl) lines.push(`printf "%s%s\\n" ${shellQuotePosix(SSH_ORIGIN_MARKER)} "$git_url"`);
     lines.push(
       'if [ -n "$resolved_target" ]; then',
       `  printf "%s%s\\n" ${shellQuotePosix(SSH_WORKSPACE_TARGET_MARKER)} "$resolved_target"`,

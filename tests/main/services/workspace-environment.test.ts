@@ -125,6 +125,11 @@ describe('projectRepositoryUrl', () => {
       backend: { kind: 'ssh', hostId: 'host-1', gitUrl: 'https://tok@github.com/acme/komla.git' },
     } as unknown as Workspace;
     await expect(projectRepositoryUrl(ssh)).resolves.toBe('https://github.com/acme/komla.git');
+    const resolved = {
+      ...ssh,
+      backend: { ...ssh.backend, resolvedGitUrl: 'git@github.com:acme/komla.git' },
+    } as Workspace;
+    await expect(projectRepositoryUrl(resolved)).resolves.toBe('git@github.com:acme/komla.git');
     expect(getRemoteUrl).not.toHaveBeenCalled();
   });
 

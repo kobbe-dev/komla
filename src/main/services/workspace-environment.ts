@@ -83,7 +83,9 @@ export function projectRepositoryUrl(
 ): Promise<string | undefined> {
   if (isSshWorkspace(workspace)) {
     // A scratch folder on a host has no repository.
-    const url = workspace.backend.scratch ? '' : workspace.backend.gitUrl.trim();
+    const url = workspace.backend.scratch
+      ? ''
+      : (workspace.backend.resolvedGitUrl ?? workspace.backend.gitUrl).trim();
     return Promise.resolve(url ? withoutCredentials(url) : undefined);
   }
   const project = workspace.projectId ? projectService.get(workspace.projectId) : undefined;

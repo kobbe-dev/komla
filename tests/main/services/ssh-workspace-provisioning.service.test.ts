@@ -148,6 +148,7 @@ describe('SSH Workspace repository provisioning', () => {
       .mockResolvedValueOnce({
         createdWorktree: true,
         createdBranch: false,
+        gitUrl: 'git@github.com:team/project.git',
         defaultBranch: 'trunk',
         baseBranch: 'trunk',
       });
@@ -157,7 +158,12 @@ describe('SSH Workspace repository provisioning', () => {
     expect(f.workspace).toMatchObject({
       branchName: 'feature-2',
       workingDirectory: 'ssh://host-1/remote/project/feature-2-2',
-      backend: { defaultBranch: 'trunk', baseBranch: 'trunk' },
+      backend: {
+        gitUrl: 'git@example.com:team/project.git',
+        resolvedGitUrl: 'git@github.com:team/project.git',
+        defaultBranch: 'trunk',
+        baseBranch: 'trunk',
+      },
     });
     expect(f.persisted()).toMatchObject({
       provisioningWorktreeCreated: true,

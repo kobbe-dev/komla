@@ -230,6 +230,17 @@ function service(
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('SSH workspace manifest', () => {
+  it('keeps the requested URL and host origin separate on another device', () => {
+    const workspace = sshWorkspace();
+    const urls = {
+      gitUrl: 'https://github.com/acme/app.git',
+      resolvedGitUrl: 'git@github.com:acme/app.git',
+    };
+    Object.assign(workspace.backend!, urls);
+    const manifest = buildSshWorkspaceManifest(workspace, 5);
+    expect(parseSshWorkspaceManifest(JSON.stringify(manifest))?.backend).toMatchObject(urls);
+  });
+
   it('describes only portable state and resumable remote terminals', () => {
     const manifest = buildSshWorkspaceManifest(
       sshWorkspace({

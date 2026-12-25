@@ -395,6 +395,9 @@ function normalizeWorkspaceBackend(value: unknown): WorkspaceBackend | undefined
       remoteRepoPath: backend.remoteRepoPath,
       remoteProjectRoot: backend.remoteProjectRoot,
       gitUrl: backend.gitUrl,
+      ...(typeof backend.resolvedGitUrl === 'string'
+        ? { resolvedGitUrl: backend.resolvedGitUrl }
+        : {}),
       ...(typeof backend.projectId === 'string' ? { projectId: backend.projectId } : {}),
       ...(typeof backend.projectName === 'string' ? { projectName: backend.projectName } : {}),
       ...(typeof backend.branchName === 'string' ? { branchName: backend.branchName } : {}),

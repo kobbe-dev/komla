@@ -110,14 +110,16 @@ export class SshWorkspaceProvisioningService {
         const resolvedBaseBranch = candidate.baseBranch ? undefined : result?.baseBranch;
         const resolvedDefaultBranch = result?.defaultBranch || resolvedBaseBranch;
         const resolvedBackend =
-          resolvedBaseBranch || resolvedDefaultBranch
+          resolvedBaseBranch || resolvedDefaultBranch || result?.gitUrl !== candidate.resolvedGitUrl
             ? {
                 ...candidate,
+                resolvedGitUrl: result?.gitUrl,
                 ...(resolvedBaseBranch ? { baseBranch: resolvedBaseBranch } : {}),
                 ...(resolvedDefaultBranch ? { defaultBranch: resolvedDefaultBranch } : {}),
               }
             : candidate;
         if (
+          resolvedBackend.resolvedGitUrl !== workspace.backend.resolvedGitUrl ||
           resolvedBackend.remoteDirectory !== workspace.backend.remoteDirectory ||
           resolvedBackend.baseBranch !== workspace.backend.baseBranch ||
           resolvedBackend.defaultBranch !== workspace.backend.defaultBranch

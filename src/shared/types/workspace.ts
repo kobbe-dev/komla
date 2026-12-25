@@ -315,6 +315,8 @@ export interface SshWorktreeBackend {
   remoteRepoPath: string;
   remoteProjectRoot: string;
   gitUrl: string;
+  /** Host origin for hooks when it differs from the URL requested for new workspaces. */
+  resolvedGitUrl?: string;
   projectId?: string;
   projectName?: string;
   branchName?: string;

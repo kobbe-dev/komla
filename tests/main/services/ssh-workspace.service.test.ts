@@ -5800,6 +5800,74 @@ describe('sshWorkspaceService', () => {
     }
   });
 
+  describe('HTTPS projects on hosts with their own SSH keys', () => {
+    const https = 'https://github.com/team/project.git';
+    const ssh = 'git@github.com:team/project.git';
+
+    itWithPosixShell.each([
+      { existing: ssh, working: ssh },
+      { existing: 'git@GitHub.com:/team/project.git', working: 'git@GitHub.com:/team/project.git' },
+      { existing: ssh, working: https },
+      { existing: https, working: ssh },
+      { existing: 'https://github.com/team/project', working: ssh },
+      { existing: 'https://github.com/team/project', working: https },
+      { existing: https, working: null },
+      { existing: https, working: https },
+      { existing: null, working: ssh },
+      { existing: ssh, working: null },
+    ])('origin $existing with access via $working', async ({ existing, working }) => {
+      const { root, backend, originPath, remoteRepoPath } = createTargetBranchTestRepo();
+      try {
+        if (existing) runGit(['config', 'remote.origin.url', existing], remoteRepoPath);
+        else rmSync(remoteRepoPath, { recursive: true });
+        const command = await buildLazySetupCommand({
+          ...backend,
+          gitUrl: https,
+          branchName: 'new-work',
+          remoteDirectory: join(root, 'worktrees', 'new-work'),
+        });
+        // Real clone, fetch and checkout. Only the working URL reaches the fixture.
+        const result = spawnSync('/bin/sh', ['-c', command], {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            HOME: root,
+            GIT_ALLOW_PROTOCOL: 'file',
+            GIT_CONFIG_COUNT: working ? '1' : '0',
+            GIT_CONFIG_KEY_0: `url.${originPath}.insteadOf`,
+            GIT_CONFIG_VALUE_0: working ?? '',
+          },
+        });
+        if (working) {
+          expect(result.status, result.stderr).toBe(0);
+          expect(readFileSync(join(root, 'worktrees', 'new-work', 'shared.txt'), 'utf8')).toBe(
+            'initial\n'
+          );
+          expect(readFileSync(join(root, 'remote', '.git-url'), 'utf8').trim()).toBe(working);
+          expect(result.stderr).not.toContain('not allowed');
+          expect(result.stdout).toContain(`__KOMLA_SSH_ORIGIN__=${working}`);
+          execFileMock.mockImplementation((_file, _args, _options, callback) =>
+            captureSshStringInput(() => callback(null, result.stdout, ''))
+          );
+          const { sshWorkspaceService } =
+            await import('../../../src/main/services/ssh-workspace.service');
+          const outcome = await sshWorkspaceService.ensureWorkspaceReady({
+            ...backend,
+            gitUrl: https,
+          });
+          expect(outcome.gitUrl ?? https).toBe(working);
+        } else {
+          expect(result.status).not.toBe(0);
+        }
+        expect(runGit(['config', 'remote.origin.url'], remoteRepoPath).trim()).toBe(
+          working ?? existing
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  });
+
   itWithPosixShell(
     'adopts an existing HTTPS remote after Komla converts the same repository to SSH',
     async () => {
