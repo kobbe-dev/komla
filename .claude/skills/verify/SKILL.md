@@ -8,8 +8,16 @@ description: Run Komla from this checkout and check a change in it, end to end. 
 Two halves, and a change usually needs both:
 
 - **Checks:** `npm run verify` runs what CI would for the files you changed and prints the slower
-  ones left to run by hand. It never opens the app. A code change runs all of `npm test`, several
-  minutes, so while building use `npm run verify -- --quick`: only the tests that import what changed.
+  ones left to run by hand. It never opens the app.
+  - Locally (when `CI` is unset), it auto-formats (`npm run format` / `npm run format:native`)
+    instead of failing on `format:check` — if you already committed, amend or commit any formatting
+    changes it wrote. In CI, or with `--check` / `--no-fix`, it runs strict format checks (`--fix`
+    forces auto-formatting).
+  - A code change runs all of `npm test`, several minutes, so while building use
+    `npm run verify -- --quick`: only the tests that import what changed.
+  - Base-ref resolution automatically picks the closer of `main` and `origin/main` (or whichever
+    exists in a worktree); pass `--base <ref>` to compare against another ref, or `--dry-run` to
+    list the commands without running them.
 - **Seeing it:** `npm run app:screenshot` launches the built app on a throwaway sandbox, drives it
   and saves PNGs. Open them and look; a run that passes only means the clicks worked.
 
