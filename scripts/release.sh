@@ -263,15 +263,6 @@ state_update() {
   mv "$tmp" "$STATE_FILE"
 }
 
-state_get_phase_status() {
-  local phase="$1"
-  if [[ -f "$STATE_FILE" ]]; then
-    jq -r --arg phase "$phase" '.phases[$phase].status // "pending"' "$STATE_FILE"
-  else
-    echo "pending"
-  fi
-}
-
 state_get_version() {
   if [[ -f "$STATE_FILE" ]]; then
     jq -r '.version // ""' "$STATE_FILE"

@@ -1,7 +1,4 @@
-import fs from 'fs';
-import path from 'path';
-
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject } from './electron-app';
+import { test as base, expect, readServerPort, seedDefaultProject } from './electron-app';
 
 const test = base.extend({
   seedSandbox: async ({ cleanSandbox: _cleanSandbox }, provide) => {
@@ -9,18 +6,6 @@ const test = base.extend({
     await provide();
   },
 });
-
-async function readServerPort(): Promise<number> {
-  const portFile = path.join(SANDBOX_DIR, 'port');
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (fs.existsSync(portFile)) {
-      const port = Number(fs.readFileSync(portFile, 'utf8').trim());
-      if (Number.isFinite(port) && port > 0) return port;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('HTTP server port file never appeared');
-}
 
 test.describe('HTTP /api/v1/notify', () => {
   test('POST /api/v1/notify with matching cwd returns 200 and triggers the renderer-visible effect', async ({

@@ -15,6 +15,7 @@ import {
   e2eSandboxDir,
   firstRendererWindow,
   launchElectronApp,
+  waitForMainUi as waitForMainUiBase,
 } from './electron-app';
 
 const SANDBOX_DIR = e2eSandboxDir('komla-e2e-pcf');
@@ -97,21 +98,7 @@ const test = base.extend<Fixtures>({
   ],
 });
 
-async function waitForMainUi(appWindow: Page): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await appWindow.waitForTimeout(250);
-    const setupDialog = appWindow.getByRole('dialog').filter({ hasText: 'Setup' }).first();
-    if (await setupDialog.isVisible().catch(() => false)) {
-      const doneButton = setupDialog.getByRole('button', { name: 'Done' });
-      if (await doneButton.isVisible().catch(() => false)) {
-        await doneButton.click();
-      }
-    }
-  }
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-}
+const waitForMainUi = (appWindow: Page) => waitForMainUiBase(appWindow, { dismissSetup: true });
 
 async function openProjectsSettings(appWindow: Page): Promise<void> {
   // Settings loads lazily on first open; re-dispatch until it renders.

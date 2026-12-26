@@ -8,9 +8,10 @@ import {
   E2E_GIT_IDENTITY_ENV,
   SANDBOX_DIR,
   seedDefaultProject,
+  waitForMainUi,
 } from './electron-app';
 
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication } from '@playwright/test';
 
 const test = base.extend({
   seedSandbox: async ({ cleanSandbox: _cleanSandbox }, provide) => {
@@ -26,12 +27,6 @@ async function openFolderFromFileMenu(electronApp: ElectronApplication, folder: 
     // What the File menu item sends to the focused window.
     BrowserWindow.getAllWindows()[0].webContents.send('menu:open-folder');
   }, folder);
-}
-
-async function waitForMainUi(appWindow: Page) {
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
 }
 
 test.describe('Open Folder', () => {

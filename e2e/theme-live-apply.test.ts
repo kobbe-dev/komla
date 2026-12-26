@@ -2,7 +2,15 @@ import fs from 'fs';
 import path from 'path';
 
 import { PALETTES } from '../src/renderer/lib/palette-presets';
-import { SANDBOX_DIR, test as base, expect, type Page, seedDefaultProject } from './electron-app';
+import {
+  SANDBOX_DIR,
+  test as base,
+  expect,
+  openAppearanceTab,
+  readServerPort,
+  seedDefaultProject,
+  waitForMainUi,
+} from './electron-app';
 
 const THEME_PATH = path.join(SANDBOX_DIR, 'settings', 'theme.json');
 const KOMLA_LIGHT_BACKGROUND = PALETTES.find((palette) => palette.label === 'Komla Light')?.tokens[
@@ -16,36 +24,6 @@ const test = base.extend({
     await provide();
   },
 });
-
-async function readServerPort(): Promise<number> {
-  const portFile = path.join(SANDBOX_DIR, 'port');
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (fs.existsSync(portFile)) {
-      const port = Number(fs.readFileSync(portFile, 'utf8').trim());
-      if (Number.isFinite(port) && port > 0) return port;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('HTTP server port file never appeared');
-}
-
-async function waitForMainUi(window: Page): Promise<void> {
-  await expect(window.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-}
-
-async function openAppearanceTab(window: Page): Promise<void> {
-  // Settings loads lazily on first open; re-dispatch until it renders.
-  await expect(async () => {
-    await window.evaluate(() =>
-      window.dispatchEvent(new CustomEvent('open-settings', { detail: 'appearance' }))
-    );
-    await expect(window.getByRole('dialog').filter({ hasText: 'Theme' }).first()).toBeVisible({
-      timeout: 2_000,
-    });
-  }).toPass({ timeout: 15_000 });
-}
 
 test.describe('Theme live apply', () => {
   test('switching theme in Appearance settings updates the renderer DOM live', async ({

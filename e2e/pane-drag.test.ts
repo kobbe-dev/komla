@@ -1,4 +1,4 @@
-import { test as base, expect, seedDefaultProject } from './electron-app';
+import { test as base, createWorkspace, expect, seedDefaultProject } from './electron-app';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -12,20 +12,6 @@ const test = base.extend({
     await provide();
   },
 });
-
-async function createWorkspace(appWindow: Page, branch: string) {
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-  await appWindow.getByRole('button', { name: 'New Workspace' }).first().click();
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  // The sandbox seeds no agent preset, so the submit button reads "Create" rather than "Launch".
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  await expect(appWindow.locator('.xterm').filter({ visible: true })).toHaveCount(1, {
-    timeout: 10_000,
-  });
-}
 
 async function revealGrip(appWindow: Page, pane: Locator, grip: Locator) {
   // The pane can still shift just after a tab switch or split, and the move Chromium then sends

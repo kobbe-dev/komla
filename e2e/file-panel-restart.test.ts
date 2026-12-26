@@ -1,6 +1,14 @@
 import path from 'path';
 
-import { test as base, expect, launchApp, seedDefaultProject, type Page } from './electron-app';
+import {
+  test as base,
+  createWorkspace,
+  expect,
+  launchApp,
+  seedDefaultProject,
+  showSidebar,
+  type Page,
+} from './electron-app';
 
 const test = base.extend({
   seedSandbox: async ({ cleanSandbox: _cleanSandbox }, provide) => {
@@ -10,24 +18,6 @@ const test = base.extend({
 });
 
 const SCREENSHOT_DIR = process.env.KOMLA_E2E_SCREENSHOT_DIR;
-
-async function showSidebar(window: Page): Promise<void> {
-  await expect(window.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-  const expand = window.getByRole('button', { name: 'Expand sidebar' });
-  if (await expand.isVisible()) await expand.click();
-}
-
-async function createWorkspace(window: Page, branch: string): Promise<void> {
-  await window.getByRole('button', { name: 'New Workspace' }).first().click();
-  const dialog = window.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  await expect(window.getByRole('button', { name: 'Toggle file panel' })).toBeVisible({
-    timeout: 20_000,
-  });
-}
 
 /** Picks a workspace by its branch, as its title can change to its terminal's. */
 async function selectWorkspace(window: Page, branch: string): Promise<void> {
@@ -50,9 +40,9 @@ test.describe('File panel across a restart', () => {
       try {
         await showSidebar(window);
         // New workspaces start with the file panel closed.
-        await createWorkspace(window, 'left-closed');
+        await createWorkspace(window, 'left-closed', { waitFor: 'file-panel' });
         await expect(filePanel(window)).toBeHidden();
-        await createWorkspace(window, 'left-open');
+        await createWorkspace(window, 'left-open', { waitFor: 'file-panel' });
         await expect(filePanel(window)).toBeHidden();
         await window.getByRole('button', { name: 'Toggle file panel' }).click();
         await expect(filePanel(window)).toBeVisible();

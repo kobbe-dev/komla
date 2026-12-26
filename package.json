@@ -27,7 +27,7 @@
     "dev:sandbox": "bash scripts/dev.sh sandbox",
     "dev:sandbox:clean": "bash scripts/dev.sh sandbox-clean",
     "dev:plugins": "bash scripts/dev-plugins.sh",
-    "preview": "bash scripts/link-deps.sh && node scripts/ensure-native-modules.cjs && env -u NODE_ENV KOMLA_DIAGNOSTICS=1 electron-vite preview",
+    "preview": "bash scripts/link-deps.sh && env -u NODE_ENV KOMLA_DIAGNOSTICS=1 electron-vite preview",
     "build": "bash scripts/link-deps.sh && npm --workspace komla-remote-web run build:web && electron-vite build",
     "build:native": "bash scripts/build-native.sh",
     "build:native:matrix": "bash scripts/build-native-matrix.sh",
@@ -56,7 +56,7 @@
     "deps:gc": "node scripts/worktree-deps.cjs gc",
     "screenshots": "npx playwright test --config e2e/playwright.config.ts e2e/screenshots/",
     "screenshots:process": "node scripts/process-screenshots.mjs",
-    "screenshots:landing": "npx playwright test --config e2e/playwright.config.ts e2e/screenshots/landing-page.screenshot.ts e2e/screenshots/dialogs.screenshot.ts && node scripts/process-screenshots.mjs --landing-only",
+    "screenshots:landing": "npx playwright test --config e2e/playwright.config.ts e2e/screenshots/landing-page.screenshot.ts e2e/screenshots/dialogs.screenshot.ts && node scripts/process-screenshots.mjs",
     "screenshots:readme": "npm run build && npx playwright test --config e2e/playwright.config.ts e2e/readme/",
     "videos": "npm run build && npx playwright test --config e2e/playwright.config.ts e2e/videos/ && node scripts/render-videos.mjs",
     "demo": "npx playwright test --config e2e/playwright.config.ts --headed e2e/demos/"

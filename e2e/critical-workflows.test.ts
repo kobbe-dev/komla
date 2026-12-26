@@ -2,14 +2,15 @@ import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
-import {
-  test as base,
-  expect,
-  type ElectronApplication,
-  type Page,
-} from '@playwright/test';
+import { test as base, expect, type ElectronApplication, type Page } from '@playwright/test';
 
-import { firstRendererWindow, launchElectronApp, SANDBOX_DIR } from './electron-app';
+import {
+  createWorkspace,
+  firstRendererWindow,
+  launchElectronApp,
+  SANDBOX_DIR,
+  waitForMainUi as waitForMainUiBase,
+} from './electron-app';
 
 interface CriticalFixtures {
   electronApp: ElectronApplication;
@@ -84,41 +85,9 @@ const test = base.extend<CriticalFixtures>({
   ],
 });
 
-async function waitForMainUi(appWindow: Page): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await appWindow.waitForTimeout(250);
-    const setupDialog = appWindow.getByRole('dialog').filter({ hasText: 'Setup' }).first();
-    if (await setupDialog.isVisible().catch(() => false)) {
-      const doneButton = setupDialog.getByRole('button', { name: 'Done' });
-      if (await doneButton.isVisible().catch(() => false)) {
-        await doneButton.click();
-      }
-    }
-  }
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-}
-
-async function createWorktreeWorkspace(appWindow: Page, branchName: string): Promise<void> {
-  const beforeCount = await appWindow.evaluate(
-    async () => (await window.api.getWorkspaces()).length
-  );
-  await appWindow.getByRole('button', { name: 'New Workspace' }).first().click();
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await expect(dialog).toBeVisible();
-
-  const branchInput = dialog.locator('input[placeholder$="swift-fox"]');
-  await branchInput.fill(branchName);
-  // The sandbox seeds no agent preset, so the submit button reads "Create" rather than "Launch".
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-
-  await expect
-    .poll(
-      async () => await appWindow.evaluate(async () => (await window.api.getWorkspaces()).length)
-    )
-    .toBe(beforeCount + 1);
-}
+const waitForMainUi = (appWindow: Page) => waitForMainUiBase(appWindow, { dismissSetup: true });
+const createWorktreeWorkspace = (appWindow: Page, branchName: string) =>
+  createWorkspace(appWindow, branchName, { waitFor: 'workspace-count' });
 
 function sidebarBranchLocator(appWindow: Page, branchName: string) {
   return appWindow

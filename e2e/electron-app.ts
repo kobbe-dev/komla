@@ -5,7 +5,13 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { test as base, type ElectronApplication, type Page, _electron } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type ElectronApplication,
+  type Page,
+  _electron,
+} from '@playwright/test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -283,4 +289,186 @@ export const test = base.extend<ElectronAppFixtures>({
   },
 });
 
-export { expect } from '@playwright/test';
+/** Runs git in `cwd` with the E2E git identity env and returns trimmed stdout. */
+export function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    env: { ...process.env, ...E2E_GIT_IDENTITY_ENV },
+    encoding: 'utf8',
+  }).trim();
+}
+
+/** Waits for the app's HTTP server to write its port file and returns the port number. */
+export async function readServerPort(sandboxDir = SANDBOX_DIR): Promise<number> {
+  const portFile = path.join(sandboxDir, 'port');
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (fs.existsSync(portFile)) {
+      const port = Number(fs.readFileSync(portFile, 'utf8').trim());
+      if (Number.isFinite(port) && port > 0) return port;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('HTTP server port file never appeared');
+}
+
+/** Waits for the main UI's New Workspace button to appear, optionally dismissing Setup first. */
+export async function waitForMainUi(
+  page: Page,
+  opts: { dismissSetup?: boolean } = {}
+): Promise<void> {
+  if (opts.dismissSetup) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.waitForTimeout(250);
+      const setupDialog = page.getByRole('dialog').filter({ hasText: 'Setup' }).first();
+      if (await setupDialog.isVisible().catch(() => false)) {
+        const doneButton = setupDialog.getByRole('button', { name: 'Done' });
+        if (await doneButton.isVisible().catch(() => false)) {
+          await doneButton.click();
+        }
+      }
+    }
+  }
+  await expect(page.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
+/** Waits for the main UI and expands the sidebar if it is currently collapsed. */
+export async function showSidebar(page: Page): Promise<void> {
+  await waitForMainUi(page);
+  const expand = page.getByRole('button', { name: 'Expand sidebar' });
+  if (await expand.isVisible()) await expand.click();
+}
+
+/** Opens the Settings dialog on the Appearance tab (retrying until lazy settings mount). */
+export async function openAppearanceTab(page: Page): Promise<void> {
+  await expect(async () => {
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent('open-settings', { detail: 'appearance' }))
+    );
+    await expect(page.getByRole('dialog').filter({ hasText: 'Theme' }).first()).toBeVisible({
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 15_000 });
+}
+
+export interface CreateWorkspaceOptions {
+  /** What readiness condition to wait for after submitting the dialog. Defaults to `'terminal'`. */
+  waitFor?: 'terminal' | 'file-panel' | 'workspace-count' | 'provisioned' | 'none';
+  /** When `waitFor` is `'file-panel'`, also click `Toggle file panel` to open it. */
+  openFilePanel?: boolean;
+}
+
+/**
+ * Creates a workspace through the New Workspace dialog.
+ * Returns the workspace's `workingDirectory` when `waitFor` is `'terminal'` or `'provisioned'`
+ * (empty string otherwise).
+ */
+export async function createWorkspace(
+  page: Page,
+  branch: string,
+  opts: CreateWorkspaceOptions = {}
+): Promise<string> {
+  const waitFor = opts.waitFor ?? 'terminal';
+  const beforeCount =
+    waitFor === 'workspace-count'
+      ? await page.evaluate(async () => (await window.api.getWorkspaces()).length)
+      : 0;
+
+  const newWorkspace = page.getByRole('button', { name: 'New Workspace' }).first();
+  await expect(newWorkspace).toBeVisible({ timeout: 15_000 });
+  await newWorkspace.click();
+  const dialog = page.getByRole('dialog', { name: 'Create Workspace' });
+  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
+  // The sandbox seeds no agent preset, so the submit button reads "Create" rather than "Launch".
+  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
+
+  if (waitFor === 'none') return '';
+
+  if (waitFor === 'file-panel') {
+    const toggle = page.getByRole('button', { name: 'Toggle file panel' });
+    if (opts.openFilePanel) {
+      await toggle.click({ timeout: 20_000 });
+    } else {
+      await expect(toggle).toBeVisible({ timeout: 20_000 });
+    }
+    return '';
+  }
+
+  if (waitFor === 'workspace-count') {
+    await expect
+      .poll(async () => page.evaluate(async () => (await window.api.getWorkspaces()).length))
+      .toBe(beforeCount + 1);
+    return '';
+  }
+
+  if (waitFor === 'provisioned') {
+    await expect(dialog).toBeHidden();
+    let dir = '';
+    await expect
+      .poll(async () => {
+        const ws = await page.evaluate(
+          async (name) => (await window.api.getWorkspaces()).find((w) => w.branchName === name),
+          branch
+        );
+        dir = ws && !ws.provisioning && !ws.provisionError ? ws.workingDirectory : '';
+        return dir !== '';
+      })
+      .toBe(true);
+    return dir;
+  }
+
+  // Default: 'terminal'
+  await expect(page.locator('.xterm').filter({ visible: true })).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  return page.evaluate(
+    async (name) =>
+      (await window.api.getWorkspaces()).find((w) => w.branchName === name)?.workingDirectory ?? '',
+    branch
+  );
+}
+
+/** Creates a worktree workspace via `window.api.createWorkspace` and waits until provisioned. */
+export async function createWorkspaceViaApi(
+  page: Page,
+  branchName: string,
+  extra: { projectId?: string; startFromOrigin?: boolean } = {}
+): Promise<{ id: string; dir: string }> {
+  const { projectId = 'e2e-project', ...options } = extra;
+  const created = await page.evaluate(
+    async ({ name, projId, opts }) =>
+      window.api.createWorkspace({
+        mode: 'worktree',
+        projectId: projId,
+        branchName: name,
+        useExactBranchName: true,
+        ...opts,
+      }),
+    { name: branchName, projId: projectId, opts: options }
+  );
+  expect(created).not.toHaveProperty('__workspaceCreateError');
+  let workspace: { id: string; dir: string } | undefined;
+  await expect
+    .poll(async () => {
+      const state = await page.evaluate(async (name) => {
+        const ws = (await window.api.getWorkspaces()).find((w) => w.branchName === name);
+        return ws
+          ? {
+              id: ws.id,
+              dir: ws.workingDirectory,
+              provisioning: ws.provisioning ?? false,
+              provisionError: ws.provisionError ?? null,
+            }
+          : null;
+      }, branchName);
+      if (state && !state.provisioning && !state.provisionError) {
+        workspace = { id: state.id, dir: state.dir };
+      }
+      return state && { provisioning: state.provisioning, provisionError: state.provisionError };
+    })
+    .toEqual({ provisioning: false, provisionError: null });
+  return workspace!;
+}
+
+export { expect, type Page };

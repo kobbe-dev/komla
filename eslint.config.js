@@ -15,7 +15,6 @@ export default [
       '*.config.ts',
       'resources/',
       'remote-web/',
-      'src/mcp-server/',
     ],
   },
   {

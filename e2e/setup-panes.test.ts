@@ -2,9 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject } from './electron-app';
-
-import type { Page } from '@playwright/test';
+import {
+  test as base,
+  createWorkspace as createWorkspaceDialog,
+  expect,
+  SANDBOX_DIR,
+  seedDefaultProject,
+  type Page,
+} from './electron-app';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCREENSHOT_DIR = process.env.KOMLA_E2E_SCREENSHOT_DIR;
@@ -87,15 +92,8 @@ const cliUrlTest = base.extend({
   },
 });
 
-async function createWorkspace(appWindow: Page, branch: string) {
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-  await appWindow.getByRole('button', { name: 'New Workspace' }).first().click();
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-}
+const createWorkspace = (appWindow: Page, branch: string) =>
+  createWorkspaceDialog(appWindow, branch, { waitFor: 'none' });
 
 async function screenshot(appWindow: Page, name: string) {
   if (SCREENSHOT_DIR) await appWindow.screenshot({ path: path.join(SCREENSHOT_DIR, name) });

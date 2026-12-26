@@ -1,22 +1,15 @@
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
-import { test as base, expect, seedDefaultProject, SANDBOX_DIR } from './electron-app';
-
-import type { Page } from '@playwright/test';
-
-const gitEnv = {
-  ...process.env,
-  GIT_AUTHOR_NAME: 'E2E',
-  GIT_AUTHOR_EMAIL: 'e2e@test.local',
-  GIT_COMMITTER_NAME: 'E2E',
-  GIT_COMMITTER_EMAIL: 'e2e@test.local',
-};
-
-function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
-}
+import {
+  test as base,
+  createWorkspaceViaApi as createWorkspace,
+  expect,
+  git,
+  seedDefaultProject,
+  SANDBOX_DIR,
+  type Page,
+} from './electron-app';
 
 function commitFile(cwd: string, name: string, content: string): string {
   fs.writeFileSync(path.join(cwd, name), content);
@@ -46,46 +39,6 @@ function commitOnLocalMain(name: string, content: string): string {
   const commit = commitFile(scratch, name, content);
   git(repoDir, ['worktree', 'remove', scratch]);
   return commit;
-}
-
-async function createWorkspace(
-  appWindow: Page,
-  branchName: string,
-  extra: { startFromOrigin?: boolean } = {}
-): Promise<{ id: string; dir: string }> {
-  const created = await appWindow.evaluate(
-    async ({ name, options }) =>
-      window.api.createWorkspace({
-        mode: 'worktree',
-        projectId: 'e2e-project',
-        branchName: name,
-        useExactBranchName: true,
-        ...options,
-      }),
-    { name: branchName, options: extra }
-  );
-  expect(created).not.toHaveProperty('__workspaceCreateError');
-  let workspace: { id: string; dir: string } | undefined;
-  await expect
-    .poll(async () => {
-      const state = await appWindow.evaluate(async (name) => {
-        const ws = (await window.api.getWorkspaces()).find((w) => w.branchName === name);
-        return ws
-          ? {
-              id: ws.id,
-              dir: ws.workingDirectory,
-              provisioning: ws.provisioning ?? false,
-              provisionError: ws.provisionError ?? null,
-            }
-          : null;
-      }, branchName);
-      if (state && !state.provisioning && !state.provisionError) {
-        workspace = { id: state.id, dir: state.dir };
-      }
-      return state && { provisioning: state.provisioning, provisionError: state.provisionError };
-    })
-    .toEqual({ provisioning: false, provisionError: null });
-  return workspace!;
 }
 
 function callGit(

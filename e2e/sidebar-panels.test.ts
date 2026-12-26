@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject } from './electron-app';
+import {
+  test as base,
+  createWorkspace as createWorkspaceDialog,
+  expect,
+  SANDBOX_DIR,
+  seedDefaultProject,
+} from './electron-app';
 
 const SCREENSHOTS = process.env.SIDEBAR_PANELS_SCREENSHOT_DIR;
 const OUTPUT = path.join(SANDBOX_DIR, 'checks-panel.json');
@@ -207,16 +213,8 @@ const test = base.extend({
   },
 });
 
-async function createWorkspace(appWindow: import('@playwright/test').Page, branch: string) {
-  await appWindow.getByRole('button', { name: 'New Workspace' }).first().click({
-    timeout: 15_000,
-  });
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  // New workspaces start with the file panel closed.
-  await appWindow.getByRole('button', { name: 'Toggle file panel' }).click({ timeout: 20_000 });
-}
+const createWorkspace = (appWindow: import('@playwright/test').Page, branch: string) =>
+  createWorkspaceDialog(appWindow, branch, { waitFor: 'file-panel', openFilePanel: true });
 
 type Page = import('@playwright/test').Page;
 type ElectronApplication = import('@playwright/test').ElectronApplication;

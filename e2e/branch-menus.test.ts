@@ -1,22 +1,15 @@
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
-import { test as base, expect, seedDefaultProject, SANDBOX_DIR } from './electron-app';
-
-import type { Page } from '@playwright/test';
-
-const gitEnv = {
-  ...process.env,
-  GIT_AUTHOR_NAME: 'E2E',
-  GIT_AUTHOR_EMAIL: 'e2e@test.local',
-  GIT_COMMITTER_NAME: 'E2E',
-  GIT_COMMITTER_EMAIL: 'e2e@test.local',
-};
-
-function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
-}
+import {
+  test as base,
+  createWorkspace,
+  expect,
+  git,
+  seedDefaultProject,
+  SANDBOX_DIR,
+  type Page,
+} from './electron-app';
 
 const repoDir = path.join(SANDBOX_DIR, 'seed-repo');
 const originDir = path.join(SANDBOX_DIR, 'origin.git');
@@ -50,25 +43,6 @@ const test = base.extend<{ topicCommit: string }>({
   },
 });
 
-/** Creates the workspace through the dialog, so it is the one selected, and returns its folder. */
-async function createWorkspace(appWindow: Page): Promise<string> {
-  const newWorkspace = appWindow.getByRole('button', { name: 'New Workspace' }).first();
-  await expect(newWorkspace).toBeVisible({ timeout: 15_000 });
-  await newWorkspace.click();
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branchName);
-  // The sandbox seeds no agent preset, so the submit button reads "Create" rather than "Launch".
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  await expect(appWindow.locator('.xterm').filter({ visible: true })).toHaveCount(1, {
-    timeout: 10_000,
-  });
-  return appWindow.evaluate(
-    async (name) =>
-      (await window.api.getWorkspaces()).find((w) => w.branchName === name)!.workingDirectory,
-    branchName
-  );
-}
-
 function workspaceTarget(appWindow: Page): Promise<string | null> {
   return appWindow.evaluate(
     async (name) =>
@@ -84,7 +58,7 @@ test.describe('Branch menus', () => {
     appWindow,
     topicCommit,
   }) => {
-    const dir = await createWorkspace(appWindow);
+    const dir = await createWorkspace(appWindow, branchName);
 
     await appWindow.getByRole('button', { name: branchName }).last().click();
     await appWindow.getByRole('menuitem', { name: 'Branches', exact: true }).hover();
@@ -105,7 +79,7 @@ test.describe('Branch menus', () => {
   });
 
   test('picks and resets the target branch with the keyboard alone', async ({ appWindow }) => {
-    await createWorkspace(appWindow);
+    await createWorkspace(appWindow, branchName);
     const trigger = appWindow.getByRole('button', { name: 'main', exact: true }).last();
     const filter = appWindow.getByPlaceholder('Find or create branch');
 

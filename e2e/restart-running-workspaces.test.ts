@@ -7,6 +7,7 @@ import {
   launchApp,
   SANDBOX_DIR,
   seedDefaultProject,
+  waitForMainUi,
   type Page,
 } from './electron-app';
 
@@ -18,12 +19,6 @@ const test = base.extend({
 });
 
 const SCREENSHOT_DIR = process.env.KOMLA_E2E_SCREENSHOT_DIR;
-
-async function waitForMainUi(window: Page): Promise<void> {
-  await expect(window.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-}
 
 async function createFolderWorkspace(window: Page, name: string): Promise<string> {
   const dir = path.join(SANDBOX_DIR, name);

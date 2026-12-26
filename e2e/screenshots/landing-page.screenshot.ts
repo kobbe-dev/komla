@@ -4,16 +4,11 @@ import { homedir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import {
-  test as base,
-  type ElectronApplication,
-  type Page,
-  _electron,
-  expect,
-} from '@playwright/test';
+import { test as base, type ElectronApplication, type Page, expect } from '@playwright/test';
 
 import { AGENT, AGENT_SUFFIX, buildPresetsJson } from '../agent-profiles';
-import { closeElectronApp, firstRendererWindow, sandboxShellHistory } from '../electron-app';
+import { closeElectronApp } from '../electron-app';
+import { launchApp, setupWindow } from '../screenshot-fixtures';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX_DIR = '/tmp/komla-screenshots';
@@ -45,12 +40,6 @@ interface ScreenshotFixtures {
   electronApp: ElectronApplication;
   appWindow: Page;
   takeScreenshot: TakeScreenshotFn;
-}
-
-function seedTheme(sandboxDir: string) {
-  const settingsDir = path.join(sandboxDir, 'settings');
-  fs.mkdirSync(settingsDir, { recursive: true });
-  fs.writeFileSync(path.join(settingsDir, 'theme.json'), JSON.stringify({ mode: THEME_MODE }));
 }
 
 /**
@@ -185,30 +174,6 @@ async function injectTrafficLights(page: Page) {
     }
     document.body.appendChild(overlay);
   });
-}
-
-function launchApp() {
-  const { CLAUDECODE: _CLAUDECODE, ...cleanEnv } = process.env;
-  return _electron.launch({
-    args: [path.join(__dirname, '..', '..', 'out', 'main', 'index.js')],
-    env: {
-      ...cleanEnv,
-      ...sandboxShellHistory(SANDBOX_DIR),
-      KOMLA_DATA_DIR: SANDBOX_DIR,
-      KOMLA_API_URL: 'https://test.komla.dev',
-      NODE_ENV: 'test',
-    },
-  });
-}
-
-async function setupWindow(electronApp: ElectronApplication): Promise<Page> {
-  const window = await firstRendererWindow(electronApp);
-  await electronApp.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    win.setSize(1280, 800);
-  });
-  await window.waitForTimeout(200);
-  return window;
 }
 
 /**
@@ -377,7 +342,6 @@ const landingTest = base.extend<ScreenshotFixtures>({
           notificationPort: 52864,
         })
       );
-      seedTheme(SANDBOX_DIR);
 
       const settingsDir = path.join(SANDBOX_DIR, 'settings');
       fs.mkdirSync(settingsDir, { recursive: true });
@@ -921,7 +885,7 @@ const landingTest = base.extend<ScreenshotFixtures>({
 
       let app: ElectronApplication | undefined;
       try {
-        app = await launchApp();
+        app = await launchApp({ KOMLA_API_URL: 'https://test.komla.dev' });
         await provide(app);
       } finally {
         if (app) await closeElectronApp(app).catch(() => undefined);

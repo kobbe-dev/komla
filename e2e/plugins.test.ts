@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject, type Page } from './electron-app';
+import {
+  test as base,
+  createWorkspace,
+  expect,
+  readServerPort,
+  SANDBOX_DIR,
+  seedDefaultProject,
+  type Page,
+} from './electron-app';
 
 const PLUGIN_DIR = path.join(SANDBOX_DIR, 'plugins', 'hello');
 const SCREENSHOTS = process.env.PLUGINS_SCREENSHOT_DIR;
@@ -35,28 +43,6 @@ const test = base.extend({
   },
 });
 
-async function readServerPort(): Promise<number> {
-  const portFile = path.join(SANDBOX_DIR, 'port');
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (fs.existsSync(portFile)) {
-      const port = Number(fs.readFileSync(portFile, 'utf8').trim());
-      if (Number.isFinite(port) && port > 0) return port;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('HTTP server port file never appeared');
-}
-
-async function createWorkspace(window: Page, branch: string): Promise<void> {
-  await window.getByRole('button', { name: 'New Workspace' }).first().click({ timeout: 15_000 });
-  const dialog = window.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  await expect
-    .poll(async () => window.evaluate(async () => (await window.api.getWorkspaces()).length))
-    .toBe(1);
-}
-
 async function openPlugins(window: Page): Promise<void> {
   // Settings loads lazily on first open; re-dispatch until it renders.
   await expect(async () => {
@@ -76,7 +62,7 @@ test.describe('Plugins', () => {
   test('runs a plugin once turned on, and stops it when its files change', async ({
     appWindow,
   }) => {
-    await createWorkspace(appWindow, 'plugins/hello');
+    await createWorkspace(appWindow, 'plugins/hello', { waitFor: 'workspace-count' });
 
     await openPlugins(appWindow);
     const toggle = appWindow.getByRole('switch', { name: 'Turn on Hello' });
@@ -201,7 +187,7 @@ test.describe('Plugins', () => {
 
   test('makes a plugin from a manifest, as an agent on an SSH host does', async ({ appWindow }) => {
     // A workspace to show the plugin's items, which apply then checks.
-    await createWorkspace(appWindow, 'plugins/usage');
+    await createWorkspace(appWindow, 'plugins/usage', { waitFor: 'workspace-count' });
     const port = await readServerPort();
     const manifest = {
       id: 'usage',

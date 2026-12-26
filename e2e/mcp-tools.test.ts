@@ -1,7 +1,5 @@
-import fs from 'fs';
-import path from 'path';
-
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject } from './electron-app';
+import { test as base, expect, readServerPort, seedDefaultProject } from './electron-app';
+import { mcpCall } from './mcp-helpers';
 
 const test = base.extend({
   seedSandbox: async ({ cleanSandbox: _cleanSandbox }, provide) => {
@@ -9,52 +7,6 @@ const test = base.extend({
     await provide();
   },
 });
-
-async function readServerPort(): Promise<number> {
-  const portFile = path.join(SANDBOX_DIR, 'port');
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (fs.existsSync(portFile)) {
-      const port = Number(fs.readFileSync(portFile, 'utf8').trim());
-      if (Number.isFinite(port) && port > 0) return port;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('HTTP server port file never appeared');
-}
-
-interface JsonRpcResponse {
-  jsonrpc: '2.0';
-  id: number | string;
-  result?: unknown;
-  error?: { code: number; message: string };
-}
-
-async function mcpCall(
-  port: number,
-  call: { id: number; method: string; params?: unknown }
-): Promise<JsonRpcResponse> {
-  const response = await fetch(`http://127.0.0.1:${port}/api/v1/mcp`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', ...call }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`MCP request failed ${response.status}: ${await response.text()}`);
-  }
-
-  const text = await response.text();
-  for (const line of text.split('\n')) {
-    if (line.startsWith('data:')) {
-      const payload = line.slice(5).trim();
-      if (payload) return JSON.parse(payload) as JsonRpcResponse;
-    }
-  }
-  throw new Error(`MCP response had no data line. Body: ${text}`);
-}
 
 test.describe('MCP tools', () => {
   test.describe.configure({ timeout: 90_000 });

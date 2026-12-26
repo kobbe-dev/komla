@@ -27,18 +27,14 @@ interface ScreenshotFixtures {
   takeScreenshot: TakeScreenshotFn;
 }
 
-function seedTheme(sandboxDir: string) {
-  const settingsDir = path.join(sandboxDir, 'settings');
-  fs.mkdirSync(settingsDir, { recursive: true });
-  fs.writeFileSync(path.join(settingsDir, 'theme.json'), JSON.stringify({ mode: THEME_MODE }));
-}
-
-function launchApp() {
+export function launchApp(extraEnv: Record<string, string> = {}) {
+  const { CLAUDECODE: _CLAUDECODE, ...cleanEnv } = process.env;
   return _electron.launch({
     args: [path.join(__dirname, '..', 'out', 'main', 'index.js')],
     env: {
-      ...process.env,
+      ...cleanEnv,
       ...sandboxShellHistory(SANDBOX_DIR),
+      ...extraEnv,
       KOMLA_DATA_DIR: SANDBOX_DIR,
       NODE_ENV: 'test',
     },
@@ -70,7 +66,7 @@ async function applyLightPalette(window: Page): Promise<void> {
   );
 }
 
-async function setupWindow(electronApp: ElectronApplication): Promise<Page> {
+export async function setupWindow(electronApp: ElectronApplication): Promise<Page> {
   const window = await firstRendererWindow(electronApp);
   if (THEME_MODE === 'light') await applyLightPalette(window);
   await electronApp.evaluate(({ BrowserWindow }) => {
@@ -101,7 +97,6 @@ export const freshTest = base.extend<ScreenshotFixtures>({
           aiHelpersOffDismissed: true,
         })
       );
-      seedTheme(SANDBOX_DIR);
       const app = await launchApp();
       await provide(app);
       await closeElectronApp(app);
@@ -153,7 +148,6 @@ export const configuredTest = base.extend<ScreenshotFixtures>({
           notificationPort: 52864,
         })
       );
-      seedTheme(SANDBOX_DIR);
 
       // Create a dummy git repo for the project
       const repoDir = path.join(SANDBOX_DIR, 'dummy-repo');
@@ -251,7 +245,6 @@ export const fileViewerTest = base.extend<ScreenshotFixtures>({
           notificationPort: 52864,
         })
       );
-      seedTheme(SANDBOX_DIR);
 
       // Create a dummy repo with real source files
       const repoDir = path.join(SANDBOX_DIR, 'dummy-repo');

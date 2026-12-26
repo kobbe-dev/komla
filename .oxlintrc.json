@@ -40,13 +40,5 @@
     "no-var": "error",
     "prefer-const": "error"
   },
-  "ignorePatterns": [
-    "node_modules",
-    "out",
-    "dist",
-    "build",
-    "resources",
-    "remote-web",
-    "src/mcp-server"
-  ]
+  "ignorePatterns": ["node_modules", "out", "dist", "build", "resources", "remote-web"]
 }

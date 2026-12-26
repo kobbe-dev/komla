@@ -7,7 +7,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const REPO = 'kobbe-dev/komla';
+const REPO = 'komla-dev/komla';
 const PAGES_AT_ONCE = 4;
 // A linter's annotation, such as "typescript(unbound-method):".
 const LINT = /^[\w-]+\([\w/-]+\):?$/;

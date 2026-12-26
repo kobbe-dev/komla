@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 
-import { test as base, expect, SANDBOX_DIR, seedDefaultProject } from './electron-app';
-
-import type { Page } from '@playwright/test';
+import {
+  test as base,
+  createWorkspace,
+  expect,
+  readServerPort,
+  seedDefaultProject,
+} from './electron-app';
+import { mcpCall } from './mcp-helpers';
 
 const test = base.extend({
   seedSandbox: async ({ cleanSandbox: _cleanSandbox }, provide) => {
@@ -12,58 +17,26 @@ const test = base.extend({
   },
 });
 
-async function readServerPort(): Promise<number> {
-  const portFile = path.join(SANDBOX_DIR, 'port');
-  await expect
-    .poll(() => (fs.existsSync(portFile) ? Number(fs.readFileSync(portFile, 'utf8').trim()) : 0))
-    .toBeGreaterThan(0);
-  return Number(fs.readFileSync(portFile, 'utf8').trim());
-}
-
 /** Calls the MCP tool `komla secret ask` shares its operation with, and returns its text. */
 async function requestSecret(
   port: number,
   args: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<{ text: string; isError: boolean }> {
-  const response = await fetch(`http://127.0.0.1:${port}/api/v1/mcp`, {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
+  const response = await mcpCall(
+    port,
+    {
       id: 1,
       method: 'tools/call',
       params: { name: 'request_secret', arguments: args },
-    }),
-  });
-  const data = (await response.text()).split('\n').find((line) => line.startsWith('data:'));
-  const result = JSON.parse(data!.slice(5)).result as {
+    },
+    signal
+  );
+  const result = response.result as {
     content: Array<{ text: string }>;
     isError?: boolean;
   };
   return { text: result.content[0].text, isError: result.isError === true };
-}
-
-async function createWorkspace(appWindow: Page, branch: string): Promise<string> {
-  await expect(appWindow.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-  await appWindow.getByRole('button', { name: 'New Workspace' }).first().click();
-  const dialog = appWindow.getByRole('dialog', { name: 'Create Workspace' });
-  await dialog.locator('input[placeholder$="swift-fox"]').fill(branch);
-  await dialog.getByRole('button', { name: /^(Launch|Create)/ }).click();
-  await expect(appWindow.locator('.xterm').filter({ visible: true })).toHaveCount(1, {
-    timeout: 10_000,
-  });
-  return appWindow.evaluate(
-    async (name) =>
-      (await window.api.getWorkspaces()).find((w) => w.branchName === name)!.workingDirectory,
-    branch
-  );
 }
 
 test.describe('komla secret ask', () => {

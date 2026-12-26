@@ -5,9 +5,10 @@ import {
   test as base,
   expect,
   launchApp,
+  openAppearanceTab,
   SANDBOX_DIR,
   seedDefaultProject,
-  type Page,
+  waitForMainUi,
 } from './electron-app';
 
 const test = base.extend({
@@ -16,24 +17,6 @@ const test = base.extend({
     await provide();
   },
 });
-
-async function waitForMainUi(window: Page): Promise<void> {
-  await expect(window.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
-}
-
-async function openAppearanceTab(window: Page): Promise<void> {
-  // Settings loads lazily on first open; re-dispatch until it renders.
-  await expect(async () => {
-    await window.evaluate(() =>
-      window.dispatchEvent(new CustomEvent('open-settings', { detail: 'appearance' }))
-    );
-    await expect(window.getByRole('dialog').filter({ hasText: 'Theme' }).first()).toBeVisible({
-      timeout: 2_000,
-    });
-  }).toPass({ timeout: 15_000 });
-}
 
 test.describe('Settings persistence', () => {
   test.describe.configure({ timeout: 90_000 });

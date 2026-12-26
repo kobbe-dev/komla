@@ -7,6 +7,7 @@ import {
   launchApp,
   SANDBOX_DIR,
   seedDefaultProject,
+  waitForMainUi,
   type Page,
 } from './electron-app';
 
@@ -74,12 +75,6 @@ function launches(): Array<{ flag: string; session: string; token: boolean }> {
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line));
-}
-
-async function waitForMainUi(window: Page): Promise<void> {
-  await expect(window.getByRole('button', { name: 'New Workspace' }).first()).toBeVisible({
-    timeout: 15_000,
-  });
 }
 
 /** The sessions the workspace's agents reported, as main keeps them. */

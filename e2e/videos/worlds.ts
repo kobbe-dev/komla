@@ -105,19 +105,6 @@ export const WEB_APP: VideoProject = {
     ),
   },
 };
-export const API_SERVER: VideoProject = {
-  ...ACME_API,
-  name: 'api-server',
-  icon: 'api-server.svg',
-  files: {
-    ...ACME_API.files,
-    'package.json': JSON.stringify(
-      { ...JSON.parse(ACME_API.files['package.json']), name: 'api-server' },
-      null,
-      2
-    ),
-  },
-};
 
 /** Background workspaces that fill out the sidebar around a video's subject. */
 export const BACKGROUND_WORKSPACES: VideoWorkspace[] = [

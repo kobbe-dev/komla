@@ -11,7 +11,6 @@
  *
  * Usage:
  *   KOMLA_SITE_PUBLIC_DIR=<landing site>/public node scripts/process-screenshots.mjs
- *   node scripts/process-screenshots.mjs --landing-only   (same, kept for compat)
  */
 
 import fs from 'fs';

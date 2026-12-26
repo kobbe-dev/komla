@@ -16,8 +16,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
 
-require('./fix-workspace-platform-deps.cjs');
-
 function sh(cmd) {
   return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] })
     .toString()

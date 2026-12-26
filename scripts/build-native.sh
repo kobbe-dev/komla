@@ -53,5 +53,11 @@ if [[ "$target" == *-windows-msvc ]]; then
 else
   cp "$CARGO_TARGET_DIR/$target/release/komla" "$destination/komla"
   chmod 755 "$destination/komla"
-  "$destination/komla" version
+  case "$(uname -s):$(uname -m):$target" in
+    Linux:x86_64:x86_64-unknown-linux-* | \
+    Linux:aarch64:aarch64-unknown-linux-* | Linux:arm64:aarch64-unknown-linux-* | \
+    Darwin:x86_64:x86_64-apple-darwin | Darwin:arm64:aarch64-apple-darwin)
+      "$destination/komla" version
+      ;;
+  esac
 fi
