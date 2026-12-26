@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -49,7 +49,7 @@ const CONFIG_VERSION: u32 = 1;
 const IDENTITY_FILE: &str = "identity.json";
 const TRUST_FILE: &str = "trust.json";
 const LAUNCH_FILE: &str = "launch.json";
-pub(crate) const SOCKET_PATH: &str = "/remote/ws";
+const SOCKET_PATH: &str = "/remote/ws";
 const MAX_CONNECTIONS: usize = 8;
 const HANDSHAKE_TIMEOUT_MS: u64 = 30_000;
 /// Like the desktop: a silent phone is pinged every 15 s and dropped after three unanswered pings.
@@ -74,7 +74,7 @@ const HEARTBEAT_PONG: &str = r#"{"type":"pong"}"#;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct PhoneServerConfig {
+struct PhoneServerConfig {
     version: u32,
     port: u16,
     base_path: PathBuf,
@@ -92,23 +92,8 @@ struct IdentityFile {
     secret_key: String,
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temp)
-        .with_context(|| format!("could not write {}", temp.display()))?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, path).with_context(|| format!("could not write {}", path.display()))?;
-    Ok(())
-}
-
 /// Loads this host's identity, creating it the first time.
-pub(crate) fn load_or_create_identity(state_dir: &Path) -> anyhow::Result<HostIdentity> {
+fn load_or_create_identity(state_dir: &Path) -> anyhow::Result<HostIdentity> {
     fs::create_dir_all(state_dir)
         .with_context(|| format!("could not create {}", state_dir.display()))?;
     fs::set_permissions(state_dir, fs::Permissions::from_mode(0o700))?;
@@ -131,7 +116,8 @@ pub(crate) fn load_or_create_identity(state_dir: &Path) -> anyhow::Result<HostId
                 version: 1,
                 secret_key: STANDARD.encode(identity.secret_bytes()),
             };
-            write_private(&path, &serde_json::to_vec(&file)?)?;
+            crate::fs_util::write_private_atomically(&path, &serde_json::to_vec(&file)?)
+                .with_context(|| format!("could not write {}", path.display()))?;
             Ok(identity)
         }
         Err(error) => Err(error).context("could not read the host identity"),

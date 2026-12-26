@@ -21,9 +21,9 @@ use super::AutomationSchedule;
 const MINUTE_MS: i64 = 60_000;
 const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
 /// How far back a tick looks for a scheduled time it hasn't handled yet.
-pub(crate) const LOOKBACK_MS: i64 = 8 * DAY_MS;
+const LOOKBACK_MS: i64 = 8 * DAY_MS;
 /// A tick starts up to a minute after the scheduled minute, and may itself be late.
-pub(crate) const TICK_SLACK_MS: i64 = 2 * MINUTE_MS;
+const TICK_SLACK_MS: i64 = 2 * MINUTE_MS;
 /// How far ahead `next_occurrence` looks, enough for February 29.
 #[cfg(any(unix, test))]
 const MAX_SEARCH_DAYS: i64 = 366 * 5;

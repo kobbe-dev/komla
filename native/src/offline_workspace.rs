@@ -474,16 +474,18 @@ pub(crate) fn create_scratch_workspace(
         .unwrap_or_else(|| title_from_branch(folder_name));
     let backend = json!({"remoteDirectory": directory, "scratch": true});
     let started = start_in_folder(
-        caller,
-        launch,
-        &workspace_id,
-        &terminal_id,
-        &directory,
-        &name,
-        backend,
-        request,
+        FolderLaunchContext {
+            caller,
+            launch,
+            workspace_id: &workspace_id,
+            terminal_id: &terminal_id,
+            directory: &directory,
+            name: &name,
+            backend,
+            request,
+            now_ms,
+        },
         launcher,
-        now_ms,
     );
     if let Err(error) = started {
         let _ = fs::remove_dir_all(&directory);
@@ -521,35 +523,51 @@ pub(crate) fn create_folder_workspace(
     // path says by where it is.
     let backend = json!({"remoteDirectory": folder, "scratch": true, "folder": true, "basePath": caller.base});
     start_in_folder(
-        caller,
-        launch,
-        &workspace_id,
-        &terminal_id,
-        folder,
-        &name,
-        backend,
-        request,
+        FolderLaunchContext {
+            caller,
+            launch,
+            workspace_id: &workspace_id,
+            terminal_id: &terminal_id,
+            directory: folder,
+            name: &name,
+            backend,
+            request,
+            now_ms,
+        },
         launcher,
-        now_ms,
     )?;
     Ok(workspace_id)
 }
 
+struct FolderLaunchContext<'a> {
+    caller: &'a OfflineCaller,
+    launch: &'a ManifestLaunch,
+    workspace_id: &'a str,
+    terminal_id: &'a str,
+    directory: &'a Path,
+    name: &'a str,
+    backend: Value,
+    request: &'a OfflineLaunchRequest,
+    now_ms: u64,
+}
+
 /// Starts the agent in `directory`, a folder that isn't a repository, and publishes the manifest
 /// that asks the next installation to add its workspace.
-#[allow(clippy::too_many_arguments)]
 fn start_in_folder(
-    caller: &OfflineCaller,
-    launch: &ManifestLaunch,
-    workspace_id: &str,
-    terminal_id: &str,
-    directory: &Path,
-    name: &str,
-    backend: Value,
-    request: &OfflineLaunchRequest,
+    context: FolderLaunchContext<'_>,
     launcher: &mut dyn SessionLauncher,
-    now_ms: u64,
 ) -> anyhow::Result<()> {
+    let FolderLaunchContext {
+        caller,
+        launch,
+        workspace_id,
+        terminal_id,
+        directory,
+        name,
+        backend,
+        request,
+        now_ms,
+    } = context;
     let session = TerminalSession {
         terminal_id: terminal_id.to_owned(),
         directory: directory.to_owned(),
@@ -961,29 +979,23 @@ pub(crate) fn write_manifest(
     let directory = base.join(MANIFEST_DIRECTORY);
     fs::create_dir_all(&directory)
         .with_context(|| format!("could not create {}", directory.display()))?;
-    let temporary = directory.join(format!(".{workspace_id}.json.tmp"));
     let mut content = serde_json::to_vec_pretty(&without_nulls(manifest))?;
     content.push(b'\n');
-    fs::write(&temporary, content)
-        .with_context(|| format!("could not write {}", temporary.display()))?;
-    fs::rename(&temporary, directory.join(format!("{workspace_id}.json")))
-        .context("could not publish the workspace manifest")
-}
-
-fn random_bytes<const N: usize>() -> anyhow::Result<[u8; N]> {
-    let mut bytes = [0_u8; N];
-    getrandom::getrandom(&mut bytes).context("could not read random bytes")?;
-    Ok(bytes)
+    crate::fs_util::write_private_atomically(
+        &directory.join(format!("{workspace_id}.json")),
+        &content,
+    )
+    .context("could not publish the workspace manifest")
 }
 
 /// As createWorkspaceId in Komla's main/lib/workspace-id.ts.
-pub(crate) fn random_workspace_id() -> anyhow::Result<String> {
+fn random_workspace_id() -> anyhow::Result<String> {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
     const LETTERS: usize = 26;
     const LENGTH: usize = 10;
     let mut id = String::with_capacity(LENGTH);
     loop {
-        for byte in random_bytes::<32>()? {
+        for byte in crate::random::random_bytes::<32>()? {
             let choices = if id.is_empty() {
                 LETTERS
             } else {
@@ -1003,7 +1015,7 @@ pub(crate) fn random_workspace_id() -> anyhow::Result<String> {
 }
 
 pub(crate) fn random_uuid() -> anyhow::Result<String> {
-    let mut bytes = random_bytes::<16>()?;
+    let mut bytes = crate::random::random_bytes::<16>()?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -1029,7 +1041,7 @@ pub(crate) const SHELL_COMMAND: &str =
 /// The script a managed session runs: the same login flow Komla uses for SSH terminals.
 /// `pty_proxy`, the companion's own executable, runs the shell to carry its OSC 7501 statuses
 /// past tmux.
-pub(crate) fn session_command(session: &TerminalSession, pty_proxy: Option<&Path>) -> String {
+fn session_command(session: &TerminalSession, pty_proxy: Option<&Path>) -> String {
     session_script(session, pty_proxy, &shell_quote(&login_command(session)))
 }
 
@@ -1221,7 +1233,8 @@ impl SessionLauncher for TmuxSessionLauncher {
             use base64::Engine;
             Ok(format!(
                 "npty_{}",
-                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<9>()?)
+                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .encode(crate::random::random_bytes::<9>()?)
             ))
         }
         #[cfg(not(unix))]

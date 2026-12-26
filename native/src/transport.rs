@@ -214,7 +214,7 @@ impl KomlaClient {
         }
     }
 
-    pub(crate) fn deliver_snapshot(&self, payload: &CompanionSnapshotPayload) -> bool {
+    fn deliver_snapshot(&self, payload: &CompanionSnapshotPayload) -> bool {
         let body = match serde_json::to_string(payload) {
             Ok(body) => body,
             Err(error) => {
@@ -231,7 +231,7 @@ impl KomlaClient {
         }
     }
 
-    pub(crate) fn deliver_hook(&self, body: &[u8]) -> HookDelivery {
+    fn deliver_hook(&self, body: &[u8]) -> HookDelivery {
         let Some(endpoint) = &self.notify_endpoint else {
             return HookDelivery::Retry;
         };
@@ -255,7 +255,7 @@ impl KomlaClient {
     }
 
     /// Tells the desktop the host changed, so it syncs it. Any success response accepts it.
-    pub(crate) fn deliver_host_change(&self, notice: &HostChangeNotice) -> bool {
+    fn deliver_host_change(&self, notice: &HostChangeNotice) -> bool {
         let Some(base) = &self.api_base else {
             return false;
         };
@@ -279,7 +279,7 @@ impl KomlaClient {
         }
     }
 
-    pub(crate) fn deliver_command(&self, command: &QueuedCommand) -> CommandDelivery {
+    fn deliver_command(&self, command: &QueuedCommand) -> CommandDelivery {
         let Some(base) = &self.api_base else {
             return CommandDelivery::Retry;
         };

@@ -117,9 +117,9 @@ fn workspace_pages(request_id: &str, workspaces: Value) -> Vec<Value> {
         "more": true,
     });
     let budget = MAX_BODY_BYTES - empty.to_string().len();
-    let mut pages: Vec<Vec<Value>> = vec![Vec::new()];
+    let mut pages: Vec<Vec<&Value>> = vec![Vec::new()];
     let mut bytes = 0;
-    for workspace in workspaces.as_array().cloned().unwrap_or_default() {
+    for workspace in workspaces.as_array().into_iter().flatten() {
         // Count the comma that separates it from the next summary.
         let size = workspace.to_string().len() + 1;
         let page = pages.last_mut().expect("one page at least");
@@ -259,7 +259,10 @@ impl AppSession {
 
     pub(crate) fn handle(&mut self, frame: &Value) -> Vec<Value> {
         let request_id = frame["requestId"].as_str();
-        match frame["type"].as_str().unwrap_or_default() {
+        let Some(frame_type) = frame["type"].as_str() else {
+            return bad_request(request_id);
+        };
+        match frame_type {
             "app:workspaces:list" => {
                 let workspaces = self.workspace_list();
                 self.last_list = Some(workspaces.clone());
@@ -302,8 +305,11 @@ impl AppSession {
             "app:client:visibility" => Vec::new(),
             "app:terminal:attach" => self.attach(frame),
             "app:terminal:input" => {
-                let terminal_id = frame["terminalId"].as_str().unwrap_or_default();
-                let data = frame["data"].as_str().unwrap_or_default();
+                let (Some(terminal_id), Some(data)) =
+                    (frame["terminalId"].as_str(), frame["data"].as_str())
+                else {
+                    return Vec::new();
+                };
                 match &mut self.attached {
                     Some((attached_id, attached)) if attached_id == terminal_id => {
                         if attached.client.write_input(data.as_bytes()).is_err() {
@@ -319,18 +325,24 @@ impl AppSession {
                 }
             }
             "app:terminal:resize" => {
-                let terminal_id = frame["terminalId"].as_str().unwrap_or_default();
+                let Some(terminal_id) = frame["terminalId"].as_str() else {
+                    return Vec::new();
+                };
                 if let Some((attached_id, attached)) = &mut self.attached {
                     if attached_id == terminal_id {
                         attached.cols = dimension(&frame["cols"], attached.cols);
                         attached.rows = dimension(&frame["rows"], attached.rows);
-                        let _ = attached.client.resize(attached.cols, attached.rows);
+                        if let Err(cause) = attached.client.resize(attached.cols, attached.rows) {
+                            eprintln!("phone terminal resize failed: {cause}");
+                        }
                     }
                 }
                 Vec::new()
             }
             "app:terminal:detach" => {
-                let terminal_id = frame["terminalId"].as_str().unwrap_or_default();
+                let Some(terminal_id) = frame["terminalId"].as_str() else {
+                    return Vec::new();
+                };
                 if self
                     .attached
                     .as_ref()
@@ -589,7 +601,9 @@ impl AppSession {
 
     fn attach(&mut self, frame: &Value) -> Vec<Value> {
         let request_id = frame["requestId"].as_str().unwrap_or("attach").to_owned();
-        let workspace_id = frame["workspaceId"].as_str().unwrap_or_default().to_owned();
+        let Ok(workspace_id) = required_id(frame, "workspaceId") else {
+            return bad_request(Some(&request_id));
+        };
         let sessions = live_sessions(&self.environment.tmux_socket);
         let Some(workspace) = read_workspaces(&self.environment.base)
             .into_iter()

@@ -6,7 +6,6 @@
 //! scheduled time it handled last.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,7 +17,7 @@ const DIRECTORY: &str = "automations";
 const RUNS_DIRECTORY: &str = "runs";
 const MAX_AUTOMATION_BYTES: u64 = 256 * 1024;
 const MAX_RUNS_BYTES: u64 = 4 * 1024 * 1024;
-pub(crate) const MAX_RUNS: usize = 50;
+const MAX_RUNS: usize = 50;
 /// Held while automations or runs change.
 #[cfg(unix)]
 const STORE_LOCK: &str = ".lock";
@@ -88,23 +87,8 @@ pub(crate) fn read(base: &Path, id: &str) -> Option<HostAutomation> {
 pub(super) fn write_atomically(path: &Path, content: &[u8]) -> anyhow::Result<()> {
     let parent = path.parent().context("the file has no folder")?;
     fs::create_dir_all(parent).with_context(|| format!("could not create {}", parent.display()))?;
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .context("the file has no name")?;
-    let temporary = parent.join(format!(".{name}.{}.tmp", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let written = options
-        .open(&temporary)
-        .and_then(|mut file| file.write_all(content).and_then(|()| file.sync_all()));
-    if let Err(error) = written.and_then(|()| fs::rename(&temporary, path)) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error).with_context(|| format!("could not write {}", path.display()));
-    }
-    Ok(())
+    crate::fs_util::write_private_atomically(path, content)
+        .with_context(|| format!("could not write {}", path.display()))
 }
 
 pub(crate) fn write(base: &Path, automation: &HostAutomation) -> anyhow::Result<()> {

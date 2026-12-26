@@ -8,6 +8,7 @@ mod clock;
 mod desktop;
 #[cfg(unix)]
 mod exec_channel;
+mod fs_util;
 mod help;
 mod hook_journal;
 mod host_changes;
@@ -21,6 +22,7 @@ mod outbox;
 mod program_resume;
 #[cfg(unix)]
 mod pty_proxy;
+mod random;
 #[cfg(unix)]
 mod reminders;
 #[cfg(unix)]

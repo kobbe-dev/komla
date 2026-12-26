@@ -84,7 +84,7 @@ pub(crate) fn turned_off_message(inbox: &Path, operation_type: &str) -> Option<S
         .map(str::to_owned)
 }
 
-pub(crate) fn current_config(inbox: &Path) -> Option<Value> {
+fn current_config(inbox: &Path) -> Option<Value> {
     let companion = inbox.parent()?;
     let pointer = fs::read_to_string(companion.join("current-config")).ok()?;
     let config = Path::new(pointer.trim());
@@ -102,12 +102,10 @@ pub(crate) fn has_queued(outbox: &Path) -> bool {
 
 /// Queues a command behind the ones already waiting. Names sort in the order they were queued.
 pub(crate) fn queue(outbox: &Path, command: &QueuedCommand) -> anyhow::Result<()> {
-    create_private_dir(outbox).with_context(|| format!("could not create {}", outbox.display()))?;
+    crate::fs_util::create_private_dir(outbox)
+        .with_context(|| format!("could not create {}", outbox.display()))?;
     // Nanoseconds keep two commands an agent runs back to back in order.
-    let queued_at = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let queued_at = crate::clock::now_nanos();
     let name = format!(
         "{queued_at:020}-{}.json",
         crate::offline_workspace::random_uuid()?
@@ -129,20 +127,6 @@ pub(crate) fn queue(outbox: &Path, command: &QueuedCommand) -> anyhow::Result<()
         .and_then(|directory| directory.sync_all())
         .with_context(|| format!("could not queue {name}"))?;
     Ok(())
-}
-
-#[cfg(unix)]
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-}
-
-#[cfg(not(unix))]
-fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(path)
 }
 
 fn private_file(path: &Path) -> std::io::Result<fs::File> {

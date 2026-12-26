@@ -11,23 +11,23 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use super::crypto::{
-    device_proof, fingerprint, passkey_challenge, public_key_from_spki, random_bytes, verify_p1363,
+    device_proof, fingerprint, passkey_challenge, public_key_from_spki, verify_p1363,
 };
 use super::peer::decode_base64;
 use super::resume::{ResumeHolder, ResumeStore};
 use super::trust::{Trust, TrustedDevice};
 use super::webauthn::{verify_assertion, ExpectedAssertion};
 
-pub(crate) const PAIR_PROTOCOL_VERSION: u64 = 2;
+const PAIR_PROTOCOL_VERSION: u64 = 2;
 pub(crate) const AUTH_CEREMONY_TIMEOUT_MS: u64 = 30_000;
 /// Long enough to tap Unlock, miss Face ID and type the passcode; the phone can ask again meanwhile.
-pub(crate) const PASSKEY_TIMEOUT_MS: u64 = 120_000;
+const PASSKEY_TIMEOUT_MS: u64 = 120_000;
 /// `REMOTE_CAPABILITIES` this host supports; a phone lists its own in the hello.
-pub(crate) const BINARY_FRAMES: &str = "binary-frames";
-pub(crate) const PROJECT_ICONS: &str = "project-icons";
-pub(crate) const WORKSPACE_TAGS: &str = "workspace-tags";
-pub(crate) const BACKGROUND_SESSION: &str = "background-session";
-pub(crate) const SCRATCH_WORKSPACES: &str = "scratch-workspaces";
+const BINARY_FRAMES: &str = "binary-frames";
+const PROJECT_ICONS: &str = "project-icons";
+const WORKSPACE_TAGS: &str = "workspace-tags";
+const BACKGROUND_SESSION: &str = "background-session";
+const SCRATCH_WORKSPACES: &str = "scratch-workspaces";
 const HOST_CAPABILITIES: &[&str] = &[
     BINARY_FRAMES,
     PROJECT_ICONS,
@@ -259,7 +259,8 @@ impl Ceremony {
                         "this phone may not open this host; open Komla on your computer to renew access",
                     );
                 };
-                let challenge = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
+                let challenge = URL_SAFE_NO_PAD
+                    .encode(crate::random::random_bytes::<32>().expect("OS RNG failed"));
                 let reply = json!({
                     "type": "pair:auth-challenge",
                     "challenge": challenge,
@@ -313,7 +314,8 @@ impl Ceremony {
                     device_public_key: used.holder.device_public_key,
                     ..trusted.clone()
                 };
-                let challenge = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
+                let challenge = URL_SAFE_NO_PAD
+                    .encode(crate::random::random_bytes::<32>().expect("OS RNG failed"));
                 let reply = json!({ "type": "pair:resume-challenge", "challenge": challenge });
                 self.stage = Stage::AwaitingResumeResponse {
                     device,
@@ -351,7 +353,8 @@ impl Ceremony {
                         "this phone may not open this host; open Komla on your computer to renew access",
                     );
                 };
-                let challenge = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
+                let challenge = URL_SAFE_NO_PAD
+                    .encode(crate::random::random_bytes::<32>().expect("OS RNG failed"));
                 let reply = json!({
                     "type": "pair:auth-challenge",
                     "challenge": challenge,

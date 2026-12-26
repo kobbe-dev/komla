@@ -23,7 +23,7 @@ const MAX_PREVIEW_BYTES: usize = 1024;
 
 /// Why a search ended before it walked every file.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Interruption {
+enum Interruption {
     /// It ran out of time; the desktop is told, so it can say the search was cut short.
     Deadline,
     /// The desktop closed the output: it gave up on this search.
@@ -31,15 +31,15 @@ pub(crate) enum Interruption {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) struct SearchOptions {
-    pub(crate) pattern: String,
-    pub(crate) ignore_case: bool,
-    pub(crate) multiline: bool,
-    pub(crate) max_results: usize,
-    pub(crate) max_filesize: u64,
+struct SearchOptions {
+    pattern: String,
+    ignore_case: bool,
+    multiline: bool,
+    max_results: usize,
+    max_filesize: u64,
 }
 
-pub(crate) fn parse_args(args: &[String]) -> anyhow::Result<SearchOptions> {
+fn parse_args(args: &[String]) -> anyhow::Result<SearchOptions> {
     let mut options = SearchOptions {
         pattern: String::new(),
         ignore_case: false,
@@ -94,7 +94,7 @@ pub(crate) fn run(args: &[String]) -> anyhow::Result<()> {
     })
 }
 
-pub(crate) fn search(
+fn search(
     root: &Path,
     options: &SearchOptions,
     output: &mut dyn Write,

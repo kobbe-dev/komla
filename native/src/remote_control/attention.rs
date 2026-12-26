@@ -5,13 +5,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use komla::PendingTerminalHook;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-const RECEIVING_FILE: &str = "receiving";
 const MAX_HOOK_BYTES: u64 = 256 * 1024;
 const MAX_MESSAGE_CHARS: usize = 4096;
 const MAX_SOURCE_CHARS: usize = 128;
@@ -241,16 +239,7 @@ impl HookInbox {
 
     /// Keeps hook copies coming; the mailbox treats a marker under 30 s old as fresh.
     pub(crate) fn mark_receiving(&self) {
-        let path = self.dir.join(RECEIVING_FILE);
-        let marked = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .and_then(|file| file.set_modified(SystemTime::now()));
-        if let Err(error) = marked {
-            eprintln!("could not mark the phone server as receiving hooks: {error}");
-        }
+        crate::mailbox::mark_receiving(&self.dir);
     }
 
     /// Reads and removes every pending copy, oldest first.
@@ -421,6 +410,6 @@ mod tests {
         assert_eq!(hooks.len(), 1);
         assert_eq!(hooks[0].kind, "turn-complete");
         assert_eq!(fs::read_dir(dir.path().join("inbox")).unwrap().count(), 0);
-        assert!(dir.path().join(RECEIVING_FILE).exists());
+        assert!(dir.path().join(crate::mailbox::RECEIVING_FILE).exists());
     }
 }

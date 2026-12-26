@@ -250,11 +250,11 @@ fn manage(_operation: &str, _target: Option<&str>) -> anyhow::Result<()> {
 mod linux {
     use std::env;
     use std::fs::{self, File, OpenOptions};
-    use std::io::{self, Read, Write};
+    use std::io::{self, Write};
     use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     use std::os::unix::net::UnixStream;
     use std::os::unix::process::CommandExt;
     use std::path::{Path, PathBuf};
@@ -802,10 +802,7 @@ Komla's browser preview."
     }
 
     fn create_private_dir(path: &Path) -> anyhow::Result<()> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)
+        crate::fs_util::create_private_dir(path)
             .with_context(|| format!("could not create {}", path.display()))
     }
 
@@ -963,7 +960,7 @@ Komla's browser preview."
         let xauthority = xauthority_path(path);
         write_private(
             &xauthority,
-            &xauthority_entry(display, &random_bytes::<16>()?),
+            &xauthority_entry(display, &crate::random::random_bytes::<16>()?),
         )?;
         let mut command = Command::new(xvnc);
         command
@@ -1040,12 +1037,6 @@ openbox to add them."
             entry.extend_from_slice(field);
         }
         entry
-    }
-
-    fn random_bytes<const N: usize>() -> anyhow::Result<[u8; N]> {
-        let mut bytes = [0_u8; N];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        Ok(bytes)
     }
 
     /// noVNC is optional: without it the desktop is still reachable over VNC.
@@ -1132,7 +1123,7 @@ openbox to add them."
             _ => {
                 const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
                 // VNC passwords stop at 8 characters.
-                let password: Vec<u8> = random_bytes::<8>()?
+                let password: Vec<u8> = crate::random::random_bytes::<8>()?
                     .iter()
                     .map(|byte| ALPHABET[usize::from(*byte) % ALPHABET.len()])
                     .collect();
@@ -1150,16 +1141,7 @@ openbox to add them."
     /// Writes a file only this user can read, replacing it whole, as Xvnc reads its password file
     /// at every login.
     pub(super) fn write_private(path: &Path, contents: &[u8]) -> anyhow::Result<()> {
-        let mut new = path.as_os_str().to_owned();
-        new.push(".new");
-        OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&new)
-            .and_then(|mut file| file.write_all(contents))
-            .and_then(|()| fs::rename(&new, path))
+        crate::fs_util::write_private_atomically(path, contents)
             .with_context(|| format!("could not write {}", path.display()))
     }
 

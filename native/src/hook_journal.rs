@@ -7,15 +7,15 @@
 //! it over. Komla interprets them; the companion only stores them.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use komla::PendingTerminalHook;
 use serde::Serialize;
 use sha2::Digest;
 
-use crate::clock::now_ms;
+use crate::clock::{now_ms, now_nanos};
 
 /// Beside `companion` in the host's `helpers` folder, shared by every installation's companion.
 pub(crate) const JOURNAL_DIRECTORY: &str = "hook-journal";
@@ -108,10 +108,7 @@ fn try_record(
         return Ok(());
     }
     // Named so that they sort as they were written, as a reader lists them.
-    let written = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let written = now_nanos();
     let name = format!("{source}.{written:024}-{:010}.json", std::process::id());
     write_atomically(&directory, &name, &entry)?;
     let names = hook_names(&directory, source)?;
@@ -128,10 +125,7 @@ pub(crate) fn record_receipt(
     source: &str,
     contents: &[u8],
 ) -> anyhow::Result<()> {
-    let written = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
+    let written = now_nanos();
     let name = format!(
         "{source}.{written:024}-{:010}.seen.json",
         std::process::id()
@@ -221,19 +215,7 @@ pub(crate) fn write_atomically(
     name: &str,
     contents: &[u8],
 ) -> anyhow::Result<()> {
-    // A reader lists `*.json`, which a dotfile isn't.
-    let temp = directory.join(format!(".{name}.{}.{}.tmp", std::process::id(), now_ms()));
-    let mut file = fs::OpenOptions::new();
-    file.write(true).create_new(true);
-    // Readable by no one else from the start: it holds the user's prompt.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    file.open(&temp)?.write_all(contents)?;
-    if let Err(error) = fs::rename(&temp, directory.join(name)) {
-        let _ = fs::remove_file(&temp);
-        return Err(error.into());
-    }
-    Ok(())
+    crate::fs_util::write_private_atomically(&directory.join(name), contents).map_err(Into::into)
 }
 
 /// Forgets the Terminals nothing was written for in a long time, such as those since closed.

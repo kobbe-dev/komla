@@ -18,7 +18,7 @@ const SCAN_INTERVAL_MS: u64 = 1_000;
 /// A companion keeps this file fresh beside its inbox while its desktop is connected.
 /// Alerts for terminals another device owns are copied to the inboxes of companions
 /// that refreshed it recently.
-const RECEIVING_FILE: &str = "receiving";
+pub(crate) const RECEIVING_FILE: &str = "receiving";
 const RECEIVING_REFRESH_MS: u64 = 10_000;
 const RECEIVING_FRESH_FOR: Duration = Duration::from_secs(30);
 /// An installation whose desktop last answered this long ago is gone, not asleep, as the Hook
@@ -259,15 +259,18 @@ impl Drop for HookMailbox {
     }
 }
 
-fn mark_receiving(companion: &Path) {
+pub(crate) fn mark_receiving(directory: &Path) {
     let marked = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(companion.join(RECEIVING_FILE))
+        .open(directory.join(RECEIVING_FILE))
         .and_then(|file| file.set_modified(SystemTime::now()));
     if let Err(error) = marked {
-        eprintln!("could not mark this companion as receiving hooks: {error}");
+        eprintln!(
+            "could not mark {} as receiving hooks: {error}",
+            directory.display()
+        );
     }
 }
 

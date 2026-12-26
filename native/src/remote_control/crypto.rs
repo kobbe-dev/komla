@@ -103,12 +103,6 @@ pub(crate) fn verify_der(spki_der: &[u8], data: &[u8], signature: &[u8]) -> bool
     key.verify(data, &signature).is_ok()
 }
 
-pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0u8; N];
-    OsRng.fill_bytes(&mut bytes);
-    bytes
-}
-
 /// This host's long-term signing key, the counterpart of the desktop's install key.
 pub(crate) struct HostIdentity {
     key: SigningKey,

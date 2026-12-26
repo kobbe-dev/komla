@@ -844,10 +844,6 @@ fn extend_path() {
     }
 }
 
-fn now_ms() -> i64 {
-    i64::try_from(crate::clock::now_ms()).unwrap_or(i64::MAX)
-}
-
 fn read_input(input: &mut dyn Read) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     input
@@ -893,7 +889,13 @@ pub(crate) fn command(
             extend_path();
             let caller = host_caller(&base);
             let mut launcher = TmuxSessionLauncher::for_caller(&caller);
-            tick_for(&base, &caller, &mut launcher, now_ms(), true)?;
+            tick_for(
+                &base,
+                &caller,
+                &mut launcher,
+                crate::clock::now_ms_i64(),
+                true,
+            )?;
         }
         ["list"] => {
             if let Some(_lock) = Lock::tick(&base)? {
@@ -903,7 +905,13 @@ pub(crate) fn command(
         }
         ["save"] => {
             let input = read_input(input)?;
-            let status = save(&base, &input, &mut SystemCrontab, &executable()?, now_ms())?;
+            let status = save(
+                &base,
+                &input,
+                &mut SystemCrontab,
+                &executable()?,
+                crate::clock::now_ms_i64(),
+            )?;
             writeln!(output, "{}", json!({ "scheduler": status }))?;
         }
         [command @ ("enable" | "disable"), id] => {
@@ -913,7 +921,7 @@ pub(crate) fn command(
                 *command == "enable",
                 &mut SystemCrontab,
                 &executable()?,
-                now_ms(),
+                crate::clock::now_ms_i64(),
             )?;
             writeln!(
                 output,
@@ -929,7 +937,13 @@ pub(crate) fn command(
             extend_path();
             let caller = host_caller(&base);
             let mut launcher = TmuxSessionLauncher::for_caller(&caller);
-            let run = run_now(&base, id, &caller, &mut launcher, now_ms())?;
+            let run = run_now(
+                &base,
+                id,
+                &caller,
+                &mut launcher,
+                crate::clock::now_ms_i64(),
+            )?;
             if json_output {
                 writeln!(output, "{}", serde_json::to_string(&run)?)?;
             } else if run.status == RunStatus::Started {
@@ -946,7 +960,7 @@ pub(crate) fn command(
             extend_path();
             let caller = host_caller(&base);
             let mut launcher = TmuxSessionLauncher::for_caller(&caller);
-            tick(&base, &caller, &mut launcher, now_ms())?;
+            tick(&base, &caller, &mut launcher, crate::clock::now_ms_i64())?;
         }
         _ => bail!(USAGE),
     }

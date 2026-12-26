@@ -2888,40 +2888,6 @@ fn write_reminders(
     Ok(())
 }
 
-#[test]
-fn reminder_modes_are_exclusive() {
-    let parse =
-        |args: &[&str]| reminder_request(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    assert_eq!(
-        parse(&["--every", "24h", "test"]).unwrap().0["intervalMs"],
-        86400000
-    );
-    assert_eq!(
-        parse(&["--cron", "0 9 * * 1", "test"]).unwrap().0["calendar"]["timeZone"],
-        "UTC"
-    );
-    assert!(parse(&["--every", "24h", "--in", "2h", "test"]).is_err());
-    assert!(parse(&["--in", "2h", "--timezone", "UTC", "test"]).is_err());
-}
-
-#[test]
-fn parses_reminder_durations() {
-    assert_eq!(reminder_duration("2h").unwrap(), 7_200_000);
-    assert_eq!(reminder_duration("1m").unwrap(), 60_000);
-    assert_eq!(reminder_duration("365d").unwrap(), 31_536_000_000);
-    for invalid in [
-        "+2h",
-        "0m",
-        "366d",
-        "",
-        "1.5h",
-        "18446744073709551615d",
-        "2s",
-    ] {
-        assert!(reminder_duration(invalid).is_err());
-    }
-}
-
 fn terminals_command(
     args: &[String],
     environment: &CliEnvironment,
@@ -10275,5 +10241,40 @@ KOMLA_COMPANION_INBOX=/remote/inbox\n-KOMLA_UNUSED\n",
             installed_komla_data_dir(Some(Path::new("/Users/dev/.komla-staging/bin/komla"))),
             Some(PathBuf::from("/Users/dev/.komla-staging"))
         );
+    }
+
+    #[test]
+    fn reminder_modes_are_exclusive() {
+        let parse = |args: &[&str]| {
+            reminder_request(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            parse(&["--every", "24h", "test"]).unwrap().0["intervalMs"],
+            86400000
+        );
+        assert_eq!(
+            parse(&["--cron", "0 9 * * 1", "test"]).unwrap().0["calendar"]["timeZone"],
+            "UTC"
+        );
+        assert!(parse(&["--every", "24h", "--in", "2h", "test"]).is_err());
+        assert!(parse(&["--in", "2h", "--timezone", "UTC", "test"]).is_err());
+    }
+
+    #[test]
+    fn parses_reminder_durations() {
+        assert_eq!(reminder_duration("2h").unwrap(), 7_200_000);
+        assert_eq!(reminder_duration("1m").unwrap(), 60_000);
+        assert_eq!(reminder_duration("365d").unwrap(), 31_536_000_000);
+        for invalid in [
+            "+2h",
+            "0m",
+            "366d",
+            "",
+            "1.5h",
+            "18446744073709551615d",
+            "2s",
+        ] {
+            assert!(reminder_duration(invalid).is_err());
+        }
     }
 }

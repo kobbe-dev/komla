@@ -9,12 +9,11 @@ use std::collections::HashMap;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 
-use super::crypto::random_bytes;
 use super::trust::TrustedDevice;
 
 /// The desktop's default "Ask for passkey again after", for a trust file that doesn't say.
 pub(crate) const DEFAULT_RESUME_WINDOW_MS: u64 = 15 * 60 * 1000;
-pub(crate) const RESUME_MAX_AGE_MS: u64 = 8 * 60 * 60 * 1000;
+const RESUME_MAX_AGE_MS: u64 = 8 * 60 * 60 * 1000;
 
 /// Who may redeem a grant: the browser whose key must sign the resume, and the passkey it signed
 /// in with, which the desktop's trust file must still list.
@@ -68,7 +67,8 @@ impl ResumeStore {
     ) -> ResumeGrant {
         self.grants
             .retain(|_, grant| deadline(grant, window_ms) > now);
-        let token = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
+        let token =
+            URL_SAFE_NO_PAD.encode(crate::random::random_bytes::<32>().expect("OS RNG failed"));
         self.grants.insert(
             token.clone(),
             Grant {

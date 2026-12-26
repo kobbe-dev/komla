@@ -14,7 +14,7 @@
 //! with the time then, since Komla takes a report only within a minute of its time.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -23,7 +23,7 @@ const TOKEN_ENV: &str = "OSC7577_TOKEN";
 /// The spec's limit on a whole sequence, which Komla enforces too.
 pub(crate) const MAX_REPORT_BYTES: usize = 2048;
 /// How long a program is gone before its record goes, as Komla waits for a local one.
-pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(2);
+const EXIT_GRACE: Duration = Duration::from_secs(2);
 /// How often the programs that reported are checked for having exited.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// How far a report's time may be from the host's clock, as Komla allows.
@@ -267,9 +267,7 @@ fn is_running(pid: i32) -> bool {
 }
 
 pub(crate) fn unix_time() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
+    crate::clock::now_secs()
 }
 
 #[cfg(test)]
