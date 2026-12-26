@@ -4,7 +4,7 @@
 
 Komla's API worker receives app telemetry at `/api/v1/telemetry/*` and forwards it to the `komla/app-activity` live feed in Clanker Ops. Website activity and GitHub events appear separately in `komla/web-activity` and `komla/github`.
 
-`src/main/services/telemetry.service.ts` sends every event; crash reports go through `src/main/services/error-reporting.service.ts`. Unpackaged builds (`npm run dev`) send no telemetry and no crash reports.
+`src/main/services/telemetry.service.ts` sends every event; crash reports go through `src/main/services/error-reporting.service.ts`. Only packaged official builds can send telemetry or crash reports. Development runs and builds from source send neither.
 
 ## Controls
 
@@ -24,7 +24,7 @@ Setup's last step asks only whether to share usage analytics, with neither answe
 
 ## App Events
 
-Every event carries `appVersion`, `platform`, `arch` and `distribution`: `official` for apps built by `scripts/release.sh` (the downloads on the website), `source` for any other build, such as one built from the public source. The Worker records events without the field, from app versions that predate it, as `official`, and any value other than `official` as `source`.
+Every event carries `appVersion`, `platform`, `arch` and `distribution`. New desktop events come from `official` builds made by `scripts/release.sh`. Older versions can also report `source`.
 
 An `agent` field is a built-in agent preset's name; a preset the user made is sent as `Custom`.
 
@@ -64,3 +64,18 @@ Each event carries the error, its full stack, the release (`komla@<version>`), s
 - The app sends a `distinctId` only after the user opts in to usage analytics.
 - Email addresses are not included in analytics event properties.
 - Keep the site's privacy policy (`privacy.html`) in sync when adding or changing app telemetry.
+
+## Desktop releases and failed CI runs
+
+1. Use Clanker Ops signed into Kobbe Labs on the release machine. The normal full production release uploads private source maps right after compilation. The maps omit source text and are excluded from the app. A frame such as `app:///out/main/app.js` matches `~/out/main/app.js`. Resuming without recompiling skips upload because another build may have replaced `out/`.
+2. After the release push succeeds, check `clanker-ops releases -project komla` for service `komla-app`, environment `production`, version `komla@<version>` and the pushed commit. Reporting failures are warnings. Retry map uploads only from the exact original build with `clanker-ops sourcemaps upload "out/$bundle" -project komla -release "komla@$VERSION" -url "~/out/$bundle/"`. Set `bundle` to `main`, `preload` or `renderer`. Check the next consented report in `komla/app-errors` for the same version and original file and line. Staging uses `komla/staging`.
+3. The `report` job in `.github/workflows/rerun-unassigned-jobs.yml` uses the existing GitHub Actions webhook (source 193) in the Kobbe Labs work channel `komla/ci`. It reads job results after CI completes, skips forks and allows three retries before reporting unassigned runners. If the repository secret is missing, use setup and repository secret access to transfer the URL without printing it.
+
+   ```bash
+   url=$(clanker-ops source url komla/ci "GitHub Actions") &&
+     [ -n "$url" ] &&
+     printf '%s' "$url" | gh secret set CLANKER_OPS_WEBHOOK --repo kobbe-dev/komla
+   unset url
+   ```
+
+4. After the next failed test job on main or an internal pull request, check `clanker-ops requests komla/ci -since 1d` and the grouped message for that platform and run attempt. Removing the repository secret stops these notices. The separate `komla/github` feed remains unchanged.

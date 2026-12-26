@@ -36,6 +36,7 @@ const HEARTBEAT_TIMEOUT_MS = 60 * 1000;
 // Without opting in to usage analytics, Komla sends only the anonymous install
 // ping and daily heartbeat, with no telemetry ID; those can be turned off too.
 function telemetryLevel(): TelemetryLevel {
+  if (getBuildDistribution() !== 'official') return 'off';
   return telemetryDisabledByEnv() ? 'off' : getTelemetryLevel(configService.get());
 }
 

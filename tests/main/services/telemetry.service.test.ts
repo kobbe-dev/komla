@@ -29,7 +29,7 @@ vi.mock('../../../src/main/lib/api-urls', () => ({
 }));
 
 vi.mock('../../../src/main/lib/build-info', () => ({
-  getBuildDistribution: () => 'official',
+  getBuildDistribution: vi.fn(() => 'official'),
 }));
 
 const mockConfig: Record<string, unknown> = {
@@ -246,6 +246,21 @@ describe('TelemetryService', () => {
 
       expect(net.request).not.toHaveBeenCalled();
     });
+  });
+
+  it('sends no install, heartbeat or usage data for packaged builds from source', async () => {
+    const { net } = await import('electron');
+    const { getBuildDistribution } = await import('../../../src/main/lib/build-info');
+    vi.mocked(getBuildDistribution).mockReturnValue('source');
+    try {
+      const { telemetryService } = await import('../../../src/main/services/telemetry.service');
+      await telemetryService.sendInstallPing();
+      await telemetryService.sendDailyHeartbeat();
+      telemetryService.sendAgentSelected('Claude Code');
+      expect(net.request).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(getBuildDistribution).mockReturnValue('official');
+    }
   });
 
   describe('dev mode', () => {

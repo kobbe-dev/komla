@@ -266,18 +266,23 @@ describe('SetupWizard', () => {
     expect(screen.getByRole('heading', { name: 'Help improve Komla?' })).toBeVisible();
   });
 
-  it('doesn’t ask about usage analytics again once answered', async () => {
-    render(<SetupWizard onComplete={vi.fn()} />);
-    await toAgentStep();
+  it.each([true, false])(
+    'keeps existing consent when setup skips analytics (source build: %s)',
+    async (buildFromSource) => {
+      Object.assign(window.api, { buildFromSource });
+      configState.config = { usageTelemetryConsentAnswered: !buildFromSource };
+      render(<SetupWizard onComplete={vi.fn()} />);
+      await toAgentStep();
 
-    await toMachineStep();
-    expect(screen.queryByText('Analytics', { exact: true })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Start working' }));
+      await toMachineStep();
+      expect(screen.queryByText('Analytics', { exact: true })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Start working' }));
 
-    await waitFor(() => expect(updateConfig).toHaveBeenCalled());
-    expect(updateConfig.mock.calls[0][0]).not.toHaveProperty('usageTelemetryEnabled');
-    expect(updateConfig.mock.calls[0][0]).not.toHaveProperty('errorReportingEnabled');
-  });
+      await waitFor(() => expect(updateConfig).toHaveBeenCalled());
+      expect(updateConfig.mock.calls[0][0]).not.toHaveProperty('usageTelemetryEnabled');
+      expect(updateConfig.mock.calls[0][0]).not.toHaveProperty('errorReportingEnabled');
+    }
+  );
 
   it('keeps the template effort levels on the agent it creates', async () => {
     render(<SetupWizard onComplete={vi.fn()} />);

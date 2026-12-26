@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { mockApp } from '../../mocks/electron';
 
+const distribution = vi.hoisted(() => vi.fn(() => 'official'));
+vi.mock('../../../src/main/lib/build-info', () => ({ getBuildDistribution: distribution }));
+
 const getConfig = vi.fn(() => ({ errorReportingEnabled: true }));
 const getActive = vi.fn(() => ({ name: 'Claude Code', isBuiltin: false }));
 
@@ -227,6 +230,15 @@ describe('ErrorReportingService', () => {
   });
 
   describe('initErrorReporting', () => {
+    it('never starts the SDK for a packaged build from source', async () => {
+      distribution.mockReturnValueOnce('source');
+      const { errorReportingService } = await load();
+      expect(await errorReportingService.report(new Error('boom'), 'uncaughtException')).toBe(
+        false
+      );
+      expect(sentry.init).not.toHaveBeenCalled();
+    });
+
     it('sends errors only, through the tunnel, as this release', async () => {
       await load();
 

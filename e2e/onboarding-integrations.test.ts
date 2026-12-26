@@ -77,6 +77,10 @@ function savedPresetNames(): string[] {
 
 // Continues from where agents run to the usage analytics question, and declines.
 async function answerAnalytics(page: Page) {
+  if (await page.evaluate(() => window.api.buildFromSource)) {
+    await expect(page.getByRole('button', { name: 'Start working' })).toBeVisible();
+    return;
+  }
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Help improve Komla?' })).toBeVisible();
   await page.getByRole('button', { name: /^Don’t share/ }).click();

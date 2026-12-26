@@ -573,29 +573,37 @@ export function GeneralTab({ onClose: _onClose, onDirtyChange: _onDirtyChange }:
           </div>
         }
       >
-        <SettingsRow label="Usage data" description={telemetryOption.description}>
-          <Select
-            value={telemetryLevel}
-            onChange={(e) =>
-              void updateConfig(telemetryLevelUpdates(e.target.value as TelemetryLevel))
-            }
-            className="w-44"
-          >
-            {TELEMETRY_LEVEL_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </SettingsRow>
-        <SettingsRow label="Crash reports">
-          <Switch
-            checked={config?.errorReportingEnabled !== false}
-            onCheckedChange={async (checked) => {
-              await updateConfig({ errorReportingEnabled: checked });
-            }}
-          />
-        </SettingsRow>
+        {window.api.buildFromSource ? (
+          <p className="text-ui text-muted-foreground">
+            This build from source sends no usage data or crash reports.
+          </p>
+        ) : (
+          <>
+            <SettingsRow label="Usage data" description={telemetryOption.description}>
+              <Select
+                value={telemetryLevel}
+                onChange={(e) =>
+                  void updateConfig(telemetryLevelUpdates(e.target.value as TelemetryLevel))
+                }
+                className="w-44"
+              >
+                {TELEMETRY_LEVEL_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </SettingsRow>
+            <SettingsRow label="Crash reports">
+              <Switch
+                checked={config?.errorReportingEnabled !== false}
+                onCheckedChange={async (checked) => {
+                  await updateConfig({ errorReportingEnabled: checked });
+                }}
+              />
+            </SettingsRow>
+          </>
+        )}
       </SettingsCard>
 
       <SettingsHistoryCard />

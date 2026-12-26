@@ -44,3 +44,48 @@ jobs:
             echo "Rerunning job $job."
             gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"
           fi
+
+  # A step in CI itself can't report a runner that never started. Read only
+  # GitHub's job metadata, without checking out code or downloading artifacts.
+  report:
+    if: >-
+      github.repository == 'kobbe-dev/komla' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'failure'
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report CI failures to Clanker Ops
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ secrets.CLANKER_OPS_WEBHOOK }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          [ -n "$URL" ] || exit 0
+          target=main
+          if [ "$EVENT" = pull_request ]; then target="pr-${PR:-run-$RUN_ID}"; fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          # Give an unassigned job the retries above. Never forward a user-supplied job name.
+          # GitHub copies old results into retries with the new attempt number
+          # but the original start time. Only alert on jobs that ran this time.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |
+            jq -r --argjson attempt "$ATTEMPT" --arg started "$STARTED" '
+              .jobs[] |
+              select(((.conclusion == "failure" or .conclusion == "timed_out") and
+                ($attempt == 1 or .started_at >= $started)) or
+                ($attempt >= 4 and .conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0)) |
+              .name | capture("^Test \\((?<os>ubuntu|macos|windows)-latest\\)$").os' |
+            while read -r os; do
+              jq -n --arg os "$os" --arg target "$target" --arg run "$run" --arg sha "$SHA" \
+                '{title: "CI failed: \($os) on \($target)", body: "\($run)\nCommit: \($sha)",
+                  group: "ci/test/\($os)/\($target)", priority: "high"}' |
+                curl --fail --silent --max-time 10 --output /dev/null -H 'Content-Type: application/json' --data-binary @- "$URL"
+            done

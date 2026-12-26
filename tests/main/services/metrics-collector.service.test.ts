@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createVirtualFs } from '../../mocks/fs';
 import { mockElectron } from '../../mocks/electron';
 
+const distribution = vi.hoisted(() => vi.fn(() => 'official'));
+vi.mock('../../../src/main/lib/build-info', () => ({ getBuildDistribution: distribution }));
+
 const electronMock = mockElectron();
 vi.mock('electron', () => electronMock);
 
@@ -65,6 +68,7 @@ vi.mock('../../../src/main/services/project.service', () => ({
 describe('MetricsCollectorService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    distribution.mockReturnValue('official');
     vfs.clear();
     vi.resetModules();
     vi.useFakeTimers();
@@ -80,6 +84,18 @@ describe('MetricsCollectorService', () => {
     const mod = await import('../../../src/main/services/metrics-collector.service');
     return mod.metricsCollectorService;
   }
+
+  it('leaves pending metrics untouched in packaged builds from source', async () => {
+    distribution.mockReturnValue('source');
+    const file = '/mock/home/.komla/metrics-today.json';
+    vfs.mock.writeFileSync(file, 'pending');
+    const service = await createService();
+    service.start();
+    service.increment('workspacesCreated');
+    service.stop();
+    expect(mockWorkspaceService.getRunningWorkspaceCount).not.toHaveBeenCalled();
+    expect(vfs.mock.readFileSync(file, 'utf8')).toBe('pending');
+  });
 
   describe('counter increments', () => {
     it('should increment kept workspace counters', async () => {

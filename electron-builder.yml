@@ -14,6 +14,7 @@ directories:
 # must never reach app.asar.
 files:
   - out/{main,preload,renderer}/**
+  - '!out/**/*.map'
 asarUnpack:
   - '**/*.node'
   - node_modules/node-pty/**

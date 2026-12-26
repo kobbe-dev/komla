@@ -200,6 +200,9 @@ class MetricsCollectorService {
   }
 
   start(): void {
+    // A source build can share the official app's data folder. Leave pending
+    // reports alone and never add this build's activity to them.
+    if (getBuildDistribution() !== 'official') return;
     if (!app.isPackaged) {
       logger.debug('Skipping metrics collection in dev mode');
       return;
@@ -249,7 +252,11 @@ class MetricsCollectorService {
   // --- Counter API ---
 
   private isUsageTelemetryEnabled(): boolean {
-    return !telemetryDisabledByEnv() && configService.get().usageTelemetryEnabled === true;
+    return (
+      getBuildDistribution() === 'official' &&
+      !telemetryDisabledByEnv() &&
+      configService.get().usageTelemetryEnabled === true
+    );
   }
 
   private ensureState(): MetricsState {

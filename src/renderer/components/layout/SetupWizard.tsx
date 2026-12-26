@@ -199,7 +199,9 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
   const [machine, setMachine] = useState<AgentMachine>('local');
   // Usage analytics are asked once; setup asks, on a step of its own, unless the user already
   // answered. Decided as setup opens, so saving the answer doesn't take the step away mid-way.
-  const [askAnalytics] = useState(() => config?.usageTelemetryConsentAnswered !== true);
+  const [askAnalytics] = useState(
+    () => !window.api.buildFromSource && config?.usageTelemetryConsentAnswered !== true
+  );
   const labels = askAnalytics ? [...stepLabels, 'Analytics'] : stepLabels;
   const [shareAnalytics, setShareAnalytics] = useState<boolean | null>(null);
   const [crashReports, setCrashReports] = useState(() => config?.errorReportingEnabled !== false);

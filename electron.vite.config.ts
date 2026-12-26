@@ -8,7 +8,7 @@ import { thirdPartyLicenses } from './scripts/third-party-licenses.mjs';
 const isDev = process.env.NODE_ENV === 'development';
 const komlaEnv = process.env.KOMLA_ENV || (isDev ? 'staging' : 'production');
 // Only scripts/release.sh sets KOMLA_DISTRIBUTION=official; any other build is
-// a build from source, which telemetry reports separately.
+// a build from source, with telemetry and crash reporting disabled.
 const distribution = process.env.KOMLA_DISTRIBUTION === 'official' ? 'official' : 'source';
 // The managed utility token comes from the environment or a gitignored .env file;
 // builds from source have none.
@@ -18,6 +18,8 @@ const utilityToken =
 if (distribution === 'official' && !utilityToken) {
   throw new Error('KOMLA_DISTRIBUTION=official needs KOMLA_UTILITY_TOKEN (see .env.example)');
 }
+// The SDK reports app:///out/... paths. Keep the matching maps private.
+const releaseMaps = distribution === 'official' && komlaEnv === 'production';
 const buildInfoDefines = {
   __KOMLA_DISTRIBUTION__: JSON.stringify(distribution),
   __KOMLA_UTILITY_TOKEN__: JSON.stringify(utilityToken),
@@ -36,6 +38,7 @@ export default defineConfig({
       ...buildInfoDefines,
     },
     build: {
+      sourcemap: releaseMaps ? 'hidden' : false,
       rolldownOptions: {
         input: {
           // Turns on the compile cache, then loads `app` (see bootstrap.ts).
@@ -48,6 +51,7 @@ export default defineConfig({
           'workers/disk-reader.worker': resolve('src/main/workers/disk-reader.worker.ts'),
         },
         output: {
+          sourcemapExcludeSources: true,
           // MAIN_BUNDLE_DIR (lib/module-path.ts) comes from import.meta.url, and
           // Rolldown may move it into a shared chunk, so chunks sit beside
           // index.js instead of in a chunks/ subfolder.
@@ -73,6 +77,7 @@ export default defineConfig({
       __KOMLA_HAS_UTILITY_TOKEN__: JSON.stringify(utilityToken !== ''),
     },
     build: {
+      sourcemap: releaseMaps ? 'hidden' : false,
       isolatedEntries: true,
       rolldownOptions: {
         input: {
@@ -80,6 +85,7 @@ export default defineConfig({
           'quick-look': resolve('src/preload/quick-look.ts'),
         },
         output: {
+          sourcemapExcludeSources: true,
           format: 'cjs',
           entryFileNames: '[name].cjs',
         },
@@ -87,6 +93,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    worker: { rolldownOptions: { output: { sourcemapExcludeSources: true } } },
     // Keep the optimizer cache out of node_modules: a worktree still on the old
     // shared layout symlinks it, so another worktree could replace chunks this
     // dev server is serving.
@@ -102,8 +109,10 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss(), thirdPartyLicenses()],
     build: {
+      sourcemap: releaseMaps ? 'hidden' : false,
       minify: true,
       rolldownOptions: {
+        output: { sourcemapExcludeSources: true },
         input: {
           index: resolve('src/renderer/index.html'),
           // Toasts drawn above browser previews (see toast-overlay.service.ts).

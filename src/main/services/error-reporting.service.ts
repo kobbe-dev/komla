@@ -3,6 +3,7 @@ import { homedir, hostname } from 'os';
 import { app, utilityProcess } from 'electron';
 
 import { API_BASE_URL } from '../lib/api-urls';
+import { getBuildDistribution } from '../lib/build-info';
 import { telemetryDisabledByEnv } from '../lib/telemetry-env';
 
 import type * as SentryMain from '@sentry/electron/main';
@@ -142,7 +143,8 @@ export function prepareEvent(event: SentryMain.ErrorEvent): SentryMain.ErrorEven
  * before the app is ready. Whether a report is sent is decided per report, in `report`.
  */
 export function initErrorReporting(): Promise<void> {
-  if (!app.isPackaged || telemetryDisabledByEnv()) return Promise.resolve();
+  if (!app.isPackaged || getBuildDistribution() !== 'official' || telemetryDisabledByEnv())
+    return Promise.resolve();
   sentry = import('@sentry/electron/main').then((Sentry) =>
     startSentry(Sentry) ? Sentry : undefined
   );

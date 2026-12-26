@@ -68,7 +68,6 @@ LOCAL_TESTS=false
 SKIP_E2E=false
 SKIP_VM_SECURITY=false
 DRY_RUN=false
-APP_COMPILED=false
 FORCE_REBUILD=false
 VERIFY_UPLOADS=true
 NO_ROLLBACK=false
@@ -1503,6 +1502,19 @@ phase_verify() {
   fi
 }
 
+# Only the Kobbe Labs workspace may receive desktop build data. Do not log CLI
+# responses or send git log authors, branch names or commit messages.
+desktop_ops() {
+  if ! clanker-ops -json whoami 2>/dev/null | node -e '
+    const workspace = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (workspace.name !== "Kobbe Labs" || workspace.tenant !== "tafjord-invest-as-2xwhnq") process.exit(1);
+  ' 2>/dev/null; then
+    warn "Clanker Ops unavailable or outside Kobbe Labs, skipping $1"
+    return 0
+  fi
+  clanker-ops "$@" >/dev/null 2>&1 || warn "Clanker Ops $1 failed (non-fatal)"
+}
+
 phase_publish() {
   info "Pushing to remote..."
   # The release commit lands on main whatever branch it was built on, such as
@@ -1632,7 +1644,14 @@ build_all_platforms() {
   info "Building Komla CLI and Remote Companion matrix..."
   npm run build:native:matrix
   npm run build
-  APP_COMPILED=true
+  # Upload only fresh desktop maps. A later phase (including notarization)
+  # can be resumed with a different build in out/.
+  if [[ "$SUBCOMMAND" == "full" && "$STAGING" != "true" ]]; then
+    local bundle
+    for bundle in main preload renderer; do
+      desktop_ops sourcemaps upload "out/$bundle" -project komla -release "komla@${VERSION}" -url "~/out/$bundle/"
+    done
+  fi
 
   # Pre-install the per-platform native packages (ripgrep, @parcel/watcher,
   # sherpa-onnx) for all macOS and Windows targets. npm only installs the host
@@ -1900,8 +1919,8 @@ else
   UPLOAD_PREFIX="latest"
   export KOMLA_ENV=production
 fi
-# Marks the app as an official build, which telemetry counts apart from builds
-# from source and which is the only kind that updates itself.
+# Marks the app as an official build, the only kind that can report telemetry
+# or update itself.
 export KOMLA_DISTRIBUTION=official
 
 # ---- show configuration ----------------------------------------------------
@@ -2120,6 +2139,8 @@ case "$SUBCOMMAND" in
 
     if should_run_phase "publish" && [[ "$STAGING" != "true" ]]; then
       run_phase "publish" phase_publish
+      desktop_ops deploy "komla@${VERSION}" -project komla -service komla-app -env production \
+        -commit "$(git rev-parse HEAD)" -repo kobbe-dev/komla -branch main
     elif [[ "$STAGING" == "true" ]]; then
       info "Skipping publish phase (staging release)"
     fi
@@ -2139,20 +2160,6 @@ case "$SUBCOMMAND" in
       && [[ "$(git rev-parse HEAD)" == "$(git rev-parse "v${VERSION}^{commit}")" ]]; then
       git reset -q --hard HEAD^
       info "Dropped the local staging version commit (tag v${VERSION} kept)"
-    fi
-
-    if [[ "$STAGING" != "true" ]]; then
-      if command -v clanker-ops >/dev/null 2>&1; then
-        # A resumed release can reuse artifacts while out holds a different build.
-        if [[ "$APP_COMPILED" == "true" && -d out && -n "$(find out -type f -name '*.js.map' -print -quit)" ]]; then
-          clanker-ops sourcemaps upload out -project komla -release "komla@${VERSION}" ||
-            warn "Clanker Ops source map upload failed (non-fatal)"
-        fi
-        clanker-ops deploy "komla@${VERSION}" -project komla -service komla-app -env production -git ||
-          warn "Clanker Ops release reporting failed (non-fatal)"
-      else
-        warn "clanker-ops not installed, skipping release reporting"
-      fi
     fi
 
     # Clean up old versions from R2 (non-fatal)

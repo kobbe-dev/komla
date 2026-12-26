@@ -11,7 +11,11 @@ import { useConfigStore } from '@/stores/config.store';
 export function UsageAnalyticsConsentBanner() {
   const answered = useConfigStore((s) => s.config?.usageTelemetryConsentAnswered !== false);
   const updateConfig = useConfigStore((s) => s.updateConfig);
-  const slot = useBannerSlot('usage-consent', BANNER_PRIORITY.usageConsent, !answered);
+  const slot = useBannerSlot(
+    'usage-consent',
+    BANNER_PRIORITY.usageConsent,
+    !window.api.buildFromSource && !answered
+  );
 
   if (!slot.visible) return null;
 
