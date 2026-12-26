@@ -29,11 +29,9 @@ export const IPC = {
   WORKSPACE_LIST_RUNNING_AT_LAST_QUIT: 'workspace:list-running-at-last-quit',
   WORKSPACE_FORGET_RUNNING_AT_LAST_QUIT: 'workspace:forget-running-at-last-quit',
   WORKSPACE_REORDER: 'workspace:reorder',
-  WORKSPACE_GENERATE_BRANCH_NAME: 'workspace:generate-branch-name',
   WORKSPACE_SELECT_PROMPT_ATTACHMENTS: 'workspace:select-prompt-attachments',
   WORKSPACE_STAGE_PROMPT_ATTACHMENTS: 'workspace:stage-prompt-attachments',
   WORKSPACE_REGENERATE_NAME: 'workspace:regenerate-name',
-  WORKSPACE_CANCEL_BRANCH_NAMING: 'workspace:cancel-branch-naming',
   WORKSPACE_MOVE_TO_WINDOW: 'workspace:move-to-window',
   WORKSPACE_SAVE_LAYOUTS_ON_CLOSE: 'workspace:save-layouts-on-close',
   WORKSPACE_SET_PANE_SURFACE_WORKSPACES: 'workspace:set-pane-surface-workspaces',
@@ -88,16 +86,13 @@ export const IPC = {
   // Terminal events (main → renderer)
   TERMINAL_STATUS_CHANGE: 'terminal:status-change',
   TERMINAL_EXIT: 'terminal:exit',
-  TERMINAL_ERROR: 'terminal:error',
   TERMINAL_HOST_CHANGED: 'terminal:host-changed',
   TERMINAL_RESET: 'terminal:reset',
   TERMINAL_SIZE_AUTHORITY: 'terminal:size-authority',
 
   // Git
   GIT_GET_DIRECTORY_INFO: 'git:get-directory-info',
-  GIT_LIST_WORKTREES: 'git:list-worktrees',
   GIT_GET_WORKTREE_BRANCHES: 'git:get-worktree-branches',
-  GIT_VALIDATE_REPO: 'git:validate-repo',
   GIT_GET_CHANGED_FILES_WITH_SUMMARY: 'git:get-changed-files-with-summary',
   GIT_GET_DIFF: 'git:get-diff',
   GIT_GET_DIFF_AGAINST_BRANCH: 'git:get-diff-against-branch',
@@ -142,7 +137,6 @@ export const IPC = {
   WORKSPACE_COMMIT_CHANGES: 'workspace:commit-changes',
   WORKSPACE_CREATE_BRANCH: 'workspace:create-branch',
   WORKSPACE_SWITCH_BRANCH: 'workspace:switch-branch',
-  GIT_GET_BRANCH_STATUS: 'git:get-branch-status',
   GIT_MERGE_FROM: 'git:merge-from',
   GIT_LIST_BRANCHES: 'git:list-branches',
   GIT_HAS_ORIGIN_REMOTE: 'git:has-origin-remote',
@@ -184,7 +178,6 @@ export const IPC = {
   GIT_INSPECT_COMMIT_SCOPE: 'git:inspect-commit-scope',
   GIT_GENERATE_COMMIT_DRAFT: 'git:generate-commit-draft',
   GIT_COMMIT_CHANGES: 'git:commit-changes',
-  GIT_VALIDATE_REMOTE_URL: 'git:validate-remote-url',
   GIT_ADD_ORIGIN_REMOTE: 'git:add-origin-remote',
   GIT_CREATE_GITHUB_REPO: 'git:create-github-repo',
   GIT_PUSH_PROJECT_BRANCHES: 'git:push-project-branches',
@@ -243,29 +236,16 @@ export const IPC = {
   // Automation events (main → renderer)
   AUTOMATIONS_CHANGED: 'automations:changed',
 
-  // Category
-  CATEGORY_LIST: 'category:list',
-  CATEGORY_CREATE: 'category:create',
-  CATEGORY_UPDATE: 'category:update',
-  CATEGORY_DELETE: 'category:delete',
-  CATEGORY_GET_SETTINGS_PATH: 'category:get-settings-path',
-
-  // Category events (main → renderer)
-  CATEGORIES_CHANGED: 'categories:changed',
-
   // Project
   PROJECT_CREATE: 'project:create',
   PROJECT_LIST: 'project:list',
-  PROJECT_GET: 'project:get',
   PROJECT_UPDATE: 'project:update',
   PROJECT_SET_SSH_WORKSPACE_MODE_IF_UNSET: 'project:set-ssh-workspace-mode-if-unset',
   PROJECT_DELETE: 'project:delete',
-  PROJECT_VALIDATE_REPO: 'project:validate-repo',
   PROJECT_FIND_FOR_FOLDER: 'project:find-for-folder',
   PROJECT_FOLDER_OPENED: 'project:folder-opened',
   PROJECT_RECENT_FOLDERS: 'project:recent-folders',
   PROJECT_HAS_PROJECTS: 'project:has-projects',
-  PROJECT_GET_SETTINGS_PATH: 'project:get-settings-path',
   PROJECT_CREATE_FROM_REMOTE: 'project:create-from-remote',
   PROJECT_CREATE_FROM_NEW: 'project:create-from-new',
   PROJECT_GET_FOLDERS: 'project:get-folders',
@@ -303,7 +283,6 @@ export const IPC = {
   PRESET_UPDATE: 'preset:update',
   PRESET_DELETE: 'preset:delete',
   PRESET_REORDER: 'preset:reorder',
-  PRESET_GET_SETTINGS_PATH: 'preset:get-settings-path',
   PRESET_BUILD_PROMPT_COMMAND: 'preset:build-prompt-command',
   PRESET_GET_ACTIVE_PRESETS: 'preset:get-active-presets',
   PRESET_ADD_ACTIVE: 'preset:add-active',
@@ -345,15 +324,12 @@ export const IPC = {
 
   // MCP
   MCP_GET_STATUS: 'mcp:get-status',
-  MCP_ENABLE: 'mcp:enable',
-  MCP_DISABLE: 'mcp:disable',
   MCP_RUN_CLI: 'mcp:run-cli',
   MCP_RUN_REMOVE_CLI: 'mcp:run-remove-cli',
   MCP_RUN_CODEX_CLI: 'mcp:run-codex-cli',
   MCP_RUN_CODEX_REMOVE_CLI: 'mcp:run-codex-remove-cli',
   MCP_RUN_ANTIGRAVITY_CLI: 'mcp:run-antigravity-cli',
   MCP_RUN_ANTIGRAVITY_REMOVE_CLI: 'mcp:run-antigravity-remove-cli',
-  MCP_RECONFIGURE_ALL: 'mcp:reconfigure-all',
 
   // Customization
   CUSTOMIZATION_GET_THEME: 'customization:get-theme',
@@ -499,7 +475,6 @@ export const IPC = {
 
   // App
   APP_GET_SYSTEM_METRICS: 'app:get-system-metrics',
-  APP_GET_HOST_RESOURCES: 'app:get-host-resources',
   APP_GET_VERSION: 'app:get-version',
   APP_GET_BASE_PATH: 'app:get-base-path',
   APP_INSTALL_UPDATE: 'app:install-update',
@@ -538,15 +513,12 @@ export const IPC = {
   // Data management
   DATA_DELETE_ALL_WORKSPACES: 'data:delete-all-workspaces',
   DATA_CLEAR_LOGS: 'data:clear-logs',
-  DATA_RESET_APP: 'data:reset-app',
 
   // Diagnostics
   DIAGNOSTICS_RENDERER_STATS: 'diagnostics:renderer-stats',
 
   // Managed repo
   MANAGED_REPO_FETCH: 'managed-repo:fetch',
-  MANAGED_REPO_PUSH: 'managed-repo:push',
-  MANAGED_REPO_GET_REMOTE_STATUS: 'managed-repo:get-remote-status',
 
   // Project sync
   PROJECT_SYNC_GET_ALL_STATUSES: 'project-sync:get-all-statuses',
@@ -555,7 +527,6 @@ export const IPC = {
   // Search
 
   // Server
-  SERVER_GET_PORT: 'server:get-port',
 
   // Askpass
   ASKPASS_REQUEST: 'askpass:request',

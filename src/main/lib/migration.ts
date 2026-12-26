@@ -2,15 +2,15 @@
 // Data without a _version, or below 1, is at version 1, the first, like a file written by hand.
 type MigrationFn = (data: Record<string, unknown>, fromVersion: number) => Record<string, unknown>;
 
-export function migrate(
+export function migrate<T = Record<string, unknown>>(
   data: Record<string, unknown>,
   targetVersion: number,
   migrations: Record<number, MigrationFn>
-): Record<string, unknown> {
+): T {
   let currentVersion = typeof data._version === 'number' ? Math.max(data._version, 1) : 1;
 
   if (currentVersion === targetVersion) {
-    return data;
+    return data as T;
   }
 
   const fromVersion = currentVersion;
@@ -26,5 +26,5 @@ export function migrate(
     currentVersion = nextVersion;
   }
 
-  return result;
+  return result as T;
 }

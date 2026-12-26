@@ -11,7 +11,6 @@ interface WindowState {
   isFullscreen: boolean;
 
   // Actions
-  setAvailableWindows: (windows: WindowInfo[]) => void;
   setIsFullscreen: (isFullscreen: boolean) => void;
   refreshAvailableWindows: () => Promise<void>;
   subscribeToWindowEvents: () => () => void;
@@ -27,10 +26,6 @@ export const useWindowStore = create<WindowState>((set) => ({
   windowId: getWindowIdFromUrl(),
   availableWindows: [],
   isFullscreen: false,
-
-  setAvailableWindows: (windows) => {
-    set({ availableWindows: windows });
-  },
 
   setIsFullscreen: (isFullscreen) => {
     set({ isFullscreen });

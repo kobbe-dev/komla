@@ -12,20 +12,6 @@ export function resolvePickedColor(picked: string, offered: string[], fallback: 
 }
 
 /**
- * Returns a color string with the given alpha (0-1).
- * Works with hsl(), rgb(), and hex colors.
- */
-export function withAlpha(color: string, alpha: number): string {
-  if (color.startsWith('hsl(')) {
-    return color.replace('hsl(', 'hsla(').replace(')', `, ${alpha})`);
-  }
-  if (color.startsWith('rgb(')) {
-    return color.replace('rgb(', 'rgba(').replace(')', `, ${alpha})`);
-  }
-  return color;
-}
-
-/**
  * Converts an HSL color string to OKLCH values string ("L C H") for CSS variable usage.
  * Standard color math: HSL → sRGB → linear sRGB → LMS → OKLab → OKLCH.
  */

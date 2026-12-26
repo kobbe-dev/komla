@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { readStorageJson, writeStorageJson } from '@/lib/storage';
+
 import type { AgentSkillFamily } from '../../shared/types/agent-skill';
 
 const STORAGE_KEY = 'komla.skillLastUsedAt';
@@ -26,25 +28,17 @@ interface SkillUsageState {
 }
 
 function readStored(): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, number] => typeof entry[1] === 'number'
-      )
-    );
-  } catch {
-    return {};
-  }
+  const parsed: unknown = readStorageJson<unknown>(STORAGE_KEY, {});
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  return Object.fromEntries(
+    Object.entries(parsed).filter(
+      (entry): entry is [string, number] => typeof entry[1] === 'number'
+    )
+  );
 }
 
 function store(lastUsed: Record<string, number>): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lastUsed));
-  } catch {
-    // Storage can be unavailable; the order still applies for this session.
-  }
+  writeStorageJson(STORAGE_KEY, lastUsed);
 }
 
 /** Both windows' uses, each skill's latest, the most recent first. */

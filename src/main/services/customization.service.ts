@@ -1,8 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 
-import { BrowserWindow } from 'electron';
-
 import { IPC } from '../../shared/constants/ipc-channels';
 import { buildSkillFetchInstruction } from '../../shared/constants/skill-fetch-instruction';
 import { DEFAULT_TERMINAL_CONFIG } from '../../shared/constants/terminal';
@@ -16,7 +14,7 @@ import {
   themeMode,
 } from '../../shared/lib/appearance';
 import { writeFileAtomicSync } from '../lib/atomic-write';
-import { sendIpcEvent } from '../lib/ipc-events';
+import { broadcastIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { MultiFileWatcher } from './file-watcher';
@@ -314,12 +312,7 @@ class CustomizationService {
   }
 
   private notifyRenderer<C extends IpcEventChannel>(channel: C, ...args: IpcEvents[C]): void {
-    const windows = BrowserWindow.getAllWindows();
-    for (const window of windows) {
-      if (!window.isDestroyed()) {
-        sendIpcEvent(window.webContents, channel, ...args);
-      }
-    }
+    broadcastIpcEvent(channel, ...args);
   }
 
   // Public API

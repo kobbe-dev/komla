@@ -996,11 +996,6 @@ class ProjectService {
     return this.projects.size > 0;
   }
 
-  getDefaultProject(): Project | undefined {
-    const projects = this.list();
-    return projects[0];
-  }
-
   /**
    * Create a project by cloning from a remote URL.
    * Creates bare repo directly at ~/.komla/repos/{name}/.git

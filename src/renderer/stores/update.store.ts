@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import { useToastStore } from './toast.store';
+
+let checkingTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function clearCheckingTimeout(): void {
+  if (checkingTimeout !== null) {
+    clearTimeout(checkingTimeout);
+    checkingTimeout = null;
+  }
+}
 
 /** `manual`: a new version to download, where Komla can't update itself (some Linux installs). */
 type UpdateStatus =
@@ -37,7 +48,6 @@ interface UpdateState {
   setChecking: () => void;
   setAvailable: (info: UpdateInfo) => void;
   setNotAvailable: () => void;
-  setDownloading: () => void;
   setReady: (version: string) => void;
   setError: (message: string) => void;
   checkForUpdates: () => void;
@@ -61,10 +71,12 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   installing: false,
 
   setChecking: () => {
+    clearCheckingTimeout();
     set({ status: 'checking', error: null });
   },
 
   setAvailable: (info) => {
+    clearCheckingTimeout();
     if (info.downloadUrl) {
       const { status, version, dismissed } = get();
       set({
@@ -90,18 +102,17 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   setNotAvailable: () => {
+    clearCheckingTimeout();
     set({ status: 'idle', error: null });
   },
 
-  setDownloading: () => {
-    set({ status: 'downloading', error: null });
-  },
-
   setReady: (version) => {
+    clearCheckingTimeout();
     set({ status: 'ready', version, dismissed: false, error: null });
   },
 
   setError: (message) => {
+    clearCheckingTimeout();
     set({ installing: false });
     // A later check that fails, as when offline, leaves the version to download offered.
     if (get().status === 'manual') return;
@@ -109,14 +120,22 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   checkForUpdates: async () => {
+    clearCheckingTimeout();
     set({ status: 'checking', error: null });
     try {
       await window.api.checkForUpdates();
-    } catch {
-      // IPC call failed
+    } catch (error) {
+      clearCheckingTimeout();
+      if (get().status === 'checking') {
+        set({ status: 'error', error: ipcErrorMessage(error) });
+      }
+      return;
     }
+    if (get().status !== 'checking') return;
+    clearCheckingTimeout();
     // If still checking after 10s (e.g. dev mode where no events fire), reset to idle
-    setTimeout(() => {
+    checkingTimeout = setTimeout(() => {
+      checkingTimeout = null;
       if (get().status === 'checking') {
         set({ status: 'idle', error: null });
       }

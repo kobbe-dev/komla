@@ -13,12 +13,15 @@ import {
 import { writeFileAtomicSync } from '../lib/atomic-write';
 import { GlobalShortcuts } from '../lib/global-shortcuts';
 import { sendIpcEvent } from '../lib/ipc-events';
+import { createLogger } from '../lib/logger';
 import { migrate } from '../lib/migration';
 
 import { FileWatcher } from './file-watcher';
 import { getKomlaBasePath } from './paths';
 
 import type { IpcEventChannel, IpcEvents } from '../../shared/ipc/contract/events';
+
+const logger = createLogger('ShortcutsService');
 
 // keyboard-layout is a native module compiled for the host platform.
 // On cross-compiled builds (e.g. Windows built from macOS) it may not load.
@@ -246,8 +249,8 @@ export class ShortcutsService {
             return data.isUS;
           }
         }
-      } catch {
-        // Corrupted cache — fall through to detection
+      } catch (error) {
+        logger.debug('Failed to read keyboard layout cache; falling back to detection:', error);
       }
     }
     this.forceRedetect = false;
@@ -262,8 +265,8 @@ export class ShortcutsService {
       this.cachedIsUS = result;
       try {
         writeFileSync(this.layoutCachePath, JSON.stringify({ isUS: result }), 'utf-8');
-      } catch {
-        // Non-fatal — will re-detect next time
+      } catch (error) {
+        logger.debug('Failed to persist keyboard layout cache:', error);
       }
       return result;
     }
@@ -271,8 +274,8 @@ export class ShortcutsService {
     // Detection failed — remove any stale disk cache so next startup re-detects
     try {
       if (existsSync(this.layoutCachePath)) unlinkSync(this.layoutCachePath);
-    } catch {
-      // Best-effort cleanup
+    } catch (error) {
+      logger.debug('Failed to remove stale keyboard layout cache:', error);
     }
 
     // Default to US without caching
@@ -379,11 +382,7 @@ export class ShortcutsService {
           string,
           unknown
         >;
-        const parsed = migrate(
-          data,
-          SHORTCUTS_VERSION,
-          SHORTCUTS_MIGRATIONS
-        ) as unknown as ShortcutsConfig;
+        const parsed = migrate<ShortcutsConfig>(data, SHORTCUTS_VERSION, SHORTCUTS_MIGRATIONS);
         // Saved as migrated, so a key the user then sets by hand isn't migrated again.
         const savedVersion = typeof data._version === 'number' ? data._version : 1;
         if (savedVersion < SHORTCUTS_VERSION) this.writeConfig(parsed);

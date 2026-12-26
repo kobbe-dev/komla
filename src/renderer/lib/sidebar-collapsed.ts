@@ -1,13 +1,11 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 
+import { readStorage, writeStorage } from './storage';
+
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'komla.sidebarCollapsed';
 
 function readStoredSidebarCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readStorage(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
 }
 
 let collapsed = readStoredSidebarCollapsed();
@@ -42,11 +40,7 @@ export function setSidebarCollapsed(next: boolean): void {
     shownWhileEmpty = !next;
   } else {
     collapsed = next;
-    try {
-      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
-    } catch {
-      // Storage unavailable — the sidebar just opens again after a restart.
-    }
+    writeStorage(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next));
   }
   notify();
 }

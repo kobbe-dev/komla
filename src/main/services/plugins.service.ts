@@ -589,7 +589,10 @@ export class PluginsService {
       return readdirSync(this.pluginsPath).find(
         (each) => each.toLowerCase() === name.toLowerCase()
       );
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        logger.warn('Failed to inspect plugins folder:', error);
+      }
       return undefined;
     }
   }
@@ -804,7 +807,10 @@ export class PluginsService {
     let entries;
     try {
       entries = await readdir(this.pluginsPath, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        logger.warn('Failed to scan plugins folder:', error);
+      }
       return [];
     }
     // Links to folders too, which are listed with why they don't run.

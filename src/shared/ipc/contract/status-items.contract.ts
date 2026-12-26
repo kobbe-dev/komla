@@ -1,6 +1,6 @@
 import { IPC } from '../../constants/ipc-channels';
+import { idArgsSchema } from '../schemas/primitives';
 import {
-  statusCommandsListArgsSchema,
   statusCommandRunArgsSchema,
   statusPopoverRunArgsSchema,
   statusItemPopoverPageArgsSchema,
@@ -19,7 +19,7 @@ import type {
 
 export const statusItemsContract = {
   [IPC.STATUS_ITEMS_LIST]: invoke().returns<WindowStatusItem[]>(),
-  [IPC.STATUS_COMMANDS_LIST]: invoke(statusCommandsListArgsSchema).returns<StatusCommandList>(),
+  [IPC.STATUS_COMMANDS_LIST]: invoke(idArgsSchema).returns<StatusCommandList>(),
   [IPC.STATUS_COMMAND_RUN]: invoke(statusCommandRunArgsSchema).returns<StatusCommandResult>(),
   [IPC.STATUS_POPOVER_RUN]: invoke(statusPopoverRunArgsSchema).returns<StatusPopoverResult>(),
   [IPC.STATUS_ITEM_POPOVER_PAGE]: invoke(statusItemPopoverPageArgsSchema).returns<string | null>(),

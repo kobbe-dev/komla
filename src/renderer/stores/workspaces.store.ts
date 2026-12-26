@@ -309,7 +309,6 @@ interface WorkspacesState {
   hideStopped: boolean;
   /** Working workspaces sit on the sidebar's Working shelf until an agent needs the user. */
   hideWorking: boolean;
-  collapsedSections: Set<string>;
   /** Sidebar groups the user collapsed, by group key; persisted per machine. */
   collapsedWorkspaceGroupKeys: Set<string>;
   /** The sidebar sets each project on a panel, or lists every workspace together. */
@@ -436,7 +435,6 @@ interface WorkspacesState {
   /** Makes an Action run from a terminal's right-click menu the one that menu repeats. */
   setPaneDefaultAction: (workspaceId: string, actionId: string) => void;
   selectWorkspace: (workspaceId: string | null, options?: SelectWorkspaceOptions) => Promise<void>;
-  setNeedsAttention: (workspaceId: string, value: boolean) => void;
   /**
    * Shows attention a Terminal raised, and what its workspace's card shows by Komla's precedence.
    * windowFocused=false keeps the selected workspace's card badge for terminal attention.
@@ -487,7 +485,6 @@ interface WorkspacesState {
   moveWorkspacesToWindow: (workspaceIds: string[], windowId: string | null) => Promise<void>;
   setHideStopped: (hide: boolean) => void;
   setHideWorking: (hide: boolean) => void;
-  toggleCollapsedSection: (key: string) => void;
   toggleWorkspaceGroupCollapsed: (groupKey: string) => void;
   setGrouping: (grouping: WorkspaceGrouping) => void;
   setDashboardHiddenProjects: (projectNames: Iterable<string>) => void;
@@ -746,7 +743,7 @@ async function stopShownStopped(
     if (pending) await settleStopping(set, get, pending, true);
   } catch (error) {
     if (pending) {
-      pending.failure = stripErrorPrefix(error as Error);
+      pending.failure = stripErrorPrefix(error);
       await settleStopping(set, get, pending, stopCompleted);
     }
     if (!stopCompleted && wasSelected && get().selectedWorkspaceId === null) {
@@ -758,7 +755,7 @@ async function stopShownStopped(
     }
     const failure = {
       name: get().workspaces.find((w) => w.id === workspaceId)?.name ?? workspaceId,
-      reason: stripErrorPrefix(error as Error),
+      reason: stripErrorPrefix(error),
     };
     if (options?.quiet) set({ error: stopFailed(failure) });
     else reportFailure(set, stopFailed(failure));
@@ -1223,7 +1220,7 @@ async function connectSelectedSshWorkspace(
       } catch (error) {
         reportFailure(
           set,
-          `Failed to open workspace "${currentWorkspace.name}": ${stripErrorPrefix(error as Error)}`
+          `Failed to open workspace "${currentWorkspace.name}": ${stripErrorPrefix(error)}`
         );
       }
       return;
@@ -1299,7 +1296,7 @@ async function restartStoppedWorkspace(
     console.error('Failed to restart workspace:', error);
     rollbackSelection();
     const name = get().workspaces.find((w) => w.id === workspaceId)?.name ?? workspaceId;
-    reportFailure(set, `Failed to start workspace "${name}": ${stripErrorPrefix(error as Error)}`);
+    reportFailure(set, `Failed to start workspace "${name}": ${stripErrorPrefix(error)}`);
   } finally {
     set((state) => {
       const restartingWorkspaceIds = new Set(state.restartingWorkspaceIds);
@@ -1403,7 +1400,6 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
   error: null,
   hideStopped: true,
   hideWorking: false,
-  collapsedSections: new Set(),
   collapsedWorkspaceGroupKeys: readStoredCollapsedGroups(),
   grouping: 'project',
   hiddenProjectIds: new Set(),
@@ -1495,7 +1491,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
         set({ workspaces, selectedWorkspaceId, isLoading: false, hasLoaded: true });
       }
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false, hasLoaded: true });
+      set({ error: ipcErrorMessage(error), isLoading: false, hasLoaded: true });
     }
   },
 
@@ -1552,7 +1548,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
 
       return freshWorkspace ?? workspace;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -1582,7 +1578,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       void nudgeAgentSetup(created.filter((_, index) => !params[index]?.initialCommand));
       return created;
     } catch (error) {
-      const message = (error as Error).message;
+      const message = ipcErrorMessage(error);
       await get().loadWorkspaces();
       set({ error: message, isLoading: false });
       throw error;
@@ -1629,7 +1625,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
 
       return terminal;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -1663,7 +1659,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       set({ workspaces, isLoading: false });
       return terminal;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -1679,7 +1675,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       );
       set({ workspaces });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -1700,7 +1696,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       );
       set({ workspaces });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -1715,7 +1711,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       set({ workspaces });
       return true;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -1795,14 +1791,14 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
           set({ workspaces });
           await window.api.notifyWorkspacesChanged();
         } catch (error) {
-          set({ error: (error as Error).message });
+          set({ error: ipcErrorMessage(error) });
         }
       })
       .catch((error) => {
         console.error('Failed to delete workspace:', error);
         if (isOpenCodeHoldsWorktreeError(error)) {
           toastStore.addToast(
-            `Failed to delete workspace "${workspace?.name ?? workspaceId}": ${stripErrorPrefix(error as Error)}`,
+            `Failed to delete workspace "${workspace?.name ?? workspaceId}": ${stripErrorPrefix(error)}`,
             'error',
             {
               // The user may first need to close opencode elsewhere, so the toast waits for them.
@@ -1815,11 +1811,11 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
           );
         } else {
           toastStore.addToast(
-            `Failed to delete workspace "${workspace?.name ?? workspaceId}": ${(error as Error).message}`,
+            `Failed to delete workspace "${workspace?.name ?? workspaceId}": ${ipcErrorMessage(error)}`,
             'error'
           );
         }
-        set({ error: (error as Error).message });
+        set({ error: ipcErrorMessage(error) });
         // Clear guard before reloading so the workspace can reappear
         pendingDeletions.delete(workspaceId);
         // Reload workspaces to restore consistent state
@@ -1840,7 +1836,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       useToastStore
         .getState()
         .addToast(
-          `Couldn’t remove "${workspace?.name ?? workspaceId}": ${(error as Error).message}`,
+          `Couldn’t remove "${workspace?.name ?? workspaceId}": ${ipcErrorMessage(error)}`,
           'error'
         );
       void get().loadWorkspaces();
@@ -1938,7 +1934,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       }
       reportFailure(
         set,
-        `Failed to restart workspace "${workspace?.name ?? workspaceId}": ${stripErrorPrefix(error as Error)}`
+        `Failed to restart workspace "${workspace?.name ?? workspaceId}": ${stripErrorPrefix(error)}`
       );
       throw error;
     } finally {
@@ -1985,7 +1981,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     } catch (error) {
       // Revert on error by reloading
       void get().loadWorkspaces();
-      reportFailure(set, `Failed to move workspace: ${stripErrorPrefix(error as Error)}`);
+      reportFailure(set, `Failed to move workspace: ${stripErrorPrefix(error)}`);
     }
   },
 
@@ -2172,16 +2168,6 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       highlightedWorkspaceId: null,
       selectedWorkspaceId: workspaceId,
       showDashboard: false,
-    }));
-  },
-
-  setNeedsAttention: (workspaceId, value) => {
-    set((state) => ({
-      workspaces: state.workspaces.map((w) =>
-        w.id === workspaceId
-          ? { ...w, needsAttention: value, attention: value ? w.attention : undefined }
-          : w
-      ),
     }));
   },
 
@@ -2379,7 +2365,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
           w.id === workspaceId ? { ...w, primaryTerminalId: undefined } : w
         ),
       }));
-      reportFailure(set, `Failed to set the primary terminal: ${stripErrorPrefix(error as Error)}`);
+      reportFailure(set, `Failed to set the primary terminal: ${stripErrorPrefix(error)}`);
     }
   },
 
@@ -2426,7 +2412,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       void get().loadWorkspaces();
       const failure = {
         name: workspace?.name ?? workspaceId,
-        reason: stripErrorPrefix(error as Error),
+        reason: stripErrorPrefix(error),
       };
       if (options?.quiet) set({ error: moveFailed(failure) });
       else reportFailure(set, moveFailed(failure));
@@ -2450,13 +2436,6 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
     void window.api.updateConfig({ hideWorkingWorkspaces: hide }).catch((error) => {
       console.error('Failed to persist working workspace visibility:', error);
     });
-  },
-
-  toggleCollapsedSection: (key) => {
-    const next = new Set(get().collapsedSections);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    set({ collapsedSections: next });
   },
 
   toggleWorkspaceGroupCollapsed: (groupKey) => {
@@ -2849,7 +2828,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
         if (change.unlink) await window.api.unlinkWorkspace(a.id, b.id);
         else await window.api.linkWorkspaces(a.id, [b.id]);
       } catch (error) {
-        errors.push((error as Error).message);
+        errors.push(ipcErrorMessage(error));
       }
     }
     if (errors.length > 0) {
@@ -2925,7 +2904,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
             : w
         ),
       }));
-      reportFailure(set, (error as Error).message);
+      reportFailure(set, ipcErrorMessage(error));
     }
   },
 
@@ -3065,7 +3044,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       set({ workspaces });
       await window.api.notifyWorkspacesChanged();
     } catch (error) {
-      const message = (error as Error).message;
+      const message = ipcErrorMessage(error);
       try {
         const workspaces = clearAttentionForSelected(
           await fetchWorkspaces(),
@@ -3090,7 +3069,7 @@ const createWorkspacesState: StateCreator<WorkspacesState> = (set, get) => ({
       set({ workspaces });
       await window.api.notifyWorkspacesChanged();
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },

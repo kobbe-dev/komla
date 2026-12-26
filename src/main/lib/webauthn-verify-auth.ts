@@ -19,7 +19,7 @@
 // of the library's check (we also catch the firmware-reset case where the
 // authenticator regresses from non-zero back to zero).
 
-import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
+import type { AuthenticationResponseJSON, AuthenticatorTransport } from '@simplewebauthn/server';
 
 export interface VerifyAuthenticationOptions {
   /** Pass-through of the JSON the browser produced from `navigator.credentials.get()`. */
@@ -78,14 +78,15 @@ export async function verifyAuthentication(
       expectedRPID: opts.expectedRPID,
       credential: {
         id: opts.storedCredential.credentialId,
-        publicKey: decodeBase64Url(opts.storedCredential.publicKey),
+        publicKey: new Uint8Array(Buffer.from(opts.storedCredential.publicKey, 'base64url')),
         // Suppress the library's regression check; we run our own below
         // against the real stored counter so we control the failure dispatch.
         counter: 0,
-        // SimpleWebAuthn typings narrow this to a literal-string union; we
-        // store transports as plain strings, so cast through `unknown`. The
-        // verifier only uses `transports` for diagnostic logging anyway.
-        transports: opts.storedCredential.transports as unknown as undefined,
+        // SimpleWebAuthn narrows transports to a literal-string union; we store
+        // them as plain strings and the verifier only uses them for diagnostics.
+        transports: (opts.storedCredential.transports ?? undefined) as
+          | AuthenticatorTransport[]
+          | undefined,
       },
       // Remote authentication grants terminal input and workspace control, so
       // possession/user-presence alone is insufficient. Require the
@@ -119,10 +120,4 @@ export async function verifyAuthentication(
   }
 
   return { ok: true, credentialId: opts.storedCredential.credentialId, newCounter };
-}
-
-function decodeBase64Url(s: string): Uint8Array<ArrayBuffer> {
-  const pad = s.length % 4 === 0 ? 0 : 4 - (s.length % 4);
-  const std = s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(pad);
-  return new Uint8Array(Buffer.from(std, 'base64'));
 }

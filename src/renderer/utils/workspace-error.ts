@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useProjectsStore } from '@/stores/projects.store';
 import { usePublishRepoDialogStore } from '@/stores/publish-repo-dialog.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -16,15 +17,8 @@ export function isOpenCodeHoldsWorktreeError(err: unknown): boolean {
 }
 
 /** Strip any known internal error prefix so user-facing messages read cleanly. */
-export function stripErrorPrefix(err: Error): string {
-  let msg = err.message;
-
-  // Strip Electron IPC wrapper (e.g. "Error invoking remote method 'workspace:create': Error: ...")
-  const ipcMatch = msg.match(/^Error invoking remote method '[^']+': (?:Error: )?/);
-  if (ipcMatch) {
-    msg = msg.slice(ipcMatch[0].length);
-  }
-
+export function stripErrorPrefix(err: unknown): string {
+  const msg = ipcErrorMessage(err);
   for (const prefix of ERROR_PREFIXES) {
     const idx = msg.indexOf(prefix);
     if (idx >= 0) return msg.slice(idx + prefix.length).trim();
@@ -40,7 +34,8 @@ export function handleCreateError(err: unknown, retry?: () => void): void {
     // Offer to publish the project instead of failing, then create the workspace again.
     usePublishRepoDialogStore.getState().openForProject({ ...err.detail, onPublished: retry });
   } else {
-    const message = err instanceof Error ? stripErrorPrefix(err) : String(err);
-    useToastStore.getState().addToast(`Failed to create workspace: ${message}`, 'error');
+    useToastStore
+      .getState()
+      .addToast(`Failed to create workspace: ${stripErrorPrefix(err)}`, 'error');
   }
 }

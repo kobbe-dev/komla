@@ -16,10 +16,6 @@ import {
 import { resetModulesKeepingShared } from '../../helpers/reset-modules';
 import { mockElectron, createMockBrowserWindow } from '../../mocks/electron';
 
-// ============================================================================
-// Module-level mocks
-// ============================================================================
-
 // Suppress console output from the service
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -290,10 +286,6 @@ const mockStreamableHttp = () => ({
 });
 vi.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => mockStreamableHttp());
 
-// ============================================================================
-// Test helpers
-// ============================================================================
-
 function createMockRequest(
   method: string,
   url: string,
@@ -363,10 +355,6 @@ function parseJsonResponse(res: ReturnType<typeof createMockResponse>): unknown 
   const lastCall = res.end.mock.calls[res.end.mock.calls.length - 1];
   return JSON.parse(lastCall[0] as string);
 }
-
-// ============================================================================
-// Tests
-// ============================================================================
 
 describe('HttpServerService', () => {
   let httpServerService: (typeof import('../../../src/main/services/http-server.service'))['httpServerService'];
@@ -1425,10 +1413,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // start / stop / getPort
-  // --------------------------------------------------------------------------
-
   describe('Host header', () => {
     it('refuses web pages that point their own domain at this machine', async () => {
       httpServerService.start();
@@ -2189,10 +2173,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Port retry logic
-  // --------------------------------------------------------------------------
-
   describe('port retry on EADDRINUSE', () => {
     let errorHandlers: ((error: { code: string }) => void)[];
 
@@ -2311,10 +2291,6 @@ describe('HttpServerService', () => {
       expect(mockConfigService.update).toHaveBeenCalledWith({ notificationPort: 52864 });
     });
   });
-
-  // --------------------------------------------------------------------------
-  // POST /api/v1/notify
-  // --------------------------------------------------------------------------
 
   describe('POST /api/v1/notify', () => {
     const hook = mockWorkspaceService.attention.hook;
@@ -3446,10 +3422,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // GET /skills/:file — serves skill instruction files over loopback
-  // --------------------------------------------------------------------------
-
   describe('GET /skills/:file', () => {
     beforeEach(() => {
       httpServerService.start();
@@ -3856,10 +3828,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Notify route — which workspace a hook lands on, and its durable save
-  // --------------------------------------------------------------------------
-
   describe('notification handling', () => {
     beforeEach(() => {
       httpServerService.start();
@@ -4090,10 +4058,6 @@ describe('HttpServerService', () => {
       });
     });
   });
-
-  // --------------------------------------------------------------------------
-  // POST /api/v1/workspace
-  // --------------------------------------------------------------------------
 
   describe('POST /api/v1/workspace', () => {
     const project = createProject({ id: 'proj-1', name: 'My Project' });
@@ -4675,10 +4639,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // /api/v1/mcp route
-  // --------------------------------------------------------------------------
-
   describe('MCP preload', () => {
     let mcpSdkLoads: number;
 
@@ -4827,10 +4787,6 @@ describe('HttpServerService', () => {
       expect(mockMcpConnect).toHaveBeenCalled();
     });
   });
-
-  // --------------------------------------------------------------------------
-  // MCP spawn_agent_in_new_workspace tool
-  // --------------------------------------------------------------------------
 
   describe('MCP spawn_agent_in_new_workspace tool', () => {
     let toolHandler: (params: Record<string, unknown>) => Promise<unknown>;
@@ -5201,10 +5157,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // MCP set_status_item tool
-  // --------------------------------------------------------------------------
-
   describe('MCP set_status_item tool', () => {
     it("sets the calling workspace's status item, and clears it without text", async () => {
       httpServerService.start();
@@ -5326,10 +5278,6 @@ describe('HttpServerService', () => {
       expect(shape.color.safeParse('red; background: url(x)').success).toBe(false);
     });
   });
-
-  // --------------------------------------------------------------------------
-  // MCP set_workspace_title tool
-  // --------------------------------------------------------------------------
 
   describe('MCP set_workspace_title tool', () => {
     let toolHandler: (params: Record<string, unknown>) => Promise<unknown>;
@@ -5512,10 +5460,6 @@ describe('HttpServerService', () => {
       expect(result.content[0].text).toContain('Failed to save');
     });
   });
-
-  // --------------------------------------------------------------------------
-  // MCP spawn_agent_new_tab tool
-  // --------------------------------------------------------------------------
 
   describe('MCP spawn_agent_new_tab tool', () => {
     let toolHandler: (params: Record<string, unknown>) => Promise<unknown>;
@@ -5861,10 +5805,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // MCP open_browser_preview tool
-  // --------------------------------------------------------------------------
-
   describe('MCP open_browser_preview tool', () => {
     let toolHandler: (params: Record<string, unknown>) => Promise<unknown>;
 
@@ -6026,10 +5966,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // MCP disabled tools (agentDisabledCapabilities config)
-  // --------------------------------------------------------------------------
-
   describe('agentDisabledCapabilities', () => {
     async function triggerMcpServerCreation() {
       const req = createMockRequest('POST', '/api/v1/mcp');
@@ -6090,10 +6026,6 @@ describe('HttpServerService', () => {
       expect(mockMcpTool).not.toHaveBeenCalled();
     });
   });
-
-  // --------------------------------------------------------------------------
-  // Route-level kill switches (disableMcpServer, disableNotificationEndpoint)
-  // --------------------------------------------------------------------------
 
   describe('disableMcpServer', () => {
     beforeEach(() => {
@@ -6208,10 +6140,6 @@ describe('HttpServerService', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Unknown routes
-  // --------------------------------------------------------------------------
-
   describe('unknown routes', () => {
     beforeEach(() => {
       httpServerService.start();
@@ -6243,10 +6171,6 @@ describe('HttpServerService', () => {
       expect(res.writeHead).toHaveBeenCalledWith(404);
     });
   });
-
-  // --------------------------------------------------------------------------
-  // Route matching
-  // --------------------------------------------------------------------------
 
   describe('route matching', () => {
     beforeEach(() => {

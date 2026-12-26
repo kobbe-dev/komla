@@ -1,25 +1,19 @@
 import { create } from 'zustand';
 
+import { readStorage, removeStorage, writeStorage } from '@/lib/storage';
+
 import type { QuickLookWindowItem } from '../../shared/types/quick-look-window';
 import type { ViewerFolderFile } from '../../shared/types/viewer-file';
 
 const SIDEBAR_HIDDEN_STORAGE_KEY = 'komla.quickLookSidebarHidden';
 
 function readStoredSidebarOpen(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY) !== 'true';
-  } catch {
-    return true;
-  }
+  return readStorage(SIDEBAR_HIDDEN_STORAGE_KEY) !== 'true';
 }
 
 function storeSidebarOpen(open: boolean): void {
-  try {
-    if (open) window.localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
-    else window.localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, 'true');
-  } catch {
-    // Storage can be unavailable; the choice still applies for this session.
-  }
+  if (open) removeStorage(SIDEBAR_HIDDEN_STORAGE_KEY);
+  else writeStorage(SIDEBAR_HIDDEN_STORAGE_KEY, 'true');
 }
 
 export interface QuickLookItem extends QuickLookWindowItem {

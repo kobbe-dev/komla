@@ -187,12 +187,6 @@ export function scanWorkspaceTerminalsForLinks(workspaceId: string): ScannedTerm
   return links;
 }
 
-export function scanWorkspaceTerminalsForLocalhostUrls(workspaceId: string): string[] {
-  return [
-    ...new Set(scanWorkspaceTerminalsForLocalhostUrlCandidates(workspaceId).map(({ url }) => url)),
-  ];
-}
-
 // Rootless URLs (no path or just `/`) almost always represent the dev-server
 // root the user wants to preview; path-bearing URLs are usually request logs
 // or deep links. Stable sort preserves the newest-line-first order within

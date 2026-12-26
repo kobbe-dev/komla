@@ -22,13 +22,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { agentName } from '@/components/workspaces/AgentDetails';
-import { longestCommonSubsequence } from '@/lib/longest-common-subsequence';
 import { openWorkspace } from '@/lib/open-workspace';
 import { endAppearancePreview, previewAppearance } from '@/lib/theme-palette';
 import { cn } from '@/lib/utils';
 import { useWindowStore } from '@/stores/window.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 
+import { diffLines, type DiffLine } from '../../../shared/lib/line-diff';
 import { getWorkspaceDisplayTitle } from '../../../shared/lib/workspace-title';
 
 import type { BadgeTone } from '@/components/ui/badge';
@@ -113,57 +113,8 @@ const MONO_DETAIL_LABELS = new Set(['Arguments', 'Branch', 'Command', 'Path']);
 
 const DIFF_CONTEXT_LINES = 2;
 const MIN_COLLAPSED_LINES = 2;
-/** Cap the O(N*M) LCS DP table so huge agent-supplied prompts/scripts cannot freeze or OOM the renderer. */
-const MAX_LCS_CELLS = 250_000;
 
-type DiffLine = { kind: 'same' | 'removed' | 'added'; text: string };
 type DiffSpan = { start: number; end: number };
-
-function splitDiffLines(text: string): string[] {
-  return text === '' ? [] : text.split(/\r?\n/);
-}
-
-/** Lines both versions keep, in order, with the ones only one of them has between. */
-function diffLines(before: string[], after: string[]): DiffLine[] {
-  let prefix = 0;
-  const maxPrefix = Math.min(before.length, after.length);
-  while (prefix < maxPrefix && before[prefix] === after[prefix]) prefix++;
-
-  let suffix = 0;
-  const maxSuffix = Math.min(before.length - prefix, after.length - prefix);
-  while (
-    suffix < maxSuffix &&
-    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
-  ) {
-    suffix++;
-  }
-
-  const lines: DiffLine[] = [];
-  for (let i = 0; i < prefix; i++) lines.push({ kind: 'same', text: before[i] });
-
-  const midBefore = before.slice(prefix, before.length - suffix);
-  const midAfter = after.slice(prefix, after.length - suffix);
-  if (midBefore.length * midAfter.length > MAX_LCS_CELLS) {
-    for (const text of midBefore) lines.push({ kind: 'removed', text });
-    for (const text of midAfter) lines.push({ kind: 'added', text });
-  } else {
-    let i = 0;
-    let j = 0;
-    for (const [keptI, keptJ] of longestCommonSubsequence(midBefore, midAfter)) {
-      while (i < keptI) lines.push({ kind: 'removed', text: midBefore[i++] });
-      while (j < keptJ) lines.push({ kind: 'added', text: midAfter[j++] });
-      lines.push({ kind: 'same', text: midBefore[i++] });
-      j++;
-    }
-    while (i < midBefore.length) lines.push({ kind: 'removed', text: midBefore[i++] });
-    while (j < midAfter.length) lines.push({ kind: 'added', text: midAfter[j++] });
-  }
-
-  for (let i = before.length - suffix; i < before.length; i++) {
-    lines.push({ kind: 'same', text: before[i] });
-  }
-  return lines;
-}
 
 const isWordBoundary = (text: string, index: number) =>
   index === 0 || index === text.length || /\s/.test(text[index - 1]) || /\s/.test(text[index]);
@@ -188,9 +139,9 @@ function changedSpan(before: string, after: string): DiffSpan {
 function lineChangedSpans(lines: DiffLine[]): Map<number, DiffSpan> {
   const spans = new Map<number, DiffSpan>();
   for (let i = 0; i < lines.length - 1; i++) {
-    if (lines[i].kind !== 'removed' || lines[i + 1].kind !== 'added') continue;
-    if (i > 0 && lines[i - 1].kind !== 'same') continue;
-    if (i + 2 < lines.length && lines[i + 2].kind !== 'same') continue;
+    if (lines[i].type !== 'removed' || lines[i + 1].type !== 'added') continue;
+    if (i > 0 && lines[i - 1].type !== 'same') continue;
+    if (i + 2 < lines.length && lines[i + 2].type !== 'same') continue;
     const changed = changedSpan(lines[i].text, lines[i + 1].text);
     // A line that changes as a whole has nothing to single out.
     const kept =
@@ -212,7 +163,7 @@ type DiffEntry =
 function collapseDiffLines(lines: DiffLine[], expandedStarts: ReadonlySet<number>): DiffEntry[] {
   const changedIndices: number[] = [];
   lines.forEach((line, index) => {
-    if (line.kind !== 'same') changedIndices.push(index);
+    if (line.type !== 'same') changedIndices.push(index);
   });
   if (changedIndices.length === 0) {
     return lines.map((line, index) => ({ kind: 'line', index, line }));
@@ -292,7 +243,7 @@ function ContentDiff({
 }) {
   const [expandedStarts, setExpandedStarts] = useState<Set<number>>(() => new Set());
   const { lines, spans } = useMemo(() => {
-    const computedLines = diffLines(splitDiffLines(before), splitDiffLines(after));
+    const computedLines = diffLines(before, after);
     return { lines: computedLines, spans: lineChangedSpans(computedLines) };
   }, [before, after]);
   const entries = collapseDiffLines(lines, expandedStarts);
@@ -320,8 +271,8 @@ function ContentDiff({
         }
 
         const { line, index } = entry;
-        const sign = line.kind === 'removed' ? '−' : line.kind === 'added' ? '+' : ' ';
-        const span = line.kind === 'same' ? undefined : spans.get(index);
+        const sign = line.type === 'removed' ? '−' : line.type === 'added' ? '+' : ' ';
+        const span = line.type === 'same' ? undefined : spans.get(index);
         const content = (
           <>
             <span aria-hidden="true" className="w-5 shrink-0 text-center select-none">
@@ -332,8 +283,8 @@ function ContentDiff({
             </span>
           </>
         );
-        const key = `${line.kind}:${index}`;
-        if (line.kind === 'removed') {
+        const key = `${line.type}:${index}`;
+        if (line.type === 'removed') {
           return (
             <del
               key={key}
@@ -343,7 +294,7 @@ function ContentDiff({
             </del>
           );
         }
-        if (line.kind === 'added') {
+        if (line.type === 'added') {
           return (
             <ins
               key={key}

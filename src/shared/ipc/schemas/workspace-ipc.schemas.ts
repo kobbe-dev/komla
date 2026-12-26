@@ -244,9 +244,7 @@ export const workspaceAddAgentTabArgsSchema = z.tuple([
   z.object({ keepWorkspaceAgent: z.boolean().optional() }).strict().optional(),
 ]);
 export const workspaceRemoveTerminalArgsSchema = z.tuple([idSchema, idSchema]);
-export const workspaceStopArgsSchema = z.tuple([idSchema]);
 export const workspaceMoveArgsSchema = z.tuple([idSchema, workspaceEnvironmentSchema]);
-export const workspaceStopTerminalArgsSchema = z.tuple([idSchema]);
 const terminalDimensionSchema = z.number().int().min(1).max(2000).optional();
 export const workspaceReconnectSshTerminalArgsSchema = z.tuple([
   idSchema,
@@ -258,14 +256,9 @@ export const workspaceFindInSshTerminalArgsSchema = z.tuple([
   idSchema,
   z.string().min(1).max(1000),
 ]);
-export const workspaceRecoverSshSessionsArgsSchema = z.tuple([idSchema]);
-export const workspaceListRemoteSshArgsSchema = z.tuple([idSchema]);
 export const workspaceAdoptRemoteSshArgsSchema = z.tuple([idSchema, idSchema]);
 export const workspaceLinkSshProjectArgsSchema = z.tuple([idSchema, idSchema]);
-export const workspaceSyncSshHostArgsSchema = z.tuple([idSchema]);
-export const workspaceRemoveMissingSshArgsSchema = z.tuple([idSchema]);
 export const workspaceRetrySetupStepArgsSchema = z.tuple([idSchema, idSchema]);
-export const workspaceRetryLocalCopySyncArgsSchema = z.tuple([idSchema]);
 export const workspaceDismissSetupActivityArgsSchema = z.tuple([idSchema, idSchema]);
 export const workspaceRunBackgroundActionArgsSchema = z.tuple([
   idSchema,
@@ -320,26 +313,17 @@ export const workspaceDeleteArgsSchema = z.tuple([
   optionalBooleanSchema,
   optionalBooleanSchema,
 ]);
-export const workspaceGetArgsSchema = z.tuple([idSchema]);
 export const workspaceUpdateArgsSchema = z.tuple([idSchema, workspaceUpdateSchema]);
 /** Main takes it off its own list, so a marker a script put on meanwhile stays. */
 export const workspaceRemoveMarkerArgsSchema = z.tuple([
   idSchema,
   z.string().regex(WORKSPACE_MARKER_KEY_PATTERN),
 ]);
-export const workspaceKeepScratchArgsSchema = z.tuple([idSchema]);
 export const workspaceUpdateTerminalArgsSchema = z.tuple([idSchema, terminalUpdateSchema]);
-export const workspaceRestartArgsSchema = z.tuple([idSchema]);
 export const workspaceReorderArgsSchema = z.tuple([idSchema, z.number().int()]);
-export const clearAttentionArgsSchema = z.tuple([idSchema]);
-export const clearTerminalAttentionArgsSchema = z.tuple([idSchema]);
-export const terminalAttentionSeenArgsSchema = z.tuple([idSchema]);
-export const generateBranchNameArgsSchema = z.tuple([z.string()]);
-export const regenerateWorkspaceNameArgsSchema = z.tuple([idSchema]);
 export const workspaceLinkArgsSchema = z.tuple([idSchema, z.array(idSchema)]);
 export const workspaceForgetRunningAtLastQuitArgsSchema = z.tuple([z.array(idSchema).max(10_000)]);
 export const workspaceUnlinkArgsSchema = z.tuple([idSchema, idSchema]);
-export const workspaceLinkPathsArgsSchema = z.tuple([idSchema]);
 export const workspaceSetManualSpinnerArgsSchema = z.tuple([idSchema, z.boolean()]);
 // Each of a workspace's browser tabs has its own forward: [workspaceId, tabId, ...].
 export const workspaceStartSshPreviewForwardArgsSchema = z.tuple([

@@ -22,12 +22,7 @@ import type {
   SetupStep,
   AgentPreset,
   ActivePresetEntry,
-  CreateWorkspaceParams,
 } from '../../src/shared/types';
-
-// ============================================================================
-// Counter for generating unique IDs
-// ============================================================================
 
 let idCounter = 0;
 
@@ -42,16 +37,10 @@ export function resetIdCounter(): void {
   idCounter = 0;
 }
 
-// ============================================================================
-// Terminal Factory
-// ============================================================================
-
-export interface CreateTerminalOptions extends Partial<Terminal> {}
-
 /**
  * Create a Terminal object with sensible defaults.
  */
-export function createTerminal(overrides: CreateTerminalOptions = {}): Terminal {
+export function createTerminal(overrides: Partial<Terminal> = {}): Terminal {
   return {
     id: nextId('term'),
     name: 'Terminal 1',
@@ -64,7 +53,7 @@ export function createTerminal(overrides: CreateTerminalOptions = {}): Terminal 
 /**
  * Create multiple terminals with different statuses.
  */
-export function createTerminals(count: number, overrides: CreateTerminalOptions = {}): Terminal[] {
+function createTerminals(count: number, overrides: Partial<Terminal> = {}): Terminal[] {
   return Array.from({ length: count }, (_, i) =>
     createTerminal({
       name: `Terminal ${i + 1}`,
@@ -73,11 +62,7 @@ export function createTerminals(count: number, overrides: CreateTerminalOptions 
   );
 }
 
-// ============================================================================
-// Workspace Factory
-// ============================================================================
-
-export interface CreateWorkspaceOptions extends Partial<Workspace> {
+interface CreateWorkspaceOptions extends Partial<Workspace> {
   /**
    * Number of terminals to create (default: 0).
    * If terminals array is provided, this is ignored.
@@ -177,45 +162,7 @@ export function createTrashedWorkspace(overrides: CreateWorkspaceOptions = {}): 
   });
 }
 
-// ============================================================================
-// CreateWorkspaceParams Factory
-// ============================================================================
-
-export interface CreateWorkspaceParamsOptions extends Partial<CreateWorkspaceParams> {}
-
-/**
- * Create CreateWorkspaceParams for worktree mode.
- */
-export function createWorktreeParams(
-  overrides: CreateWorkspaceParamsOptions = {}
-): CreateWorkspaceParams {
-  return {
-    mode: 'worktree',
-    name: 'New Workspace',
-    branchName: 'feature-branch',
-    projectId: 'project-1',
-    ...overrides,
-  };
-}
-
-/**
- * Create CreateWorkspaceParams for directory mode.
- */
-export function createDirectoryParams(
-  overrides: CreateWorkspaceParamsOptions = {}
-): CreateWorkspaceParams {
-  return {
-    mode: 'directory',
-    directoryPath: '/path/to/directory',
-    ...overrides,
-  };
-}
-
-// ============================================================================
-// Project Factory
-// ============================================================================
-
-export interface CreateProjectOptions extends Partial<Project> {
+interface CreateProjectOptions extends Partial<Project> {
   /**
    * Number of setup steps to create (default: 0).
    * If setupSteps array is provided, this is ignored.
@@ -260,16 +207,10 @@ export function createManagedProject(overrides: CreateProjectOptions = {}): Proj
   return project;
 }
 
-// ============================================================================
-// SetupStep Factory
-// ============================================================================
-
-export interface CreateSetupStepOptions extends Partial<SetupStep> {}
-
 /**
  * Create a SetupStep object with sensible defaults.
  */
-export function createSetupStep(overrides: CreateSetupStepOptions = {}): SetupStep {
+function createSetupStep(overrides: Partial<SetupStep> = {}): SetupStep {
   return {
     id: nextId('step'),
     name: 'Setup Step',
@@ -283,7 +224,7 @@ export function createSetupStep(overrides: CreateSetupStepOptions = {}): SetupSt
 /**
  * Create a background setup step.
  */
-export function createBackgroundStep(overrides: CreateSetupStepOptions = {}): SetupStep {
+export function createBackgroundStep(overrides: Partial<SetupStep> = {}): SetupStep {
   return createSetupStep({
     placement: 'background',
     ...overrides,
@@ -293,7 +234,7 @@ export function createBackgroundStep(overrides: CreateSetupStepOptions = {}): Se
 /**
  * Create a tab setup step.
  */
-export function createTabStep(overrides: CreateSetupStepOptions = {}): SetupStep {
+export function createTabStep(overrides: Partial<SetupStep> = {}): SetupStep {
   return createSetupStep({
     placement: 'tab',
     ...overrides,
@@ -305,7 +246,7 @@ export function createTabStep(overrides: CreateSetupStepOptions = {}): SetupStep
  */
 export function createSplitStep(
   direction: 'right' | 'bottom' = 'right',
-  overrides: CreateSetupStepOptions = {}
+  overrides: Partial<SetupStep> = {}
 ): SetupStep {
   return createSetupStep({
     placement: direction === 'right' ? 'split-right' : 'split-bottom',
@@ -314,31 +255,9 @@ export function createSplitStep(
 }
 
 /**
- * Create an action-based setup step.
- */
-export function createActionStep(
-  actionId: string,
-  overrides: CreateSetupStepOptions = {}
-): SetupStep {
-  return createSetupStep({
-    name: 'Action Step',
-    command: '',
-    placement: 'tab',
-    actionId,
-    ...overrides,
-  });
-}
-
-// ============================================================================
-// AgentPreset Factory
-// ============================================================================
-
-export interface CreateAgentPresetOptions extends Partial<AgentPreset> {}
-
-/**
  * Create an AgentPreset object with sensible defaults.
  */
-export function createAgentPreset(overrides: CreateAgentPresetOptions = {}): AgentPreset {
+export function createAgentPreset(overrides: Partial<AgentPreset> = {}): AgentPreset {
   return {
     id: nextId('preset'),
     name: 'Test Agent',
@@ -354,7 +273,7 @@ export function createAgentPreset(overrides: CreateAgentPresetOptions = {}): Age
 /**
  * Create Claude Code agent preset.
  */
-export function createClaudePreset(overrides: CreateAgentPresetOptions = {}): AgentPreset {
+export function createClaudePreset(overrides: Partial<AgentPreset> = {}): AgentPreset {
   return createAgentPreset({
     id: 'claude-code',
     name: 'Claude Code',
@@ -367,24 +286,6 @@ export function createClaudePreset(overrides: CreateAgentPresetOptions = {}): Ag
   });
 }
 
-/**
- * Create shell-only preset (no agent commands).
- */
-export function createShellOnlyPreset(overrides: CreateAgentPresetOptions = {}): AgentPreset {
-  return createAgentPreset({
-    id: 'shell-only',
-    name: 'Shell Only',
-    openCommand: '',
-    continueCommand: '',
-    promptCommand: '',
-    launchModes: [],
-    isBuiltin: true,
-    ...overrides,
-  });
-}
-
-export interface CreateActivePresetEntryOptions extends Partial<ActivePresetEntry> {}
-
 export function createActivePresetEntry(
   overrides: Partial<ActivePresetEntry> = {}
 ): ActivePresetEntry {
@@ -395,36 +296,7 @@ export function createActivePresetEntry(
   };
 }
 
-// ============================================================================
-// Category Factory
-// ============================================================================
-
-export interface Category {
-  id: string;
-  name: string;
-  color?: string;
-  order: number;
-}
-
-export interface CreateCategoryOptions extends Partial<Category> {}
-
-/**
- * Create a Category object with sensible defaults.
- */
-export function createCategory(overrides: CreateCategoryOptions = {}): Category {
-  return {
-    id: nextId('cat'),
-    name: 'Test Category',
-    order: 0,
-    ...overrides,
-  };
-}
-
-// ============================================================================
-// Config Factory
-// ============================================================================
-
-export interface AppConfig {
+interface AppConfig {
   agentSetupComplete: boolean;
   scrollbackLines: number;
   theme: 'system' | 'light' | 'dark';
@@ -442,12 +314,10 @@ export interface AppConfig {
   };
 }
 
-export interface CreateConfigOptions extends Partial<AppConfig> {}
-
 /**
  * Create an AppConfig object with sensible defaults.
  */
-export function createConfig(overrides: CreateConfigOptions = {}): AppConfig {
+export function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     agentSetupComplete: false,
     scrollbackLines: 10000,
@@ -463,56 +333,4 @@ export function createConfig(overrides: CreateConfigOptions = {}): AppConfig {
     },
     ...overrides,
   };
-}
-
-/**
- * Create a fully configured AppConfig (setup complete, notifications enabled).
- */
-export function createConfiguredConfig(overrides: CreateConfigOptions = {}): AppConfig {
-  return createConfig({
-    agentSetupComplete: true,
-    notificationsEnabled: true,
-    defaultProjectId: 'project-1',
-    ...overrides,
-  });
-}
-
-// ============================================================================
-// Git-related Factories
-// ============================================================================
-
-export interface FileChange {
-  path: string;
-  status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked';
-  staged: boolean;
-  additions: number;
-  deletions: number;
-}
-
-export interface CreateFileChangeOptions extends Partial<FileChange> {}
-
-/**
- * Create a FileChange object with sensible defaults.
- */
-export function createFileChange(overrides: CreateFileChangeOptions = {}): FileChange {
-  return {
-    path: 'src/index.ts',
-    status: 'modified',
-    staged: false,
-    additions: 10,
-    deletions: 5,
-    ...overrides,
-  };
-}
-
-/**
- * Create a set of typical file changes for testing.
- */
-export function createTypicalFileChanges(): FileChange[] {
-  return [
-    createFileChange({ path: 'src/index.ts', status: 'modified', staged: true }),
-    createFileChange({ path: 'src/new-file.ts', status: 'added', staged: false }),
-    createFileChange({ path: 'tests/index.test.ts', status: 'modified', staged: false }),
-    createFileChange({ path: 'README.md', status: 'untracked', staged: false }),
-  ];
 }

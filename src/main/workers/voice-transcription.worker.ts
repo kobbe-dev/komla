@@ -84,9 +84,7 @@ function handleMessage(msg: WorkerRequest): void {
   switch (msg.type) {
     case 'load': {
       try {
-        if (recognizer) {
-          recognizer = null;
-        }
+        recognizer = null;
         const onnx = loadSherpaOnnx();
         const modelSpecificConfig =
           msg.modelType === 'nemo_ctc'

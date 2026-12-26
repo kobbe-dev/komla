@@ -1,10 +1,11 @@
 import { dirname, join, posix } from 'path';
 
-import { app, dialog, BrowserWindow } from 'electron';
+import { app, dialog, BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { projectRepoPath } from '../../../shared/lib/project-repo-path';
 import { sendIpcEvent } from '../../lib/ipc-events';
+import { createLogger } from '../../lib/logger';
 import { extractGitError } from '../../services/git/git-exec';
 import {
   gitService,
@@ -18,9 +19,10 @@ import {
 } from '../../services/git.service';
 import { checkGhAuth, createGithubRepo } from '../../services/github-cli';
 import { htmlPreviewService } from '../../services/html-preview.service';
-import { managedRepoService, RemoteStatus } from '../../services/managed-repo.service';
+import { managedRepoService } from '../../services/managed-repo.service';
 import { projectService } from '../../services/project.service';
 import { pullRequestStatusService } from '../../services/pull-request-status.service';
+import { windowService } from '../../services/window.service';
 import { workspaceFileService } from '../../services/workspace-file.service';
 import { workspaceGitService } from '../../services/workspace-git.service';
 import { workspaceStatusService } from '../../services/workspace-status.service';
@@ -43,6 +45,8 @@ import type { PullRequestStatus } from '../../../shared/types/pull-request';
 import type { ViewerFile, ViewerFolderFile } from '../../../shared/types/viewer-file';
 import type { ContentSearchResult } from '../../services/search.service';
 
+const logger = createLogger('git-handlers');
+
 let workspaceStatusBroadcastStarted = false;
 // Since Electron 43, dialogs without a defaultPath open in Downloads and the
 // OS no longer restores the last-used folder, so track it ourselves.
@@ -51,11 +55,7 @@ export function registerGitHandlers(): void {
   if (!workspaceStatusBroadcastStarted) {
     workspaceStatusBroadcastStarted = true;
     workspaceStatusService.observe((projection) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) {
-          sendIpcEvent(window.webContents, IPC.WORKSPACE_OBSERVATION_CHANGED, projection);
-        }
-      }
+      windowService.broadcastToAll(IPC.WORKSPACE_OBSERVATION_CHANGED, projection);
     });
   }
   const assertLocalGitPath = (path: string): void => {
@@ -64,31 +64,24 @@ export function registerGitHandlers(): void {
     }
   };
 
-  const applyManagedRepoTargetBranchAheadRemote = async (
-    status: Pick<
-      GitBranchQuickStatus,
-      | 'mainBranch'
-      | 'targetBranchHasRemote'
-      | 'targetBranchAheadRemote'
-      | 'targetBranchBehindRemote'
-    >,
-    projectId?: string
-  ): Promise<void> => {
-    if (!projectId) return;
-    const project = projectService.get(projectId);
-    if (project?.managed && project.managedRepoPath) {
-      try {
-        const remoteStatus = await managedRepoService.getRemoteStatus(
-          project.managedRepoPath,
-          status.mainBranch
-        );
-        status.targetBranchHasRemote = remoteStatus.hasRemote;
-        status.targetBranchAheadRemote = remoteStatus.ahead;
-        status.targetBranchBehindRemote = remoteStatus.behind;
-      } catch {
-        // Ignore errors, keep default 0
+  const withGitProgress = <T>(
+    event: IpcMainInvokeEvent,
+    operation: 'fetch' | 'push' | 'pull',
+    repoPath: string,
+    run: (onProgress: (percent: number, stage: string) => void) => Promise<T>
+  ): Promise<T> => {
+    assertLocalGitPath(repoPath);
+    const window = BrowserWindow.fromWebContents(event.sender);
+    return run((percent, stage) => {
+      if (window && !window.isDestroyed()) {
+        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
+          operation,
+          repoPath,
+          percent,
+          stage,
+        });
       }
-    }
+    });
   };
 
   handleIpc(IPC.CONFIG_SELECT_DIRECTORY, async (): Promise<string | null> => {
@@ -149,18 +142,9 @@ export function registerGitHandlers(): void {
     }
   );
 
-  handleIpc(IPC.GIT_LIST_WORKTREES, async (_, [repoPath]) => {
-    const worktrees = await gitService.listWorktrees(repoPath);
-    return worktrees.map((w) => w.path);
-  });
-
   handleIpc(IPC.GIT_GET_WORKTREE_BRANCHES, async (_, [repoPath]): Promise<string[]> => {
     const worktrees = await gitService.listWorktrees(repoPath);
     return worktrees.map((w) => w.branch);
-  });
-
-  handleIpc(IPC.GIT_VALIDATE_REPO, async (_, [path]): Promise<boolean> => {
-    return gitService.isGitRepo(path);
   });
 
   handleIpc(IPC.GIT_GET_CHANGED_FILES_WITH_SUMMARY, async (_, [worktreePath]) => {
@@ -386,16 +370,6 @@ export function registerGitHandlers(): void {
   );
 
   handleIpc(
-    IPC.GIT_GET_BRANCH_STATUS,
-    async (_, [worktreePath, projectId]): Promise<GitBranchQuickStatus> => {
-      assertLocalGitPath(worktreePath);
-      const status = await gitService.getBranchQuickStatus(worktreePath);
-      await applyManagedRepoTargetBranchAheadRemote(status, projectId);
-      return status;
-    }
-  );
-
-  handleIpc(
     IPC.WORKSPACE_GET_BRANCH_STATUS,
     async (_, [workspaceId, projectId]): Promise<GitBranchQuickStatus> => {
       return workspaceGitService.getBranchQuickStatus(workspaceId, projectId);
@@ -595,106 +569,44 @@ export function registerGitHandlers(): void {
     return gitService.getTargetBranch(repoPath);
   });
 
-  handleIpc(
-    IPC.GIT_FETCH,
-    async (event, [repoPath]): Promise<{ success: boolean; message: string }> => {
-      assertLocalGitPath(repoPath);
-      const window = BrowserWindow.fromWebContents(event.sender);
-      return workspaceGitService.fetchPath(repoPath, (percent, stage) => {
-        if (window && !window.isDestroyed()) {
-          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-            operation: 'fetch',
-            repoPath,
-            percent,
-            stage,
-          });
-        }
-      });
-    }
+  handleIpc(IPC.GIT_FETCH, (event, [repoPath]): Promise<{ success: boolean; message: string }> =>
+    withGitProgress(event, 'fetch', repoPath, (onProgress) =>
+      workspaceGitService.fetchPath(repoPath, onProgress)
+    )
   );
 
-  handleIpc(
-    IPC.GIT_PUSH,
-    async (event, [worktreePath]): Promise<{ success: boolean; message: string }> => {
-      assertLocalGitPath(worktreePath);
-      const window = BrowserWindow.fromWebContents(event.sender);
-      return gitService.push(worktreePath, (percent, stage) => {
-        if (window && !window.isDestroyed()) {
-          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-            operation: 'push',
-            repoPath: worktreePath,
-            percent,
-            stage,
-          });
-        }
-      });
-    }
+  handleIpc(IPC.GIT_PUSH, (event, [worktreePath]): Promise<{ success: boolean; message: string }> =>
+    withGitProgress(event, 'push', worktreePath, (onProgress) =>
+      gitService.push(worktreePath, onProgress)
+    )
   );
 
-  handleIpc(IPC.GIT_PULL, async (event, [worktreePath]): Promise<GitSyncResult> => {
-    assertLocalGitPath(worktreePath);
-    const window = BrowserWindow.fromWebContents(event.sender);
-    return gitService.pull(worktreePath, (percent, stage) => {
-      if (window && !window.isDestroyed()) {
-        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-          operation: 'pull',
-          repoPath: worktreePath,
-          percent,
-          stage,
-        });
-      }
-    });
-  });
+  handleIpc(IPC.GIT_PULL, (event, [worktreePath]): Promise<GitSyncResult> =>
+    withGitProgress(event, 'pull', worktreePath, (onProgress) =>
+      gitService.pull(worktreePath, onProgress)
+    )
+  );
 
-  handleIpc(IPC.GIT_PULL_REBASE, async (event, [worktreePath]): Promise<GitSyncResult> => {
-    assertLocalGitPath(worktreePath);
-    const window = BrowserWindow.fromWebContents(event.sender);
-    return gitService.pullRebase(worktreePath, (percent, stage) => {
-      if (window && !window.isDestroyed()) {
-        sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-          operation: 'pull',
-          repoPath: worktreePath,
-          percent,
-          stage,
-        });
-      }
-    });
-  });
+  handleIpc(IPC.GIT_PULL_REBASE, (event, [worktreePath]): Promise<GitSyncResult> =>
+    withGitProgress(event, 'pull', worktreePath, (onProgress) =>
+      gitService.pullRebase(worktreePath, onProgress)
+    )
+  );
 
   handleIpc(
     IPC.GIT_PUSH_TARGET_BRANCH,
-    async (event, [worktreePath]): Promise<{ success: boolean; message: string }> => {
-      assertLocalGitPath(worktreePath);
-      const window = BrowserWindow.fromWebContents(event.sender);
-      return gitService.pushTargetBranch(worktreePath, (percent, stage) => {
-        if (window && !window.isDestroyed()) {
-          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-            operation: 'push',
-            repoPath: worktreePath,
-            percent,
-            stage,
-          });
-        }
-      });
-    }
+    (event, [worktreePath]): Promise<{ success: boolean; message: string }> =>
+      withGitProgress(event, 'push', worktreePath, (onProgress) =>
+        gitService.pushTargetBranch(worktreePath, onProgress)
+      )
   );
 
   handleIpc(
     IPC.GIT_PULL_TARGET_BRANCH,
-    async (event, [worktreePath]): Promise<{ success: boolean; message: string }> => {
-      assertLocalGitPath(worktreePath);
-      const window = BrowserWindow.fromWebContents(event.sender);
-      return gitService.pullTargetBranch(worktreePath, (percent, stage) => {
-        if (window && !window.isDestroyed()) {
-          sendIpcEvent(window.webContents, IPC.GIT_PROGRESS, {
-            operation: 'pull',
-            repoPath: worktreePath,
-            percent,
-            stage,
-          });
-        }
-      });
-    }
+    (event, [worktreePath]): Promise<{ success: boolean; message: string }> =>
+      withGitProgress(event, 'pull', worktreePath, (onProgress) =>
+        gitService.pullTargetBranch(worktreePath, onProgress)
+      )
   );
 
   handleIpc(
@@ -926,13 +838,6 @@ export function registerGitHandlers(): void {
   );
 
   handleIpc(
-    IPC.GIT_VALIDATE_REMOTE_URL,
-    async (_, [url]): Promise<{ valid: boolean; error?: string }> => {
-      return gitService.validateRemoteUrl(url);
-    }
-  );
-
-  handleIpc(
     IPC.GIT_ADD_ORIGIN_REMOTE,
     async (_, [repoPath, url]): Promise<{ success: boolean; message: string }> => {
       try {
@@ -1025,31 +930,6 @@ export function registerGitHandlers(): void {
       workspaceGitService.fetchProject(projectId)
   );
 
-  handleIpc(
-    IPC.MANAGED_REPO_PUSH,
-    async (_, [projectId, branchName]): Promise<{ success: boolean; message: string }> => {
-      const project = projectService.get(projectId);
-      if (!project) {
-        return { success: false, message: 'Project not found' };
-      }
-      if (!project.managed || !project.managedRepoPath) {
-        return { success: false, message: 'Project is not managed' };
-      }
-      return managedRepoService.push(project.managedRepoPath, branchName);
-    }
-  );
-
-  handleIpc(
-    IPC.MANAGED_REPO_GET_REMOTE_STATUS,
-    async (_, [projectId, branchName]): Promise<RemoteStatus> => {
-      const project = projectService.get(projectId);
-      if (!project || !project.managed || !project.managedRepoPath) {
-        return { hasRemote: false, ahead: 0, behind: 0, lastFetched: null };
-      }
-      return managedRepoService.getRemoteStatus(project.managedRepoPath, branchName);
-    }
-  );
-
   // Project sync status handlers
   handleIpc(
     IPC.PROJECT_SYNC_GET_ALL_STATUSES,
@@ -1093,8 +973,8 @@ export function registerGitHandlers(): void {
             lastFetched: status.lastFetched,
             mainBranch,
           });
-        } catch {
-          // Skip projects with errors
+        } catch (error) {
+          logger.debug('Failed to read project sync status', { projectId: project.id, error });
         }
       }
 
@@ -1139,7 +1019,8 @@ export function registerGitHandlers(): void {
           lastFetched: status.lastFetched,
           mainBranch,
         };
-      } catch {
+      } catch (error) {
+        logger.debug('Failed to refresh project sync status', { projectId, error });
         return null;
       }
     }

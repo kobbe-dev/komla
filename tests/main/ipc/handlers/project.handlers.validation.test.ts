@@ -273,21 +273,6 @@ describe('project IPC validation', () => {
     });
   });
 
-  it('project:get rejects empty id', async () => {
-    const { registerProjectHandlers } =
-      await import('../../../../src/main/ipc/handlers/project.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
-    registerProjectHandlers();
-
-    await expect(ipcMain._invoke('project:get', '')).rejects.toMatchObject({
-      code: 'IPC_VALIDATION_ERROR',
-    });
-    expect(mockProjectService.get).not.toHaveBeenCalled();
-  });
-
   it('project:update strips unknown keys from updates', async () => {
     const { registerProjectHandlers } =
       await import('../../../../src/main/ipc/handlers/project.handlers');
@@ -437,23 +422,6 @@ describe('project IPC validation', () => {
       expect(mockProjectService.findForFolder).not.toHaveBeenCalled();
     }
   );
-
-  it('project:validate-repo rejects path with null bytes', async () => {
-    const { registerProjectHandlers } =
-      await import('../../../../src/main/ipc/handlers/project.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
-    registerProjectHandlers();
-
-    await expect(ipcMain._invoke('project:validate-repo', '/tmp/repo\0evil')).rejects.toMatchObject(
-      {
-        code: 'IPC_VALIDATION_ERROR',
-      }
-    );
-    expect(mockProjectService.validateRepository).not.toHaveBeenCalled();
-  });
 
   it('project:folder-opened records the folder and rejects one that is not a path', async () => {
     const { registerProjectHandlers } =

@@ -14,6 +14,7 @@ import {
 import { automationScheduleError } from '../../shared/lib/automation-schedule';
 import { skipsPermissionPrompts } from '../../shared/lib/launch-mode-permissions';
 import { levelPickerOf, shownReasoningLevels } from '../../shared/lib/level-picker';
+import { localCopyUnsupported } from '../../shared/lib/local-copy-support';
 import { secretFileProblem } from '../../shared/lib/secret-file';
 import { setupStepPane } from '../../shared/lib/setup-panes';
 import { setupPlan } from '../../shared/lib/setup-plan';
@@ -29,7 +30,6 @@ import {
   automationExtraArgumentsError,
   DEFAULT_AUTOMATION_MISSED_RUN_GRACE_MINUTES,
 } from '../../shared/types/automation';
-import { localCopyUnsupported } from '../lib/local-copy-support';
 import { describeSettingsSchema, settingsJsonSchema } from '../lib/settings-schema';
 
 import {
@@ -2211,7 +2211,7 @@ export class SettingsManagementService {
           this.deps.resolveProjectByCwd(context.cwd, context.sshHostId).workspace
         );
       } catch {
-        // Komla falls back to the focused window.
+        // Komla falls back to the focused window when cwd does not match any project.
       }
     }
     return workspace;
@@ -2292,7 +2292,7 @@ export class SettingsManagementService {
           ? selected.hostId
           : undefined;
     const targets = targetId ? hosts.filter((host) => host.id === targetId) : hosts;
-    return targets.some((host) => !localCopyUnsupported(host.localCopy));
+    return targets.some((host) => !localCopyUnsupported(process.platform, host.localCopy));
   }
 
   private currentEnvironment(

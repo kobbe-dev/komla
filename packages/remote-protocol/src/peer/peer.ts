@@ -253,9 +253,7 @@ export class Peer {
     }
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Inbound socket events — called by the caller from their WS adapter.
-  // ────────────────────────────────────────────────────────────────────────
 
   handleMessage(raw: string): void {
     if (this._state === 'closed') return;
@@ -329,9 +327,7 @@ export class Peer {
     }
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Listener registration
-  // ────────────────────────────────────────────────────────────────────────
 
   onMessage(cb: (msg: DecodedMessage) => void): void {
     this.messageHandlers.push(cb);
@@ -349,9 +345,7 @@ export class Peer {
     this.errorHandlers.push(cb);
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Frame dispatch — the FSM lives here.
-  // ────────────────────────────────────────────────────────────────────────
 
   private async dispatchFrame(frame: E2EFrame): Promise<void> {
     if (this._state === 'awaitingPeer') {
@@ -390,9 +384,7 @@ export class Peer {
     );
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Client side
-  // ────────────────────────────────────────────────────────────────────────
 
   private async sendOffer(): Promise<void> {
     if (this.options.role !== 'client') return;
@@ -495,9 +487,7 @@ export class Peer {
     this.transitionToEstablished();
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Desktop side
-  // ────────────────────────────────────────────────────────────────────────
 
   private async handleOffer(offer: E2EOffer): Promise<void> {
     if (this.options.role !== 'desktop') return;
@@ -559,9 +549,7 @@ export class Peer {
     this.transitionToEstablished();
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Established phase: encrypt/decrypt, seq counter discipline
-  // ────────────────────────────────────────────────────────────────────────
 
   /** The largest JSON or binary body one encrypted frame carries. */
   maxBodyBytes(): number {
@@ -781,9 +769,7 @@ export class Peer {
     }
   }
 
-  // ────────────────────────────────────────────────────────────────────────
   // Helpers
-  // ────────────────────────────────────────────────────────────────────────
 
   private transitionToEstablished(): void {
     if (this._state !== 'awaitingPeer') return;

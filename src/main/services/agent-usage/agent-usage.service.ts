@@ -1,11 +1,11 @@
-import { BrowserWindow, net } from 'electron';
+import { net } from 'electron';
 
 import {
   AGENT_USAGE_POLL_INTERVAL_MS,
   AGENT_USAGE_RATE_LIMITED_BACKOFF_MS,
 } from '../../../shared/constants/agent-usage';
 import { IPC } from '../../../shared/constants/ipc-channels';
-import { sendIpcEvent } from '../../lib/ipc-events';
+import { broadcastIpcEvent } from '../../lib/ipc-events';
 import { createLogger } from '../../lib/logger';
 
 import {
@@ -121,10 +121,7 @@ export class AgentUsageService {
   private record(reading: AgentUsageReading): void {
     if (JSON.stringify(reading) === JSON.stringify(this.usage[reading.source])) return;
     this.usage = { ...this.usage, [reading.source]: reading };
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed())
-        sendIpcEvent(window.webContents, IPC.AGENT_USAGE_CHANGED, this.usage);
-    }
+    broadcastIpcEvent(IPC.AGENT_USAGE_CHANGED, this.usage);
   }
 
   private read(

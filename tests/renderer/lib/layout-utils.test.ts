@@ -3,7 +3,6 @@ import { describe, it, expect } from 'vitest';
 import {
   createLeaf,
   findNode,
-  findParent,
   splitLeaf,
   splitLeafAt,
   removePane,
@@ -87,52 +86,6 @@ describe('layout-utils', () => {
 
       expect(findNode(outerSplit, leaf3.id)).toBe(leaf3);
       expect(findNode(outerSplit, 'inner-split')).toBe(innerSplit);
-    });
-  });
-
-  describe('findParent', () => {
-    it('should return null for a leaf with no parent', () => {
-      const leaf = createLeaf('terminal-1');
-
-      expect(findParent(leaf, leaf.id)).toBeNull();
-    });
-
-    it('should find the parent split of a leaf', () => {
-      const leaf1 = createLeaf('terminal-1');
-      const leaf2 = createLeaf('terminal-2');
-      const split: SplitPane = {
-        type: 'split',
-        id: 'split-1',
-        direction: 'horizontal',
-        children: [leaf1, leaf2],
-        sizes: [50, 50],
-      };
-
-      expect(findParent(split, leaf1.id)).toBe(split);
-      expect(findParent(split, leaf2.id)).toBe(split);
-    });
-
-    it('should find parent in nested structure', () => {
-      const leaf1 = createLeaf('terminal-1');
-      const leaf2 = createLeaf('terminal-2');
-      const leaf3 = createLeaf('terminal-3');
-      const innerSplit: SplitPane = {
-        type: 'split',
-        id: 'inner-split',
-        direction: 'horizontal',
-        children: [leaf2, leaf3],
-        sizes: [50, 50],
-      };
-      const outerSplit: SplitPane = {
-        type: 'split',
-        id: 'outer-split',
-        direction: 'vertical',
-        children: [leaf1, innerSplit],
-        sizes: [50, 50],
-      };
-
-      expect(findParent(outerSplit, leaf2.id)).toBe(innerSplit);
-      expect(findParent(outerSplit, innerSplit.id)).toBe(outerSplit);
     });
   });
 

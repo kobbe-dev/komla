@@ -24,8 +24,12 @@ export const untrimmedSafePathSchema = z
   .refine((value) => !value.includes('\0'), { message: 'must not contain null bytes' })
   .refine((value) => value.trim().length > 0, { message: 'path must not be empty' });
 
-export const optionalNullableStringSchema = z.string().optional().nullable();
 export const optionalBooleanSchema = z.boolean().optional();
+
+export const idArgsSchema = z.tuple([idSchema]);
+export const safePathArgsSchema = z.tuple([safePathSchema]);
+export const nonEmptyStringArgsSchema = z.tuple([nonEmptyStringSchema]);
+export const safeStringArgsSchema = z.tuple([safeStringSchema]);
 
 export const layoutHintSchema = z.enum(['tab', 'split-right', 'split-bottom']);
 

@@ -2,13 +2,25 @@ import type { IBufferCell, IBufferLine, ILink, ILinkProvider } from '@xterm/xter
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  computeWrappedFileLinks,
   computeWrappedUrlLinks,
   findFileLinksInText,
   terminalHyperlinkTarget,
   WrappedFileLinkProvider,
   wrappedFileScanLine,
 } from '../../../src/renderer/lib/xterm-url-links';
+
+function computeWrappedFileLinks(
+  terminal: Parameters<typeof computeWrappedUrlLinks>[0],
+  lineIndex: number,
+  activate: ConstructorParameters<typeof WrappedFileLinkProvider>[1],
+  onHover?: ConstructorParameters<typeof WrappedFileLinkProvider>[2]
+): ILink[] {
+  let result: ILink[] = [];
+  new WrappedFileLinkProvider(terminal, activate, onHover).provideLinks(lineIndex + 1, (links) => {
+    result = links ?? [];
+  });
+  return result;
+}
 
 class MockLine implements Partial<IBufferLine> {
   readonly length: number;

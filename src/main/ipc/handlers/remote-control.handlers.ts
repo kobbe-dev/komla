@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
+import { createLogger } from '../../lib/logger';
 import { tailscaleCommand, type TailscaleCommand } from '../../lib/tailscale-command';
 import { agentTokenService } from '../../services/agent-token.service';
 import { configService } from '../../services/config.service';
@@ -37,6 +38,7 @@ import type {
   RemoteControlHostAccessStatus,
 } from '../../../shared/types/remote-control';
 
+const logger = createLogger('remote-control-handlers');
 const CONNECTED_BACKEND_STATES = new Set(['Running', 'Starting']);
 
 const execFileAsync = promisify(execFile);
@@ -149,7 +151,10 @@ export function registerRemoteControlHandlers(): void {
           env: tailscale.env,
         });
         const { hostname, needsSignIn } = await readTailscaleSelf(tailscale);
-        const serveStatus = await readServeStatus(tailscale).catch(() => ({}));
+        const serveStatus = await readServeStatus(tailscale).catch((err) => {
+          logger.debug('Failed to read Tailscale Serve status', { error: err });
+          return {};
+        });
         const suggestedHttpsPort =
           managedHttpsPort ??
           (isHttpsPortTaken(serveStatus, DEFAULT_HTTPS_PORT, target)
@@ -188,8 +193,6 @@ export function registerRemoteControlHandlers(): void {
     return remoteControlDirectService.getState();
   });
 
-  // Paired-device registry surface. The list is empty until a successful
-  // pairing lands.
   handleIpc(IPC.PAIRED_DEVICES_LIST, async (): Promise<PairedDeviceRecord[]> => {
     return pairedDeviceRegistryService.list();
   });
@@ -249,8 +252,6 @@ export function registerRemoteControlHandlers(): void {
     windowService.broadcastWhenReady(IPC.AGENT_TOKENS_CHANGED, tokens);
   });
 
-  // Broadcast list changes to every window so the Settings panel updates
-  // live on add / rename / remove / recordAuthSuccess.
   pairedDeviceRegistryService.onChange((devices) => {
     windowService.broadcastWhenReady(IPC.PAIRED_DEVICES_CHANGED, devices);
   });

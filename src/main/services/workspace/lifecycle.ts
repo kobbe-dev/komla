@@ -434,7 +434,7 @@ export class WorkspaceLifecycle {
       agentPresetService.get &&
       !agentPresetService.get(workspace.presetId)
     ) {
-      const fallback = agentPresetService.getFirstActive?.();
+      const fallback = agentPresetService.getActive?.();
       if (fallback) {
         workspace.presetId = fallback.id;
         workspace.launchModeId = null;

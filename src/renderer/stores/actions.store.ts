@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import type { Action, ActionSshExecutionLocation } from '../types';
 
 interface ActionsState {
@@ -49,7 +51,7 @@ export const useActionsStore = create<ActionsState>((set) => ({
       const actions = await window.api.listActions();
       set({ actions, isLoading: false });
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
     }
   },
 
@@ -59,7 +61,7 @@ export const useActionsStore = create<ActionsState>((set) => ({
       set((state) => ({ actions: [...state.actions, created] }));
       return created;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -72,7 +74,7 @@ export const useActionsStore = create<ActionsState>((set) => ({
       }));
       return updated;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -84,7 +86,7 @@ export const useActionsStore = create<ActionsState>((set) => ({
         actions: state.actions.filter((action) => action.id !== id),
       }));
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -97,7 +99,7 @@ export const useActionsStore = create<ActionsState>((set) => ({
       }));
       return updated;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },

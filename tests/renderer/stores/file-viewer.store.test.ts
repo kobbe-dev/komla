@@ -114,7 +114,7 @@ describe('file-viewer.store', () => {
     expect(state.fileViewerInitialFilePath).toBeNull();
     expect(state.fileViewerDiffSubMode).toBe('history');
     expect(state.fileViewerHistoryFilterPath).toBeNull();
-    expect(state.getDiffSubMode('ws-1')).toBe('history');
+    expect(state.diffSubModeByWorkspace['ws-1']).toBe('history');
   });
 
   it('openFileViewer restores persisted diff sub-mode when one was saved', () => {
@@ -167,16 +167,6 @@ describe('file-viewer.store', () => {
     useFileViewerStore.getState().setLastDiffFile('/repo', 'file.ts');
     expect(useFileViewerStore.getState().getLastDiffFile('/repo')).toBe('file.ts');
     expect(useFileViewerStore.getState().getLastDiffFile('/other')).toBeUndefined();
-  });
-
-  // Expanded diff folders
-  it('setExpandedDiffFolders and getExpandedDiffFolders work together', () => {
-    useFileViewerStore.getState().setExpandedDiffFolders('/repo', ['src', 'src/lib']);
-    expect(useFileViewerStore.getState().getExpandedDiffFolders('/repo')).toEqual([
-      'src',
-      'src/lib',
-    ]);
-    expect(useFileViewerStore.getState().getExpandedDiffFolders('/other')).toBeUndefined();
   });
 
   // Inline file tree
@@ -851,10 +841,6 @@ describe('file-viewer.store', () => {
     store.requestCloseTab();
     expect(useFileViewerStore.getState().closeTabRequest).toBe(before + 1);
 
-    const viewerBefore = useFileViewerStore.getState().closeViewerRequest;
-    store.requestCloseViewer();
-    expect(useFileViewerStore.getState().closeViewerRequest).toBe(viewerBefore + 1);
-
     store.closeTab('ws-1', '/tmp/preview.ts');
     expect(store.getTabs('ws-1')).toEqual(['/tmp/persisted.ts']);
     expect(store.getActiveTab('ws-1')).toBe('/tmp/persisted.ts');
@@ -960,7 +946,7 @@ describe('file-viewer.store', () => {
     expect(state.inlineFileTreeWidthByWorkspace['ws-1']).toBeUndefined();
     expect(state.inlineFilePreviewByWorkspace['ws-1']).toBeUndefined();
     expect(state.inlineFilePreviewWidthByWorkspace['ws-1']).toBeUndefined();
-    expect(state.getDiffSubMode('ws-1')).toBe('changes');
+    expect(state.diffSubModeByWorkspace['ws-1']).toBeUndefined();
     expect(state.getDiffSelections('ws-1')).toEqual({
       selectedFile: null,
       selectedCommitHash: null,

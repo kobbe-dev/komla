@@ -409,7 +409,6 @@ vi.mock('../../../src/main/services/agent-preset.service', () => ({
 const mockWorktreeWatcherService = {
   startWatching: vi.fn(() => Promise.resolve()),
   stopWatching: vi.fn(() => Promise.resolve()),
-  startAllWatchers: vi.fn(() => Promise.resolve()),
   restartWatching: vi.fn(() => Promise.resolve()),
 };
 vi.mock('../../../src/main/services/worktree-watcher.service', () => ({
@@ -947,10 +946,6 @@ describe('WorkspaceService', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-
-  // ============================================================================
-  // Loading and Persistence Tests
-  // ============================================================================
 
   describe('saveWorkspacesImmediate', () => {
     it('preserves non-throwing saves for existing callers', async () => {
@@ -3478,10 +3473,6 @@ describe('WorkspaceService', () => {
       expect(workspaceService.listRunningAtLastQuit()).toEqual([]);
     });
   });
-
-  // ============================================================================
-  // Create Workspace Tests
-  // ============================================================================
 
   describe('create', () => {
     describe('worktree mode', () => {
@@ -9258,10 +9249,6 @@ describe('WorkspaceService', () => {
     });
   });
 
-  // ============================================================================
-  // Terminal Management Tests
-  // ============================================================================
-
   describe('addTerminal', () => {
     it('expands launch placeholders from the selected Codex preset for a workspace', async () => {
       const codexPreset = createClaudePreset({
@@ -10395,10 +10382,6 @@ describe('WorkspaceService', () => {
       expect(terminal.agentActive).toBe(true);
     });
   });
-
-  // ============================================================================
-  // Workspace Lifecycle Tests
-  // ============================================================================
 
   describe('folder trust prompts', () => {
     it("shows the trust prompt of a new project's agent, and stops watching once the agent starts", async () => {
@@ -15842,10 +15825,6 @@ describe('WorkspaceService', () => {
     });
   });
 
-  // ============================================================================
-  // Delete Tests
-  // ============================================================================
-
   describe('delete', () => {
     it('does not launch a deferred SSH terminal after its workspace is deleted', async () => {
       let finishPreparation!: () => void;
@@ -16951,10 +16930,6 @@ describe('WorkspaceService', () => {
     });
   });
 
-  // ============================================================================
-  // Retrieval Tests
-  // ============================================================================
-
   describe('list', () => {
     it('should return all workspaces', async () => {
       const existingWorkspaces = [
@@ -17442,10 +17417,6 @@ describe('WorkspaceService', () => {
       await expect(workspaceService.listHostBranches('project-1', 'ssh-dev')).resolves.toEqual([]);
     });
   });
-
-  // ============================================================================
-  // Update Tests
-  // ============================================================================
 
   describe('the Trash', () => {
     const saved = (id: string, extra = {}) => ({
@@ -18617,10 +18588,6 @@ describe('WorkspaceService', () => {
     });
   });
 
-  // ============================================================================
-  // Reorder Tests
-  // ============================================================================
-
   describe('reorderWorkspace', () => {
     it('should reorder workspace and shift others', async () => {
       const existingWorkspaces = [
@@ -18683,10 +18650,6 @@ describe('WorkspaceService', () => {
       );
     });
   });
-
-  // ============================================================================
-  // Window Management Tests
-  // ============================================================================
 
   describe('moveWorkspaceToWindow', () => {
     it('should update workspace windowId', async () => {
@@ -18828,10 +18791,6 @@ describe('WorkspaceService', () => {
       expect(workspaceService.getRunningWorkspaceCount()).toBe(0);
     });
   });
-
-  // ============================================================================
-  // Attention Management Tests
-  // ============================================================================
 
   describe('persisted attention', () => {
     it('restores uncleared attention for a persisted SSH terminal', async () => {
@@ -19618,10 +19577,6 @@ describe('WorkspaceService', () => {
     });
   });
 
-  // ============================================================================
-  // Auto-naming Tests
-  // ============================================================================
-
   describe('auto-naming workspaces', () => {
     it('should auto-name using the utility inference service', async () => {
       mockConfigService.get.mockReturnValue({ autoNameWorkspaces: 'first-prompt' });
@@ -19975,10 +19930,6 @@ describe('WorkspaceService', () => {
       expect(abortedSignal?.aborted).toBe(true);
     });
   });
-
-  // ============================================================================
-  // Prompt-submit rename history
-  // ============================================================================
 
   describe('agent turn activity', () => {
     const createWorkspaceForTurns = async () => {

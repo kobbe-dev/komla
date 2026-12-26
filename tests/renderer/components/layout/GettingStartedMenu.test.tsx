@@ -100,7 +100,6 @@ Object.assign(window as any, {
     pairedDevicesList: vi.fn().mockResolvedValue([]),
     listPlugins: vi.fn().mockResolvedValue([]),
     listSidebarPanels: vi.fn().mockResolvedValue({ panels: [] }),
-    getServerPort: vi.fn().mockResolvedValue(52863),
     getBasePath: vi.fn().mockResolvedValue('/Users/test/.komla'),
   },
 });

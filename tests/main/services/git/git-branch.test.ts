@@ -376,47 +376,6 @@ describe('GitBranchService', () => {
     });
   });
 
-  describe('mergeBranch', () => {
-    it('throws if not on main branch', async () => {
-      const { gitBranchService, getCurrentBranchSpy, getTargetBranchSpy } = await setup();
-      getCurrentBranchSpy.mockResolvedValue('feature');
-      getTargetBranchSpy.mockResolvedValue('main');
-      await expect(gitBranchService.mergeBranch('/repo', 'other')).rejects.toThrow(
-        'Must be on main branch to merge'
-      );
-    });
-
-    it('merges when on main branch', async () => {
-      const { gitBranchService, getCurrentBranchSpy, getTargetBranchSpy, execSpy } = await setup();
-      getCurrentBranchSpy.mockResolvedValue('main');
-      getTargetBranchSpy.mockResolvedValue('main');
-      execSpy.mockResolvedValue('');
-      await gitBranchService.mergeBranch('/repo', 'feature');
-      expect(execSpy).toHaveBeenCalledWith('/repo', ['merge', 'feature']);
-    });
-
-    it('invalidates the dirty-state cache when leaving a merge conflict active', async () => {
-      const {
-        gitBranchService,
-        getCurrentBranchSpy,
-        getTargetBranchSpy,
-        execSpy,
-        invalidateCacheSpy,
-      } = await setup();
-      getCurrentBranchSpy.mockResolvedValue('main');
-      getTargetBranchSpy.mockResolvedValue('main');
-      execSpy
-        .mockRejectedValueOnce(new Error('merge failed'))
-        .mockResolvedValueOnce('UU file.txt\n');
-
-      await expect(gitBranchService.mergeBranch('/repo', 'feature')).rejects.toThrow(
-        'Merge paused'
-      );
-
-      expect(invalidateCacheSpy).toHaveBeenCalledWith('hasUncommittedChanges:/repo');
-    });
-  });
-
   describe('mergeFrom', () => {
     it('merges a non-target branch without syncing it', async () => {
       const { gitBranchService, hasUncommittedChangesSpy, execSpy, syncBranchWithRemoteSpy } =

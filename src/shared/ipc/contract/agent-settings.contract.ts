@@ -57,17 +57,10 @@ export const agentSettingsContract = {
   [IPC.KOMLA_SKILL_ENABLE]: invoke().returns<void>(),
   [IPC.KOMLA_SKILL_DISABLE]: invoke().returns<void>(),
   [IPC.MCP_GET_STATUS]: invoke(mcpGetStatusArgsSchema).returns<McpStatus>(),
-  [IPC.MCP_ENABLE]: invoke().returns<{ success: boolean; error?: string }>(),
-  [IPC.MCP_DISABLE]: invoke().returns<{ success: boolean; error?: string }>(),
   [IPC.MCP_RUN_CLI]: invoke().returns<McpCliResult>(),
   [IPC.MCP_RUN_REMOVE_CLI]: invoke().returns<McpCliResult>(),
   [IPC.MCP_RUN_CODEX_CLI]: invoke().returns<McpCliResult>(),
   [IPC.MCP_RUN_CODEX_REMOVE_CLI]: invoke().returns<McpCliResult>(),
   [IPC.MCP_RUN_ANTIGRAVITY_CLI]: invoke().returns<McpCliResult>(),
   [IPC.MCP_RUN_ANTIGRAVITY_REMOVE_CLI]: invoke().returns<McpCliResult>(),
-  [IPC.SERVER_GET_PORT]: invoke().returns<number>(),
-  [IPC.MCP_RECONFIGURE_ALL]: invoke().returns<{
-    success: boolean;
-    results: { agent: string; success: boolean; error?: string }[];
-  }>(),
 } as const;

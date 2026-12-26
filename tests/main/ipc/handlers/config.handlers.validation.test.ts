@@ -27,16 +27,6 @@ vi.mock('../../../../src/main/services/agents-menu-bar.service', () => ({
 vi.mock('../../../../src/main/services/config.service', () => ({
   configService: mockConfigService,
 }));
-
-vi.mock('../../../../src/main/services/category.service', () => ({
-  categoryService: {
-    list: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    getSettingsPath: vi.fn(),
-  },
-}));
 vi.mock('../../../../src/main/services/utility-secret.service', () => ({
   utilitySecretService: {
     setOpenRouterApiKey: vi.fn(),

@@ -5,6 +5,7 @@ import { AGENTS_WITH_AUTO_INTEGRATIONS } from '../../../shared/constants/agents'
 import { IPC } from '../../../shared/constants/ipc-channels';
 import { buildSkillFetchInstruction } from '../../../shared/constants/skill-fetch-instruction';
 import { getNotifyHelper, isKomlaCliBlocked } from '../../lib/komla-cli';
+import { MISSING_COMMAND_ERROR } from '../../lib/missing-command';
 import { antigravitySettingsService } from '../../services/antigravity-settings.service';
 import { claudeSettingsService } from '../../services/claude-settings.service';
 import { codexSettingsService } from '../../services/codex-settings.service';
@@ -19,6 +20,67 @@ import { handleIpc } from '../validation/ipc-validators';
 import type { KomlaSkillStatus } from '../../../shared/types/komla-skill';
 import type { McpStatus } from '../../../shared/types/mcp-status';
 import type { NotificationIntegrationUpdate } from '../../../shared/types/notification-integration';
+
+interface McpCliResult {
+  success: boolean;
+  output?: string;
+  error?: string;
+}
+
+function runMcpCliWithFallback(
+  rawCommand: string,
+  fallback: () => { success: boolean; error?: string },
+  fallbackOutput: string
+): Promise<McpCliResult> {
+  const command = claudeSettingsService.loginShellCommand(rawCommand);
+  return new Promise((resolve) => {
+    exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
+      if (!error) {
+        resolve({ success: true, output: stdout.trim() });
+        return;
+      }
+      const errMsg = stderr.trim() || error.message;
+      if (MISSING_COMMAND_ERROR.test(errMsg)) {
+        const result = fallback();
+        resolve({
+          success: result.success,
+          output: result.success ? fallbackOutput : undefined,
+          error: result.error,
+        });
+      } else {
+        resolve({ success: false, error: errMsg });
+      }
+    });
+  });
+}
+
+function buildCodexMcpStatus(port: number) {
+  return {
+    isConfigured: codexSettingsService.getMcpStatus().isConfigured,
+    cliCommand: codexSettingsService.getMcpCliCommand(port),
+    removeCliCommand: codexSettingsService.getMcpRemoveCliCommand(),
+    configToml: codexSettingsService.getMcpConfigToml(port),
+    settingsPath: codexSettingsService.getSettingsPath(),
+  };
+}
+
+function buildAntigravityMcpStatus(port: number) {
+  return {
+    isConfigured: antigravitySettingsService.getMcpStatus().isConfigured,
+    cliCommand: antigravitySettingsService.getMcpCliCommand(port),
+    removeCliCommand: antigravitySettingsService.getMcpRemoveCliCommand(),
+    settingsPath: antigravitySettingsService.getMcpSettingsPath(),
+  };
+}
+
+function buildOpencodeMcpStatus(port: number) {
+  return {
+    isConfigured: opencodeSettingsService.getMcpStatus().isConfigured,
+    cliCommand: opencodeSettingsService.getMcpCliCommand(port),
+    configJson: opencodeSettingsService.getMcpConfigJson(port),
+    settingsPath: opencodeSettingsService.getSettingsPath(),
+  };
+}
 
 export function registerAgentSettingsHandlers(): void {
   // Claude notification handlers
@@ -251,553 +313,76 @@ It walks through wiring up Komla's notification hook and the Komla skill, and st
     }
 
     if (agent === 'Codex') {
-      const codexMcpStatus = codexSettingsService.getMcpStatus();
-      return {
-        ...baseFields,
-        codex: {
-          isConfigured: codexMcpStatus.isConfigured,
-          cliCommand: codexSettingsService.getMcpCliCommand(port),
-          removeCliCommand: codexSettingsService.getMcpRemoveCliCommand(),
-          configToml: codexSettingsService.getMcpConfigToml(port),
-          settingsPath: codexSettingsService.getSettingsPath(),
-        },
-        ...genericFields,
-      };
+      return { ...baseFields, codex: buildCodexMcpStatus(port), ...genericFields };
     }
 
     if (agent === 'Antigravity CLI') {
-      const antigravityMcpStatus = antigravitySettingsService.getMcpStatus();
-      return {
-        ...baseFields,
-        antigravity: {
-          isConfigured: antigravityMcpStatus.isConfigured,
-          cliCommand: antigravitySettingsService.getMcpCliCommand(port),
-          removeCliCommand: antigravitySettingsService.getMcpRemoveCliCommand(),
-          settingsPath: antigravitySettingsService.getMcpSettingsPath(),
-        },
-        ...genericFields,
-      };
+      return { ...baseFields, antigravity: buildAntigravityMcpStatus(port), ...genericFields };
     }
 
     if (agent === 'OpenCode') {
-      const opencodeMcpStatus = opencodeSettingsService.getMcpStatus();
-      return {
-        ...baseFields,
-        opencode: {
-          isConfigured: opencodeMcpStatus.isConfigured,
-          cliCommand: opencodeSettingsService.getMcpCliCommand(port),
-          configJson: opencodeSettingsService.getMcpConfigJson(port),
-          settingsPath: opencodeSettingsService.getSettingsPath(),
-        },
-        ...genericFields,
-      };
+      return { ...baseFields, opencode: buildOpencodeMcpStatus(port), ...genericFields };
     }
 
     // No agent specified — return everything (used by settings page)
     const claudeStatus = await claudeSettingsService.getMcpStatus(port);
-    const codexMcpStatus = codexSettingsService.getMcpStatus();
-    const antigravityMcpStatus = antigravitySettingsService.getMcpStatus();
-    const opencodeMcpStatus = opencodeSettingsService.getMcpStatus();
-
     return {
       ...claudeStatus,
-      codex: {
-        isConfigured: codexMcpStatus.isConfigured,
-        cliCommand: codexSettingsService.getMcpCliCommand(port),
-        removeCliCommand: codexSettingsService.getMcpRemoveCliCommand(),
-        configToml: codexSettingsService.getMcpConfigToml(port),
-        settingsPath: codexSettingsService.getSettingsPath(),
-      },
-      antigravity: {
-        isConfigured: antigravityMcpStatus.isConfigured,
-        cliCommand: antigravitySettingsService.getMcpCliCommand(port),
-        removeCliCommand: antigravitySettingsService.getMcpRemoveCliCommand(),
-        settingsPath: antigravitySettingsService.getMcpSettingsPath(),
-      },
-      opencode: {
-        isConfigured: opencodeMcpStatus.isConfigured,
-        cliCommand: opencodeSettingsService.getMcpCliCommand(port),
-        configJson: opencodeSettingsService.getMcpConfigJson(port),
-        settingsPath: opencodeSettingsService.getSettingsPath(),
-      },
+      codex: buildCodexMcpStatus(port),
+      antigravity: buildAntigravityMcpStatus(port),
+      opencode: buildOpencodeMcpStatus(port),
       ...genericFields,
     };
   });
 
-  handleIpc(IPC.MCP_ENABLE, async (): Promise<{ success: boolean; error?: string }> => {
-    return claudeSettingsService.enableMcpServer(httpServerService.getPort());
+  handleIpc(IPC.MCP_RUN_CLI, async (): Promise<McpCliResult> => {
+    const port = httpServerService.getPort();
+    return runMcpCliWithFallback(
+      claudeSettingsService.getMcpCliCommand(port),
+      () => claudeSettingsService.enableMcpServer(port),
+      'Configured via ~/.claude.json (claude CLI not in PATH)'
+    );
   });
 
-  handleIpc(IPC.MCP_DISABLE, async (): Promise<{ success: boolean; error?: string }> => {
-    return claudeSettingsService.disableMcpServer();
+  handleIpc(IPC.MCP_RUN_REMOVE_CLI, async (): Promise<McpCliResult> =>
+    runMcpCliWithFallback(
+      claudeSettingsService.getMcpRemoveCliCommand(),
+      () => claudeSettingsService.disableMcpServer(),
+      'Removed from ~/.claude.json (claude CLI not in PATH)'
+    )
+  );
+
+  handleIpc(IPC.MCP_RUN_CODEX_CLI, async (): Promise<McpCliResult> => {
+    const port = httpServerService.getPort();
+    return runMcpCliWithFallback(
+      codexSettingsService.getMcpCliCommand(port),
+      () => codexSettingsService.enableMcpServer(port),
+      'Configured via ~/.codex/config.toml (codex CLI runtime not in PATH)'
+    );
   });
 
-  handleIpc(
-    IPC.MCP_RUN_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const port = httpServerService.getPort();
-      const command = claudeSettingsService.loginShellCommand(
-        claudeSettingsService.getMcpCliCommand(port)
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if CLI not found (e.g. claude not in PATH)
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = claudeSettingsService.enableMcpServer(port);
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Configured via ~/.claude.json (claude CLI not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
+  handleIpc(IPC.MCP_RUN_CODEX_REMOVE_CLI, async (): Promise<McpCliResult> =>
+    runMcpCliWithFallback(
+      codexSettingsService.getMcpRemoveCliCommand(),
+      () => codexSettingsService.disableMcpServer(),
+      'Removed from ~/.codex/config.toml (codex CLI not in PATH)'
+    )
   );
 
-  handleIpc(
-    IPC.MCP_RUN_REMOVE_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const command = claudeSettingsService.loginShellCommand(
-        claudeSettingsService.getMcpRemoveCliCommand()
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if CLI not found (e.g. claude not in PATH)
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = claudeSettingsService.disableMcpServer();
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Removed from ~/.claude.json (claude CLI not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
-  );
-
-  handleIpc(
-    IPC.MCP_RUN_CODEX_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const port = httpServerService.getPort();
-      const command = claudeSettingsService.loginShellCommand(
-        codexSettingsService.getMcpCliCommand(port)
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if CLI runtime isn't available in PATH
-            // (e.g. "env: node: No such file or directory" from npm-installed shims).
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = codexSettingsService.enableMcpServer(port);
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Configured via ~/.codex/config.toml (codex CLI runtime not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
-  );
-
-  handleIpc(
-    IPC.MCP_RUN_CODEX_REMOVE_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const command = claudeSettingsService.loginShellCommand(
-        codexSettingsService.getMcpRemoveCliCommand()
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if CLI not found (e.g. codex not in PATH)
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = codexSettingsService.disableMcpServer();
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Removed from ~/.codex/config.toml (codex CLI not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
-  );
-
-  handleIpc(
-    IPC.MCP_RUN_ANTIGRAVITY_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const port = httpServerService.getPort();
-      const command = claudeSettingsService.loginShellCommand(
-        antigravitySettingsService.getMcpCliCommand(port)
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if agy isn't in PATH.
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = antigravitySettingsService.enableMcpServer(port);
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Configured via ~/.gemini/config/mcp_config.json (agy not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
-  );
-
-  handleIpc(
-    IPC.MCP_RUN_ANTIGRAVITY_REMOVE_CLI,
-    async (): Promise<{ success: boolean; output?: string; error?: string }> => {
-      const command = claudeSettingsService.loginShellCommand(
-        antigravitySettingsService.getMcpRemoveCliCommand()
-      );
-
-      return new Promise((resolve) => {
-        exec(command, { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            // Fall back to direct file write if CLI not found (e.g. agy not in PATH)
-            const errMsg = (stderr.trim() || error.message).toLowerCase();
-            if (
-              errMsg.includes('command not found') ||
-              errMsg.includes('enoent') ||
-              errMsg.includes('no such file or directory')
-            ) {
-              const result = antigravitySettingsService.disableMcpServer();
-              resolve({
-                success: result.success,
-                output: result.success
-                  ? 'Removed from ~/.gemini/config/mcp_config.json (agy not in PATH)'
-                  : undefined,
-                error: result.error,
-              });
-            } else {
-              resolve({ success: false, error: stderr.trim() || error.message });
-            }
-          } else {
-            resolve({ success: true, output: stdout.trim() });
-          }
-        });
-      });
-    }
-  );
-
-  handleIpc(IPC.SERVER_GET_PORT, (): Promise<number> => {
-    // Wait for the server to bind before answering. The renderer can ask
-    // before startup finishes, and getPort() would otherwise return the
-    // preferred port even if the bind lands on a fallback. onStarted()
-    // resolves immediately when the server is already up.
-    return new Promise((resolve) => {
-      httpServerService.onStarted(() => resolve(httpServerService.getPort()));
-    });
+  handleIpc(IPC.MCP_RUN_ANTIGRAVITY_CLI, async (): Promise<McpCliResult> => {
+    const port = httpServerService.getPort();
+    return runMcpCliWithFallback(
+      antigravitySettingsService.getMcpCliCommand(port),
+      () => antigravitySettingsService.enableMcpServer(port),
+      'Configured via ~/.gemini/config/mcp_config.json (agy not in PATH)'
+    );
   });
 
-  handleIpc(
-    IPC.MCP_RECONFIGURE_ALL,
-    async (): Promise<{
-      success: boolean;
-      results: { agent: string; success: boolean; error?: string }[];
-    }> => {
-      const port = httpServerService.getPort();
-      const results: { agent: string; success: boolean; error?: string }[] = [];
-
-      // Claude
-      if (claudeSettingsService.isMcpServerInConfig()) {
-        const removeCommand = claudeSettingsService.loginShellCommand(
-          claudeSettingsService.getMcpRemoveCliCommand()
-        );
-        const removeResult = await new Promise<{
-          success: boolean;
-          output?: string;
-          error?: string;
-        }>((resolve) => {
-          exec(removeCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-            if (error) {
-              const errMsg = (stderr.trim() || error.message).toLowerCase();
-              if (
-                errMsg.includes('command not found') ||
-                errMsg.includes('enoent') ||
-                errMsg.includes('no such file or directory')
-              ) {
-                const result = claudeSettingsService.disableMcpServer();
-                resolve({
-                  success: result.success,
-                  output: result.success
-                    ? 'Removed from ~/.claude.json (claude CLI not in PATH)'
-                    : undefined,
-                  error: result.error,
-                });
-              } else {
-                resolve({ success: false, error: stderr.trim() || error.message });
-              }
-            } else {
-              resolve({ success: true, output: stdout.trim() });
-            }
-          });
-        });
-
-        if (!removeResult.success) {
-          results.push({ agent: 'claude', success: false, error: removeResult.error });
-        } else {
-          const addCommand = claudeSettingsService.loginShellCommand(
-            claudeSettingsService.getMcpCliCommand(port)
-          );
-          const addResult = await new Promise<{
-            success: boolean;
-            output?: string;
-            error?: string;
-          }>((resolve) => {
-            exec(addCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-              if (error) {
-                const errMsg = (stderr.trim() || error.message).toLowerCase();
-                if (
-                  errMsg.includes('command not found') ||
-                  errMsg.includes('enoent') ||
-                  errMsg.includes('no such file or directory')
-                ) {
-                  const result = claudeSettingsService.enableMcpServer(port);
-                  resolve({
-                    success: result.success,
-                    output: result.success
-                      ? 'Configured via ~/.claude.json (claude CLI not in PATH)'
-                      : undefined,
-                    error: result.error,
-                  });
-                } else {
-                  resolve({ success: false, error: stderr.trim() || error.message });
-                }
-              } else {
-                resolve({ success: true, output: stdout.trim() });
-              }
-            });
-          });
-          results.push({ agent: 'claude', success: addResult.success, error: addResult.error });
-        }
-      }
-
-      // Codex
-      if (codexSettingsService.getMcpStatus().isConfigured) {
-        const removeCommand = claudeSettingsService.loginShellCommand(
-          codexSettingsService.getMcpRemoveCliCommand()
-        );
-        const removeResult = await new Promise<{
-          success: boolean;
-          output?: string;
-          error?: string;
-        }>((resolve) => {
-          exec(removeCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-            if (error) {
-              const errMsg = (stderr.trim() || error.message).toLowerCase();
-              if (
-                errMsg.includes('command not found') ||
-                errMsg.includes('enoent') ||
-                errMsg.includes('no such file or directory')
-              ) {
-                const result = codexSettingsService.disableMcpServer();
-                resolve({
-                  success: result.success,
-                  output: result.success
-                    ? 'Removed from ~/.codex/config.toml (codex CLI not in PATH)'
-                    : undefined,
-                  error: result.error,
-                });
-              } else {
-                resolve({ success: false, error: stderr.trim() || error.message });
-              }
-            } else {
-              resolve({ success: true, output: stdout.trim() });
-            }
-          });
-        });
-
-        if (!removeResult.success) {
-          results.push({ agent: 'codex', success: false, error: removeResult.error });
-        } else {
-          const addCommand = claudeSettingsService.loginShellCommand(
-            codexSettingsService.getMcpCliCommand(port)
-          );
-          const addResult = await new Promise<{
-            success: boolean;
-            output?: string;
-            error?: string;
-          }>((resolve) => {
-            exec(addCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-              if (error) {
-                const errMsg = (stderr.trim() || error.message).toLowerCase();
-                if (
-                  errMsg.includes('command not found') ||
-                  errMsg.includes('enoent') ||
-                  errMsg.includes('no such file or directory')
-                ) {
-                  const result = codexSettingsService.enableMcpServer(port);
-                  resolve({
-                    success: result.success,
-                    output: result.success
-                      ? 'Configured via ~/.codex/config.toml (codex CLI runtime not in PATH)'
-                      : undefined,
-                    error: result.error,
-                  });
-                } else {
-                  resolve({ success: false, error: stderr.trim() || error.message });
-                }
-              } else {
-                resolve({ success: true, output: stdout.trim() });
-              }
-            });
-          });
-          results.push({ agent: 'codex', success: addResult.success, error: addResult.error });
-        }
-      }
-
-      // Antigravity CLI
-      if (antigravitySettingsService.getMcpStatus().isConfigured) {
-        const removeCommand = claudeSettingsService.loginShellCommand(
-          antigravitySettingsService.getMcpRemoveCliCommand()
-        );
-        const removeResult = await new Promise<{
-          success: boolean;
-          output?: string;
-          error?: string;
-        }>((resolve) => {
-          exec(removeCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-            if (error) {
-              const errMsg = (stderr.trim() || error.message).toLowerCase();
-              if (
-                errMsg.includes('command not found') ||
-                errMsg.includes('enoent') ||
-                errMsg.includes('no such file or directory')
-              ) {
-                const result = antigravitySettingsService.disableMcpServer();
-                resolve({
-                  success: result.success,
-                  output: result.success
-                    ? 'Removed from ~/.gemini/config/mcp_config.json (agy not in PATH)'
-                    : undefined,
-                  error: result.error,
-                });
-              } else {
-                resolve({ success: false, error: stderr.trim() || error.message });
-              }
-            } else {
-              resolve({ success: true, output: stdout.trim() });
-            }
-          });
-        });
-
-        if (!removeResult.success) {
-          results.push({ agent: 'antigravity', success: false, error: removeResult.error });
-        } else {
-          const addCommand = claudeSettingsService.loginShellCommand(
-            antigravitySettingsService.getMcpCliCommand(port)
-          );
-          const addResult = await new Promise<{
-            success: boolean;
-            output?: string;
-            error?: string;
-          }>((resolve) => {
-            exec(addCommand, { timeout: 15000 }, (error, stdout, stderr) => {
-              if (error) {
-                const errMsg = (stderr.trim() || error.message).toLowerCase();
-                if (
-                  errMsg.includes('command not found') ||
-                  errMsg.includes('enoent') ||
-                  errMsg.includes('no such file or directory')
-                ) {
-                  const result = antigravitySettingsService.enableMcpServer(port);
-                  resolve({
-                    success: result.success,
-                    output: result.success
-                      ? 'Configured via ~/.gemini/config/mcp_config.json (agy not in PATH)'
-                      : undefined,
-                    error: result.error,
-                  });
-                } else {
-                  resolve({ success: false, error: stderr.trim() || error.message });
-                }
-              } else {
-                resolve({ success: true, output: stdout.trim() });
-              }
-            });
-          });
-          results.push({
-            agent: 'antigravity',
-            success: addResult.success,
-            error: addResult.error,
-          });
-        }
-      }
-
-      return { success: true, results };
-    }
+  handleIpc(IPC.MCP_RUN_ANTIGRAVITY_REMOVE_CLI, async (): Promise<McpCliResult> =>
+    runMcpCliWithFallback(
+      antigravitySettingsService.getMcpRemoveCliCommand(),
+      () => antigravitySettingsService.disableMcpServer(),
+      'Removed from ~/.gemini/config/mcp_config.json (agy not in PATH)'
+    )
   );
 }

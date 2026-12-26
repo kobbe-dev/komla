@@ -17,7 +17,6 @@ vi.mock('../../../src/main/lib/logger', () => ({
   })),
 }));
 
-const mockGetActivityFingerprint = vi.fn(async () => '');
 const mockGetChangedFilesWithSummary = vi.fn(async () => ({
   files: [],
   summary: { additions: 0, deletions: 0, filesChanged: 0 },
@@ -33,7 +32,6 @@ vi.mock('../../../src/main/services/git.service', () => ({
     getRegisteredTargetBranch: mockGetRegisteredTargetBranch,
     getMainBranch: mockGetMainBranch,
     getLocalBranchUpstreams: mockGetLocalBranchUpstreams,
-    getActivityFingerprint: mockGetActivityFingerprint,
     getChangedFilesWithSummary: mockGetChangedFilesWithSummary,
     getBranchQuickStatus: mockGetBranchQuickStatus,
     invalidateBranchCache: mockInvalidateBranchCache,
@@ -152,7 +150,6 @@ describe('WorktreeWatcherService', () => {
     mockFs.existsSync.mockReturnValue(false);
     mockFs.readFileSync.mockReturnValue('');
     mockFs.statSync.mockImplementation(() => ({ isDirectory: () => true, isFile: () => false }));
-    mockGetActivityFingerprint.mockResolvedValue('');
     mockGetChangedFilesWithSummary.mockResolvedValue({
       files: [],
       summary: { additions: 0, deletions: 0, filesChanged: 0 },
@@ -173,21 +170,6 @@ describe('WorktreeWatcherService', () => {
 
     expect(mockSubscribe).not.toHaveBeenCalled();
     expect(worktreeWatcherService.isWatching('ws-1')).toBe(false);
-  });
-
-  it('startAllWatchers continues when one workspace fails', async () => {
-    setupRegularRepo(nativePath('/good-repo'));
-    const { worktreeWatcherService } =
-      await import('../../../src/main/services/worktree-watcher.service');
-
-    await worktreeWatcherService.startAllWatchers([
-      { id: 'ws-ok', workingDirectory: nativePath('/good-repo') },
-      { id: 'ws-gone', workingDirectory: nativePath('/deleted-dir') },
-    ]);
-
-    // The valid workspace should have a watcher; the missing one should not
-    expect(worktreeWatcherService.isWatching('ws-ok')).toBe(true);
-    expect(worktreeWatcherService.isWatching('ws-gone')).toBe(false);
   });
 
   it('starts only file watcher for non-git directories', async () => {

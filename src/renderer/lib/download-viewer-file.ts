@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useToastStore } from '@/stores/toast.store';
 
 import { isSshWorkspace } from '../../shared/types';
@@ -34,6 +35,6 @@ export async function downloadViewerFile(
     const savedPath = await window.api.downloadViewerFile(workspaceId, terminalId, source);
     if (savedPath) addToast(`Saved to ${savedPath}`, 'success');
   } catch (error) {
-    addToast(`Couldn't download the file: ${(error as Error).message}`, 'error');
+    addToast(`Couldn't download the file: ${ipcErrorMessage(error)}`, 'error');
   }
 }

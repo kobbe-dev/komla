@@ -70,7 +70,6 @@ const mockProjectService = {
 const mockWorkspaceService = {
   list: vi.fn(() => []),
   get: vi.fn(),
-  ensureWatcherStarted: vi.fn(),
   update: vi.fn(),
 };
 
@@ -135,6 +134,9 @@ vi.mock('../../../../src/main/services/search.service', () => ({
 
 vi.mock('../../../../src/main/services/workspace.service', () => ({
   workspaceService: mockWorkspaceService,
+}));
+vi.mock('../../../../src/main/services/window.service', () => ({
+  windowService: { broadcastToAll: vi.fn() },
 }));
 vi.mock('../../../../src/main/services/workspace-status.service', () => ({
   workspaceStatusService: mockWorkspaceStatusService,
@@ -606,32 +608,6 @@ describe('git IPC validation', () => {
     });
   });
 
-  it('keeps branch status when managed repo status lookup fails', async () => {
-    const { registerGitHandlers } = await import('../../../../src/main/ipc/handlers/git.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
-    mockGitService.getBranchQuickStatus.mockResolvedValue({
-      mainBranch: 'main',
-      targetBranchAheadRemote: 1,
-    });
-    mockProjectService.get.mockReturnValue({
-      id: 'p1',
-      managed: true,
-      managedRepoPath: '/tmp/managed',
-    });
-    mockManagedRepoService.getRemoteStatus.mockRejectedValue(new Error('remote unavailable'));
-
-    registerGitHandlers();
-
-    const result = (await ipcMain._invoke('git:get-branch-status', '/tmp/repo', 'p1')) as {
-      targetBranchAheadRemote: number;
-    };
-
-    expect(result.targetBranchAheadRemote).toBe(1);
-  });
-
   it('routes workspace branch status for SSH workspaces through Workspace Git', async () => {
     const { registerGitHandlers } = await import('../../../../src/main/ipc/handlers/git.handlers');
     const { ipcMain } = (await import('electron')) as unknown as {
@@ -883,21 +859,6 @@ describe('git IPC validation', () => {
       ipcMain._invoke('git:delete-file', 'ssh://ssh-dev/home/dev/repo', 'README.md', 'modified')
     ).rejects.toThrow('not available for SSH workspaces');
     expect(mockGitService.deleteFile).not.toHaveBeenCalled();
-  });
-
-  it('returns hasRemote=false for invalid managed-repo:get-remote-status requests', async () => {
-    const { registerGitHandlers } = await import('../../../../src/main/ipc/handlers/git.handlers');
-    const { ipcMain } = (await import('electron')) as unknown as {
-      ipcMain: { _invoke: (channel: string, ...args: unknown[]) => Promise<unknown> };
-    };
-
-    mockProjectService.get.mockReturnValue(undefined);
-
-    registerGitHandlers();
-
-    const result = await ipcMain._invoke('managed-repo:get-remote-status', 'missing', 'main');
-
-    expect(result).toEqual({ hasRemote: false, ahead: 0, behind: 0, lastFetched: null });
   });
 
   it('rejects invalid payloads for git:pull-rebase', async () => {

@@ -4960,7 +4960,7 @@ describe('NewWorkspaceDialog', () => {
 
     it('uses an SSH source’s pushed status instead of asking its host again', async () => {
       const user = userEvent.setup();
-      useGitStatusStore.getState().hydrateStatus('ws-source', branchStatus());
+      useGitStatusStore.getState().applyPushedStatus('ws-source', branchStatus());
       mockWorkspaces.value = [sshSource];
       mockDialogPrefill.value = {
         projectId: 'project-komla',

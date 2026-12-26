@@ -20,7 +20,7 @@ import {
   reconcileEditorWithDisk,
   useFileWatcherSync,
 } from '@/components/workspaces/file-viewer/useFileWatcherSync';
-import { ensureMonacoInitialized } from '@/lib/monaco-loader';
+import { useMonacoReady } from '@/components/workspaces/file-viewer/useMonacoReady';
 import {
   getFilePaneDraft,
   hasUnsavedFilePane,
@@ -64,8 +64,7 @@ export function FileSurface({
   const isRemoteWorkspace = workspace.backend?.kind === 'ssh';
   const editor = useFileEditorState(workingDirectory, workspace.id);
   const { openFile, setFileContent, setIsDirty } = editor;
-  const [isMonacoReady, setIsMonacoReady] = useState(false);
-  const [monacoLoadError, setMonacoLoadError] = useState<string | null>(null);
+  const { isMonacoReady, monacoLoadError } = useMonacoReady();
   const { confirm, confirmDialog } = useConfirmDialog();
   const contentRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monacoEditor.IStandaloneCodeEditor | null>(null);
@@ -114,21 +113,6 @@ export function FileSurface({
       cancelled = true;
     };
   }, [openFile, path, setFileContent, setIsDirty, surfaceId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void ensureMonacoInitialized().then(
-      () => !cancelled && setIsMonacoReady(true),
-      (error: unknown) => {
-        if (cancelled) return;
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        setMonacoLoadError(`Failed to initialize editor: ${message}`);
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useShownFileDiskSync(editor, editorStateRef, {
     isTabActive,

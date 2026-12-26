@@ -6,7 +6,7 @@ import {
   Play,
   WarningCircle,
 } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { AutomationPlace } from '@/components/layout/settings/AutomationPlace';
 import { IconButton } from '@/components/ui/icon-button';
@@ -35,6 +35,7 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { AGENT_STATES_BY_URGENCY, workspaceAgents } from '../../../../shared/lib/agent-state';
 import { nextAutomationOccurrence } from '../../../../shared/lib/automation-schedule';
 
+import { useMinuteClock } from './AgentUsageSegment';
 import { useStatusBarPopoverSide } from './status-bar-position';
 import { StatusBarButton } from './StatusBarButton';
 
@@ -141,16 +142,6 @@ function groupEntries(entries: Entry[]): Group[] {
     });
   }
   return groups;
-}
-
-/** The time, again each half minute, so the next run moves on once it has passed. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
 }
 
 function AutomationRow({
@@ -487,7 +478,7 @@ export function AutomationsStatusSegment() {
   const loadAutomations = useAutomationsStore((s) => s.loadAutomations);
   const hosts = useSshHostsStore((s) => s.hosts);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
-  const now = useMinuteClock();
+  const now = useMinuteClock(30_000);
 
   const entries: Entry[] = snapshots
     .flatMap((snapshot) =>

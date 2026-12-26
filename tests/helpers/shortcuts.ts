@@ -1,7 +1,7 @@
 import { useShortcutsStore } from '../../src/renderer/stores/shortcuts.store';
 
 /** The Windows/Linux defaults the new workspace dialog answers to. */
-export const NEW_WORKSPACE_DIALOG_SHORTCUTS: Record<string, string> = {
+const NEW_WORKSPACE_DIALOG_SHORTCUTS: Record<string, string> = {
   'workspace.new': 'Cmd+N',
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, index) => [`workspace.select.${index + 1}`, `Cmd+${index + 1}`])

@@ -2,7 +2,6 @@
 import type { CommitGraphRef } from '../../shared/types/commit-graph';
 
 export {
-  attentionWakesSnooze,
   komlaSshRemoteDataPort,
   canDeleteWorkspaceBranch,
   getWorkspaceCwdIdentity,
@@ -21,7 +20,6 @@ export {
   SSH_KOMLA_FOLDER,
   TRASH_RETENTION_DAYS,
   TRASH_RETENTION_MS,
-  UTILITY_PROVIDER_IDS,
 } from '../../shared/types';
 
 export {
@@ -40,47 +38,29 @@ export {
   shownStoppedTerminal,
   showsTerminalRunning,
   showsWorking,
-  type PaneOffer,
 } from '../../shared/lib/terminal-execution-state';
 
-export {
-  canPromptForProjectIcon,
-  hasWorkspaceFiles,
-  isMissingFromHost,
-  isProvisioning,
-  workspaceProvisionFailure,
-  workspaceProvisionState,
-  type WorkspaceProvisionFields,
-} from '../../shared/lib/workspace-provision-state';
+export { canPromptForProjectIcon } from '../../shared/lib/workspace-provision-state';
 
 export type {
   CommandShell,
   TerminalStatus,
   TerminalExecutionLocation,
   TerminalLaunchLocation,
-  TerminalHostInfo,
   LocalCopySyncStatus,
   SshWorkspaceMode,
   Terminal,
   Workspace,
-  UpdatedWorkspace,
-  WorkspaceCreateResult,
-  WorkspaceCreateBatchResult,
   WorkspaceObservationProjection,
   WorkingTreeSnapshot,
   LocalWorktreeChange,
-  LocalWorktreeNotification,
   RemoteWorkingTreeChange,
   RestartTerminalOptions,
   AddAgentTabOptions,
   CreateWorkspaceParams,
   WorkspaceAttention,
-  TerminalOpenedEvent,
-  WorkspaceAttentionEvent,
   WorkspaceAttentionKind,
-  WorkspaceAttentionSource,
   SetupActivityRun,
-  SetupActivityState,
   AgentPreset,
   ActivePresetEntry,
   LaunchMode,
@@ -100,7 +80,6 @@ export type {
   SetupDestination,
   SetupTrigger,
   AgentPlacement,
-  AheadTargetAction,
   BehindTargetAction,
   GitDefaults,
   SimpleAheadAction,
@@ -118,15 +97,8 @@ export type {
   ThemeConfig,
   TerminalColorConfig,
   TerminalConfig,
-  UtilityProviderId,
-  UtilityInferenceResult,
-  CommitMessageDraft,
   CommitScope,
-  CommitScopeResult,
-  CommitDraftResult,
-  CommitChangesResult,
   UtilityOpenRouterKeyStatus,
-  CustomEndpointTestResult,
   SshAgent,
   SshHost,
   SshHostCapabilities,
@@ -139,21 +111,15 @@ export type {
   SshConfigHost,
   SshForwardedPort,
   SshLinkForward,
-  LocalPortHolder,
   SshPreviewForward,
   SshPreviewScheme,
-  SshPortForward,
   SshPortForwardStatus,
   RemoteSshWorkspace,
   SshWorkspaceBackend,
   SshWorktreeBackend,
-  RemoteControlError,
   RemoteControlDirectPairingOffer,
-  RemoteControlDirectServerInfo,
-  RemoteControlDirectStartOptions,
   RemoteControlDirectState,
   RemoteControlDirectTailscaleStatus,
-  RemoteControlDirectTailscaleServeResult,
   RemoteControlHostAccessStatus,
   PairedDeviceRecord,
   AppConfig,
@@ -161,33 +127,13 @@ export type {
 } from '../../shared/types';
 
 export type { DesiredWorkspaceEnvironment } from '../../shared/lib/agent-environment';
-export { DEFAULT_LAUNCH_MODE_ID } from '../../shared/lib/agent-environment';
 
 // TabRef is now just a terminal ID string
 export type TabRef = string;
 
-export interface Category {
-  id: string;
-  name: string;
-  parentId: string | null;
-  order: number;
-}
-
 export interface DirectoryInfo {
   isGit: boolean;
   branch: string | null;
-}
-
-export interface PtyData {
-  terminalId: string;
-  data: string;
-}
-
-export interface WorkspaceEvent {
-  type: 'status-change' | 'output' | 'error';
-  workspaceId: string;
-  terminalId?: string;
-  payload: unknown;
 }
 
 export interface FileChange {

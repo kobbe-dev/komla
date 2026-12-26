@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { readStorageJson, writeStorageJson } from '@/lib/storage';
+
 import {
   equivalentLoopbackUrlKey,
   normalizeLocalDevServerUrl,
@@ -123,22 +125,14 @@ export interface RememberedOfferTargets {
 const REMEMBERED_STORAGE_KEY = 'komla:browser-offer-targets';
 
 function readRemembered(): Record<string, RememberedOfferTargets> {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(REMEMBERED_STORAGE_KEY) ?? '{}');
-    return stored && typeof stored === 'object' && !Array.isArray(stored)
-      ? (stored as Record<string, RememberedOfferTargets>)
-      : {};
-  } catch {
-    return {};
-  }
+  const stored: unknown = readStorageJson<unknown>(REMEMBERED_STORAGE_KEY, {});
+  return stored && typeof stored === 'object' && !Array.isArray(stored)
+    ? (stored as Record<string, RememberedOfferTargets>)
+    : {};
 }
 
 function storeRemembered(remembered: Record<string, RememberedOfferTargets>): void {
-  try {
-    window.localStorage.setItem(REMEMBERED_STORAGE_KEY, JSON.stringify(remembered));
-  } catch {
-    // Without storage the choice lasts until a restart.
-  }
+  writeStorageJson(REMEMBERED_STORAGE_KEY, remembered);
 }
 
 interface RememberedOfferTargetsState {

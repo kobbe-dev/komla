@@ -428,13 +428,15 @@ describe('replaceTerminalWithPaneSurface', () => {
   });
 
   function leafIds(): string[] {
-    const { layoutsByTab, getActiveTabId } = useLayoutStore.getState();
-    return getAllLeaves(layoutsByTab['ws-1'][getActiveTabId()!]).map((leaf) => leaf.terminalId);
+    const { layoutsByTab, activeTabByWorkspace } = useLayoutStore.getState();
+    return getAllLeaves(layoutsByTab['ws-1'][activeTabByWorkspace['ws-1']]).map(
+      (leaf) => leaf.terminalId
+    );
   }
 
   function paneOf(terminalId: string): string {
-    const { layoutsByTab, getActiveTabId } = useLayoutStore.getState();
-    return findPaneByTerminalId(layoutsByTab['ws-1'][getActiveTabId()!], terminalId)!.id;
+    const { layoutsByTab, activeTabByWorkspace } = useLayoutStore.getState();
+    return findPaneByTerminalId(layoutsByTab['ws-1'][activeTabByWorkspace['ws-1']], terminalId)!.id;
   }
 
   it("opens a browser in the Terminal's place and closes the Terminal", async () => {

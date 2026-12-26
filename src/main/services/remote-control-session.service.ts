@@ -1907,7 +1907,8 @@ class RemoteControlAppSession implements RemoteControlSession {
         aheadTargetBranch: status.aheadTargetBranch,
         behindTargetBranch: status.behindTargetBranch,
       };
-    } catch {
+    } catch (error) {
+      logger.debug('Failed to read workspace git stats for remote session:', error);
       return undefined;
     }
   }

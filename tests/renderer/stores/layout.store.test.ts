@@ -7,6 +7,30 @@ function resetLayoutStore(): void {
   useLayoutStore.setState(useLayoutStore.getInitialState(), true);
 }
 
+function getCurrentLayout(state = useLayoutStore.getState()) {
+  if (!state.currentWorkspaceId) return null;
+  const activeTabId = state.activeTabByWorkspace[state.currentWorkspaceId];
+  return activeTabId ? state.layoutsByTab[state.currentWorkspaceId]?.[activeTabId] || null : null;
+}
+
+function getCurrentTabs(state = useLayoutStore.getState()): string[] {
+  return state.currentWorkspaceId ? state.tabsByWorkspace[state.currentWorkspaceId] || [] : [];
+}
+
+function getActiveTabId(state = useLayoutStore.getState()): string | null {
+  return state.currentWorkspaceId
+    ? state.activeTabByWorkspace[state.currentWorkspaceId] || null
+    : null;
+}
+
+function getFocusedPaneId(state = useLayoutStore.getState()): string | null {
+  if (!state.currentWorkspaceId) return null;
+  const activeTabId = state.activeTabByWorkspace[state.currentWorkspaceId];
+  return activeTabId
+    ? state.focusedPaneByTab[state.currentWorkspaceId]?.[activeTabId] || null
+    : null;
+}
+
 describe('layout.store', () => {
   beforeEach(() => {
     resetLayoutStore();
@@ -15,15 +39,15 @@ describe('layout.store', () => {
   it('handles active workspace/tab/pane fallbacks and stale active tab IDs', () => {
     const state = useLayoutStore.getState();
 
-    expect(state.getCurrentLayout()).toBeNull();
-    expect(state.getCurrentTabs()).toEqual([]);
-    expect(state.getActiveTabId()).toBeNull();
-    expect(state.getFocusedPaneId()).toBeNull();
+    expect(getCurrentLayout()).toBeNull();
+    expect(getCurrentTabs()).toEqual([]);
+    expect(getActiveTabId()).toBeNull();
+    expect(getFocusedPaneId()).toBeNull();
 
     state.setCurrentWorkspace('ws-1', 'term-1');
-    expect(state.getCurrentTabs()).toEqual(['term-1']);
-    expect(state.getActiveTabId()).toBe('term-1');
-    expect(state.getFocusedPaneId()).toBeTruthy();
+    expect(getCurrentTabs()).toEqual(['term-1']);
+    expect(getActiveTabId()).toBe('term-1');
+    expect(getFocusedPaneId()).toBeTruthy();
 
     useLayoutStore.setState((s) => ({
       ...s,
@@ -32,51 +56,36 @@ describe('layout.store', () => {
     }));
 
     useLayoutStore.getState().selectNextTab();
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('tab-a');
+    expect(getActiveTabId()).toBe('tab-a');
 
     useLayoutStore.getState().selectPreviousTab();
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('tab-b');
+    expect(getActiveTabId()).toBe('tab-b');
   });
 
-  it('keeps split/close pane state consistent and recreates a leaf when last pane closes', () => {
+  it('keeps split pane state consistent and focuses the new leaf', () => {
     const state = useLayoutStore.getState();
     state.setCurrentWorkspace('ws-1', 'term-1');
 
-    const initialLayout = state.getCurrentLayout();
+    const initialLayout = getCurrentLayout();
     expect(initialLayout?.type).toBe('leaf');
 
     state.splitPane('vertical', 'term-2');
 
-    const splitLayout = useLayoutStore.getState().getCurrentLayout();
+    const splitLayout = getCurrentLayout();
     expect(splitLayout?.type).toBe('split');
 
     const splitLeaves = getAllLeaves(splitLayout!);
     expect(splitLeaves.map((leaf) => leaf.terminalId)).toEqual(['term-1', 'term-2']);
 
-    const focusedAfterSplit = useLayoutStore.getState().getFocusedPaneId();
+    const focusedAfterSplit = getFocusedPaneId();
     const splitFocusedLeaf = splitLeaves.find((leaf) => leaf.id === focusedAfterSplit);
     expect(splitFocusedLeaf?.terminalId).toBe('term-2');
-
-    useLayoutStore.getState().closePane(focusedAfterSplit!);
-
-    const afterCloseLayout = useLayoutStore.getState().getCurrentLayout();
-    expect(afterCloseLayout?.type).toBe('leaf');
-    expect(afterCloseLayout?.terminalId).toBe('term-1');
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual(['term-1']);
-
-    const lastPaneId = useLayoutStore.getState().getFocusedPaneId();
-    useLayoutStore.getState().closePane(lastPaneId!);
-
-    const recreatedLayout = useLayoutStore.getState().getCurrentLayout();
-    expect(recreatedLayout?.type).toBe('leaf');
-    expect(recreatedLayout?.terminalId).toBe('term-1');
-    expect(useLayoutStore.getState().getFocusedPaneId()).toBe(recreatedLayout?.id);
   });
 
   it('applies a deferred split to its originating workspace', () => {
     const state = useLayoutStore.getState();
     state.setCurrentWorkspace('ws-origin', 'term-origin');
-    const originPaneId = state.getFocusedPaneId()!;
+    const originPaneId = getFocusedPaneId()!;
     state.setCurrentWorkspace('ws-current', 'term-current');
 
     state.splitPane('vertical', 'term-new', {
@@ -96,7 +105,7 @@ describe('layout.store', () => {
   it('splits beside the pane of a terminal in another tab, keeping that pane focused', () => {
     const state = useLayoutStore.getState();
     state.setCurrentWorkspace('ws-1', 'lead');
-    const leadPaneId = state.getFocusedPaneId()!;
+    const leadPaneId = getFocusedPaneId()!;
     state.addTab('ws-1', 'other');
     state.setActiveTab('other');
 
@@ -146,14 +155,14 @@ describe('layout.store', () => {
 
     state.setActiveTab('tab-b');
     state.removeTab('ws-1', 'tab-b');
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('tab-c');
+    expect(getActiveTabId()).toBe('tab-c');
 
     state.removeTab('ws-1', 'tab-c');
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('tab-a');
+    expect(getActiveTabId()).toBe('tab-a');
 
     state.removeTab('ws-1', 'tab-a');
-    expect(useLayoutStore.getState().getActiveTabId()).toBeNull();
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([]);
+    expect(getActiveTabId()).toBeNull();
+    expect(getCurrentTabs()).toEqual([]);
   });
 
   it('re-keys a split tab when its identifier terminal exits', () => {
@@ -164,11 +173,11 @@ describe('layout.store', () => {
     state.removeTerminalPane('ws-1', 'term-1');
 
     const current = useLayoutStore.getState();
-    const layout = current.getCurrentLayout();
+    const layout = getCurrentLayout(current);
     expect(layout?.type).toBe('leaf');
     expect(layout?.terminalId).toBe('term-2');
-    expect(current.getCurrentTabs()).toEqual(['term-2']);
-    expect(current.getActiveTabId()).toBe('term-2');
+    expect(getCurrentTabs(current)).toEqual(['term-2']);
+    expect(getActiveTabId(current)).toBe('term-2');
     expect(current.layoutsByTab['ws-1']['term-1']).toBeUndefined();
     expect(current.focusedPaneByTab['ws-1']['term-1']).toBeUndefined();
   });
@@ -182,7 +191,7 @@ describe('layout.store', () => {
 
     state.setCurrentWorkspace('ws-1');
 
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual(['surface:browser:b']);
+    expect(getCurrentTabs()).toEqual(['surface:browser:b']);
   });
 
   it('keeps a layout whose first terminal is split into a tab another pane names', () => {
@@ -196,8 +205,8 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-2');
 
     const current = useLayoutStore.getState();
-    expect(current.getCurrentTabs()).toEqual(['surface:note:n']);
-    expect(getAllLeaves(current.getCurrentLayout()!).map((leaf) => leaf.terminalId)).toEqual([
+    expect(getCurrentTabs(current)).toEqual(['surface:note:n']);
+    expect(getAllLeaves(getCurrentLayout(current)!).map((leaf) => leaf.terminalId)).toEqual([
       'surface:note:n',
       'term-2',
     ]);
@@ -211,8 +220,8 @@ describe('layout.store', () => {
 
     state.removeTerminalPane('ws-1', 'term-1');
 
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual(['term-2']);
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('term-2');
+    expect(getCurrentTabs()).toEqual(['term-2']);
+    expect(getActiveTabId()).toBe('term-2');
     expect(useLayoutStore.getState().layoutsByTab['ws-1']['term-1']).toBeUndefined();
   });
 
@@ -226,9 +235,9 @@ describe('layout.store', () => {
     state.removeTerminalPane('ws-1', 'term-1');
 
     const current = useLayoutStore.getState();
-    expect(current.getCurrentTabs()).toEqual(['term-2']);
-    expect(current.getCurrentLayout()?.type).toBe('leaf');
-    expect(current.getCurrentLayout()?.terminalId).toBe('term-2');
+    expect(getCurrentTabs(current)).toEqual(['term-2']);
+    expect(getCurrentLayout(current)?.type).toBe('leaf');
+    expect(getCurrentLayout(current)?.terminalId).toBe('term-2');
   });
 
   it('can apply a workspace layout without changing the current workspace', () => {
@@ -261,16 +270,16 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-1');
     state.splitPane('vertical', 'term-2');
 
-    const leaves = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!);
+    const leaves = getAllLeaves(getCurrentLayout()!);
     const paneA = leaves.find((l) => l.terminalId === 'term-1')!;
     const paneB = leaves.find((l) => l.terminalId === 'term-2')!;
 
     useLayoutStore.getState().swapPanes(paneA.id, paneB.id);
 
-    const swapped = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!);
+    const swapped = getAllLeaves(getCurrentLayout()!);
     expect(swapped.find((l) => l.id === paneA.id)?.terminalId).toBe('term-2');
     expect(swapped.find((l) => l.id === paneB.id)?.terminalId).toBe('term-1');
-    expect(useLayoutStore.getState().getFocusedPaneId()).toBe(paneB.id);
+    expect(getFocusedPaneId()).toBe(paneB.id);
   });
 
   it('moves a pane to an edge and keeps focus on the moved terminal', () => {
@@ -278,17 +287,17 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-1');
     state.splitPane('vertical', 'term-2');
 
-    const leaves = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!);
+    const leaves = getAllLeaves(getCurrentLayout()!);
     const paneA = leaves.find((l) => l.terminalId === 'term-1')!;
     const paneB = leaves.find((l) => l.terminalId === 'term-2')!;
 
     useLayoutStore.getState().movePaneToEdge(paneA.id, paneB.id, 'bottom');
 
-    const layout = useLayoutStore.getState().getCurrentLayout()!;
+    const layout = getCurrentLayout()!;
     expect(layout.type).toBe('split');
     expect(getAllLeaves(layout).map((l) => l.terminalId)).toEqual(['term-2', 'term-1']);
 
-    const focused = useLayoutStore.getState().getFocusedPaneId();
+    const focused = getFocusedPaneId();
     const focusedLeaf = getAllLeaves(layout).find((l) => l.id === focused);
     expect(focusedLeaf?.terminalId).toBe('term-1');
   });
@@ -304,13 +313,13 @@ describe('layout.store', () => {
     useLayoutStore.getState().moveTabToEdge('term-9', targetPane.id, 'left');
 
     const after = useLayoutStore.getState();
-    expect(after.getCurrentTabs()).toEqual(['term-1']);
+    expect(getCurrentTabs(after)).toEqual(['term-1']);
     expect(after.layoutsByTab['ws-1']['term-9']).toBeUndefined();
     expect(after.focusedPaneByTab['ws-1']['term-9']).toBeUndefined();
-    const layout = after.getCurrentLayout()!;
+    const layout = getCurrentLayout(after)!;
     expect(layout.type === 'split' && layout.direction).toBe('vertical');
     expect(getAllLeaves(layout).map((l) => l.terminalId)).toEqual(['term-9', 'term-1']);
-    const focused = after.getFocusedPaneId();
+    const focused = getFocusedPaneId(after);
     expect(getAllLeaves(layout).find((l) => l.id === focused)?.terminalId).toBe('term-9');
   });
 
@@ -340,15 +349,13 @@ describe('layout.store', () => {
     state.addTab('ws-1', 'term-9');
     state.splitPane('vertical', 'term-2');
 
-    const sourcePane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!).find(
-      (l) => l.terminalId === 'term-2'
-    )!;
+    const sourcePane = getAllLeaves(getCurrentLayout()!).find((l) => l.terminalId === 'term-2')!;
 
     useLayoutStore.getState().movePaneToTab(sourcePane.id, 'term-9');
 
     const after = useLayoutStore.getState();
     // Active tab follows the moved pane.
-    expect(after.getActiveTabId()).toBe('term-9');
+    expect(getActiveTabId(after)).toBe('term-9');
     // Source tab keeps its remaining pane.
     expect(getAllLeaves(after.layoutsByTab['ws-1']['term-1']).map((l) => l.terminalId)).toEqual([
       'term-1',
@@ -357,7 +364,7 @@ describe('layout.store', () => {
     const targetLeaves = getAllLeaves(after.layoutsByTab['ws-1']['term-9']);
     expect(targetLeaves.map((l) => l.terminalId)).toEqual(['term-9', 'term-2']);
     // Focus follows the moved terminal.
-    const focused = after.getFocusedPaneId();
+    const focused = getFocusedPaneId(after);
     expect(targetLeaves.find((l) => l.id === focused)?.terminalId).toBe('term-2');
   });
 
@@ -366,12 +373,12 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-1');
     state.addTab('ws-1', 'term-9');
 
-    const solePane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!)[0];
+    const solePane = getAllLeaves(getCurrentLayout()!)[0];
 
     useLayoutStore.getState().movePaneToTab(solePane.id, 'term-9');
 
     const after = useLayoutStore.getState();
-    expect(after.getCurrentTabs()).toEqual(['term-9']);
+    expect(getCurrentTabs(after)).toEqual(['term-9']);
     expect(after.layoutsByTab['ws-1']['term-1']).toBeUndefined();
     expect(getAllLeaves(after.layoutsByTab['ws-1']['term-9']).map((l) => l.terminalId)).toEqual([
       'term-9',
@@ -384,16 +391,14 @@ describe('layout.store', () => {
     state.setCurrentWorkspace('ws-1', 'term-1');
     state.splitPane('vertical', 'term-2');
 
-    const sourcePane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!).find(
-      (l) => l.terminalId === 'term-2'
-    )!;
+    const sourcePane = getAllLeaves(getCurrentLayout()!).find((l) => l.terminalId === 'term-2')!;
 
     useLayoutStore.getState().movePaneToNewTab(sourcePane.id);
 
     const after = useLayoutStore.getState();
-    expect(after.getCurrentTabs()).toEqual(['term-1', 'term-2']);
+    expect(getCurrentTabs(after)).toEqual(['term-1', 'term-2']);
     // Active tab follows the moved pane into the new tab.
-    expect(after.getActiveTabId()).toBe('term-2');
+    expect(getActiveTabId(after)).toBe('term-2');
     // Source tab keeps its remaining pane.
     expect(getAllLeaves(after.layoutsByTab['ws-1']['term-1']).map((l) => l.terminalId)).toEqual([
       'term-1',
@@ -401,7 +406,7 @@ describe('layout.store', () => {
     // New tab holds only the moved terminal, and focus follows it.
     const newLeaves = getAllLeaves(after.layoutsByTab['ws-1']['term-2']);
     expect(newLeaves.map((l) => l.terminalId)).toEqual(['term-2']);
-    expect(after.getFocusedPaneId()).toBe(newLeaves[0].id);
+    expect(getFocusedPaneId(after)).toBe(newLeaves[0].id);
   });
 
   it('re-keys the source tab when the moved pane was the tab anchor terminal', () => {
@@ -410,16 +415,14 @@ describe('layout.store', () => {
     state.splitPane('vertical', 'term-2');
 
     // term-1 is both a pane and the source tab's id — popping it forces a re-key.
-    const anchorPane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!).find(
-      (l) => l.terminalId === 'term-1'
-    )!;
+    const anchorPane = getAllLeaves(getCurrentLayout()!).find((l) => l.terminalId === 'term-1')!;
 
     useLayoutStore.getState().movePaneToNewTab(anchorPane.id);
 
     const after = useLayoutStore.getState();
     // Source tab re-keyed to its surviving terminal; new tab took 'term-1'.
-    expect(after.getCurrentTabs()).toEqual(['term-2', 'term-1']);
-    expect(after.getActiveTabId()).toBe('term-1');
+    expect(getCurrentTabs(after)).toEqual(['term-2', 'term-1']);
+    expect(getActiveTabId(after)).toBe('term-1');
     expect(getAllLeaves(after.layoutsByTab['ws-1']['term-2']).map((l) => l.terminalId)).toEqual([
       'term-2',
     ]);
@@ -443,9 +446,9 @@ describe('layout.store', () => {
     useLayoutStore.getState().movePaneToTab(term2Pane.id, 'term-1');
 
     const before = useLayoutStore.getState();
-    const tabsBefore = [...before.getCurrentTabs()];
+    const tabsBefore = [...getCurrentTabs(before)];
     const term2TabLayout = before.layoutsByTab['ws-1']['term-2'];
-    const term1Pane = getAllLeaves(before.getCurrentLayout()!).find(
+    const term1Pane = getAllLeaves(getCurrentLayout(before)!).find(
       (l) => l.terminalId === 'term-1'
     )!;
 
@@ -454,7 +457,7 @@ describe('layout.store', () => {
     useLayoutStore.getState().movePaneToNewTab(term1Pane.id);
 
     const after = useLayoutStore.getState();
-    expect(after.getCurrentTabs()).toEqual(tabsBefore);
+    expect(getCurrentTabs(after)).toEqual(tabsBefore);
     expect(after.layoutsByTab['ws-1']['term-2']).toBe(term2TabLayout);
   });
 
@@ -462,13 +465,13 @@ describe('layout.store', () => {
     const state = useLayoutStore.getState();
     state.setCurrentWorkspace('ws-1', 'term-1');
 
-    const solePane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!)[0];
+    const solePane = getAllLeaves(getCurrentLayout()!)[0];
 
     useLayoutStore.getState().movePaneToNewTab(solePane.id);
 
     const after = useLayoutStore.getState();
-    expect(after.getCurrentTabs()).toEqual(['term-1']);
-    expect(after.getActiveTabId()).toBe('term-1');
+    expect(getCurrentTabs(after)).toEqual(['term-1']);
+    expect(getActiveTabId(after)).toBe('term-1');
   });
 
   it('ignores a pane move onto its own tab', () => {
@@ -477,14 +480,12 @@ describe('layout.store', () => {
     state.addTab('ws-1', 'term-9');
     state.splitPane('vertical', 'term-2');
 
-    const sourcePane = getAllLeaves(useLayoutStore.getState().getCurrentLayout()!).find(
-      (l) => l.terminalId === 'term-2'
-    )!;
+    const sourcePane = getAllLeaves(getCurrentLayout()!).find((l) => l.terminalId === 'term-2')!;
 
     // Dropping onto the source (active) tab is a no-op.
     useLayoutStore.getState().movePaneToTab(sourcePane.id, 'term-1');
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('term-1');
-    expect(getAllLeaves(useLayoutStore.getState().getCurrentLayout()!)).toHaveLength(2);
+    expect(getActiveTabId()).toBe('term-1');
+    expect(getAllLeaves(getCurrentLayout()!)).toHaveLength(2);
   });
 
   it('ignores a pane move onto a tab already showing that terminal', () => {
@@ -504,7 +505,7 @@ describe('layout.store', () => {
     useLayoutStore.getState().movePaneToTab(sourcePane.id, 'term-2');
 
     const after = useLayoutStore.getState();
-    expect(after.getActiveTabId()).toBe('term-1');
+    expect(getActiveTabId(after)).toBe('term-1');
     expect(getAllLeaves(after.layoutsByTab['ws-1']['term-1']).map((l) => l.terminalId)).toEqual([
       'term-1',
       'term-2',
@@ -527,10 +528,10 @@ describe('layout.store', () => {
 
     function focusedTerminal(): { tab: string | null; terminal: string | undefined } {
       const state = useLayoutStore.getState();
-      const layout = state.getCurrentLayout();
-      const paneId = state.getFocusedPaneId();
+      const layout = getCurrentLayout();
+      const paneId = getFocusedPaneId();
       return {
-        tab: state.getActiveTabId(),
+        tab: getActiveTabId(),
         terminal: layout
           ? getAllLeaves(layout).find((l) => l.id === paneId)?.terminalId
           : undefined,

@@ -1,3 +1,5 @@
+import { readStorageJson, writeStorageJson } from './storage';
+
 import type { WorkspaceAttentionKind } from '../../shared/types/workspace';
 
 // ---------------------------------------------------------------------------
@@ -520,20 +522,11 @@ interface LastNotificationSound {
 }
 
 function readLastNotificationSound(): LastNotificationSound | null {
-  try {
-    const raw = window.localStorage.getItem(LAST_NOTIFICATION_SOUND_KEY);
-    return raw ? (JSON.parse(raw) as LastNotificationSound) : null;
-  } catch {
-    return null;
-  }
+  return readStorageJson<LastNotificationSound | null>(LAST_NOTIFICATION_SOUND_KEY, null);
 }
 
 function writeLastNotificationSound(value: LastNotificationSound): void {
-  try {
-    window.localStorage.setItem(LAST_NOTIFICATION_SOUND_KEY, JSON.stringify(value));
-  } catch {
-    // Without storage, sounds are simply not coalesced.
-  }
+  writeStorageJson(LAST_NOTIFICATION_SOUND_KEY, value);
 }
 
 /**

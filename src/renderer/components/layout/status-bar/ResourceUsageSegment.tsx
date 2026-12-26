@@ -1226,10 +1226,9 @@ function ResourceUsagePanel({ onOpenWorkspace }: { onOpenWorkspace: () => void }
   }));
   const open = machines.find(({ hostId }) => hostId === openHostId);
   // One that leaves while open goes back to all of them, and stays there if it returns.
-  const openLeft = openHostId !== undefined && !open;
-  useEffect(() => {
-    if (openLeft) setOpenHostId(undefined);
-  }, [openLeft]);
+  if (openHostId !== undefined && !open) {
+    setOpenHostId(undefined);
+  }
 
   return (
     <>

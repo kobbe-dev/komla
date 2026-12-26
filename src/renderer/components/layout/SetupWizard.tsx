@@ -15,7 +15,6 @@ import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useSshHostDialogStore } from '@/stores/ssh-host-dialog.store';
 import { deriveAgentName } from '@/utils/agent-name';
-import { getDefaultBranchPrefix } from '@/utils/branch-prefix';
 
 import {
   AGENTS_WITH_AUTO_INTEGRATIONS,
@@ -221,8 +220,6 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
     void loadTemplates().finally(() => setTemplatesLoaded(true));
     detectAgents();
   }, [loadTemplates, detectAgents]);
-
-  // Demo prompts use the shared skill-fetch builder and its data-dir fallback.
 
   // Set default selection when templates load
   useEffect(() => {
@@ -760,7 +757,7 @@ export function SetupWizard({ onComplete, resumeProjectId }: SetupWizardProps) {
                 <ProjectCreationForm
                   onSuccess={handleCompleteWithProject}
                   onCreatingChange={setIsCreating}
-                  defaultBranchPrefix={getDefaultBranchPrefix(selectedTemplateName)}
+                  defaultBranchPrefix=""
                   skipLabel="Skip for now"
                   className="flex flex-1 flex-col"
                   // Pinned to the bottom as the other steps' footers are, over the page's color,

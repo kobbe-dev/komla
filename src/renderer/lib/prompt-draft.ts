@@ -1,4 +1,5 @@
 import { getFocusedPromptTerminalId } from '@/lib/focused-terminal';
+import { readStorageJson, writeStorageJson } from '@/lib/storage';
 import { focusTerminalRenderer } from '@/lib/terminal-renderer-runtime';
 import { selectPromptDraftWorkspace, usePromptDraftStore } from '@/stores/prompt-draft.store';
 
@@ -273,24 +274,14 @@ export function resizeDraftRect(
 
 /** Where the user last put the draft, in any workspace. */
 export function readStoredDraftRect(): DraftRect | null {
-  try {
-    const raw = window.localStorage.getItem(RECT_STORAGE_KEY);
-    if (!raw) return null;
-    const value: unknown = JSON.parse(raw);
-    if (typeof value !== 'object' || value === null) return null;
-    const { x, y, width, height } = value as Record<string, unknown>;
-    return [x, y, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))
-      ? ({ x, y, width, height } as DraftRect)
-      : null;
-  } catch {
-    return null;
-  }
+  const value: unknown = readStorageJson<unknown>(RECT_STORAGE_KEY, null);
+  if (typeof value !== 'object' || value === null) return null;
+  const { x, y, width, height } = value as Record<string, unknown>;
+  return [x, y, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? ({ x, y, width, height } as DraftRect)
+    : null;
 }
 
 export function storeDraftRect(rect: DraftRect): void {
-  try {
-    window.localStorage.setItem(RECT_STORAGE_KEY, JSON.stringify(rect));
-  } catch {
-    // Storage can be unavailable; the draft still goes back to its default place next time.
-  }
+  writeStorageJson(RECT_STORAGE_KEY, rect);
 }

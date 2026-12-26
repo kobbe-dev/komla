@@ -199,10 +199,8 @@ describe('gitRepoService project creation', () => {
     await git(['-C', sourcePath, 'commit', '-q', '--allow-empty', '-m', 'first']);
     const service = await loadService();
 
-    await service.cloneFromRemote('-app', join(tempDir, 'repos', 'app'));
     await service.cloneBareFromRemote('-app', join(tempDir, 'repos', 'app.git'));
 
-    expect(await git(['-C', join(tempDir, 'repos', 'app'), 'log', '--format=%s'])).toBe('first');
     expect(await git(['-C', join(tempDir, 'repos', 'app.git'), 'log', '--format=%s'])).toBe(
       'first'
     );

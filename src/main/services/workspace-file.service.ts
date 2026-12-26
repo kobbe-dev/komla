@@ -33,6 +33,7 @@ import { VIEWER_PATH_IS_FOLDER_ERROR, VIEWER_TEXT_BYTE_CAP } from '../../shared/
 import { isSshWorkspace } from '../../shared/types/workspace';
 import { assertSafeRelativePath } from '../ipc/validation/path-safety';
 import { createLogger } from '../lib/logger';
+import { assertSafeRemoteRelativePath } from '../lib/remote-path-safety';
 import { isWithinRoot } from '../lib/same-path';
 
 import { gitExec } from './git/git-exec';
@@ -387,17 +388,6 @@ function parseStatModifiedTimes(value: string): Map<string, number> {
     if (match) times.set(match[2], Number(match[1]) * 1000);
   }
   return times;
-}
-
-function assertSafeRemoteRelativePath(filePath: string): void {
-  if (filePath.includes('\0')) throw new Error('filePath contains invalid null byte');
-  if (!filePath || filePath.trim().length === 0 || filePath.startsWith('/')) {
-    throw new Error('filePath must be relative');
-  }
-  const normalized = pathPosix.normalize(filePath);
-  if (normalized === '.' || normalized.split('/').some((segment) => segment === '..')) {
-    throw new Error('filePath escapes the workspace');
-  }
 }
 
 function assertCanonicalRemoteRelativePath(filePath: string): void {

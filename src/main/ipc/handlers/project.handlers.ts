@@ -134,10 +134,6 @@ export function registerProjectHandlers(): void {
     return projectService.list();
   });
 
-  handleIpc(IPC.PROJECT_GET, async (_, [id]): Promise<Project | undefined> => {
-    return projectService.get(id);
-  });
-
   handleIpc(IPC.PROJECT_UPDATE, async (_, [id, updates]): Promise<Project> => {
     const project = await projectService.update(id, updates);
     // When baseBranch changes, propagate to all workspaces in the project
@@ -210,10 +206,6 @@ export function registerProjectHandlers(): void {
     }
   );
 
-  handleIpc(IPC.PROJECT_VALIDATE_REPO, async (_, [path]): Promise<boolean> => {
-    return projectService.validateRepository(path);
-  });
-
   handleIpc(IPC.PROJECT_FIND_FOR_FOLDER, async (_, [path]): Promise<FolderProjectMatch> => {
     return projectService.findForFolder(path);
   });
@@ -228,10 +220,6 @@ export function registerProjectHandlers(): void {
 
   handleIpc(IPC.PROJECT_HAS_PROJECTS, async (): Promise<boolean> => {
     return projectService.hasProjects();
-  });
-
-  handleIpc(IPC.PROJECT_GET_SETTINGS_PATH, async (): Promise<string> => {
-    return projectService.getSettingsPath();
   });
 
   handleIpc(IPC.PROJECT_CREATE_FROM_REMOTE, async (event, [params]): Promise<Project> => {
@@ -399,10 +387,6 @@ export function registerProjectHandlers(): void {
 
   handleIpc(IPC.PRESET_REORDER, async (_, [id, newOrder]): Promise<void> => {
     agentPresetService.reorder(id, newOrder);
-  });
-
-  handleIpc(IPC.PRESET_GET_SETTINGS_PATH, async (): Promise<string> => {
-    return agentPresetService.getSettingsPath();
   });
 
   handleIpc(

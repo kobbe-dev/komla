@@ -170,7 +170,7 @@ function branchDiffKey(worktreePath: string, branch: string, useMergeBase: boole
   return `${worktreePath}\0${branch}\0${useMergeBase ? 'merge-base' : 'direct'}`;
 }
 
-async function execOrEmpty(worktreePath: string, args: string[]): Promise<string> {
+export async function execOrEmpty(worktreePath: string, args: string[]): Promise<string> {
   try {
     return await gitExec.execGitAsync(worktreePath, args);
   } catch {
@@ -197,7 +197,7 @@ function sumFileTotals(files: FileChange[]): { additions: number; deletions: num
   return { additions, deletions };
 }
 
-async function readImageAsBase64(
+export async function readImageAtRef(
   worktreePath: string,
   ref: string,
   filePath: string
@@ -221,7 +221,7 @@ async function readImageFromFile(fullPath: string): Promise<string | null> {
   }
 }
 
-async function readTextAtRef(
+export async function readTextAtRef(
   worktreePath: string,
   ref: string,
   filePath: string
@@ -559,7 +559,7 @@ class GitDiffService {
       return { path: filePath, oldContent: null, newContent: null, status, isBinary: true };
     }
     const oldImageData = existsInBranch
-      ? await readImageAsBase64(worktreePath, diffTarget, branchPath)
+      ? await readImageAtRef(worktreePath, diffTarget, branchPath)
       : null;
     const newImageData = existsInWorkTree ? await readImageFromFile(fullPath) : null;
     return {
@@ -681,7 +681,7 @@ class GitDiffService {
     const fullPath = join(worktreePath, filePath);
     const oldImageData =
       status !== 'added' && status !== 'untracked'
-        ? await readImageAsBase64(worktreePath, 'HEAD', headPath)
+        ? await readImageAtRef(worktreePath, 'HEAD', headPath)
         : null;
     const newImageData =
       status !== 'deleted' && existsSync(fullPath) ? await readImageFromFile(fullPath) : null;
@@ -718,15 +718,6 @@ class GitDiffService {
       logger.error(`Failed to read working tree file ${filePath}:`, err);
       return null;
     }
-  }
-
-  /**
-   * Lightweight summary of additions/deletions without producing full diff text.
-   * Reuses the coalesced getChangedFilesWithSummary to avoid reading untracked file contents.
-   */
-  async getDiffSummary(worktreePath: string): Promise<{ additions: number; deletions: number }> {
-    const result = await this.getChangedFilesWithSummary(worktreePath);
-    return { additions: result.summary.additions, deletions: result.summary.deletions };
   }
 
   private countLinesInBuffer(buf: Uint8Array): number {
@@ -1028,19 +1019,6 @@ class GitDiffService {
     } catch {
       // Skip unreadable files
     }
-  }
-
-  /**
-   * Fingerprint of git-visible working tree activity.
-   * Includes tracked and untracked changes while respecting git ignore rules.
-   */
-  async getActivityFingerprint(worktreePath: string): Promise<string> {
-    const { files } = await this.getChangedFilesWithSummary(worktreePath);
-    return files
-      .map(
-        (file) => `${file.status}:${file.staged}:${file.path}:${file.additions}:${file.deletions}`
-      )
-      .join('\n');
   }
 }
 

@@ -14,7 +14,7 @@ export function resolvePreset(presetId?: string | null, workspace?: Workspace) {
     const preset = agentPresetService.get?.(id);
     if (preset) return preset;
   }
-  return agentPresetService.getFirstActive?.() ?? agentPresetService.getActive();
+  return agentPresetService.getActive();
 }
 
 /** The active agent preset that runs the same program as `command`, the workspace's first. */

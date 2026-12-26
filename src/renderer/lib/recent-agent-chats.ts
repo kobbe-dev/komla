@@ -1,5 +1,7 @@
 import { isAgentChatAgentId, type AgentChatAgentId } from '../../shared/types/agent-chat';
 
+import { readStorageJson, writeStorageJson } from './storage';
+
 /**
  * The agent chats whose pane closed, by workspace, which the Agent Chat menu offers to open again:
  * a chat's session is otherwise only known to its pane, and gone with it.
@@ -31,29 +33,25 @@ const MAX_PER_WORKSPACE = 10;
 const MAX_TOTAL = 200;
 
 function readRecent(): RecentAgentChat[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item: unknown): RecentAgentChat[] => {
-      const { workspaceId, agent, sessionId, title, closedAt } = (item ?? {}) as Record<
-        string,
-        unknown
-      >;
-      if (
-        typeof workspaceId !== 'string' ||
-        !isAgentChatAgentId(agent) ||
-        typeof sessionId !== 'string' ||
-        typeof closedAt !== 'number'
-      ) {
-        return [];
-      }
-      return [
-        { workspaceId, agent, sessionId, closedAt, ...(typeof title === 'string' && { title }) },
-      ];
-    });
-  } catch {
-    return [];
-  }
+  const parsed: unknown = readStorageJson<unknown>(STORAGE_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((item: unknown): RecentAgentChat[] => {
+    const { workspaceId, agent, sessionId, title, closedAt } = (item ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (
+      typeof workspaceId !== 'string' ||
+      !isAgentChatAgentId(agent) ||
+      typeof sessionId !== 'string' ||
+      typeof closedAt !== 'number'
+    ) {
+      return [];
+    }
+    return [
+      { workspaceId, agent, sessionId, closedAt, ...(typeof title === 'string' && { title }) },
+    ];
+  });
 }
 
 /** Remembers a chat that closed, latest first, in its session's place if it closed before. */
@@ -67,11 +65,7 @@ export function recordClosedAgentChat(chat: RecentAgentChat, reopenable = true):
     perWorkspace.set(recent.workspaceId, count + 1);
     kept.push(recent);
   }
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(kept.slice(0, MAX_TOTAL)));
-  } catch {
-    // Storage full or unavailable: the chat just isn't offered again.
-  }
+  writeStorageJson(STORAGE_KEY, kept.slice(0, MAX_TOTAL));
 }
 
 /** The workspace's closed chats, latest first, but for those whose session is open again. */

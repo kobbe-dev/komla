@@ -1,9 +1,10 @@
 import { BrowserWindow } from 'electron';
 
 import { IPC } from '../../shared/constants/ipc-channels';
+import { projectRepoPath as resolveProjectRepoPath } from '../../shared/lib/project-repo-path';
 import { normalizeWorkspaceTags } from '../../shared/lib/workspace-tags';
 import { getWorkspaceDisplayTitle } from '../../shared/lib/workspace-title';
-import { sendIpcEvent } from '../lib/ipc-events';
+import { broadcastIpcEvent, sendIpcEvent } from '../lib/ipc-events';
 import { createLogger } from '../lib/logger';
 
 import { agentPresetService } from './agent-preset.service';
@@ -59,10 +60,7 @@ export {
 
 function projectRepoPath(projectId: string): string | undefined {
   const project = projectService.get(projectId);
-  if (!project) return undefined;
-  return project.managed && project.managedRepoPath
-    ? project.managedRepoPath
-    : project.repositoryPath;
+  return project ? resolveProjectRepoPath(project) : undefined;
 }
 
 /** Whether an agent, not a `komla notify --` command, is mid-turn in the terminal. */
@@ -199,6 +197,7 @@ const productionDependencies: KomlaOperationDependencies = {
       return;
     }
     for (const window of BrowserWindow.getAllWindows()) {
+      if (window.isDestroyed()) continue;
       try {
         sendIpcEvent(window.webContents, channel, ...args);
       } catch (error) {
@@ -269,10 +268,7 @@ const productionDependencies: KomlaOperationDependencies = {
       });
       return;
     }
-    const hosts = sshHostService.list();
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) sendIpcEvent(window.webContents, IPC.SSH_HOSTS_CHANGED, hosts);
-    }
+    broadcastIpcEvent(IPC.SSH_HOSTS_CHANGED, sshHostService.list());
   },
   approveLaunchMode,
   allowLaunchModeAnywhere: (presetId, modeId) => {

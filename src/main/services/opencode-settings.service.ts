@@ -65,7 +65,7 @@ class OpenCodeSettingsService {
 
   // --- Notification plugin ---
 
-  private buildPluginContent(): string {
+  getPluginContent(): string {
     const helper = getNotifyHelper();
     return buildOpenCodeNotifyPlugin(
       getKomlaCliPath().replace(/\\/g, '/'),
@@ -78,16 +78,12 @@ class OpenCodeSettingsService {
     );
   }
 
-  getPluginContent(): string {
-    return this.buildPluginContent();
-  }
-
   enableNotificationPlugin(): void {
     if (!existsSync(this.pluginsDir)) {
       mkdirSync(this.pluginsDir, { recursive: true });
     }
     const pluginPath = this.getPluginPath();
-    writeFileSync(pluginPath, this.buildPluginContent());
+    writeFileSync(pluginPath, this.getPluginContent());
   }
 
   disableNotificationPlugin(): void {
@@ -99,7 +95,7 @@ class OpenCodeSettingsService {
 
   getNotificationUpdate(): NotificationIntegrationUpdate | undefined {
     const path = this.getPluginPath();
-    if (!existsSync(path) || readFileSync(path, 'utf-8') === this.buildPluginContent())
+    if (!existsSync(path) || readFileSync(path, 'utf-8') === this.getPluginContent())
       return undefined;
     return {
       files: [

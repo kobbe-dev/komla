@@ -210,16 +210,6 @@ describe('ManagedRepoService', () => {
     expect(mockGitService.getAheadBehind).not.toHaveBeenCalled();
   });
 
-  it('returns null origin URL when repo is not bare', async () => {
-    const { managedRepoService } = await import('../../../src/main/services/managed-repo.service');
-    mockGitService.isBareRepo.mockResolvedValue(false);
-
-    const origin = await managedRepoService.getOriginUrl('/managed/repo.git');
-
-    expect(origin).toBeNull();
-    expect(mockGitService.hasRemote).not.toHaveBeenCalled();
-  });
-
   it('creates a managed repo directly from a remote URL', async () => {
     const { managedRepoService } = await import('../../../src/main/services/managed-repo.service');
     const onProgress = vi.fn();
@@ -254,18 +244,6 @@ describe('ManagedRepoService', () => {
 
     expect(mockGitService.pushToRemote).toHaveBeenCalledWith('/managed/repo.git', 'origin', 'main');
     expect(result).toEqual({ success: true, message: 'Pushed main to remote' });
-  });
-
-  it('checks existence of managed repo', async () => {
-    const { managedRepoService } = await import('../../../src/main/services/managed-repo.service');
-    mockFs.existsSync.mockReturnValue(true);
-    mockGitService.isBareRepo.mockResolvedValue(true);
-
-    const exists = await managedRepoService.exists('/managed/repo.git');
-
-    expect(exists).toBe(true);
-    expect(mockFs.existsSync).toHaveBeenCalledWith('/managed/repo.git');
-    expect(mockGitService.isBareRepo).toHaveBeenCalledWith('/managed/repo.git');
   });
 
   describe('getProjectFolderPath collision detection', () => {

@@ -5,9 +5,9 @@ import {
   shortcutsUpdateArgsSchema,
   actionCreateArgsSchema,
   actionUpdateArgsSchema,
-  actionDeleteArgsSchema,
   actionRecordUsageArgsSchema,
 } from '../schemas/config-ipc.schemas';
+import { idArgsSchema } from '../schemas/primitives';
 
 import { invoke } from './define';
 
@@ -31,6 +31,6 @@ export const customizationContract = {
   [IPC.ACTION_LIST]: invoke().returns<Action[]>(),
   [IPC.ACTION_CREATE]: invoke(actionCreateArgsSchema).returns<Action>(),
   [IPC.ACTION_UPDATE]: invoke(actionUpdateArgsSchema).returns<Action>(),
-  [IPC.ACTION_DELETE]: invoke(actionDeleteArgsSchema).returns<void>(),
+  [IPC.ACTION_DELETE]: invoke(idArgsSchema).returns<void>(),
   [IPC.ACTION_RECORD_USAGE]: invoke(actionRecordUsageArgsSchema).returns<Action>(),
 } as const;

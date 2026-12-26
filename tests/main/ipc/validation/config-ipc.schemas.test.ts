@@ -10,9 +10,9 @@ import {
   sshDisableIntegrationArgsSchema,
   sshDeleteHostArgsSchema,
   sshEnableIntegrationArgsSchema,
-  sshGetIntegrationStatusArgsSchema,
   sshSaveHostArgsSchema,
 } from '../../../../src/shared/ipc/schemas/config-ipc.schemas';
+import { idArgsSchema } from '../../../../src/shared/ipc/schemas/primitives';
 
 describe('sshDeleteHostArgsSchema', () => {
   it('preserves the remote data purge option', () => {
@@ -306,7 +306,7 @@ describe('configUpdateArgsSchema', () => {
   });
 
   it('validates SSH integration payloads', () => {
-    expect(sshGetIntegrationStatusArgsSchema.parse(['ssh-devbox'])).toEqual(['ssh-devbox']);
+    expect(idArgsSchema.parse(['ssh-devbox'])).toEqual(['ssh-devbox']);
     expect(sshEnableIntegrationArgsSchema.parse(['ssh-devbox', 'codex', 'notifications'])).toEqual([
       'ssh-devbox',
       'codex',

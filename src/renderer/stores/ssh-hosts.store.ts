@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import { useConfigStore } from './config.store';
 
 import type { SshHost } from '@/types';
@@ -38,7 +40,7 @@ export const useSshHostsStore = create<SshHostsState>((set, get) => ({
         const hosts = await window.api.listSshHosts();
         set({ hosts, isLoading: false, hasLoaded: true, error: null });
       } catch (error) {
-        set({ isLoading: false, hasLoaded: false, error: (error as Error).message });
+        set({ isLoading: false, hasLoaded: false, error: ipcErrorMessage(error) });
       } finally {
         hostsLoadPromise = null;
       }
@@ -73,7 +75,7 @@ export const useSshHostsStore = create<SshHostsState>((set, get) => ({
       });
       return { ok: true, error: null };
     } catch (error) {
-      const message = (error as Error).message;
+      const message = ipcErrorMessage(error);
       set({ error: message });
       return { ok: false, error: message };
     }

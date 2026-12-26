@@ -33,7 +33,6 @@ interface GitStatusState {
   registerTargetStatusScope: (workspaceId: string, targetStatusScope: string) => void;
   invalidateStatus: (workspaceId: string) => void;
   clearBehindTargetBranch: (workspaceId: string, targetBranch: string) => void;
-  hydrateStatus: (workspaceId: string, status: GitBranchQuickStatus) => void;
   /** `localProjectId` is a local workspace's project, whose sync status takes its counts. */
   applyPushedStatus: (
     workspaceId: string,
@@ -281,17 +280,6 @@ export const useGitStatusStore = create<GitStatusState>((set, get) => ({
         requestId: undefined,
         requestScope: undefined,
       });
-      return { statusMap: newMap };
-    });
-  },
-
-  hydrateStatus: (workspaceId, status) => {
-    set((state) => {
-      if (state.statusMap.has(workspaceId)) return state;
-      const newMap = new Map(state.statusMap);
-      // Give a reconnecting Remote Companion time to replace the persisted snapshot
-      // before stale-cache polling falls back to a direct SSH Git probe.
-      newMap.set(workspaceId, { status, lastFetched: Date.now(), isLoading: false });
       return { statusMap: newMap };
     });
   },

@@ -1,9 +1,4 @@
-import type {
-  Category,
-  FileChange,
-  GitBranchQuickStatus,
-  ShortcutsConfig,
-} from '../../../renderer/types';
+import type { FileChange, GitBranchQuickStatus, ShortcutsConfig } from '../../../renderer/types';
 import type { IPC } from '../../constants/ipc-channels';
 import type {
   Action,
@@ -91,7 +86,6 @@ export interface IpcEvents {
     cols: number,
     rows: number,
   ];
-  [IPC.TERMINAL_ERROR]: [terminalId: string, error: string];
   [IPC.WORKSPACE_NEEDS_ATTENTION]: [event: WorkspaceAttentionEvent];
   [IPC.WORKSPACE_CREATED]: [workspace: Workspace, origin?: WorkspaceCreatedOrigin];
   [IPC.WORKSPACE_UPDATED]: [workspace: Workspace];
@@ -151,7 +145,6 @@ export interface IpcEvents {
   [IPC.MENU_OPEN_FEEDBACK]: [];
   [IPC.HOLD_TO_QUIT_HINT]: [];
   [IPC.PROJECTS_CHANGED]: [projects: Project[]];
-  [IPC.CATEGORIES_CHANGED]: [categories: Category[]];
   [IPC.AGENT_PRESETS_CHANGED]: [
     data: {
       presets: AgentPreset[];

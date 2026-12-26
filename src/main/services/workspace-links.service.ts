@@ -98,7 +98,8 @@ async function getProjectPrefix(workspace: Workspace): Promise<string> {
     const { projectService } = await import('./project.service');
     const projectName = projectService.get(workspace.projectId)?.name;
     return projectName ? slugify(projectName) : '';
-  } catch {
+  } catch (error) {
+    logger.debug('Failed to resolve project prefix for workspace link:', error);
     return '';
   }
 }
@@ -767,8 +768,10 @@ class WorkspaceLinksService {
       if (!existsSync(linkPath)) {
         try {
           await unlink(linkPath);
-        } catch {
-          // ignore
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            logger.debug('Failed to remove stale workspace symlink:', linkPath, error);
+          }
         }
       }
     }

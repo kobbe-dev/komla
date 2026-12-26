@@ -12,41 +12,62 @@ export function diffLines(oldText: string | null, newText: string): DiffLine[] {
   const after = splitLines(newText);
   if (oldText === null) return after.map((text) => ({ type: 'added', text }));
   const before = splitLines(oldText);
-  if (before.length * after.length > MAX_DIFF_CELLS) {
-    return [
-      ...before.map((text): DiffLine => ({ type: 'removed', text })),
-      ...after.map((text): DiffLine => ({ type: 'added', text })),
-    ];
+
+  let prefix = 0;
+  const maxPrefix = Math.min(before.length, after.length);
+  while (prefix < maxPrefix && before[prefix] === after[prefix]) prefix++;
+
+  let suffix = 0;
+  const maxSuffix = Math.min(before.length - prefix, after.length - prefix);
+  while (
+    suffix < maxSuffix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
+    suffix++;
   }
-  // lengths[i][j]: the longest common subsequence of before[i..] and after[j..].
-  const lengths = Array.from(
-    { length: before.length + 1 },
-    () => new Uint32Array(after.length + 1)
-  );
-  for (let i = before.length - 1; i >= 0; i--) {
-    for (let j = after.length - 1; j >= 0; j--) {
-      lengths[i][j] =
-        before[i] === after[j]
-          ? lengths[i + 1][j + 1] + 1
-          : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
-    }
-  }
+
   const lines: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < before.length && j < after.length) {
-    if (before[i] === after[j]) {
-      lines.push({ type: 'same', text: before[i] });
-      i++;
-      j++;
-    } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
-      lines.push({ type: 'removed', text: before[i++] });
-    } else {
-      lines.push({ type: 'added', text: after[j++] });
+  for (let i = 0; i < prefix; i++) lines.push({ type: 'same', text: before[i] });
+
+  const midBefore = before.slice(prefix, before.length - suffix);
+  const midAfter = after.slice(prefix, after.length - suffix);
+  if (midBefore.length * midAfter.length > MAX_DIFF_CELLS) {
+    for (const text of midBefore) lines.push({ type: 'removed', text });
+    for (const text of midAfter) lines.push({ type: 'added', text });
+  } else {
+    // lengths[i][j]: the longest common subsequence of midBefore[i..] and midAfter[j..].
+    const lengths = Array.from(
+      { length: midBefore.length + 1 },
+      () => new Uint32Array(midAfter.length + 1)
+    );
+    for (let i = midBefore.length - 1; i >= 0; i--) {
+      for (let j = midAfter.length - 1; j >= 0; j--) {
+        lengths[i][j] =
+          midBefore[i] === midAfter[j]
+            ? lengths[i + 1][j + 1] + 1
+            : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+      }
     }
+    let i = 0;
+    let j = 0;
+    while (i < midBefore.length && j < midAfter.length) {
+      if (midBefore[i] === midAfter[j]) {
+        lines.push({ type: 'same', text: midBefore[i] });
+        i++;
+        j++;
+      } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
+        lines.push({ type: 'removed', text: midBefore[i++] });
+      } else {
+        lines.push({ type: 'added', text: midAfter[j++] });
+      }
+    }
+    while (i < midBefore.length) lines.push({ type: 'removed', text: midBefore[i++] });
+    while (j < midAfter.length) lines.push({ type: 'added', text: midAfter[j++] });
   }
-  while (i < before.length) lines.push({ type: 'removed', text: before[i++] });
-  while (j < after.length) lines.push({ type: 'added', text: after[j++] });
+
+  for (let i = before.length - suffix; i < before.length; i++) {
+    lines.push({ type: 'same', text: before[i] });
+  }
   return lines;
 }
 
@@ -76,7 +97,7 @@ export function withContext(lines: DiffLine[], context = 3): (DiffLine | null)[]
 
 function splitLines(text: string): string[] {
   if (text === '') return [];
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
   return lines;
 }

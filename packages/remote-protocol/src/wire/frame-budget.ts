@@ -6,10 +6,8 @@
 // character is 3 UTF-8 bytes, and an ESC becomes the 6-byte `\u001b` in JSON,
 // before base64 grows the ciphertext by a third.
 
+import { AEAD_TAG_BYTES, PAYLOAD_TAG_BYTES } from './binary-envelope';
 import { MAX_FRAME_CHARS } from './messages';
-
-const AEAD_TAG_BYTES = 16;
-const PAYLOAD_TAG_BYTES = 1;
 
 /** The `e2e:enc` envelope around an empty ciphertext, at the longest seq. */
 const TEXT_ENVELOPE_CHARS = JSON.stringify({

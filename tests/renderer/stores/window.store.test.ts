@@ -41,21 +41,6 @@ describe('window.store', () => {
     expect(state.isFullscreen).toBe(false);
   });
 
-  it('sets available windows', () => {
-    const windows = [
-      { id: 'win-1', displayNumber: 1 },
-      { id: 'win-2', displayNumber: 2 },
-    ];
-    useWindowStore.getState().setAvailableWindows(windows);
-    expect(useWindowStore.getState().availableWindows).toEqual(windows);
-  });
-
-  it('replaces available windows on subsequent calls', () => {
-    useWindowStore.getState().setAvailableWindows([{ id: 'win-1', displayNumber: 1 }]);
-    useWindowStore.getState().setAvailableWindows([{ id: 'win-2', displayNumber: 2 }]);
-    expect(useWindowStore.getState().availableWindows).toEqual([{ id: 'win-2', displayNumber: 2 }]);
-  });
-
   it('subscribeToWindowEvents sets up listeners and loads initial list', async () => {
     let windowListCallback: ((windows: any[]) => void) | undefined;
     let fullscreenCallback: ((isFullscreen: boolean) => void) | undefined;

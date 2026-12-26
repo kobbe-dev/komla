@@ -1,8 +1,6 @@
 import { IPC } from '../../constants/ipc-channels';
-import {
-  settingsApprovalResolveArgsSchema,
-  settingsHistoryRevertArgsSchema,
-} from '../schemas/settings-ipc.schemas';
+import { idArgsSchema } from '../schemas/primitives';
+import { settingsApprovalResolveArgsSchema } from '../schemas/settings-ipc.schemas';
 
 import { invoke } from './define';
 
@@ -12,7 +10,5 @@ export const settingsContract = {
   [IPC.SETTINGS_APPROVAL_REQUEST_PENDING]: invoke().returns<boolean>(),
   [IPC.SETTINGS_APPROVAL_RESOLVE]: invoke(settingsApprovalResolveArgsSchema).returns<boolean>(),
   [IPC.SETTINGS_HISTORY_LIST]: invoke().returns<SettingsHistoryEntry[]>(),
-  [IPC.SETTINGS_HISTORY_REVERT]: invoke(
-    settingsHistoryRevertArgsSchema
-  ).returns<SettingsHistoryEntry>(),
+  [IPC.SETTINGS_HISTORY_REVERT]: invoke(idArgsSchema).returns<SettingsHistoryEntry>(),
 } as const;

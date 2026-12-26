@@ -8,8 +8,7 @@
 //   e2e:enc    — opaque encrypted application frame (after handshake)
 //
 // All frames are JSON text with binary fields carried as standard base64
-// (RFC 4648 §4) — same convention as the slice 2 admission protocol so a
-// frame produced by either side parses on the other.
+// (RFC 4648 §4).
 //
 // The relay parses `e2e:offer` and `e2e:answer` only, to wire the two peers
 // together. Encrypted frames pass through opaquely; the relay can never

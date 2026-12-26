@@ -18,6 +18,7 @@ import { KomlaMark } from '@/components/ui/komla-mark';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { lastUsedIntegrationTarget, type IntegrationTarget } from '@/lib/integration-target';
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { cn } from '@/lib/utils';
 import { offerAgentLaunchDefaults } from '@/stores/agent-launch-defaults-dialog.store';
 import { useConfigStore } from '@/stores/config.store';
@@ -81,12 +82,9 @@ interface CodexNotificationInfo {
   conflictMessage: string | null;
 }
 
-// Electron wraps main-process errors as "Error invoking remote method '<channel>': Error: <message>".
-function getIpcErrorMessage(cause: unknown, fallback: string): string {
+function formatIpcError(cause: unknown, fallback: string): string {
   if (!(cause instanceof Error)) return fallback;
-  return (
-    cause.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback
-  );
+  return ipcErrorMessage(cause) || fallback;
 }
 
 interface OpenCodeNotificationInfo {
@@ -208,8 +206,7 @@ export function AgentIntegrationsPanel({
   >({});
   const setHookLoadError = (agent: AgentIntegrationFilter, err: unknown) =>
     setHookLoadErrors((current) => {
-      const message =
-        err === null ? undefined : getIpcErrorMessage(err, 'Couldn’t check its hooks');
+      const message = err === null ? undefined : formatIpcError(err, 'Couldn’t check its hooks');
       return current[agent] === message ? current : { ...current, [agent]: message };
     });
   const [komlaBasePath, setKomlaBasePath] = useState<string | null>(null);
@@ -249,7 +246,7 @@ export function AgentIntegrationsPanel({
       setMcpLoadError(null);
     } catch (err) {
       console.error('Failed to load MCP status:', err);
-      setMcpLoadError(getIpcErrorMessage(err, 'Couldn’t check the MCP server'));
+      setMcpLoadError(formatIpcError(err, 'Couldn’t check the MCP server'));
     } finally {
       setMcpChecking(false);
     }
@@ -261,7 +258,7 @@ export function AgentIntegrationsPanel({
       setSkillLoadError(null);
     } catch (err) {
       console.error('Failed to load the Komla skill status:', err);
-      setSkillLoadError(getIpcErrorMessage(err, 'Couldn’t check the Komla skill'));
+      setSkillLoadError(formatIpcError(err, 'Couldn’t check the Komla skill'));
     }
   };
 
@@ -273,7 +270,7 @@ export function AgentIntegrationsPanel({
       addToast(on ? 'Komla skill added' : 'Komla skill removed', 'success');
       if (on) offerAgentLaunchDefaults();
     } catch (err) {
-      setSkillError(getIpcErrorMessage(err, 'Update failed'));
+      setSkillError(formatIpcError(err, 'Update failed'));
     } finally {
       await loadSkillStatus();
       setSkillLoading(false);
@@ -286,7 +283,7 @@ export function AgentIntegrationsPanel({
       setCodexNotificationInfo(info);
       setCodexNotificationError(null);
     } catch (err) {
-      setCodexNotificationError(getIpcErrorMessage(err, 'Couldn’t check its hooks'));
+      setCodexNotificationError(formatIpcError(err, 'Couldn’t check its hooks'));
     }
   };
 
@@ -331,87 +328,59 @@ export function AgentIntegrationsPanel({
     // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
-  const handleAddNotifications = async () => {
-    setNotificationLoading(true);
-    try {
-      await window.api.enableNotifications();
-      await loadNotificationInfo();
-      addToast('Claude Code hooks added', 'success');
-    } catch (err) {
-      console.error('Failed to add notifications:', err);
-      addToast(getIpcErrorMessage(err, 'Hooks update failed'), 'error');
-    } finally {
-      setNotificationLoading(false);
+  const handleToggleNotifications = async (agent: AgentIntegrationFilter, enable: boolean) => {
+    if (agent === 'codex') {
+      setCodexNotificationLoading(true);
+      setCodexNotificationError(null);
+      try {
+        await (enable
+          ? window.api.enableCodexNotifications()
+          : window.api.disableCodexNotifications());
+        await loadCodexNotificationInfo();
+        addToast(enable ? 'Codex hooks added' : 'Codex hooks removed', 'success');
+      } catch (err) {
+        setCodexNotificationError(formatIpcError(err, 'Update failed'));
+      } finally {
+        setCodexNotificationLoading(false);
+      }
+      return;
     }
-  };
 
-  const handleRemoveNotifications = async () => {
-    setNotificationLoading(true);
-    try {
-      await window.api.disableNotifications();
-      await loadNotificationInfo();
-      addToast('Claude Code hooks removed', 'success');
-    } catch (err) {
-      console.error('Failed to remove notifications:', err);
-      addToast(getIpcErrorMessage(err, 'Hooks update failed'), 'error');
-    } finally {
-      setNotificationLoading(false);
-    }
-  };
+    const config = {
+      claude: {
+        run: enable ? window.api.enableNotifications : window.api.disableNotifications,
+        reload: loadNotificationInfo,
+        setLoading: setNotificationLoading,
+        label: 'Claude Code',
+      },
+      antigravity: {
+        run: enable
+          ? window.api.enableAntigravityNotifications
+          : window.api.disableAntigravityNotifications,
+        reload: loadAntigravityNotificationInfo,
+        setLoading: setAntigravityNotificationLoading,
+        label: 'Antigravity',
+      },
+      opencode: {
+        run: enable
+          ? window.api.enableOpenCodeNotifications
+          : window.api.disableOpenCodeNotifications,
+        reload: loadOpencodeNotificationInfo,
+        setLoading: setOpencodeNotificationLoading,
+        label: 'OpenCode',
+      },
+    }[agent];
 
-  const handleAddAntigravityNotifications = async () => {
-    setAntigravityNotificationLoading(true);
+    config.setLoading(true);
     try {
-      await window.api.enableAntigravityNotifications();
-      await loadAntigravityNotificationInfo();
-      addToast('Antigravity hooks added', 'success');
+      await config.run();
+      await config.reload();
+      addToast(`${config.label} hooks ${enable ? 'added' : 'removed'}`, 'success');
     } catch (err) {
-      console.error('Failed to add Antigravity notifications:', err);
-      addToast(getIpcErrorMessage(err, 'Hooks update failed'), 'error');
+      console.error(`Failed to ${enable ? 'add' : 'remove'} ${config.label} notifications:`, err);
+      addToast(formatIpcError(err, 'Hooks update failed'), 'error');
     } finally {
-      setAntigravityNotificationLoading(false);
-    }
-  };
-
-  const handleRemoveAntigravityNotifications = async () => {
-    setAntigravityNotificationLoading(true);
-    try {
-      await window.api.disableAntigravityNotifications();
-      await loadAntigravityNotificationInfo();
-      addToast('Antigravity hooks removed', 'success');
-    } catch (err) {
-      console.error('Failed to remove Antigravity notifications:', err);
-      addToast(getIpcErrorMessage(err, 'Hooks update failed'), 'error');
-    } finally {
-      setAntigravityNotificationLoading(false);
-    }
-  };
-
-  const handleAddCodexNotifications = async () => {
-    setCodexNotificationLoading(true);
-    setCodexNotificationError(null);
-    try {
-      await window.api.enableCodexNotifications();
-      await loadCodexNotificationInfo();
-      addToast('Codex hooks added', 'success');
-    } catch (err) {
-      setCodexNotificationError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setCodexNotificationLoading(false);
-    }
-  };
-
-  const handleRemoveCodexNotifications = async () => {
-    setCodexNotificationLoading(true);
-    setCodexNotificationError(null);
-    try {
-      await window.api.disableCodexNotifications();
-      await loadCodexNotificationInfo();
-      addToast('Codex hooks removed', 'success');
-    } catch (err) {
-      setCodexNotificationError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setCodexNotificationLoading(false);
+      config.setLoading(false);
     }
   };
 
@@ -451,147 +420,49 @@ export function AgentIntegrationsPanel({
         setCodexNotificationError(result.error || 'Failed to enable hooks');
       }
     } catch (err) {
-      setCodexNotificationError(getIpcErrorMessage(err, 'Update failed'));
+      setCodexNotificationError(formatIpcError(err, 'Update failed'));
     } finally {
       setCodexNotificationLoading(false);
     }
   };
 
-  const handleAddOpencodeNotifications = async () => {
-    setOpencodeNotificationLoading(true);
-    try {
-      await window.api.enableOpenCodeNotifications();
-      await loadOpencodeNotificationInfo();
-      addToast('OpenCode hooks added', 'success');
-    } catch (err) {
-      console.error('Failed to add OpenCode notifications:', err);
-      addToast(getIpcErrorMessage(err, 'Hooks update failed'), 'error');
-    } finally {
-      setOpencodeNotificationLoading(false);
-    }
-  };
+  const handleToggleMcp = async (agent: 'claude' | 'codex' | 'antigravity', enable: boolean) => {
+    const config = {
+      claude: {
+        run: enable ? window.api.runMcpCli : window.api.runMcpRemoveCli,
+        setLoading: setMcpLoading,
+        setError: setMcpError,
+        label: 'MCP server',
+      },
+      codex: {
+        run: enable ? window.api.runCodexMcpCli : window.api.runCodexMcpRemoveCli,
+        setLoading: setCodexMcpLoading,
+        setError: setCodexMcpError,
+        label: 'Codex MCP server',
+      },
+      antigravity: {
+        run: enable ? window.api.runAntigravityMcpCli : window.api.runAntigravityMcpRemoveCli,
+        setLoading: setAntigravityMcpLoading,
+        setError: setAntigravityMcpError,
+        label: 'Antigravity MCP server',
+      },
+    }[agent];
 
-  const handleRemoveOpencodeNotifications = async () => {
-    setOpencodeNotificationLoading(true);
+    config.setLoading(true);
+    config.setError(null);
     try {
-      await window.api.disableOpenCodeNotifications();
-      await loadOpencodeNotificationInfo();
-      addToast('OpenCode hooks removed', 'success');
-    } catch (err) {
-      console.error('Failed to remove OpenCode notifications:', err);
-    } finally {
-      setOpencodeNotificationLoading(false);
-    }
-  };
-
-  const handleRunMcpCli = async () => {
-    setMcpLoading(true);
-    setMcpError(null);
-    try {
-      const result = await window.api.runMcpCli();
+      const result = await config.run();
       if (result.success) {
         await loadMcpStatus();
-        addToast('MCP server added', 'success');
-        offerAgentLaunchDefaults();
+        addToast(`${config.label} ${enable ? 'added' : 'removed'}`, 'success');
+        if (enable) offerAgentLaunchDefaults();
       } else {
-        setMcpError(result.error || 'Command failed');
+        config.setError(result.error || (enable ? 'Command failed' : 'Failed to remove MCP'));
       }
     } catch (err) {
-      setMcpError(getIpcErrorMessage(err, 'Update failed'));
+      config.setError(formatIpcError(err, 'Update failed'));
     } finally {
-      setMcpLoading(false);
-    }
-  };
-
-  const handleRemoveMcp = async () => {
-    setMcpLoading(true);
-    setMcpError(null);
-    try {
-      const result = await window.api.runMcpRemoveCli();
-      if (result.success) {
-        await loadMcpStatus();
-        addToast('MCP server removed', 'success');
-      } else {
-        setMcpError(result.error || 'Failed to remove MCP');
-      }
-    } catch (err) {
-      setMcpError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setMcpLoading(false);
-    }
-  };
-
-  const handleRunCodexMcpCli = async () => {
-    setCodexMcpLoading(true);
-    setCodexMcpError(null);
-    try {
-      const result = await window.api.runCodexMcpCli();
-      if (result.success) {
-        await loadMcpStatus();
-        addToast('Codex MCP server added', 'success');
-        offerAgentLaunchDefaults();
-      } else {
-        setCodexMcpError(result.error || 'Command failed');
-      }
-    } catch (err) {
-      setCodexMcpError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setCodexMcpLoading(false);
-    }
-  };
-
-  const handleRemoveCodexMcp = async () => {
-    setCodexMcpLoading(true);
-    setCodexMcpError(null);
-    try {
-      const result = await window.api.runCodexMcpRemoveCli();
-      if (result.success) {
-        await loadMcpStatus();
-        addToast('Codex MCP server removed', 'success');
-      } else {
-        setCodexMcpError(result.error || 'Failed to remove MCP');
-      }
-    } catch (err) {
-      setCodexMcpError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setCodexMcpLoading(false);
-    }
-  };
-
-  const handleRunAntigravityMcpCli = async () => {
-    setAntigravityMcpLoading(true);
-    setAntigravityMcpError(null);
-    try {
-      const result = await window.api.runAntigravityMcpCli();
-      if (result.success) {
-        await loadMcpStatus();
-        addToast('Antigravity MCP server added', 'success');
-        offerAgentLaunchDefaults();
-      } else {
-        setAntigravityMcpError(result.error || 'Command failed');
-      }
-    } catch (err) {
-      setAntigravityMcpError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setAntigravityMcpLoading(false);
-    }
-  };
-
-  const handleRemoveAntigravityMcp = async () => {
-    setAntigravityMcpLoading(true);
-    setAntigravityMcpError(null);
-    try {
-      const result = await window.api.runAntigravityMcpRemoveCli();
-      if (result.success) {
-        await loadMcpStatus();
-        addToast('Antigravity MCP server removed', 'success');
-      } else {
-        setAntigravityMcpError(result.error || 'Failed to remove MCP');
-      }
-    } catch (err) {
-      setAntigravityMcpError(getIpcErrorMessage(err, 'Update failed'));
-    } finally {
-      setAntigravityMcpLoading(false);
+      config.setLoading(false);
     }
   };
 
@@ -685,8 +556,8 @@ export function AgentIntegrationsPanel({
                     expandedDetail={expandedDetail}
                     setExpandedDetail={setExpandedDetail}
                     copy={copyApi}
-                    onAdd={handleAddNotifications}
-                    onRemove={handleRemoveNotifications}
+                    onAdd={() => handleToggleNotifications('claude', true)}
+                    onRemove={() => handleToggleNotifications('claude', false)}
                   />
                 ) : (
                   <CheckingItem agent="claude" error={hookLoadErrors.claude} />
@@ -700,8 +571,8 @@ export function AgentIntegrationsPanel({
                     expandedDetail={expandedDetail}
                     setExpandedDetail={setExpandedDetail}
                     copy={copyApi}
-                    onAdd={handleAddCodexNotifications}
-                    onRemove={handleRemoveCodexNotifications}
+                    onAdd={() => handleToggleNotifications('codex', true)}
+                    onRemove={() => handleToggleNotifications('codex', false)}
                     onForceEnable={handleForceEnableCodexNotifications}
                   />
                 ) : (
@@ -715,8 +586,8 @@ export function AgentIntegrationsPanel({
                     expandedDetail={expandedDetail}
                     setExpandedDetail={setExpandedDetail}
                     copy={copyApi}
-                    onAdd={handleAddAntigravityNotifications}
-                    onRemove={handleRemoveAntigravityNotifications}
+                    onAdd={() => handleToggleNotifications('antigravity', true)}
+                    onRemove={() => handleToggleNotifications('antigravity', false)}
                   />
                 ) : (
                   <CheckingItem agent="antigravity" error={hookLoadErrors.antigravity} />
@@ -729,8 +600,8 @@ export function AgentIntegrationsPanel({
                     expandedDetail={expandedDetail}
                     setExpandedDetail={setExpandedDetail}
                     copy={copyApi}
-                    onAdd={handleAddOpencodeNotifications}
-                    onRemove={handleRemoveOpencodeNotifications}
+                    onAdd={() => handleToggleNotifications('opencode', true)}
+                    onRemove={() => handleToggleNotifications('opencode', false)}
                   />
                 ) : (
                   <CheckingItem agent="opencode" error={hookLoadErrors.opencode} />
@@ -817,8 +688,8 @@ export function AgentIntegrationsPanel({
                       expandedDetail={expandedDetail}
                       setExpandedDetail={setExpandedDetail}
                       copy={copyApi}
-                      onAdd={handleRunMcpCli}
-                      onRemove={handleRemoveMcp}
+                      onAdd={() => handleToggleMcp('claude', true)}
+                      onRemove={() => handleToggleMcp('claude', false)}
                     />
                   )}
                   {shows('codex') && mcpStatus?.codex && (
@@ -829,8 +700,8 @@ export function AgentIntegrationsPanel({
                       expandedDetail={expandedDetail}
                       setExpandedDetail={setExpandedDetail}
                       copy={copyApi}
-                      onAdd={handleRunCodexMcpCli}
-                      onRemove={handleRemoveCodexMcp}
+                      onAdd={() => handleToggleMcp('codex', true)}
+                      onRemove={() => handleToggleMcp('codex', false)}
                     />
                   )}
                   {shows('antigravity') && mcpStatus?.antigravity && (
@@ -841,8 +712,8 @@ export function AgentIntegrationsPanel({
                       expandedDetail={expandedDetail}
                       setExpandedDetail={setExpandedDetail}
                       copy={copyApi}
-                      onAdd={handleRunAntigravityMcpCli}
-                      onRemove={handleRemoveAntigravityMcp}
+                      onAdd={() => handleToggleMcp('antigravity', true)}
+                      onRemove={() => handleToggleMcp('antigravity', false)}
                     />
                   )}
                   {shows('opencode') && mcpStatus?.opencode && (

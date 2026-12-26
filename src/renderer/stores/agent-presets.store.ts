@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import { moveItem } from '../../shared/lib/move-item';
 
 import type { ActivePresetEntry, AgentPreset } from '../types';
@@ -41,7 +43,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
       const templates = await window.api.getPresetTemplates();
       set({ templates });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -61,7 +63,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
       });
     } catch (error) {
       set({
-        error: (error as Error).message,
+        error: ipcErrorMessage(error),
         isLoading: false,
       });
     }
@@ -71,7 +73,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
     try {
       return await window.api.getPreset(id);
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       return undefined;
     }
   },
@@ -106,7 +108,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
         };
       });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -114,7 +116,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
     try {
       await window.api.addActivePreset(id);
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -122,7 +124,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
     try {
       await window.api.removeActivePreset(id);
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -134,7 +136,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
       }));
       return newPreset;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -145,7 +147,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
       await get().loadPresets();
       return created;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -159,7 +161,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
       }));
       return updatedPreset;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -184,7 +186,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
         };
       });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -199,7 +201,7 @@ export const useAgentPresetsStore = create<AgentPresetsState>((set, get) => ({
     try {
       await window.api.reorderPreset(id, newOrder);
     } catch (error) {
-      set({ presets: state.presets, error: (error as Error).message });
+      set({ presets: state.presets, error: ipcErrorMessage(error) });
       throw error;
     }
   },

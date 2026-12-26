@@ -31,7 +31,6 @@ const mockBranchStatus = {
 function mockApi(overrides: Record<string, any> = {}): void {
   (globalThis as any).window = {
     api: {
-      getGitBranchStatus: vi.fn().mockResolvedValue(mockBranchStatus),
       getWorkspaceGitBranchStatus: vi.fn().mockResolvedValue(mockBranchStatus),
       ...overrides,
     },
@@ -42,27 +41,6 @@ describe('git-status.store', () => {
   beforeEach(() => {
     resetStore();
     mockApi();
-  });
-
-  it('hydrates a persisted status as fresh without overwriting live data', async () => {
-    const store = useGitStatusStore.getState();
-    store.hydrateStatus('ws-1', mockBranchStatus);
-
-    expect(store.getStatus('ws-1')).toMatchObject({
-      status: mockBranchStatus,
-      isLoading: false,
-    });
-    expect(store.getStatus('ws-1')?.lastFetched).toBeGreaterThan(0);
-    await store.fetchStatusIfStale('ws-1', '/repo');
-    expect(globalThis.window.api.getWorkspaceGitBranchStatus).not.toHaveBeenCalled();
-
-    const liveStatus = { ...mockBranchStatus, aheadTargetBranch: 2 };
-    useGitStatusStore.setState({
-      statusMap: new Map([['ws-1', { status: liveStatus, lastFetched: 1234, isLoading: false }]]),
-    });
-    useGitStatusStore.getState().hydrateStatus('ws-1', mockBranchStatus);
-
-    expect(useGitStatusStore.getState().getStatus('ws-1')?.status).toEqual(liveStatus);
   });
 
   it('discards an in-flight pre-sync status after clearing the behind count', async () => {
@@ -77,7 +55,7 @@ describe('git-status.store', () => {
       ),
     });
     const store = useGitStatusStore.getState();
-    store.hydrateStatus('ws-1', staleStatus);
+    store.applyPushedStatus('ws-1', staleStatus);
     const pending = store.fetchStatus('ws-1', '/repo');
 
     store.clearBehindTargetBranch('ws-1', 'main');
@@ -92,7 +70,7 @@ describe('git-status.store', () => {
   it('does not clear the count for a different target or create a missing workspace', () => {
     const store = useGitStatusStore.getState();
     const status = { ...mockBranchStatus, behindTargetBranch: 2 };
-    store.hydrateStatus('ws-1', status);
+    store.applyPushedStatus('ws-1', status);
     store.clearBehindTargetBranch('ws-1', 'develop');
     store.clearBehindTargetBranch('missing', 'main');
     expect(store.getStatus('ws-1')?.status).toEqual(status);
@@ -279,7 +257,6 @@ describe('git-status.store', () => {
       'ws-1',
       undefined
     );
-    expect(globalThis.window.api.getGitBranchStatus).not.toHaveBeenCalled();
   });
 
   it('fetchStatus handles errors gracefully', async () => {

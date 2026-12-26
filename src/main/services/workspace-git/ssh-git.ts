@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { UNCOMMITTED_CHANGES_PREFIX } from '../../../shared/constants/git';
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import { createLogger } from '../../lib/logger';
+import { assertSafeRemoteRelativePath } from '../../lib/remote-path-safety';
 import { originBranchRefspecs } from '../git/git-branch';
 import {
   CHECK_CONCURRENCY,
@@ -204,15 +205,6 @@ function autoStashScript(message: string): string[] {
     '  stash_sha=',
     '}',
   ];
-}
-
-function assertSafeRemoteRelativePath(filePath: string): void {
-  if (filePath.includes('\0')) throw new Error('filePath contains invalid null byte');
-  if (!filePath || filePath.startsWith('/')) throw new Error('filePath must be relative');
-  const normalized = pathPosix.normalize(filePath);
-  if (normalized === '.' || normalized.split('/').some((segment) => segment === '..')) {
-    throw new Error('filePath escapes the workspace');
-  }
 }
 
 // Git batches for branch cleanup can take a while on a large clone.

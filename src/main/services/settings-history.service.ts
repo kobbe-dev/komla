@@ -21,7 +21,6 @@ export const SETTINGS_HISTORY_FILES: readonly SettingsHistoryFile[] = [
   'terminal.json',
   'shortcuts.json',
   'actions.json',
-  'categories.json',
   'agent-presets.json',
   'projects.json',
   'status-items.json',

@@ -676,30 +676,6 @@ class WorkspaceService {
     });
   }
 
-  /**
-   * Ensure a file watcher is running for a workspace.
-   * Called lazily when git status is requested for the workspace.
-   * This improves startup time by not starting all watchers upfront.
-   */
-  ensureWatcherStarted(workspaceId: string): void {
-    const workspace = workspaceStore.workspaces.get(workspaceId);
-    if (
-      !workspace ||
-      workspace.status !== 'active' ||
-      workspace.lastStoppedAt ||
-      isSshWorkspace(workspace)
-    ) {
-      return;
-    }
-
-    // Only start if not already watching
-    if (!worktreeWatcherService.isWatching(workspaceId)) {
-      worktreeWatcherService.startWatching(workspaceId, workspace.workingDirectory).catch((err) => {
-        logger.error(`Failed to start watcher for workspace ${workspaceId}:`, err);
-      });
-    }
-  }
-
   private loadWorkspaces(): void {
     try {
       const workspacesList = workspaceStore.readPersistedWorkspaces();

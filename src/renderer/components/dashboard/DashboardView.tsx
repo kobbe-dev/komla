@@ -206,6 +206,11 @@ export const DashboardView = memo(function DashboardView({
   const { windowId: currentWindowId } = useWindowStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [showPinnedOnly, setShowPinnedOnly] = useState(false);
+  const pinnedCount = workspaces.filter((w) => w.pinned).length;
+  if (showPinnedOnly && pinnedCount === 0) {
+    setShowPinnedOnly(false);
+  }
+  const effectiveShowPinnedOnly = showPinnedOnly && pinnedCount > 0;
   const tags = useWorkspaceTags();
   const [foldedSections, setFoldedSections] = useState<ReadonlySet<DashboardSectionKey>>(
     () => new Set(INITIALLY_FOLDED)
@@ -229,7 +234,7 @@ export const DashboardView = memo(function DashboardView({
       hiddenTagKeys: dashboardHiddenWorkspaceTags,
       tags,
       hiddenWorkspaceHostIds: dashboardHiddenWorkspaceHostIds,
-      pinnedOnly: showPinnedOnly,
+      pinnedOnly: effectiveShowPinnedOnly,
       searchQuery: searchQuery || null,
     });
   }, [
@@ -240,15 +245,14 @@ export const DashboardView = memo(function DashboardView({
     dashboardHiddenWorkspaceTags,
     tags,
     dashboardHiddenWorkspaceHostIds,
-    showPinnedOnly,
+    effectiveShowPinnedOnly,
     searchQuery,
   ]);
 
-  const pinnedCount = useMemo(() => workspaces.filter((w) => w.pinned).length, [workspaces]);
   const filters = useOverviewFilters({
     overview,
     pinnedCount,
-    pinnedOnly: showPinnedOnly,
+    pinnedOnly: effectiveShowPinnedOnly,
     setPinnedOnly: setShowPinnedOnly,
   });
 
@@ -261,10 +265,6 @@ export const DashboardView = memo(function DashboardView({
   const selectedWorkspaces = workspaces.filter((w) => selectedWorkspaceIds.has(w.id));
   const selectedRunningCount = selectedWorkspaces.filter(canStop).length;
   const selectedTrashableWorkspaces = selectedWorkspaces.filter((w) => w.status !== 'trashed');
-
-  useEffect(() => {
-    if (pinnedCount === 0) setShowPinnedOnly(false);
-  }, [pinnedCount]);
 
   const isFolded = useCallback(
     (key: DashboardSectionKey) => !searchQuery.trim() && foldedSections.has(key),

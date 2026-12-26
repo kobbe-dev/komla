@@ -41,6 +41,7 @@ import { windowService } from './window.service';
 import type {
   RemoteControlConnectedDevice,
   RemoteControlDirectPortChange,
+  RemoteControlDirectServerInfo,
   RemoteControlDirectState,
 } from '../../shared/types/remote-control';
 import type { IncomingMessage, Server, ServerResponse } from 'http';
@@ -76,15 +77,7 @@ export interface RemoteControlDirectServerOptions {
   publicOrigin?: string;
 }
 
-export interface RemoteControlDirectServerInfo {
-  host: string;
-  port: number;
-  preferredPort: number;
-  localOrigin: string;
-  httpOrigin: string;
-  wsUrl: string;
-  fingerprint: string;
-}
+export type { RemoteControlDirectServerInfo };
 
 export interface RemoteControlDirectServiceDeps {
   installIdentity?: RemoteControlInstallIdentity;

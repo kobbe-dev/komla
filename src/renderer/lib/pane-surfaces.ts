@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useAgentChatStore } from '@/stores/agent-chat.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
@@ -254,9 +255,7 @@ export async function openNewNotePane(
   try {
     note = await useNotesStore.getState().create(workspaceId);
   } catch (error) {
-    useToastStore
-      .getState()
-      .addToast(`Couldn't start a note: ${(error as Error).message}`, 'error');
+    useToastStore.getState().addToast(`Couldn't start a note: ${ipcErrorMessage(error)}`, 'error');
     return false;
   }
   openPaneSurface(workspaceId, { kind: 'note', workspaceId, name: note.name }, placement);
@@ -687,7 +686,7 @@ export async function splitTerminalBesidePane(
   } catch (error) {
     useToastStore
       .getState()
-      .addToast(`Couldn't open a terminal: ${(error as Error).message}`, 'error');
+      .addToast(`Couldn't open a terminal: ${ipcErrorMessage(error)}`, 'error');
     return false;
   }
 }
@@ -711,9 +710,7 @@ export async function splitAgentBesidePane(
     void useAgentPresetsStore.getState().setActivePreset(presetId, launchModeId);
     return true;
   } catch (error) {
-    useToastStore
-      .getState()
-      .addToast(`Failed to launch agent: ${(error as Error).message}`, 'error');
+    useToastStore.getState().addToast(`Failed to launch agent: ${ipcErrorMessage(error)}`, 'error');
     return false;
   }
 }
@@ -1381,9 +1378,7 @@ async function addSetupNoteSurface(workspaceId: string, surfaceId: string): Prom
     // Another call for the pane may have made its note already.
     if (usePaneSurfacesStore.getState().surfaces[surfaceId]) return;
     useLayoutStore.getState().removeTerminalPane(workspaceId, surfaceId);
-    useToastStore
-      .getState()
-      .addToast(`Couldn't start a note: ${(error as Error).message}`, 'error');
+    useToastStore.getState().addToast(`Couldn't start a note: ${ipcErrorMessage(error)}`, 'error');
     return;
   }
   // Its pane may have gone meanwhile, as when the workspace stopped, or another call for it showed

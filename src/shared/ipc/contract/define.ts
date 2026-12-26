@@ -29,11 +29,6 @@ export interface IpcSyncDefinition<TArgs extends IpcArgsSchema> {
   readonly args: TArgs;
 }
 
-export type IpcDefinition =
-  | IpcInvokeDefinition<IpcArgsSchema, unknown>
-  | IpcSendDefinition<IpcArgsSchema>
-  | IpcSyncDefinition<IpcArgsSchema>;
-
 /** `invoke(argsSchema).returns<Result>()`; leave the schema out of a call that takes no arguments. */
 export function invoke(): {
   returns<TResult = void>(): IpcInvokeDefinition<NoArgsSchema, TResult>;

@@ -1,4 +1,5 @@
 import { IPC } from '../../constants/ipc-channels';
+import { idArgsSchema } from '../schemas/primitives';
 import {
   sidebarPanelButtonRunArgsSchema,
   sidebarPanelMessageArgsSchema,
@@ -6,7 +7,6 @@ import {
   sidebarPanelOperationArgsSchema,
   sidebarPanelPageArgsSchema,
   sidebarPanelRunArgsSchema,
-  sidebarPanelsListArgsSchema,
 } from '../schemas/sidebar-panels-ipc.schemas';
 
 import { invoke } from './define';
@@ -21,7 +21,7 @@ import type {
 import type { StatusButtonRunResult } from '../../types/status-items';
 
 export const sidebarPanelsContract = {
-  [IPC.SIDEBAR_PANELS_LIST]: invoke(sidebarPanelsListArgsSchema).returns<SidebarPanelList>(),
+  [IPC.SIDEBAR_PANELS_LIST]: invoke(idArgsSchema).returns<SidebarPanelList>(),
   [IPC.SIDEBAR_PANEL_RUN]: invoke(sidebarPanelRunArgsSchema).returns<SidebarPanelResult>(),
   [IPC.SIDEBAR_PANEL_BUTTON_RUN]: invoke(
     sidebarPanelButtonRunArgsSchema

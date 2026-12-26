@@ -3,15 +3,6 @@
  *
  * Provides both simple mock functions and a virtual filesystem for more complex scenarios.
  *
- * Usage (simple):
- * ```ts
- * import { mockFs, createMockedFs } from '../../mocks/fs'
- *
- * vi.mock('fs', () => mockFs())
- * const mocked = createMockedFs()
- * mocked.existsSync.mockReturnValue(true)
- * ```
- *
  * Usage (virtual filesystem):
  * ```ts
  * import { createVirtualFs } from '../../mocks/fs'
@@ -29,7 +20,7 @@ import { vi } from 'vitest';
  * Create basic fs mock functions.
  * Returns mocked functions that can be configured per-test.
  */
-export function mockFs(): MockFsModule {
+export function mockFs() {
   return {
     existsSync: vi.fn(() => false),
     readFileSync: vi.fn(() => ''),
@@ -83,74 +74,6 @@ export function mockFs(): MockFsModule {
   };
 }
 
-export interface MockFsModule {
-  existsSync: ReturnType<typeof vi.fn>;
-  readFileSync: ReturnType<typeof vi.fn>;
-  writeFileSync: ReturnType<typeof vi.fn>;
-  mkdirSync: ReturnType<typeof vi.fn>;
-  rmSync: ReturnType<typeof vi.fn>;
-  renameSync: ReturnType<typeof vi.fn>;
-  copyFileSync: ReturnType<typeof vi.fn>;
-  cpSync: ReturnType<typeof vi.fn>;
-  unlinkSync: ReturnType<typeof vi.fn>;
-  statSync: ReturnType<typeof vi.fn>;
-  readdirSync: ReturnType<typeof vi.fn>;
-  accessSync: ReturnType<typeof vi.fn>;
-  chmodSync: ReturnType<typeof vi.fn>;
-  // Low-level file operations for atomic writes
-  openSync: ReturnType<typeof vi.fn>;
-  closeSync: ReturnType<typeof vi.fn>;
-  fsyncSync: ReturnType<typeof vi.fn>;
-  promises: {
-    readFile: ReturnType<typeof vi.fn>;
-    writeFile: ReturnType<typeof vi.fn>;
-    readdir: ReturnType<typeof vi.fn>;
-    mkdir: ReturnType<typeof vi.fn>;
-    rm: ReturnType<typeof vi.fn>;
-    stat: ReturnType<typeof vi.fn>;
-    access: ReturnType<typeof vi.fn>;
-    rename: ReturnType<typeof vi.fn>;
-    copyFile: ReturnType<typeof vi.fn>;
-    unlink: ReturnType<typeof vi.fn>;
-    open: ReturnType<typeof vi.fn>;
-  };
-}
-
-/**
- * Get typed access to mocked fs functions.
- * Call after vi.mock('fs', () => mockFs())
- */
-export function createMockedFs(): MockedFsFunctions {
-  // These are imported after mocking, so we need to get them dynamically
-
-  const fs = require('fs');
-  return {
-    existsSync: vi.mocked(fs.existsSync),
-    readFileSync: vi.mocked(fs.readFileSync),
-    writeFileSync: vi.mocked(fs.writeFileSync),
-    mkdirSync: vi.mocked(fs.mkdirSync),
-    rmSync: vi.mocked(fs.rmSync),
-    renameSync: vi.mocked(fs.renameSync),
-    copyFileSync: vi.mocked(fs.copyFileSync),
-    unlinkSync: vi.mocked(fs.unlinkSync),
-    statSync: vi.mocked(fs.statSync),
-    readdirSync: vi.mocked(fs.readdirSync),
-  };
-}
-
-export interface MockedFsFunctions {
-  existsSync: ReturnType<typeof vi.mocked<typeof import('fs').existsSync>>;
-  readFileSync: ReturnType<typeof vi.mocked<typeof import('fs').readFileSync>>;
-  writeFileSync: ReturnType<typeof vi.mocked<typeof import('fs').writeFileSync>>;
-  mkdirSync: ReturnType<typeof vi.mocked<typeof import('fs').mkdirSync>>;
-  rmSync: ReturnType<typeof vi.mocked<typeof import('fs').rmSync>>;
-  renameSync: ReturnType<typeof vi.mocked<typeof import('fs').renameSync>>;
-  copyFileSync: ReturnType<typeof vi.mocked<typeof import('fs').copyFileSync>>;
-  unlinkSync: ReturnType<typeof vi.mocked<typeof import('fs').unlinkSync>>;
-  statSync: ReturnType<typeof vi.mocked<typeof import('fs').statSync>>;
-  readdirSync: ReturnType<typeof vi.mocked<typeof import('fs').readdirSync>>;
-}
-
 /**
  * The virtual filesystem keys paths as POSIX strings, the way tests write
  * fixtures. On Windows, code under test builds the same paths with `path.join`
@@ -170,9 +93,7 @@ export function toVirtualPath(path: string): string {
  * Virtual filesystem for more realistic testing.
  * Simulates file existence, reading, and writing in memory.
  */
-export function createVirtualFs(
-  initialFiles: Record<string, string | Buffer> = {}
-): VirtualFilesystem {
+export function createVirtualFs(initialFiles: Record<string, string | Buffer> = {}) {
   const files = new Map<string, string | Buffer>();
   const directories = new Set<string>();
   const fdToPath = new Map<number, string>();
@@ -340,7 +261,7 @@ export function createVirtualFs(
   });
   const fsyncSync = vi.fn();
 
-  const mock: MockFsModule = {
+  const mock = {
     existsSync,
     readFileSync,
     writeFileSync,
@@ -445,14 +366,4 @@ export function createVirtualFs(
   };
 }
 
-export interface VirtualFilesystem {
-  mock: MockFsModule;
-  getFile: (path: string) => string | Buffer | undefined;
-  hasFile: (path: string) => boolean;
-  hasDirectory: (path: string) => boolean;
-  setFile: (path: string, content: string | Buffer) => void;
-  deleteFile: (path: string) => boolean;
-  clear: () => void;
-  getAllFiles: () => Map<string, string | Buffer>;
-  getAllDirectories: () => Set<string>;
-}
+export type VirtualFilesystem = ReturnType<typeof createVirtualFs>;

@@ -36,6 +36,7 @@ import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { resolveWorkspaceTargetBranch, type FileChange } from '@/types';
 
+import { addToGitignore } from '../workspaces/file-viewer/editor-context-actions';
 import { getAncestorPaths } from '../workspaces/file-viewer/file-viewer-utils';
 import { setHtmlViewMode } from '../workspaces/file-viewer/html-view-mode';
 
@@ -560,36 +561,8 @@ export function InlineFileTreePanel({
   );
 
   const handleAddToGitignore = useCallback(
-    async (path: string, isDirectory: boolean) => {
-      const pattern = isDirectory ? `${path}/` : path;
-      try {
-        let content = '';
-        try {
-          content = await window.api.readFile(workingDirectory, '.gitignore');
-        } catch {
-          // .gitignore doesn't exist yet
-        }
-        const lines = content.split('\n');
-        if (lines.some((line) => line.trim() === pattern)) {
-          useToastStore.getState().addToast(`"${pattern}" is already in .gitignore`, 'info');
-          return;
-        }
-        const newContent =
-          content.endsWith('\n') || content === ''
-            ? `${content}${pattern}\n`
-            : `${content}\n${pattern}\n`;
-        await window.api.writeFile(workingDirectory, '.gitignore', newContent);
-        useToastStore.getState().addToast(`Added "${pattern}" to .gitignore`, 'success');
-        refreshFileLists();
-      } catch (err) {
-        useToastStore
-          .getState()
-          .addToast(
-            `Failed to update .gitignore: ${err instanceof Error ? err.message : 'Unknown error'}`,
-            'error'
-          );
-      }
-    },
+    (path: string, isDirectory: boolean) =>
+      addToGitignore(workingDirectory, isDirectory ? `${path}/` : path, refreshFileLists),
     [workingDirectory, refreshFileLists]
   );
 

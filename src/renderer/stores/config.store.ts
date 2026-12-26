@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import { DEFAULT_ACTIVITY_SPINNER } from '../../shared/lib/activity-spinner';
 import { DEFAULT_REMOTE_PASSKEY_WINDOW_MINUTES } from '../../shared/lib/remote-passkey-window';
 
@@ -94,7 +96,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
           .getOpenRouterKeyStatus()
           .then((status) => ({ error: null, status }))
           .catch((error) => ({
-            error: (error as Error).message,
+            error: ipcErrorMessage(error),
             status: null,
           })),
       ]);
@@ -108,7 +110,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       });
     } catch (error) {
       set({
-        error: (error as Error).message,
+        error: ipcErrorMessage(error),
         isLoading: false,
         config: DEFAULT_CONFIG,
         openRouterKeyStatus: null,
@@ -126,7 +128,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       set({ config, error: null });
       return { ok: true, error: null };
     } catch (error) {
-      const message = (error as Error).message;
+      const message = ipcErrorMessage(error);
       set({ error: message });
       return { ok: false, error: message };
     }
@@ -152,7 +154,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       set({
         openRouterKeyStatus: null,
         openRouterKeyStatusLoading: false,
-        openRouterKeyStatusError: (error as Error).message,
+        openRouterKeyStatusError: ipcErrorMessage(error),
       });
     }
   },
@@ -163,7 +165,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       await get().loadOpenRouterKeyStatus();
       return true;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       return false;
     }
   },
@@ -174,7 +176,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       await get().loadOpenRouterKeyStatus();
       return true;
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       return false;
     }
   },
@@ -187,7 +189,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     try {
       return await window.api.selectDirectory();
     } catch (err) {
-      const message = (err as Error).message;
+      const message = ipcErrorMessage(err);
       // Electron wraps thrown IPC handler errors as:
       //   "Error invoking remote method 'X': Error: <original>"
       // Strip that wrapper so the original message can be displayed as-is.

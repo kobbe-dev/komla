@@ -61,7 +61,6 @@ Object.assign(window as any, {
   api: {
     platform: 'darwin',
     getAvailableEditors: () => new Promise(() => {}),
-    getServerPort: () => Promise.resolve(52863),
     getBasePath: () => Promise.resolve('/Users/test/.komla'),
     getNotificationHookDetails: notConfigured,
     getCodexNotificationHookDetails: notConfigured,

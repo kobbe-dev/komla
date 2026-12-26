@@ -2,10 +2,10 @@ import {
   buildProjectSetupPrompt,
   isProjectSetupPrompt,
 } from '../../../shared/constants/project-setup-prompt';
+import { localCopyUnsupported } from '../../../shared/lib/local-copy-support';
 import { secretFileProblem } from '../../../shared/lib/secret-file';
 import { desktopPathVariableIn, setupLocation, setupRule } from '../../../shared/lib/setup-target';
 import { isSshWorkspace } from '../../../shared/types/workspace';
-import { localCopyUnsupported } from '../../lib/local-copy-support';
 import { createLogger } from '../../lib/logger';
 import { substituteVariables } from '../../lib/workspace-launch-variables';
 
@@ -170,6 +170,7 @@ export class SetupStepResolver {
     }
 
     const unsupported = localCopyUnsupported(
+      process.platform,
       this.dependencies.hosts.get(workspace.backend.hostId)?.capabilities?.localCopy
     );
     const unsupportedReason = 'SSH Local copy requires rsync on this computer and the SSH host';

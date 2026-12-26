@@ -5,6 +5,7 @@ import { BrowserWindow } from 'electron';
 import { IPC } from '../../shared/constants/ipc-channels';
 import { isSshWorkspace } from '../../shared/types/workspace';
 import { sendIpcEvent } from '../lib/ipc-events';
+import { serializeByKey } from '../lib/keyed-queue';
 import { createLogger } from '../lib/logger';
 
 import { getKomlaBasePath } from './paths';
@@ -134,14 +135,8 @@ export const secretRequestService = new SecretRequestService({
     const projectId = workspace?.projectId;
     if (!projectId) return Promise.reject(new Error('The workspace belongs to no project'));
     // One at a time in a project, so two values kept for one file share one step.
-    const kept = (keeping.get(projectId) ?? Promise.resolve()).then(() =>
+    return serializeByKey(keeping, projectId, () =>
       keepInProject(projectId, file, isSshWorkspace(workspace), update)
     );
-    const settled = kept.catch(() => undefined);
-    keeping.set(projectId, settled);
-    void settled.then(() => {
-      if (keeping.get(projectId) === settled) keeping.delete(projectId);
-    });
-    return kept;
   },
 });

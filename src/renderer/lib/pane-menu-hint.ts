@@ -1,5 +1,7 @@
 import { useToastStore } from '@/stores/toast.store';
 
+import { writeStorage } from './storage';
+
 const PANE_MENU_HINT_STORAGE_KEY = 'komla:pane-menu-hint';
 
 // Panes have no headers by default, so the first split tab says where split, close and drag went.
@@ -22,9 +24,5 @@ export function showPaneMenuHintOnce(): void {
 
 // Someone who changes the pane header setting already knows where it is.
 export function markPaneMenuHintSeen(): void {
-  try {
-    window.localStorage.setItem(PANE_MENU_HINT_STORAGE_KEY, 'shown');
-  } catch {
-    // Without storage the hint can't be remembered either way.
-  }
+  writeStorage(PANE_MENU_HINT_STORAGE_KEY, 'shown');
 }

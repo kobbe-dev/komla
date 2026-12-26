@@ -545,25 +545,7 @@ describe('GitDiffService', () => {
     await expect(gitDiffService.getWorkingTreeDiff('/repo')).rejects.toThrow('diff failed');
   });
 
-  describe('getDiffSummary', () => {
-    it('returns additions and deletions', async () => {
-      const { gitDiffService, execFile, existsSync, execSpy } = await setup();
-      existsSync.mockReturnValue(true);
-      // Mock getChangedFilesWithSummary pipeline
-      // 1. git status --porcelain
-      execFile.mockImplementation(
-        (_cmd: string, _args: string[], _opts: unknown, cb?: Function) => {
-          const callback = typeof _opts === 'function' ? _opts : cb;
-          callback?.(null, { stdout: ' M file.ts\0' });
-        }
-      );
-      // 2. git diff HEAD --numstat
-      execSpy.mockResolvedValue('5\t2\tfile.ts');
-      const result = await gitDiffService.getDiffSummary('/repo');
-      expect(result.additions).toBe(5);
-      expect(result.deletions).toBe(2);
-    });
-
+  describe('getChangedFilesWithSummary', () => {
     it('keeps summary stats aligned for deleted + recreated same-path files', async () => {
       const { gitDiffService, execFile, existsSync, execSpy } = await setup();
       existsSync.mockImplementation(
@@ -646,23 +628,6 @@ describe('GitDiffService', () => {
       expect(result.summary).toEqual({ additions: 2, deletions: 0, filesChanged: 2 });
       expect(stat).toHaveBeenCalledTimes(1);
       expect(readFile).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('getActivityFingerprint', () => {
-    it('includes per-file diff stats in the fingerprint', async () => {
-      const { gitDiffService, execFile, existsSync, execSpy } = await setup();
-      existsSync.mockReturnValue(true);
-      execFile.mockImplementation(
-        (_cmd: string, _args: string[], _opts: unknown, cb?: Function) => {
-          const callback = typeof _opts === 'function' ? _opts : cb;
-          callback?.(null, { stdout: ' M file.ts\0?? new.ts\0' });
-        }
-      );
-      execSpy.mockResolvedValue('3\t1\tfile.ts');
-
-      const result = await gitDiffService.getActivityFingerprint('/repo');
-      expect(result).toBe('modified:false:file.ts:3:1\nuntracked:false:new.ts:0:0');
     });
   });
 

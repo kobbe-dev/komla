@@ -157,7 +157,6 @@ function setupMockApi(opts: MockOpts = {}) {
     enableKomlaSkill: vi.fn().mockResolvedValue(undefined),
     disableKomlaSkill: vi.fn().mockResolvedValue(undefined),
     getBasePath: vi.fn().mockResolvedValue('~/.komla'),
-    getServerPort: vi.fn().mockResolvedValue(52863),
     getSshIntegrationStatus: vi
       .fn()
       .mockResolvedValue(opts.remoteIntegrationStatus ?? emptyRemoteIntegrationStatus),

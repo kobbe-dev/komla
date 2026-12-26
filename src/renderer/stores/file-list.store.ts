@@ -124,10 +124,8 @@ interface FileListState {
   ) => Promise<FileDiffContent | undefined>;
 
   invalidate: (dirPath: string, workspaceId?: string) => void;
-  invalidateAll: () => void;
 
   // Targeted invalidation methods for optimized cache clearing
-  invalidateStatuses: (dirPath: string) => void;
   invalidateDiffs: (dirPath: string) => void;
   /** Marks per-file diffs stale: those of `changedPaths` when given, otherwise all. */
   invalidateFileDiffs: (
@@ -849,23 +847,6 @@ export const useFileListStore = create<FileListState>((set, get) => ({
         diffCache: newDiffCache,
         fileDiffCache: newFileDiffCache,
       };
-    });
-  },
-
-  invalidateAll: () => {
-    set({
-      cache: new Map(),
-      statusCache: new Map(),
-      diffCache: new Map(),
-      fileDiffCache: new Map(),
-    });
-  },
-
-  invalidateStatuses: (dirPath) => {
-    set((state) => {
-      const newStatusCache = new Map(state.statusCache);
-      newStatusCache.delete(dirPath);
-      return { statusCache: newStatusCache };
     });
   },
 

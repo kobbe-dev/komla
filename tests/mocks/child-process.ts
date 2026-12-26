@@ -20,18 +20,9 @@ import { promisify } from 'util';
 import { vi } from 'vitest';
 
 /**
- * Result type for exec/execSync commands.
- */
-export interface ExecResult {
-  stdout: string;
-  stderr: string;
-  error?: Error & { code?: number; killed?: boolean };
-}
-
-/**
  * Configuration for a mocked command.
  */
-export interface MockedCommand {
+interface MockedCommand {
   stdout?: string;
   stderr?: string;
   error?: Error | string;
@@ -138,7 +129,7 @@ export function createExecMock(): ExecMockController {
   };
 }
 
-export interface ExecMockController {
+interface ExecMockController {
   exec: ReturnType<typeof vi.fn>;
   execSync: ReturnType<typeof vi.fn>;
   mockCommand: (pattern: string | RegExp, response: MockedCommand) => void;
@@ -276,7 +267,7 @@ export function createExecFileMock(): ExecFileMockController {
   };
 }
 
-export interface ExecFileMockController {
+interface ExecFileMockController {
   execFile: ReturnType<typeof vi.fn>;
   mockCommand: (pattern: string | RegExp, response: MockedCommand) => void;
   mockDefault: (response: MockedCommand) => void;
@@ -342,7 +333,7 @@ export function createSpawnMock(): SpawnMockController {
   };
 }
 
-export interface MockChildProcess extends EventEmitter {
+interface MockChildProcess extends EventEmitter {
   pid: number;
   stdin: EventEmitter & { write: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> };
   stdout: EventEmitter;
@@ -352,7 +343,7 @@ export interface MockChildProcess extends EventEmitter {
   _args: string[];
 }
 
-export interface SpawnMockController {
+interface SpawnMockController {
   spawn: ReturnType<typeof vi.fn>;
   getProcess: (pid: number) => MockChildProcess | undefined;
   getLatestProcess: () => MockChildProcess | undefined;
@@ -392,7 +383,7 @@ export function mockChildProcess(
   };
 }
 
-export interface MockChildProcessModule {
+interface MockChildProcessModule {
   exec: ReturnType<typeof vi.fn>;
   execSync: ReturnType<typeof vi.fn>;
   spawn: ReturnType<typeof vi.fn>;

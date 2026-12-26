@@ -42,8 +42,11 @@ import {
   parseLoopbackForwardIntent,
   scanWorkspaceTerminalsForLinks,
   scanWorkspaceTerminalsForLocalhostUrlCandidates,
-  scanWorkspaceTerminalsForLocalhostUrls,
 } from '../../../src/renderer/lib/scan-terminal-urls';
+
+const scanWorkspaceTerminalsForLocalhostUrls = (workspaceId: string): string[] => [
+  ...new Set(scanWorkspaceTerminalsForLocalhostUrlCandidates(workspaceId).map(({ url }) => url)),
+];
 
 import type { SetupActivityRun } from '../../../src/shared/types';
 

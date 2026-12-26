@@ -1,3 +1,5 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import type { AgentIntegrationFilter } from './AgentIntegrations';
 
 /** An agent's notifications on this computer. */
@@ -59,12 +61,6 @@ export function agentNotificationStatus(
   agent: AgentIntegrationFilter
 ): Promise<AgentNotificationStatus> {
   return AGENT_NOTIFICATIONS[agent].status();
-}
-
-// Electron wraps main-process errors as "Error invoking remote method '<channel>': Error: <message>".
-function ipcErrorMessage(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }
 
 /** Turns an agent's notifications on or off; returns what failed, or an empty string. */

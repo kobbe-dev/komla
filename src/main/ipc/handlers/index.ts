@@ -59,33 +59,3 @@ export function registerIpcHandlers(): void {
   registerPluginsHandlers();
   registerSecretRequestsHandlers();
 }
-
-// Re-export individual handler registration functions for testing or selective use
-export {
-  registerWorkspaceHandlers,
-  registerTerminalHandlers,
-  registerGitHandlers,
-  registerConfigHandlers,
-  registerProjectHandlers,
-  registerShellHandlers,
-  registerTelemetryHandlers,
-  registerAgentSettingsHandlers,
-  registerCustomizationHandlers,
-  registerDevPreviewHandlers,
-  registerToastOverlayHandlers,
-  registerAgentsMenuBarHandlers,
-  registerAppHandlers,
-  registerWindowHandlers,
-  registerAskpassHandlers,
-  registerAutomationHandlers,
-  registerVoiceHandlers,
-  registerSoundsHandlers,
-  registerNotesHandlers,
-  registerRemoteControlHandlers,
-  registerSettingsHandlers,
-  registerStatusItemsHandlers,
-  registerSidebarPanelsHandlers,
-  registerHooksHandlers,
-  registerPluginsHandlers,
-  registerSecretRequestsHandlers,
-};

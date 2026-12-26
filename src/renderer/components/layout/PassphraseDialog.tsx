@@ -63,7 +63,6 @@ export function parsePrompt(prompt: string): PromptInfo {
     };
   }
 
-  // Unknown prompt
   return {
     kind: 'unknown',
     displayPrompt: prompt,
@@ -87,11 +86,9 @@ export function PassphraseDialog({ open, request, onResponse }: PassphraseDialog
   );
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Use refs to store current values for use in timer callbacks
   const requestRef = useRef(request);
   const onResponseRef = useRef(onResponse);
 
-  // Keep refs up to date
   useEffect(() => {
     requestRef.current = request;
     onResponseRef.current = onResponse;
@@ -110,7 +107,6 @@ export function PassphraseDialog({ open, request, onResponse }: PassphraseDialog
   const requestId = request?.id;
   const expiresAt = request?.expiresAt;
 
-  // Reset the form when a new request is shown
   const [shownRequestId, setShownRequestId] = useState(requestId);
   if (requestId !== shownRequestId) {
     setShownRequestId(requestId);
@@ -144,33 +140,29 @@ export function PassphraseDialog({ open, request, onResponse }: PassphraseDialog
     return () => clearInterval(interval);
   }, [open, expiresAt, handleCancel]);
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = () => {
     if (requestRef.current && passphrase) {
       onResponseRef.current(requestRef.current.id, passphrase, canRemember && remember);
       setPassphrase('');
     }
-  }, [passphrase, canRemember, remember]);
+  };
 
-  const handleTrust = useCallback(() => {
+  const handleTrust = () => {
     if (requestRef.current) {
       onResponseRef.current(requestRef.current.id, 'yes');
     }
-  }, []);
+  };
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && passphrase) {
-        e.preventDefault();
-        handleSubmit();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        handleCancel();
-      }
-    },
-    [passphrase, handleSubmit, handleCancel]
-  );
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && passphrase) {
+      e.preventDefault();
+      handleSubmit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCancel();
+    }
+  };
 
-  // Format time remaining as MM:SS
   const formatTime = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;

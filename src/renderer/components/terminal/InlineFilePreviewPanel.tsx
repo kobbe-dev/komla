@@ -10,10 +10,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { describeInlinePreviewTransition } from '@/lib/file-viewer-transition';
-import { ensureMonacoInitialized } from '@/lib/monaco-loader';
 import { getNoteName } from '@/lib/notes';
 import { hasUnsavedFilePane } from '@/lib/pane-surfaces';
-import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { cn } from '@/lib/utils';
 import { useWorkspaceExceptTitles } from '@/lib/workspace-except-titles';
 import { workspaceIndex } from '@/lib/workspace-index';
@@ -26,9 +24,8 @@ import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { useWorktreeEventsStore } from '@/stores/worktree-events.store';
 
 import { ContentArea } from '../workspaces/file-viewer/ContentArea';
+import { registerEditorContextActions } from '../workspaces/file-viewer/editor-context-actions';
 import {
-  COPY_AT_PATH_KEYBINDING,
-  formatAtPathWithLine,
   formatFileReference,
   getFlatFileKeys,
   getNextChangeAction,
@@ -40,6 +37,7 @@ import { setHtmlViewMode } from '../workspaces/file-viewer/html-view-mode';
 import { NoteEditor } from '../workspaces/file-viewer/notes/NoteEditor';
 import { useFileViewerState } from '../workspaces/file-viewer/useFileViewerState';
 import { reconcileEditorWithDisk } from '../workspaces/file-viewer/useFileWatcherSync';
+import { useMonacoReady } from '../workspaces/file-viewer/useMonacoReady';
 
 import {
   getNextSeenWorktreeEventAt,
@@ -132,8 +130,10 @@ export function InlineFilePreviewPanel({
     'inline'
   );
   const { mode, setMode, editor, diff } = state;
-  const [isMonacoReady, setIsMonacoReady] = useState(false);
-  const [monacoLoadError, setMonacoLoadError] = useState<string | null>(null);
+  const { isMonacoReady, monacoLoadError } = useMonacoReady(
+    previewState.open && isActive,
+    !previewState.open
+  );
   const [totalChanges, setTotalChanges] = useState(0);
   const [currentChangeIndex, setCurrentChangeIndex] = useState(-1);
   const currentChangeIndexRef = useRef(-1);
@@ -159,39 +159,6 @@ export function InlineFilePreviewPanel({
     prevNewContentRef.current = currentNewContent;
     diffBaselineRef.current = currentNewContent;
   }
-
-  // Lazy-load Monaco only when inline preview is open AND the workspace is active.
-  // Inactive workspaces preserve their open state but skip expensive initialization.
-  useEffect(() => {
-    if (!previewState.open || !isActive) {
-      // Only reset Monaco state when preview is closed — not when merely inactive,
-      // so re-activation can pick up where it left off without a flash.
-      if (!previewState.open) {
-        setIsMonacoReady(false);
-        setMonacoLoadError(null);
-      }
-      return;
-    }
-
-    let cancelled = false;
-    setMonacoLoadError(null);
-    setIsMonacoReady(false);
-
-    void ensureMonacoInitialized()
-      .then(() => {
-        if (!cancelled) setIsMonacoReady(true);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        const message =
-          error instanceof Error ? error.message : 'Unknown Monaco initialization error';
-        setMonacoLoadError(`Failed to initialize editor: ${message}`);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [previewState.open, isActive]);
 
   // Keep internal mode aligned with store mode
   useEffect(() => {
@@ -288,69 +255,41 @@ export function InlineFilePreviewPanel({
     hasUnsavedFilePane(s.surfaces, workspaceId, currentFilePath)
   );
 
-  // Register "File History" context menu action – opens the full file viewer in history mode
-  const registerFileHistoryAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace) return;
-      ed.addAction({
-        id: 'show-file-history',
-        label: 'File History',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 2,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (filePath) {
-            requestFileViewerTransition({
-              kind: 'mode',
-              workspaceId,
-              mode: 'diff',
-              diffSubMode: 'history',
-              after: { kind: 'history-file', filePath },
-            });
-          }
-        },
-      });
-    },
-    [isGitWorkspace, requestFileViewerTransition, workspaceId]
-  );
-
-  const registerOpenWithBlameAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace || isRemoteWorkspace) return;
-      ed.addAction({
-        id: 'open-with-blame',
-        label: 'Open with Blame',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 1,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (!filePath) return;
+  const registerPreviewContextActions = useCallback(
+    (ed: monacoEditor.IStandaloneCodeEditor, dirtyKeyRef?: typeof isDirtyKeyRef) => {
+      registerEditorContextActions(ed, {
+        workingDirectory,
+        isGitWorkspace,
+        isRemoteWorkspace,
+        getFilePath: () => currentFilePathRef.current,
+        save: dirtyKeyRef ? { dirtyKeyRef, onSave: () => saveFileRef.current() } : undefined,
+        blame:
+          isGitWorkspace && !isRemoteWorkspace
+            ? {
+                id: 'open-with-blame',
+                label: 'Open with Blame',
+                onRun: () => {
+                  const filePath = currentFilePathRef.current;
+                  if (!filePath) return;
+                  requestFileViewerTransition({
+                    kind: 'mode',
+                    workspaceId,
+                    mode: 'browse',
+                    after: { kind: 'browse-file', filePath, enableBlame: true },
+                  });
+                },
+              }
+            : undefined,
+        onShowFileHistory: (filePath) => {
           requestFileViewerTransition({
             kind: 'mode',
             workspaceId,
-            mode: 'browse',
-            after: { kind: 'browse-file', filePath, enableBlame: true },
+            mode: 'diff',
+            diffSubMode: 'history',
+            after: { kind: 'history-file', filePath },
           });
         },
-      });
-    },
-    [isGitWorkspace, isRemoteWorkspace, requestFileViewerTransition, workspaceId]
-  );
-
-  const registerRollbackAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace) return;
-      ed.addAction({
-        id: 'rollback-file',
-        label: 'Rollback',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 3,
-        keybindings: [],
-        run: async () => {
-          const filePath = currentFilePathRef.current;
-          if (!filePath) return;
+        onRollback: async (filePath) => {
           const statuses = useFileListStore.getState().getFileStatuses(workingDirectory);
           const status = statuses?.statuses.get(filePath);
           if (!status) return;
@@ -393,111 +332,7 @@ export function InlineFilePreviewPanel({
         },
       });
     },
-    [isGitWorkspace, isRemoteWorkspace, workingDirectory, workspaceId]
-  );
-
-  const registerRevealInFinderAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      if (isRemoteWorkspace) return;
-      ed.addAction({
-        id: 'reveal-in-finder',
-        label: getRevealInFileManagerLabel(),
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 4,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (filePath) window.api.showItemInFolder(`${workingDirectory}/${filePath}`);
-        },
-      });
-    },
-    [isRemoteWorkspace, workingDirectory]
-  );
-
-  const registerAddToGitignoreAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace || isRemoteWorkspace) return;
-      ed.addAction({
-        id: 'add-to-gitignore',
-        label: 'Add to .gitignore',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 5,
-        keybindings: [],
-        run: async () => {
-          const filePath = currentFilePathRef.current;
-          if (!filePath) return;
-          const pattern = filePath;
-          try {
-            let content = '';
-            try {
-              content = await window.api.readFile(workingDirectory, '.gitignore');
-            } catch {
-              // .gitignore doesn't exist yet
-            }
-            const lines = content.split('\n');
-            if (lines.some((line) => line.trim() === pattern)) {
-              useToastStore.getState().addToast(`"${pattern}" is already in .gitignore`, 'info');
-              return;
-            }
-            const newContent =
-              content.endsWith('\n') || content === ''
-                ? `${content}${pattern}\n`
-                : `${content}\n${pattern}\n`;
-            await window.api.writeFile(workingDirectory, '.gitignore', newContent);
-            useToastStore.getState().addToast(`Added "${pattern}" to .gitignore`, 'success');
-            const store = useFileListStore.getState();
-            store.fetchFileList(workingDirectory).catch(() => {});
-            store.fetchFileStatuses(workingDirectory).catch(() => {});
-          } catch (err) {
-            useToastStore
-              .getState()
-              .addToast(
-                `Failed to update .gitignore: ${err instanceof Error ? err.message : 'Unknown error'}`,
-                'error'
-              );
-          }
-        },
-      });
-    },
-    [isGitWorkspace, isRemoteWorkspace, workingDirectory]
-  );
-
-  // Register "Copy @path" context menu action on a Monaco code editor
-  const registerCopyAtPathAction = useCallback((ed: monacoEditor.IStandaloneCodeEditor) => {
-    ed.addAction({
-      id: 'copy-at-path',
-      label: 'Copy @path',
-      contextMenuGroupId: '9_cutcopypaste',
-      contextMenuOrder: 3,
-      keybindings: [COPY_AT_PATH_KEYBINDING],
-      run: (e) => {
-        const filePath = currentFilePathRef.current;
-        if (!filePath) return;
-        const atPath = formatAtPathWithLine(filePath, e);
-        window.api.copyToClipboard(atPath);
-        useToastStore.getState().addToast(`Copied ${atPath}`, 'success');
-      },
-    });
-  }, []);
-
-  // Register "Save" context menu action on a Monaco code editor
-  const registerSaveAction = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor, keyRef: typeof isDirtyKeyRef) => {
-      const key = ed.createContextKey<boolean>('komla.isDirty', false);
-      keyRef.current = key;
-      ed.addAction({
-        id: 'save-file',
-        label: 'Save',
-        contextMenuGroupId: '1_modification',
-        contextMenuOrder: 1,
-        precondition: 'komla.isDirty',
-        keybindings: [],
-        run: () => {
-          void saveFileRef.current();
-        },
-      });
-    },
-    []
+    [isGitWorkspace, isRemoteWorkspace, workingDirectory, workspaceId, requestFileViewerTransition]
   );
 
   const handleMarkdownEditorMount = useCallback((handle: MarkdownEditorHandle | null) => {
@@ -513,13 +348,7 @@ export function InlineFilePreviewPanel({
     (ed: monacoEditor.IStandaloneCodeEditor) => {
       editorRef.current = ed;
       removeNonFunctionalActions(ed);
-      registerSaveAction(ed, isDirtyKeyRef);
-      registerCopyAtPathAction(ed);
-      registerOpenWithBlameAction(ed);
-      registerFileHistoryAction(ed);
-      registerRollbackAction(ed);
-      registerRevealInFinderAction(ed);
-      registerAddToGitignoreAction(ed);
+      registerPreviewContextActions(ed, isDirtyKeyRef);
       if (pendingLineJumpRef.current) {
         const line = pendingLineJumpRef.current;
         pendingLineJumpRef.current = null;
@@ -528,32 +357,7 @@ export function InlineFilePreviewPanel({
         ed.focus();
       }
     },
-    [
-      registerSaveAction,
-      registerCopyAtPathAction,
-      registerOpenWithBlameAction,
-      registerFileHistoryAction,
-      registerRollbackAction,
-      registerRevealInFinderAction,
-      registerAddToGitignoreAction,
-    ]
-  );
-
-  const registerGitEditorActions = useCallback(
-    (ed: monacoEditor.IStandaloneCodeEditor) => {
-      registerOpenWithBlameAction(ed);
-      registerFileHistoryAction(ed);
-      registerRollbackAction(ed);
-      registerRevealInFinderAction(ed);
-      registerAddToGitignoreAction(ed);
-    },
-    [
-      registerOpenWithBlameAction,
-      registerFileHistoryAction,
-      registerRollbackAction,
-      registerRevealInFinderAction,
-      registerAddToGitignoreAction,
-    ]
+    [registerPreviewContextActions]
   );
 
   // Diff editor mount handler — store ref and track dirty state
@@ -572,11 +376,8 @@ export function InlineFilePreviewPanel({
       removeNonFunctionalActions(ed.getOriginalEditor());
 
       const modifiedEditor = ed.getModifiedEditor();
-      registerSaveAction(modifiedEditor, isDirtyKeyDiffRef);
-      registerCopyAtPathAction(modifiedEditor);
-      registerCopyAtPathAction(ed.getOriginalEditor());
-      registerGitEditorActions(modifiedEditor);
-      registerGitEditorActions(ed.getOriginalEditor());
+      registerPreviewContextActions(modifiedEditor, isDirtyKeyDiffRef);
+      registerPreviewContextActions(ed.getOriginalEditor());
       diffBaselineRef.current = modifiedEditor.getValue();
       modifiedEditor.onDidChangeModelContent(() => {
         const currentContent = modifiedEditor.getValue();
@@ -606,7 +407,7 @@ export function InlineFilePreviewPanel({
       ed.onDidUpdateDiff(updateChanges);
       updateChanges();
     },
-    [editor, registerSaveAction, registerCopyAtPathAction, registerGitEditorActions]
+    [editor, registerPreviewContextActions]
   );
 
   // Change navigation for diff mode

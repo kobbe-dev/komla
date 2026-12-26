@@ -663,12 +663,6 @@ html[data-status-bar-row='large'] [data-status-bar] {
   filter: none;
 }
 
-/* No text selection on UI elements */
-.no-select {
-  user-select: none;
-  -webkit-user-select: none;
-}
-
 /* Draggable title bar region */
 .drag-region {
   -webkit-app-region: drag;
@@ -682,14 +676,6 @@ html[data-status-bar-row='large'] [data-status-bar] {
 .drag-region
   :is(button, a, input, select, textarea, [role='button'], [role='tab'], [draggable='true']) {
   -webkit-app-region: no-drag;
-}
-
-/* Session attention glow - uses project color when available, falls back to primary */
-.attention-glow {
-  --glow-color-dim: oklch(var(--primary) / 0.6);
-  --glow-color-bright: oklch(var(--primary) / 1);
-  border-left: 2px solid var(--glow-color-bright);
-  box-shadow: inset 4px 0 20px -2px var(--glow-color-dim);
 }
 
 /* A pane flashes once in Azure when a jump lands on its agent (PANE_FLASH_MS). The glow

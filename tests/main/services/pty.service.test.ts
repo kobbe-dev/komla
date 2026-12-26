@@ -2123,21 +2123,17 @@ describe('PtyService', () => {
       });
     });
 
-    it('should send error event on non-zero exit code', async () => {
+    it('should notify error listeners on non-zero exit code', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
-      const window = createMockBrowserWindow({ id: 1 });
-      mockWindows.push(window);
+      const errorListener = vi.fn();
+      ptyService.onError(errorListener);
 
       ptyService.spawn('term-1', '/home/user', null, [], 1);
       vi.advanceTimersByTime(300);
 
       spawnedPtys[0]._simulateExit(1);
 
-      expect(window.webContents.send).toHaveBeenCalledWith(
-        'terminal:error',
-        'term-1',
-        'Process exited with code 1'
-      );
+      expect(errorListener).toHaveBeenCalledWith('term-1', 'Process exited with code 1');
     });
 
     it('should send the native terminal exit code only to the owning window', async () => {
@@ -2173,20 +2169,17 @@ describe('PtyService', () => {
       expect(owner.webContents.send).toHaveBeenCalledWith('terminal:exit', 'term-1', 0, 9);
     });
 
-    it('should not send error event on zero exit code', async () => {
+    it('should not notify error listeners on zero exit code', async () => {
       const { ptyService } = await import('../../../src/main/services/pty.service');
-      const window = createMockBrowserWindow({ id: 1 });
-      mockWindows.push(window);
+      const errorListener = vi.fn();
+      ptyService.onError(errorListener);
 
       ptyService.spawn('term-1', '/home/user', null, [], 1);
       vi.advanceTimersByTime(300);
 
       spawnedPtys[0]._simulateExit(0);
 
-      const errorCalls = window.webContents.send.mock.calls.filter(
-        (call: unknown[]) => call[0] === 'terminal:error'
-      );
-      expect(errorCalls).toHaveLength(0);
+      expect(errorListener).not.toHaveBeenCalled();
     });
 
     it('should clean up internal state on exit', async () => {
@@ -3580,7 +3573,6 @@ describe('PtyService', () => {
         'data last words',
         'terminal:status-change stopped',
         'status stopped (reads stopped)',
-        'terminal:error Process exited with code 1',
         'error Process exited with code 1 (reads stopped)',
         'terminal:exit 1 9',
         'title null',
@@ -3710,7 +3702,6 @@ describe('PtyService', () => {
       expect(take()).toEqual([
         'terminal:status-change stopped',
         'status stopped (reads stopped)',
-        'terminal:error Process exited with code 1',
         'error Process exited with code 1 (reads stopped)',
         'title null',
         'exit listener 1',

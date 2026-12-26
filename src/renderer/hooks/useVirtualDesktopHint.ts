@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { observePtyData } from '@/lib/pty-data-dispatcher';
+import { readStorage, readStorageJson, writeStorage, writeStorageJson } from '@/lib/storage';
 import { useToastStore } from '@/stores/toast.store';
 import { useWorkspacesStore } from '@/stores/workspaces.store';
 import { isLocalTerminalExecutionLocation, isSshWorkspace } from '@/types';
@@ -34,39 +35,20 @@ const CURSOR_FORWARD = /\x1b\[\d*C/g;
 const ESCAPE_SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 function isDismissed(): boolean {
-  try {
-    return window.localStorage.getItem(DISMISSED_STORAGE_KEY) !== null;
-  } catch {
-    return false;
-  }
+  return readStorage(DISMISSED_STORAGE_KEY) !== null;
 }
 
 function dismiss(): void {
-  try {
-    window.localStorage.setItem(DISMISSED_STORAGE_KEY, 'dismissed');
-  } catch {
-    // Without storage the hint can't be remembered either way.
-  }
+  writeStorage(DISMISSED_STORAGE_KEY, 'dismissed');
 }
 
 function readHintedWorkspaceIds(): string[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(HINTED_STORAGE_KEY) ?? '[]');
-    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
+  const stored: unknown = readStorageJson<unknown>(HINTED_STORAGE_KEY, []);
+  return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [];
 }
 
 function storeHintedWorkspaceIds(workspaceIds: string[]): void {
-  try {
-    window.localStorage.setItem(
-      HINTED_STORAGE_KEY,
-      JSON.stringify(workspaceIds.slice(-MAX_HINTED_WORKSPACES))
-    );
-  } catch {
-    // The in-memory list still keeps the hint to once per workspace until a restart.
-  }
+  writeStorageJson(HINTED_STORAGE_KEY, workspaceIds.slice(-MAX_HINTED_WORKSPACES));
 }
 
 /** Each terminal that runs on an SSH host, where an app has no display of its own, by workspace. */

@@ -142,7 +142,7 @@ describe('GitStatusIndicator SSH actions', () => {
     await act(async () => {});
     const rendersBefore = renders;
 
-    act(() => useGitStatusStore.getState().hydrateStatus('other-workspace', branchStatus));
+    act(() => useGitStatusStore.getState().applyPushedStatus('other-workspace', branchStatus));
 
     expect(renders).toBe(rendersBefore);
   });

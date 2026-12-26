@@ -3,17 +3,9 @@
  *
  * Usage:
  * ```ts
- * import { mockNodePty, createPtyController } from '../../mocks/node-pty'
+ * import { mockNodePty } from '../../mocks/node-pty'
  *
  * vi.mock('node-pty', () => mockNodePty())
- *
- * // Or with controller for fine-grained control:
- * const ptyCtrl = createPtyController()
- * vi.mock('node-pty', () => ptyCtrl.mock)
- *
- * // Later in test:
- * ptyCtrl.simulateData(terminalId, 'Hello, World!')
- * ptyCtrl.simulateExit(terminalId, 0)
  * ```
  */
 
@@ -24,7 +16,7 @@ import { vi } from 'vitest';
 /**
  * Mock IPty instance that simulates a pseudo-terminal.
  */
-export interface MockIPty extends EventEmitter {
+interface MockIPty extends EventEmitter {
   pid: number;
   cols: number;
   rows: number;
@@ -48,7 +40,7 @@ export interface MockIPty extends EventEmitter {
 /**
  * Create a mock IPty instance.
  */
-export function createMockIPty(
+function createMockIPty(
   id: string,
   shell: string,
   _args: string[],
@@ -92,35 +84,20 @@ export function createMockIPty(
   return pty;
 }
 
-/**
- * Controller for managing multiple mock PTY instances.
- */
-export interface PtyController {
+interface PtyController {
   mock: MockNodePtyModule;
   spawn: ReturnType<typeof vi.fn>;
-  getPty: (id: string) => MockIPty | undefined;
-  getAll: () => Map<string, MockIPty>;
-  simulateData: (id: string, data: string) => void;
-  simulateExit: (id: string, exitCode: number, signal?: string) => void;
-  clear: () => void;
 }
 
 /**
  * Create a PTY controller for managing mock terminals.
  */
-export function createPtyController(): PtyController {
-  const ptys = new Map<string, MockIPty>();
+function createPtyController(): PtyController {
   let idCounter = 0;
 
   const spawn = vi.fn((shell: string, args: string[] = [], options: SpawnOptions = {}) => {
     const id = `pty-${idCounter++}`;
-    const pty = createMockIPty(id, shell, args, options);
-    ptys.set(id, pty);
-
-    // Also store by pid for lookup
-    ptys.set(`pid-${pty.pid}`, pty);
-
-    return pty;
+    return createMockIPty(id, shell, args, options);
   });
 
   return {
@@ -131,22 +108,6 @@ export function createPtyController(): PtyController {
       ITerminal: undefined,
     },
     spawn,
-    getPty: (id: string) => ptys.get(id),
-    getAll: () => new Map(ptys),
-    simulateData: (id: string, data: string) => {
-      const pty = ptys.get(id);
-      if (pty) {
-        pty.emit('data', data);
-      }
-    },
-    simulateExit: (id: string, exitCode: number, signal?: string) => {
-      const pty = ptys.get(id);
-      if (pty) {
-        pty._killed = true;
-        pty.emit('exit', exitCode, signal || null);
-      }
-    },
-    clear: () => ptys.clear(),
   };
 }
 
@@ -161,7 +122,7 @@ interface SpawnOptions {
   conptyInheritCursor?: boolean;
 }
 
-export interface MockNodePtyModule {
+interface MockNodePtyModule {
   spawn: ReturnType<typeof vi.fn>;
   native: unknown;
   ITerminal: unknown;

@@ -1,27 +1,21 @@
 import { randomUUID } from 'crypto';
 import { writeFileSync, rmSync, mkdirSync } from 'fs';
-import { cpus, totalmem } from 'os';
 import { join } from 'path';
 
 import { app, clipboard, ClipboardItem, nativeImage, type NativeImage } from 'electron';
 
 import { IPC } from '../../../shared/constants/ipc-channels';
-import { removePathSync } from '../../lib/remove-path';
 import { agentUsageService } from '../../services/agent-usage/agent-usage.service';
 import { announcementService, type Announcement } from '../../services/announcement.service';
-import { backgroundProcessService } from '../../services/background-process.service';
 import { errorReportingService } from '../../services/error-reporting.service';
 import { feedbackService, FeedbackResult } from '../../services/feedback.service';
-import { notesService } from '../../services/notes.service';
 import { getKomlaBasePath } from '../../services/paths';
-import { ptyService } from '../../services/pty.service';
 import { diskSpaceService } from '../../services/resource-usage/disk-space.service';
 import { resourceUsageService } from '../../services/resource-usage/resource-usage.service';
 import { updateService } from '../../services/update.service';
 import { newStagedAttachmentDir } from '../../services/workspace/staged-attachments';
 import { workspaceFileService } from '../../services/workspace-file.service';
 import { workspaceService } from '../../services/workspace.service';
-import { worktreeWatcherService } from '../../services/worktree-watcher.service';
 import { handleIpc } from '../validation/ipc-validators';
 
 import type { AgentUsage } from '../../../shared/types/agent-usage';
@@ -142,15 +136,6 @@ export function registerAppHandlers(): void {
     agentUsageService.refresh(options)
   );
 
-  handleIpc(
-    IPC.APP_GET_HOST_RESOURCES,
-    async (): Promise<{ cpuCount: number; totalMemoryGB: number }> => ({
-      cpuCount: cpus().length,
-      totalMemoryGB: Math.floor(totalmem() / (1024 * 1024 * 1024)),
-    })
-  );
-
-  // Announcement handlers
   handleIpc(IPC.ANNOUNCEMENTS_GET, async (): Promise<Announcement[]> => {
     return announcementService.getActive();
   });
@@ -159,7 +144,6 @@ export function registerAppHandlers(): void {
     announcementService.dismiss(id);
   });
 
-  // Update handlers
   handleIpc(IPC.APP_GET_VERSION, async (): Promise<string> => {
     return app.getVersion();
   });
@@ -178,7 +162,6 @@ export function registerAppHandlers(): void {
     updateService.downloadUpdate();
   });
 
-  // Feedback handlers
   handleIpc(IPC.FEEDBACK_SELECT_SCREENSHOTS, async (): Promise<string[]> => {
     return feedbackService.selectScreenshots();
   });
@@ -187,7 +170,6 @@ export function registerAppHandlers(): void {
     return feedbackService.sendFeedback(payload);
   });
 
-  // Error reporting handler (from renderer process)
   handleIpc(IPC.ERROR_REPORT, async (_, [error]) => {
     const err = new Error(error.message);
     err.stack = error.stack;
@@ -197,7 +179,6 @@ export function registerAppHandlers(): void {
     await errorReportingService.report(err, error.type, error.context);
   });
 
-  // Data management handlers
   handleIpc(IPC.DATA_DELETE_ALL_WORKSPACES, async (): Promise<void> => {
     await workspaceService.deleteAll();
   });
@@ -207,29 +188,6 @@ export function registerAppHandlers(): void {
     rmSync(logsPath, { recursive: true, force: true });
   });
 
-  handleIpc(IPC.DATA_RESET_APP, async (): Promise<void> => {
-    const basePath = getKomlaBasePath();
-
-    // Stop all services that hold file handles in the data directory.
-    // Both killAll()s are awaited so node-pty's exit TSFN drains before
-    // we proceed (and eventually call app.quit()) — see pty.service.ts.
-    await worktreeWatcherService.stopAll();
-    await notesService.stopWatching();
-    await Promise.all([backgroundProcessService.killAll(), ptyService.killAll()]);
-
-    // Delete all workspaces (cleans up worktrees on disk)
-    await workspaceService.deleteAll();
-
-    // Remove the entire komla data directory (maxRetries handles race conditions
-    // with files being flushed by services that were just stopped)
-    removePathSync(basePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-
-    // Relaunch the app
-    app.relaunch();
-    app.quit();
-  });
-
-  // Clipboard handlers
   handleIpc(IPC.CLIPBOARD_WRITE_TEXT, async (_, [text]): Promise<void> => {
     await clipboard.writeText(text);
   });

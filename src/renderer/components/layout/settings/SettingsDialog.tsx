@@ -28,7 +28,7 @@ import {
   Suspense,
   useState,
   useEffect,
-  useCallback,
+  useMemo,
   useLayoutEffect,
   useRef,
   type KeyboardEvent,
@@ -526,59 +526,52 @@ export function SettingsDialog({
     return claimWindowsTitleBarOverlaySurface('background');
   }, [open]);
 
-  const clearDirty = useCallback((tab: string) => {
+  const clearDirty = (tab: string) => {
     setDirtyTabs((prev) => {
       if (!prev.has(tab)) return prev;
       const next = new Set(prev);
       next.delete(tab);
       return next;
     });
-  }, []);
+  };
 
-  const showPage = useCallback(
-    (request: PageRequest) => {
-      const nextProjectsView = projectsViewFor(request);
-      if (
-        sectionViewKey(request.tab, nextProjectsView) !== currentSectionViewKey &&
-        contentRef.current
-      ) {
-        contentRef.current.scrollTop = 0;
-      }
-      // Arriving on Projects unfolds the projects in the nav, and leaving folds them away.
-      if ((request.tab === 'projects') !== (activeTab === 'projects')) {
-        setProjectsNavOverride(null);
-      }
-      setActiveTab(request.tab);
-      setProjectsView(nextProjectsView);
-      setScrollRequest(request.cardId ? { cardId: request.cardId } : null);
-    },
-    [activeTab, currentSectionViewKey]
-  );
+  const showPage = (request: PageRequest) => {
+    const nextProjectsView = projectsViewFor(request);
+    if (
+      sectionViewKey(request.tab, nextProjectsView) !== currentSectionViewKey &&
+      contentRef.current
+    ) {
+      contentRef.current.scrollTop = 0;
+    }
+    // Arriving on Projects unfolds the projects in the nav, and leaving folds them away.
+    if ((request.tab === 'projects') !== (activeTab === 'projects')) {
+      setProjectsNavOverride(null);
+    }
+    setActiveTab(request.tab);
+    setProjectsView(nextProjectsView);
+    setScrollRequest(request.cardId ? { cardId: request.cardId } : null);
+  };
 
   /** Shows a page, first asking to discard unsaved edits that leaving would lose.
    *  Returns whether the page changed right away. */
-  const requestPage = useCallback(
-    (request: PageRequest) => {
-      const losesEdits =
-        viewKey(request.tab, projectsViewFor(request)) !== currentViewKey &&
-        dirtyTabs.has(activeTab);
-      if (losesEdits) {
-        const pageLabel = PAGES.find((page) => page.value === activeTab)?.label ?? 'this page';
-        setDiscardPrompt({
-          kind: 'page',
-          request,
-          message: shownProject
-            ? `You have unsaved changes to ${shownProject.name}. Discard them?`
-            : `You have unsaved changes on ${pageLabel}. Discard them and leave the page?`,
-        });
-        setDiscardPromptOpen(true);
-        return false;
-      }
-      showPage(request);
-      return true;
-    },
-    [activeTab, currentViewKey, dirtyTabs, shownProject, showPage]
-  );
+  const requestPage = (request: PageRequest) => {
+    const losesEdits =
+      viewKey(request.tab, projectsViewFor(request)) !== currentViewKey && dirtyTabs.has(activeTab);
+    if (losesEdits) {
+      const pageLabel = PAGES.find((page) => page.value === activeTab)?.label ?? 'this page';
+      setDiscardPrompt({
+        kind: 'page',
+        request,
+        message: shownProject
+          ? `You have unsaved changes to ${shownProject.name}. Discard them?`
+          : `You have unsaved changes on ${pageLabel}. Discard them and leave the page?`,
+      });
+      setDiscardPromptOpen(true);
+      return false;
+    }
+    showPage(request);
+    return true;
+  };
 
   // The open-target effect below must not re-run when requestPage changes.
   const requestPageRef = useRef(requestPage);
@@ -642,8 +635,8 @@ export function SettingsDialog({
     wasOpenRef.current = open;
   }, [completePendingSshSetup, open]);
 
-  const handleDirtyChange = useCallback(
-    (tab: string) => (isDirty: boolean) => {
+  const dirtyHandlers = useMemo(() => {
+    const makeHandler = (tab: string) => (isDirty: boolean) => {
       setDirtyTabs((prev) => {
         if (isDirty && !prev.has(tab)) {
           const next = new Set(prev);
@@ -657,24 +650,29 @@ export function SettingsDialog({
         }
         return prev;
       });
-    },
-    []
-  );
-
-  const askToDiscardBeforeClosing = useCallback(() => {
-    setDiscardPrompt({ kind: 'close' });
-    setDiscardPromptOpen(true);
+    };
+    return {
+      general: makeHandler('general'),
+      shortcuts: makeHandler('shortcuts'),
+      agent: makeHandler('agent'),
+      changelog: makeHandler('changelog'),
+    };
   }, []);
 
-  const handleClose = useCallback(() => {
+  const askToDiscardBeforeClosing = () => {
+    setDiscardPrompt({ kind: 'close' });
+    setDiscardPromptOpen(true);
+  };
+
+  const handleClose = () => {
     if (hasDirtyChanges) {
       askToDiscardBeforeClosing();
     } else {
       onOpenChange(false);
     }
-  }, [askToDiscardBeforeClosing, hasDirtyChanges, onOpenChange]);
+  };
 
-  const handleDiscard = useCallback(() => {
+  const handleDiscard = () => {
     setDiscardPromptOpen(false);
     if (discardPrompt.kind === 'page') {
       clearDirty(activeTab);
@@ -683,27 +681,23 @@ export function SettingsDialog({
       setDirtyTabs(new Set());
       onOpenChange(false);
     }
-  }, [activeTab, clearDirty, discardPrompt, onOpenChange, showPage]);
+  };
 
-  const handleSaveClose = useCallback(() => {
+  const handleSaveClose = () => {
     setDiscardPromptOpen(false);
     setDirtyTabs(new Set());
     onOpenChange(false);
-  }, [onOpenChange]);
+  };
 
-  // Handle dialog open change with dirty check
-  const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if (!newOpen && hasDirtyChanges) {
-        askToDiscardBeforeClosing();
-      } else {
-        onOpenChange(newOpen);
-      }
-    },
-    [askToDiscardBeforeClosing, hasDirtyChanges, onOpenChange]
-  );
+  const handleOpenChange = (newOpen: boolean) => {
+    if (!newOpen && hasDirtyChanges) {
+      askToDiscardBeforeClosing();
+    } else {
+      onOpenChange(newOpen);
+    }
+  };
 
-  const handleTabChange = useCallback((tab: string) => requestPage({ tab }), [requestPage]);
+  const handleTabChange = (tab: string) => requestPage({ tab });
 
   const selectNavKey = (key: string) => {
     if (!key.startsWith(PROJECT_NAV_KEY_PREFIX)) return handleTabChange(key);
@@ -1055,10 +1049,7 @@ export function SettingsDialog({
                   )}
 
                   {activeTab === 'general' && (
-                    <GeneralTab
-                      onClose={handleClose}
-                      onDirtyChange={handleDirtyChange('general')}
-                    />
+                    <GeneralTab onClose={handleClose} onDirtyChange={dirtyHandlers.general} />
                   )}
 
                   {activeTab === 'appearance' && <AppearanceTab />}
@@ -1070,14 +1061,14 @@ export function SettingsDialog({
                   {activeTab === 'voice' && <VoiceTab />}
 
                   {activeTab === 'shortcuts' && (
-                    <ShortcutsTab onDirtyChange={handleDirtyChange('shortcuts')} />
+                    <ShortcutsTab onDirtyChange={dirtyHandlers.shortcuts} />
                   )}
 
                   {activeTab === 'agent' && (
                     <AgentTab
                       onClose={handleClose}
                       onSaveClose={handleSaveClose}
-                      onDirtyChange={handleDirtyChange('agent')}
+                      onDirtyChange={dirtyHandlers.agent}
                       onSubpageChange={setAgentSubpageOpen}
                     />
                   )}
@@ -1126,10 +1117,7 @@ export function SettingsDialog({
                     {activeTab === 'remote' && <RemoteTab />}
 
                     {activeTab === 'changelog' && (
-                      <ChangelogTab
-                        onClose={handleClose}
-                        onDirtyChange={handleDirtyChange('changelog')}
-                      />
+                      <ChangelogTab onClose={handleClose} onDirtyChange={dirtyHandlers.changelog} />
                     )}
                   </Suspense>
                 </div>

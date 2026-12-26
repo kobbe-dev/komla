@@ -4,7 +4,6 @@ import { oklchTripletToHex } from '../../../src/renderer/lib/palette-runtime';
 import {
   PROJECT_COLORS,
   getProjectColor,
-  withAlpha,
   hexToOklchValues,
   hslToOklchValues,
   colorToOklchValues,
@@ -36,32 +35,6 @@ describe('getProjectColor', () => {
       ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'].map(getProjectColor)
     );
     expect(colors.size).toBeGreaterThan(1);
-  });
-});
-
-describe('withAlpha', () => {
-  it('converts hsl to hsla with alpha', () => {
-    expect(withAlpha('hsl(340, 70%, 55%)', 0.5)).toBe('hsla(340, 70%, 55%, 0.5)');
-  });
-
-  it('converts rgb to rgba with alpha', () => {
-    expect(withAlpha('rgb(255, 0, 128)', 0.8)).toBe('rgba(255, 0, 128, 0.8)');
-  });
-
-  it('returns hex colors unchanged', () => {
-    expect(withAlpha('#ff0000', 0.5)).toBe('#ff0000');
-  });
-
-  it('returns unknown formats unchanged', () => {
-    expect(withAlpha('red', 0.5)).toBe('red');
-  });
-
-  it('handles alpha of 0', () => {
-    expect(withAlpha('hsl(0, 0%, 0%)', 0)).toBe('hsla(0, 0%, 0%, 0)');
-  });
-
-  it('handles alpha of 1', () => {
-    expect(withAlpha('rgb(0, 0, 0)', 1)).toBe('rgba(0, 0, 0, 1)');
   });
 });
 

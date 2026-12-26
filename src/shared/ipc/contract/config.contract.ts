@@ -1,27 +1,20 @@
 import { IPC } from '../../constants/ipc-channels';
 import {
   configUpdateArgsSchema,
-  sshCheckHostArgsSchema,
   sshSetHostConnectedArgsSchema,
   sshSaveHostArgsSchema,
-  configSaveOpenRouterApiKeyArgsSchema,
   configVerifySshHostArgsSchema,
   sshDeleteHostArgsSchema,
-  sshGetIntegrationStatusArgsSchema,
-  sshGetPortForwardStatusArgsSchema,
   sshStopDesktopForwardArgsSchema,
   sshFindLocalPortHolderArgsSchema,
   sshEnableIntegrationArgsSchema,
   sshDisableIntegrationArgsSchema,
   sshSetKomlaSkillArgsSchema,
-  categoryCreateArgsSchema,
-  categoryUpdateArgsSchema,
-  categoryDeleteArgsSchema,
 } from '../schemas/config-ipc.schemas';
+import { idArgsSchema, nonEmptyStringArgsSchema } from '../schemas/primitives';
 
 import { invoke } from './define';
 
-import type { Category } from '../../../renderer/types';
 import type { AppConfig } from '../../types';
 import type {
   LocalPortHolder,
@@ -45,12 +38,10 @@ export const configContract = {
   [IPC.SSH_LIST_HOSTS]: invoke().returns<SshHost[]>(),
   [IPC.SSH_LIST_CONFIG_HOSTS]: invoke().returns<SshConfigHost[]>(),
   [IPC.SSH_HOST_STATUSES_GET]: invoke().returns<SshHostStatus[]>(),
-  [IPC.SSH_HOST_CHECK]: invoke(sshCheckHostArgsSchema).returns<SshHostStatus | undefined>(),
+  [IPC.SSH_HOST_CHECK]: invoke(idArgsSchema).returns<SshHostStatus | undefined>(),
   [IPC.SSH_HOST_SET_CONNECTED]: invoke(sshSetHostConnectedArgsSchema).returns<void>(),
   [IPC.SSH_SAVE_HOST]: invoke(sshSaveHostArgsSchema).returns<SshHost>(),
-  [IPC.CONFIG_SAVE_OPENROUTER_API_KEY]: invoke(
-    configSaveOpenRouterApiKeyArgsSchema
-  ).returns<void>(),
+  [IPC.CONFIG_SAVE_OPENROUTER_API_KEY]: invoke(nonEmptyStringArgsSchema).returns<void>(),
   [IPC.CONFIG_CLEAR_OPENROUTER_API_KEY]: invoke().returns<void>(),
   [IPC.CONFIG_GET_OPENROUTER_KEY_STATUS]: invoke().returns<UtilityOpenRouterKeyStatus>(),
   [IPC.CONFIG_TEST_CUSTOM_ENDPOINT]: invoke().returns<CustomEndpointTestResult>(),
@@ -58,14 +49,10 @@ export const configContract = {
   [IPC.SSH_DELETE_HOST]: invoke(sshDeleteHostArgsSchema).returns<{
     deletedWorkspaceIds: string[];
   }>(),
-  [IPC.SSH_GET_INTEGRATION_STATUS]: invoke(
-    sshGetIntegrationStatusArgsSchema
-  ).returns<SshIntegrationStatus>(),
+  [IPC.SSH_GET_INTEGRATION_STATUS]: invoke(idArgsSchema).returns<SshIntegrationStatus>(),
   [IPC.SSH_GET_CACHED_INTEGRATION_UPDATES]:
     invoke().returns<Record<string, SshIntegrationUpdates>>(),
-  [IPC.SSH_GET_PORT_FORWARD_STATUS]: invoke(
-    sshGetPortForwardStatusArgsSchema
-  ).returns<SshPortForwardStatus>(),
+  [IPC.SSH_GET_PORT_FORWARD_STATUS]: invoke(idArgsSchema).returns<SshPortForwardStatus>(),
   [IPC.SSH_LIST_FORWARDED_PORTS]: invoke().returns<SshForwardedPort[]>(),
   [IPC.SSH_FIND_LOCAL_PORT_HOLDER]: invoke(
     sshFindLocalPortHolderArgsSchema
@@ -74,9 +61,4 @@ export const configContract = {
   [IPC.SSH_ENABLE_INTEGRATION]: invoke(sshEnableIntegrationArgsSchema).returns<void>(),
   [IPC.SSH_DISABLE_INTEGRATION]: invoke(sshDisableIntegrationArgsSchema).returns<void>(),
   [IPC.SSH_SET_KOMLA_SKILL]: invoke(sshSetKomlaSkillArgsSchema).returns<void>(),
-  [IPC.CATEGORY_LIST]: invoke().returns<Category[]>(),
-  [IPC.CATEGORY_CREATE]: invoke(categoryCreateArgsSchema).returns<Category>(),
-  [IPC.CATEGORY_UPDATE]: invoke(categoryUpdateArgsSchema).returns<Category>(),
-  [IPC.CATEGORY_DELETE]: invoke(categoryDeleteArgsSchema).returns<void>(),
-  [IPC.CATEGORY_GET_SETTINGS_PATH]: invoke().returns<string>(),
 } as const;

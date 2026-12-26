@@ -55,7 +55,7 @@ export function createMockBrowserWindow(
   return window;
 }
 
-export interface MockWebContents {
+interface MockWebContents {
   id: number;
   send: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
@@ -135,7 +135,7 @@ export function mockApp(overrides: Partial<MockApp> = {}): MockApp {
   };
 }
 
-export interface MockDock {
+interface MockDock {
   setBadge: ReturnType<typeof vi.fn>;
   getBadge: ReturnType<typeof vi.fn>;
   bounce: ReturnType<typeof vi.fn>;
@@ -147,7 +147,7 @@ export interface MockDock {
   setMenu: ReturnType<typeof vi.fn>;
 }
 
-export interface MockApp {
+interface MockApp {
   getAppPath: ReturnType<typeof vi.fn>;
   getPath: ReturnType<typeof vi.fn>;
   getVersion: ReturnType<typeof vi.fn>;
@@ -173,7 +173,7 @@ export interface MockApp {
 /**
  * Mock Electron ipcMain module.
  */
-export function mockIpcMain(): MockIpcMain {
+function mockIpcMain(): MockIpcMain {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
   return {
@@ -224,26 +224,26 @@ export function mockShell(): MockShell {
   };
 }
 
-export interface MockShell {
+interface MockShell {
   openExternal: ReturnType<typeof vi.fn>;
   openPath: ReturnType<typeof vi.fn>;
   showItemInFolder: ReturnType<typeof vi.fn>;
   beep: ReturnType<typeof vi.fn>;
 }
 
-export function mockProtocol(): MockProtocol {
+function mockProtocol(): MockProtocol {
   return {
     registerSchemesAsPrivileged: vi.fn(),
     handle: vi.fn(),
   };
 }
 
-export interface MockProtocol {
+interface MockProtocol {
   registerSchemesAsPrivileged: ReturnType<typeof vi.fn>;
   handle: ReturnType<typeof vi.fn>;
 }
 
-export function mockPowerSaveBlocker(): MockPowerSaveBlocker {
+function mockPowerSaveBlocker(): MockPowerSaveBlocker {
   const active = new Set<number>();
   let nextId = 1;
   return {
@@ -259,13 +259,13 @@ export function mockPowerSaveBlocker(): MockPowerSaveBlocker {
   };
 }
 
-export interface MockPowerSaveBlocker {
+interface MockPowerSaveBlocker {
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
   isStarted: ReturnType<typeof vi.fn>;
 }
 
-export function mockClipboard(): MockClipboard {
+function mockClipboard(): MockClipboard {
   return {
     writeText: vi.fn(() => Promise.resolve()),
     readText: vi.fn(() => Promise.resolve('')),
@@ -274,14 +274,14 @@ export function mockClipboard(): MockClipboard {
   };
 }
 
-export interface MockClipboard {
+interface MockClipboard {
   writeText: ReturnType<typeof vi.fn>;
   readText: ReturnType<typeof vi.fn>;
   read: ReturnType<typeof vi.fn>;
   write: ReturnType<typeof vi.fn>;
 }
 
-export class MockClipboardItem {
+class MockClipboardItem {
   readonly types: string[];
   constructor(private readonly items: Record<string, Blob | string | Promise<Blob | string>>) {
     this.types = Object.keys(items);
@@ -295,7 +295,7 @@ export class MockClipboardItem {
 /**
  * Mock Electron nativeImage module. Decoded images echo their input bytes.
  */
-export function mockNativeImage(): MockNativeImage {
+function mockNativeImage(): MockNativeImage {
   return {
     createFromBuffer: vi.fn((buffer: Buffer) => ({
       isEmpty: () => buffer.length === 0,
@@ -304,14 +304,14 @@ export function mockNativeImage(): MockNativeImage {
   };
 }
 
-export interface MockNativeImage {
+interface MockNativeImage {
   createFromBuffer: ReturnType<typeof vi.fn>;
 }
 
 /**
  * Mock Electron dialog module.
  */
-export function mockDialog(): MockDialog {
+function mockDialog(): MockDialog {
   return {
     showOpenDialog: vi.fn(() => Promise.resolve({ canceled: true, filePaths: [] })),
     showSaveDialog: vi.fn(() => Promise.resolve({ canceled: true })),
@@ -320,7 +320,7 @@ export function mockDialog(): MockDialog {
   };
 }
 
-export interface MockDialog {
+interface MockDialog {
   showOpenDialog: ReturnType<typeof vi.fn>;
   showSaveDialog: ReturnType<typeof vi.fn>;
   showMessageBox: ReturnType<typeof vi.fn>;
@@ -330,7 +330,7 @@ export interface MockDialog {
 /**
  * Mock Electron Notification class.
  */
-export function mockNotification(): MockNotificationClass {
+function mockNotification(): MockNotificationClass {
   const NotificationMock = vi.fn().mockImplementation(() => ({
     show: vi.fn(),
     close: vi.fn(),
@@ -341,7 +341,7 @@ export function mockNotification(): MockNotificationClass {
   return NotificationMock as MockNotificationClass;
 }
 
-export type MockNotificationClass = ReturnType<typeof vi.fn> & { isSupported: () => boolean };
+type MockNotificationClass = ReturnType<typeof vi.fn> & { isSupported: () => boolean };
 
 /**
  * Create complete Electron mock object.
@@ -399,7 +399,7 @@ export function mockElectron(overrides: Partial<MockElectronModule> = {}): MockE
   };
 }
 
-export interface MockElectronModule {
+interface MockElectronModule {
   app: MockApp;
   ipcMain: MockIpcMain;
   ipcRenderer: {

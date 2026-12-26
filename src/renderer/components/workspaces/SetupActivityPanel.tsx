@@ -158,9 +158,12 @@ export function SetupActivityIndicator({
 
   const visible = Boolean(activeRun) || showSuccess || hasProblem;
   // The panel closes as the indicator leaves, so it doesn't open by itself when it shows again.
-  React.useEffect(() => {
-    if (!visible) setPanelOpen(false);
-  }, [visible]);
+  const [wasVisible, setWasVisible] = React.useState(visible);
+  if (wasVisible !== visible) {
+    setWasVisible(visible);
+    if (!visible && panelOpen) setPanelOpen(false);
+  }
+  const isOpen = visible && panelOpen;
 
   // The larger view of a run's output outlives the panel, and the indicator too once the run
   // ends, until the user closes it or dismisses the run.
@@ -205,7 +208,7 @@ export function SetupActivityIndicator({
   return (
     <>
       {outputDialog}
-      <Popover open={panelOpen} onOpenChange={setPanelOpen}>
+      <Popover open={isOpen} onOpenChange={setPanelOpen}>
         <OptionalTooltip label={compact ? label : undefined}>
           <PopoverTrigger asChild>
             <button

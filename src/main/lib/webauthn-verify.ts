@@ -84,23 +84,10 @@ export async function verifyRegistration(
     ok: true,
     credential: {
       credentialId: credential.id,
-      publicKey: encodeBase64Url(credential.publicKey),
+      publicKey: Buffer.from(credential.publicKey).toString('base64url'),
       signCounter: credential.counter,
       aaguid: aaguid && aaguid !== '00000000-0000-0000-0000-000000000000' ? aaguid : null,
       transports: credential.transports ? [...credential.transports] : null,
     },
   };
-}
-
-/**
- * RFC 4648 §5 base64url (no padding). Used for the public-key field stored
- * in the registry — keeps every credential field in a uniform encoding.
- */
-function encodeBase64Url(bytes: Uint8Array): string {
-  // Buffer.from(...).toString('base64') emits standard base64; convert to
-  // base64url alphabet and strip trailing `=` padding. Node's `'base64url'`
-  // encoding is also available but only on Node 16+; using the explicit
-  // transform keeps the code obvious in review.
-  const std = Buffer.from(bytes).toString('base64');
-  return std.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

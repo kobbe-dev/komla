@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -28,28 +28,30 @@ export function UtilityPromptEditor({
   const updateConfig = useConfigStore((s) => s.updateConfig);
   const addToast = useToastStore((s) => s.addToast);
   const shown = saved || defaultPrompt;
-  const [draft, setDraft] = useState(shown);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [syncedShown, setSyncedShown] = useState(shown);
+  if (shown !== syncedShown) {
+    setSyncedShown(shown);
+    setDraft(null);
+  }
+  const value = draft ?? shown;
   const id = useId();
-
-  useEffect(() => {
-    setDraft(shown);
-  }, [shown]);
 
   const save = async (text: string) => {
     const trimmed = text.trim();
     const next = trimmed === defaultPrompt.trim() ? '' : trimmed;
     if (next === saved) {
-      setDraft(shown);
+      setDraft(null);
       return;
     }
     const { ok } = await updateConfig({ [configKey]: next });
     if (!ok) {
-      setDraft(shown);
+      setDraft(null);
       addToast(`Failed to save the ${label.toLowerCase()}`, 'error');
     }
   };
 
-  const isDefault = !saved && draft.trim() === defaultPrompt.trim();
+  const isDefault = !saved && value.trim() === defaultPrompt.trim();
 
   return (
     <div role="group" aria-labelledby={`${id}-label`} className="space-y-2">
@@ -81,9 +83,9 @@ export function UtilityPromptEditor({
       <Textarea
         id={id}
         aria-describedby={`${id}-description`}
-        value={draft}
+        value={value}
         onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => void save(draft)}
+        onBlur={() => void save(value)}
         maxLength={MAX_UTILITY_PROMPT_CHARS}
         spellCheck={false}
         rows={10}

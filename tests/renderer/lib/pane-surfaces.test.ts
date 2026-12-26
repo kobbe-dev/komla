@@ -4,6 +4,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { updatePaneBrowserTabs } from '../../../src/renderer/lib/browser-tabs';
+
+function activeTabId(state = useLayoutStore.getState()): string | null {
+  return state.currentWorkspaceId
+    ? state.activeTabByWorkspace[state.currentWorkspaceId] || null
+    : null;
+}
+
+function focusedPaneId(state = useLayoutStore.getState()): string | null {
+  const tabId = activeTabId(state);
+  return state.currentWorkspaceId && tabId
+    ? state.focusedPaneByTab[state.currentWorkspaceId]?.[tabId] || null
+    : null;
+}
 import { findPaneByTerminalId, getAllLeaves } from '../../../src/renderer/lib/layout-utils';
 import { getNotePath } from '../../../src/renderer/lib/notes';
 import {
@@ -119,7 +132,7 @@ describe('openPaneSurface', () => {
     expect(isPaneSurfaceId(id)).toBe(true);
     expect(leafIds('term-1')).toEqual(['term-1', id]);
     const layout = useLayoutStore.getState();
-    expect(layout.getFocusedPaneId()).toBe(
+    expect(focusedPaneId(layout)).toBe(
       findPaneByTerminalId(layout.layoutsByTab[WS]['term-1'], id)?.id
     );
   });
@@ -128,7 +141,7 @@ describe('openPaneSurface', () => {
     const id = openPaneSurface(WS, BLANK_BROWSER, { kind: 'tab' });
 
     expect(useLayoutStore.getState().tabsByWorkspace[WS]).toEqual(['term-1', id]);
-    expect(useLayoutStore.getState().getActiveTabId()).toBe(id);
+    expect(activeTabId()).toBe(id);
   });
 
   describe('beside the file panel in Full layout', () => {
@@ -179,7 +192,7 @@ describe('openPaneSurface', () => {
 
       await answerUnsavedPrompt('discard');
       expect(useLayoutStore.getState().tabsByWorkspace[WS]).toEqual(['term-1', id]);
-      expect(useLayoutStore.getState().getActiveTabId()).toBe(id);
+      expect(activeTabId()).toBe(id);
     });
 
     it('drops the pane when the unsaved edits stay', async () => {
@@ -264,8 +277,8 @@ describe('showNote', () => {
     showNote(WS, 'a.md');
 
     const layout = useLayoutStore.getState();
-    expect(layout.getActiveTabId()).toBe('term-1');
-    expect(layout.getFocusedPaneId()).toBe(
+    expect(activeTabId(layout)).toBe('term-1');
+    expect(focusedPaneId(layout)).toBe(
       findPaneByTerminalId(layout.layoutsByTab[WS]['term-1'], id)?.id
     );
     expect(preview()?.open).toBeFalsy();
@@ -285,8 +298,8 @@ describe('showNote', () => {
     showNote(WS, 'a.md');
 
     const layout = useLayoutStore.getState();
-    expect(layout.getActiveTabId()).toBe('term-2');
-    expect(layout.getFocusedPaneId()).toBe(
+    expect(activeTabId(layout)).toBe('term-2');
+    expect(focusedPaneId(layout)).toBe(
       findPaneByTerminalId(layout.layoutsByTab[WS]['term-2'], beside)?.id
     );
   });
@@ -298,7 +311,7 @@ describe('showNote', () => {
     showNote(WS, 'a.md');
 
     expect(preview()).toMatchObject({ open: true, filePath: getNotePath('a.md') });
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('term-1');
+    expect(activeTabId()).toBe('term-1');
   });
 
   it('closes a file panel in Full layout that covers the pane', () => {
@@ -310,7 +323,7 @@ describe('showNote', () => {
     showNote(WS, 'a.md');
 
     expect(preview()?.open).toBe(false);
-    expect(useLayoutStore.getState().getActiveTabId()).toBe(id);
+    expect(activeTabId()).toBe(id);
   });
 
   it("asks for the note's editor to take keyboard focus", () => {
@@ -372,7 +385,7 @@ describe('showNote', () => {
     expect(store.fileViewerNoteName).toBe('a.md');
     expect(store.fileViewerWorkspaceId).toBe(WS);
     expect(store.pendingFileViewerTransition).toBeNull();
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('term-1');
+    expect(activeTabId()).toBe('term-1');
   });
 });
 
@@ -388,8 +401,8 @@ describe('openInBrowserPane', () => {
     const layout = useLayoutStore.getState();
     expect(layout.tabsByWorkspace[WS]).toEqual(['term-1', id]);
     expect(leafIds('term-1')).toEqual(['term-1']);
-    expect(layout.getActiveTabId()).toBe(id);
-    expect(layout.getFocusedPaneId()).toBe(layout.layoutsByTab[WS][id].id);
+    expect(activeTabId(layout)).toBe(id);
+    expect(focusedPaneId(layout)).toBe(layout.layoutsByTab[WS][id].id);
     expect(browserUrls(id)).toEqual(['http://localhost:5173/']);
   });
 
@@ -403,8 +416,8 @@ describe('openInBrowserPane', () => {
     expect(id).toBe(first);
     const layout = useLayoutStore.getState();
     expect(layout.tabsByWorkspace[WS]).toEqual(['term-1', 'term-2']);
-    expect(layout.getActiveTabId()).toBe('term-1');
-    expect(layout.getFocusedPaneId()).toBe(
+    expect(activeTabId(layout)).toBe('term-1');
+    expect(focusedPaneId(layout)).toBe(
       findPaneByTerminalId(layout.layoutsByTab[WS]['term-1'], first)?.id
     );
     // The blank tab the browser opened with shows the page.
@@ -427,7 +440,7 @@ describe('openInBrowserPane', () => {
 
     expect(openInBrowserPane(WS)).toBe(id);
     expect(browserUrls(id)).toEqual(['']);
-    expect(useLayoutStore.getState().getActiveTabId()).toBe(id);
+    expect(activeTabId()).toBe(id);
   });
 
   it("opens in a workspace that isn't on screen, after its terminal's tab", () => {
@@ -469,7 +482,7 @@ describe('openLaunchedChat', () => {
       kind: 'chat',
       chatId: 'chat-1',
     });
-    expect(layout.getActiveTabId()).toBe(chatTab);
+    expect(activeTabId(layout)).toBe(chatTab);
     expect(agentChatLaunchOpened).toHaveBeenCalledWith(WS, 'chat-1');
   });
 });
@@ -574,7 +587,7 @@ describe('closePaneSurface', () => {
     closePaneSurface(WS, id);
 
     expect(useLayoutStore.getState().tabsByWorkspace[WS]).toEqual(['term-1']);
-    expect(useLayoutStore.getState().getActiveTabId()).toBe('term-1');
+    expect(activeTabId()).toBe('term-1');
     await vi.waitFor(() => expect(closeDevPreview).toHaveBeenCalledWith(WS, tabId));
   });
 

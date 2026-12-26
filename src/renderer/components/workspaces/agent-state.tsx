@@ -2,7 +2,6 @@ import { Check, Question, Warning } from '@phosphor-icons/react';
 import { useLayoutEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
-import { getWorkspaceAttentionAppearance } from '@/lib/workspace-attention';
 import { flashPanes } from '@/stores/pane-flash.store';
 import {
   pickWorkspaceAttention,
@@ -41,11 +40,6 @@ export const AGENT_STATES: Record<
 /** Most urgent first. */
 export function byUrgency(a: Agent, b: Agent): number {
   return urgency(a.state) - urgency(b.state);
-}
-
-/** What the attention says, such as the question an agent asks. */
-export function attentionDetail(attention: WorkspaceAttention | undefined): string | undefined {
-  return getWorkspaceAttentionAppearance(attention)?.detail;
 }
 
 /** When the longest-working of the workspace's working agents started, while any works. */

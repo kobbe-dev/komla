@@ -1,5 +1,5 @@
 import { CaretDown, Sparkle, Terminal, Trash } from '@phosphor-icons/react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { describeCommandShell, type CommandRunsOn } from '@/components/actions/CommandShellNote';
 import { ProjectMark } from '@/components/projects/ProjectMark';
@@ -97,8 +97,8 @@ export function ActionEditorDialog({
   const [advancedOpen, setAdvancedOpen] = useState(defaultAdvancedOpen);
   const [discardPromptOpen, setDiscardPromptOpen] = useState(false);
 
-  const selectedPreset = useMemo(() => presets.find((p) => p.id === presetId), [presets, presetId]);
-  const availableLaunchModes = useMemo(() => selectedPreset?.launchModes ?? [], [selectedPreset]);
+  const selectedPreset = presets.find((p) => p.id === presetId);
+  const availableLaunchModes = selectedPreset?.launchModes ?? [];
 
   // A launch mode the preset no longer has counts as none, so dropping it isn't an edit.
   // Until the preset resolves (presets still loading, or a deleted preset), the saved

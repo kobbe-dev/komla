@@ -35,6 +35,7 @@ import {
   sshHostIdFromTarget,
   type IntegrationTarget,
 } from '@/lib/integration-target';
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useSshHostDisconnected } from '@/lib/ssh-host-disconnected';
 import { cn } from '@/lib/utils';
 import { formatSshTarget } from '@/lib/workspace-host';
@@ -192,10 +193,8 @@ export function SshTab() {
         'success'
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to delete SSH host.';
       setDeleteError(
-        message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') ||
-          'Failed to delete SSH host.'
+        (error instanceof Error ? ipcErrorMessage(error) : '') || 'Failed to delete SSH host.'
       );
     } finally {
       setDeletingHost(false);

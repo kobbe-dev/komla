@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { openNewWorkspaceDialog } from '@/stores/dialogs.store';
 import { useLayoutStore } from '@/stores/layout.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -20,9 +21,7 @@ export async function openCustomizeAgent(workspaceId: string, prompt: string): P
     addTab(workspaceId, terminal.id);
     showTabInFullPane(terminal.id);
   } catch (err) {
-    useToastStore
-      .getState()
-      .addToast(`Couldn’t open the agent: ${(err as Error).message}`, 'error');
+    useToastStore.getState().addToast(`Couldn’t open the agent: ${ipcErrorMessage(err)}`, 'error');
   }
 }
 

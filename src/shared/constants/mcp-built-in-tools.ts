@@ -2,6 +2,7 @@ import {
   AGENT_CAPABILITIES,
   getAgentCapabilityForMcpTool,
   isAgentCapabilityEnabled,
+  type AgentCapabilityConfig,
   type AgentCapabilityMcpTool,
 } from './agent-capabilities';
 
@@ -18,16 +19,7 @@ export const MCP_BUILT_IN_TOOLS = AGENT_CAPABILITIES.flatMap((capability) =>
 
 export type McpBuiltInToolName = AgentCapabilityMcpTool;
 
-export const MCP_BUILT_IN_TOOL_NAMES: readonly McpBuiltInToolName[] = MCP_BUILT_IN_TOOLS.map(
-  (t) => t.name
-);
-
-export interface McpToolEnabledConfig {
-  agentDisabledCapabilities?: readonly string[];
-  agentEnabledCapabilities?: readonly string[];
-}
-
-export function isMcpToolEnabled(name: McpBuiltInToolName, config: McpToolEnabledConfig): boolean {
+export function isMcpToolEnabled(name: McpBuiltInToolName, config: AgentCapabilityConfig): boolean {
   const capability = getAgentCapabilityForMcpTool(name);
   return capability ? isAgentCapabilityEnabled(capability.id, config) : false;
 }

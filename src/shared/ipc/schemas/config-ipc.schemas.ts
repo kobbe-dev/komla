@@ -328,14 +328,6 @@ const appConfigUpdateSchema = z
   } satisfies { [K in keyof AppConfigUpdate]-?: z.ZodType<AppConfigUpdate[K]> })
   .strip();
 
-const categoryUpdateSchema = z
-  .object({
-    name: z.string().optional(),
-    parentId: idSchema.nullable().optional(),
-    order: z.number().int().optional(),
-  })
-  .strip();
-
 export const simpleAheadActionSchema = z.enum(['merge', 'pr', 'disabled', 'agent-prompt']);
 export const aheadTargetActionSchema = z.enum([
   'auto-default',
@@ -665,7 +657,6 @@ const errorReportSchema = z
   .strip();
 
 export const configUpdateArgsSchema = z.tuple([appConfigUpdateSchema]);
-export const configSaveOpenRouterApiKeyArgsSchema = z.tuple([nonEmptyStringSchema]);
 export const configVerifySshHostArgsSchema = z.union([
   z.tuple([sshHostSchema]),
   z.tuple([sshHostSchema, z.object({ prepare: z.boolean().optional() }).strip()]),
@@ -680,10 +671,7 @@ export const sshDeleteHostArgsSchema = z.tuple([
     .strip()
     .optional(),
 ]);
-export const sshGetIntegrationStatusArgsSchema = z.tuple([idSchema]);
-export const sshCheckHostArgsSchema = z.tuple([idSchema]);
 export const sshSetHostConnectedArgsSchema = z.tuple([idSchema, z.boolean()]);
-export const sshGetPortForwardStatusArgsSchema = z.tuple([idSchema]);
 export const sshStopDesktopForwardArgsSchema = z.tuple([
   idSchema,
   z.number().int().min(1).max(65535),
@@ -701,30 +689,19 @@ export const sshDisableIntegrationArgsSchema = z.tuple([
 ]);
 export const sshSetKomlaSkillArgsSchema = z.tuple([idSchema, z.boolean()]);
 
-export const categoryCreateArgsSchema = z.tuple([nonEmptyStringSchema, idSchema.optional()]);
-export const categoryUpdateArgsSchema = z.tuple([idSchema, categoryUpdateSchema]);
-export const categoryDeleteArgsSchema = z.tuple([idSchema]);
-
 export const projectCreateArgsSchema = z.tuple([createProjectParamsSchema]);
-export const projectGetArgsSchema = z.tuple([idSchema]);
 export const projectUpdateArgsSchema = z.tuple([idSchema, projectUpdateSchema]);
 export const projectSetSshWorkspaceModeIfUnsetArgsSchema = z.tuple([
   idSchema,
   z.enum(['remote', 'local-copy-actions']),
 ]);
-export const projectDeleteArgsSchema = z.tuple([idSchema]);
-export const projectSecretFilesStatusArgsSchema = z.tuple([idSchema]);
 export const projectSetSecretFileArgsSchema = z.tuple([
   idSchema,
   idSchema,
   z.string().max(MAX_SECRET_FILE_CONTENTS),
 ]);
-export const projectValidateRepoArgsSchema = z.tuple([safePathSchema]);
-export const projectFindForFolderArgsSchema = z.tuple([safePathSchema]);
-export const projectFolderOpenedArgsSchema = z.tuple([safePathSchema]);
 export const projectCreateFromRemoteArgsSchema = z.tuple([createProjectFromRemoteParamsSchema]);
 export const projectCreateFromNewArgsSchema = z.tuple([createProjectFromNewParamsSchema]);
-export const projectListOnSshHostArgsSchema = z.tuple([idSchema]);
 export const projectImportFromSshHostArgsSchema = z.tuple([
   idSchema,
   z
@@ -746,8 +723,6 @@ export const projectFindIconsArgsSchema = z.tuple([
     z.object({ projectId: idSchema }).strict(),
   ]),
 ]);
-export const projectTakeIconPromptArgsSchema = z.tuple([idSchema]);
-export const projectGetFoldersArgsSchema = z.tuple([idSchema]);
 // Then the SSH host whose clone to fetch too, or null for just this computer's, and whether this
 // computer's repository fetches every branch rather than just the ones Komla uses.
 export const projectFetchInBackgroundArgsSchema = z.tuple([
@@ -797,20 +772,14 @@ export const projectDeleteLeftoverBranchesArgsSchema = z.tuple([
   idSchema.nullable(),
 ]);
 
-export const presetGetArgsSchema = z.tuple([idSchema]);
 export const presetSetActiveArgsSchema = z.tuple([idSchema]).rest(z.string().nullable().optional());
 export const presetCreateArgsSchema = z.tuple([presetCreateSchema]);
 export const presetCreateActiveArgsSchema = z.tuple([z.array(presetCreateSchema).min(1).max(50)]);
 export const presetUpdateArgsSchema = z.tuple([idSchema, presetUpdateSchema]);
-export const presetDeleteArgsSchema = z.tuple([idSchema]);
 export const presetReorderArgsSchema = z.tuple([idSchema, z.number().int().min(0)]);
 export const presetBuildPromptArgsSchema = z.tuple([z.string()]).rest(z.string().optional());
-export const presetAddActiveArgsSchema = z.tuple([idSchema]);
-export const presetRemoveActiveArgsSchema = z.tuple([idSchema]);
 
-export const shellOpenExternalArgsSchema = z.tuple([nonEmptyStringSchema]);
 export const shellOpenInEditorArgsSchema = z.tuple([nonEmptyStringSchema, safePathSchema]);
-export const shellPathArgsSchema = z.tuple([safePathSchema]);
 
 export const customizationUpdateThemeArgsSchema = z.tuple([themeUpdateSchema]);
 export const customizationUpdateTerminalArgsSchema = z.tuple([terminalUpdateSchema]);
@@ -818,7 +787,6 @@ export const customizationUpdateTerminalArgsSchema = z.tuple([terminalUpdateSche
 export const shortcutsUpdateArgsSchema = z.tuple([shortcutsUpdateSchema]);
 export const actionCreateArgsSchema = z.tuple([actionCreateSchema]);
 export const actionUpdateArgsSchema = z.tuple([idSchema, actionUpdateSchema]);
-export const actionDeleteArgsSchema = z.tuple([idSchema]);
 export const actionRecordUsageArgsSchema = z.tuple([actionRecordUsageSchema]);
 export const feedbackSendArgsSchema = z.tuple([feedbackPayloadSchema]);
 export const errorReportArgsSchema = z.tuple([errorReportSchema]);

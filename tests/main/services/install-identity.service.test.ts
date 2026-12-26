@@ -193,7 +193,7 @@ describe('InstallIdentityService', () => {
   });
 
   it('signs and verifies a payload', async () => {
-    const { installIdentityService } = await freshService();
+    const { installIdentityService, verifySignature } = await freshService();
     const data = Buffer.from('the payload to be signed');
 
     const signature = await installIdentityService.sign(data);
@@ -202,22 +202,20 @@ describe('InstallIdentityService', () => {
     // P-256 IEEE-P1363 signatures are exactly 64 bytes.
     expect(signature).toBeInstanceOf(Buffer);
     expect(signature.length).toBe(64);
-    expect(installIdentityService.verify(data, signature, publicKey)).toBe(true);
+    expect(verifySignature(data, signature, publicKey)).toBe(true);
   });
 
   it('verify rejects modified data', async () => {
-    const { installIdentityService } = await freshService();
+    const { installIdentityService, verifySignature } = await freshService();
     const data = Buffer.from('original payload');
     const signature = await installIdentityService.sign(data);
     const publicKey = await installIdentityService.getPublicKey();
 
-    expect(
-      installIdentityService.verify(Buffer.from('tampered payload'), signature, publicKey)
-    ).toBe(false);
+    expect(verifySignature(Buffer.from('tampered payload'), signature, publicKey)).toBe(false);
   });
 
   it('verify rejects modified signature', async () => {
-    const { installIdentityService } = await freshService();
+    const { installIdentityService, verifySignature } = await freshService();
     const data = Buffer.from('signed payload');
     const signature = await installIdentityService.sign(data);
     const publicKey = await installIdentityService.getPublicKey();
@@ -225,7 +223,7 @@ describe('InstallIdentityService', () => {
     const tampered = Buffer.from(signature);
     tampered[0] ^= 0xff;
 
-    expect(installIdentityService.verify(data, tampered, publicKey)).toBe(false);
+    expect(verifySignature(data, tampered, publicKey)).toBe(false);
   });
 
   it('verify rejects an unrelated public key', async () => {
@@ -265,7 +263,7 @@ describe('InstallIdentityService', () => {
   });
 
   it('concurrent first-access calls share a single generated keypair', async () => {
-    const { installIdentityService } = await freshService();
+    const { installIdentityService, verifySignature } = await freshService();
     const data = Buffer.from('parallel');
 
     const [pubA, fp, sig, pubB] = await Promise.all([
@@ -277,7 +275,7 @@ describe('InstallIdentityService', () => {
 
     expect(pubA.equals(pubB)).toBe(true);
     expect(fp).toMatch(/^[0-9a-f]{64}$/);
-    expect(installIdentityService.verify(data, sig, pubA)).toBe(true);
+    expect(verifySignature(data, sig, pubA)).toBe(true);
     // Only one generation across all concurrent callers.
     expect(electronMock.safeStorage.encryptStringAsync).toHaveBeenCalledTimes(1);
   });

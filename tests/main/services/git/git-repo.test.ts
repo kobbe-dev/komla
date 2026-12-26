@@ -305,16 +305,6 @@ describe('GitRepoService', () => {
     });
   });
 
-  describe('initRepo', () => {
-    it('initializes a git repository', async () => {
-      const { gitRepoService, execSpy, existsSync } = await setup();
-      existsSync.mockReturnValue(true);
-      execSpy.mockResolvedValue('');
-      await gitRepoService.initRepo('/new-repo');
-      expect(execSpy).toHaveBeenCalledWith('/new-repo', ['init']);
-    });
-  });
-
   describe('listIgnoredDirectories', () => {
     it('lists the directories git ignores whole, without single files', async () => {
       const { gitRepoService } = await setup();

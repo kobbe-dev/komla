@@ -698,32 +698,6 @@ class GitBranchService {
     }
   }
 
-  async mergeBranch(repoPath: string, branchName: string): Promise<void> {
-    // First, check if we're on the target branch
-    const currentBranch = await gitExec.getCurrentBranch(repoPath);
-    const mainBranch = await gitExec.getTargetBranch(repoPath);
-
-    if (currentBranch !== mainBranch) {
-      throw new Error(`Must be on ${mainBranch} branch to merge. Currently on ${currentBranch}`);
-    }
-
-    try {
-      await gitExec.execGitAsync(repoPath, ['merge', branchName]);
-    } catch (error) {
-      // Check for merge conflicts
-      const inspection = await inspectConflicts(repoPath);
-      if (inspection.status === 'error') {
-        gitExec.invalidateCache(`hasUncommittedChanges:${repoPath}`);
-        throw new Error(unverifiedOperationMessage('Merge', repoPath, error, inspection.error));
-      }
-      if (inspection.files.length > 0) {
-        gitExec.invalidateCache(`hasUncommittedChanges:${repoPath}`);
-        throw new Error(activeConflictMessage('Merge', inspection.files, 'complete the merge'));
-      }
-      throw error;
-    }
-  }
-
   /**
    * Merges `branchName` into the workspace's branch, or rebases the workspace's branch onto it,
    * and reports how that ended. With `stash`, uncommitted changes are saved first and put back
@@ -2127,33 +2101,6 @@ class GitBranchService {
       return parseInt(output, 10) || 0;
     } catch {
       return 0;
-    }
-  }
-
-  /**
-   * Get how many commits the target branch is ahead/behind its remote tracking branch
-   */
-  async getTargetBranchRemoteStatus(
-    worktreePath: string
-  ): Promise<{ hasRemote: boolean; ahead: number; behind: number }> {
-    try {
-      const mainBranch = await gitExec.getTargetBranch(worktreePath);
-
-      // Check if origin/main exists
-      try {
-        await gitExec.execGitAsync(worktreePath, ['rev-parse', '--verify', `origin/${mainBranch}`]);
-      } catch {
-        return { hasRemote: false, ahead: 0, behind: 0 };
-      }
-
-      const { ahead, behind } = await gitExec.getAheadBehind(
-        worktreePath,
-        mainBranch,
-        `origin/${mainBranch}`
-      );
-      return { hasRemote: true, ahead, behind };
-    } catch {
-      return { hasRemote: false, ahead: 0, behind: 0 };
     }
   }
 

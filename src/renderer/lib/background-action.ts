@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { useSshCommandExecutionLocationStore } from '@/stores/ssh-command-execution-location.store';
 import { useToastStore } from '@/stores/toast.store';
 
@@ -27,7 +28,7 @@ export async function runBackgroundAction(
   } catch (error) {
     useToastStore
       .getState()
-      .addToast(`Could not run ${action.title}: ${(error as Error).message}`, 'error');
+      .addToast(`Could not run ${action.title}: ${ipcErrorMessage(error)}`, 'error');
     return false;
   }
 }

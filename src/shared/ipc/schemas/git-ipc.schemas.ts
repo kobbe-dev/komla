@@ -22,11 +22,7 @@ const contentSearchOptionsSchema = z
   })
   .strip();
 
-export const getDirectoryInfoArgsSchema = z.tuple([safePathSchema]);
-export const repoPathArgsSchema = z.tuple([safePathSchema]);
-export const worktreePathArgsSchema = z.tuple([safePathSchema]);
 export const resumeRebaseArgsSchema = z.tuple([safePathSchema, z.enum(['continue', 'skip'])]);
-export const inspectCommitScopeArgsSchema = z.tuple([safePathSchema]);
 const commitScopeSchema = z.enum(['staged', 'all']);
 export const generateCommitDraftArgsSchema = z.tuple([
   safePathSchema,
@@ -54,7 +50,6 @@ export const fileDiffAgainstBranchArgsSchema = z.tuple([
   nonEmptyStringSchema,
   z.boolean().default(false),
 ]);
-export const workspaceDiffArgsSchema = z.tuple([idSchema]);
 export const workspaceDiffAgainstBranchArgsSchema = z.tuple([
   idSchema,
   nonEmptyStringSchema,
@@ -125,7 +120,6 @@ const refNameSchema = z
   .max(256)
   // oxlint-disable-next-line no-control-regex -- git refuses control characters in ref names
   .regex(/^[^-\s~^:?*[\\\x00-\x1f\x7f][^\s~^:?*[\\\x00-\x1f\x7f]*$/, 'must be a ref name');
-export const workspacePullRequestStatusArgsSchema = z.tuple([idSchema]);
 export const workspaceCommitGraphArgsSchema = z.tuple([
   idSchema,
   z
@@ -151,24 +145,18 @@ export const workspaceCommitFileDiffArgsSchema = z.tuple([
   commitHashSchema,
   untrimmedSafePathSchema,
 ]);
-export const workspaceFetchRemoteArgsSchema = z.tuple([idSchema]);
 export const workspaceMergeFromArgsSchema = z.tuple([
   idSchema,
   nonEmptyStringSchema,
   z.object({ stash: z.boolean().optional() }).strict().optional(),
 ]);
 export const workspaceRebaseOnBranchArgsSchema = workspaceMergeFromArgsSchema;
-export const workspacePushPullArgsSchema = z.tuple([idSchema]);
-export const workspaceTargetBranchActionArgsSchema = z.tuple([idSchema]);
 export const workspaceRestoreFileArgsSchema = z.tuple([
   idSchema,
   safePathSchema,
   fileStatusSchema,
   safePathSchema.optional(),
 ]);
-export const workspaceDiscardAllChangesArgsSchema = z.tuple([idSchema]);
-export const workspaceInspectCommitScopeArgsSchema = z.tuple([idSchema]);
-export const workspaceGenerateCommitDraftArgsSchema = z.tuple([idSchema]);
 export const workspaceCommitChangesArgsSchema = z.tuple([
   idSchema,
   z
@@ -185,7 +173,6 @@ export const workspaceCreateBranchArgsSchema = z.tuple([
   nonEmptyStringSchema.optional(),
 ]);
 export const workspaceSwitchBranchArgsSchema = z.tuple([idSchema, nonEmptyStringSchema]);
-export const branchStatusArgsSchema = z.tuple([safePathSchema, idSchema.optional()]);
 export const rebaseOnTargetBranchArgsSchema = z.tuple([
   safePathSchema,
   z.object({ stash: z.boolean().optional() }).strict().optional(),
@@ -243,7 +230,6 @@ export const restoreFileArgsSchema = z.tuple([
   safePathSchema.optional(),
 ]);
 
-export const validateRemoteUrlArgsSchema = z.tuple([nonEmptyStringSchema]);
 export const addRemoteArgsSchema = z.tuple([safePathSchema, nonEmptyStringSchema]);
 export const createGithubRepoArgsSchema = z.tuple([
   safePathSchema,
@@ -260,9 +246,6 @@ export const setGitIdentityArgsSchema = z
     message: 'Invalid git name or email',
   });
 
-export const managedRepoFetchArgsSchema = z.tuple([idSchema]);
-export const managedRepoPushPullStatusArgsSchema = z.tuple([idSchema, nonEmptyStringSchema]);
-
 export const projectSyncRefreshArgsSchema = z.tuple([idSchema, z.boolean().optional()]);
 
 export const workspaceSearchContentArgsSchema = z.tuple([
@@ -276,5 +259,3 @@ export const blameArgsSchema = z.tuple([
   safePathSchema,
   nonEmptyStringSchema.optional(),
 ]);
-
-export const refreshGitStatusArgsSchema = z.tuple([idSchema]);

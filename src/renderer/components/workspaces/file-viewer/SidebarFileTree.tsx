@@ -1821,10 +1821,6 @@ function NoChangesState({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Top-bar header (stats / search input + action buttons)
-// ---------------------------------------------------------------------------
-
 interface SidebarFileTreeHeaderProps {
   statsRef: React.RefObject<HTMLSpanElement | null>;
   changedFilesOnly: boolean | undefined;
@@ -2071,10 +2067,6 @@ function SidebarFileTreeSearchInput({
     </span>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Row context menu
-// ---------------------------------------------------------------------------
 
 function EmptyMenuCloser({ ctx }: { ctx: TreeContextMenuOpenContext }) {
   useLayoutEffect(() => {

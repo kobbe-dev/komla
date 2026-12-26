@@ -62,20 +62,29 @@ export function hasDuplicateLevelNames(levels: Pick<ReasoningLevel, 'name'>[]): 
   return new Set(names).size !== names.length;
 }
 
-/** What a preset stores for a picker: only what differs from the defaults. */
-export function storedLevelPicker({ title, icon, hidden }: Required<LevelPicker>): LevelPicker {
+function storedPicker(
+  { title, icon, hidden }: Required<LevelPicker>,
+  defaults: { title: string; icon: LevelPickerIcon }
+): LevelPicker {
   return {
-    ...(title !== DEFAULT_LEVEL_PICKER_TITLE && { title }),
-    ...(icon !== DEFAULT_LEVEL_PICKER_ICON && { icon }),
+    ...(title !== defaults.title && { title }),
+    ...(icon !== defaults.icon && { icon }),
     ...(hidden && { hidden }),
   };
 }
 
+/** What a preset stores for a picker: only what differs from the defaults. */
+export function storedLevelPicker(picker: Required<LevelPicker>): LevelPicker {
+  return storedPicker(picker, {
+    title: DEFAULT_LEVEL_PICKER_TITLE,
+    icon: DEFAULT_LEVEL_PICKER_ICON,
+  });
+}
+
 /** What a preset stores for its model picker: only what differs from the defaults. */
-export function storedModelPicker({ title, icon, hidden }: Required<LevelPicker>): LevelPicker {
-  return {
-    ...(title !== DEFAULT_MODEL_PICKER_TITLE && { title }),
-    ...(icon !== DEFAULT_MODEL_PICKER_ICON && { icon }),
-    ...(hidden && { hidden }),
-  };
+export function storedModelPicker(picker: Required<LevelPicker>): LevelPicker {
+  return storedPicker(picker, {
+    title: DEFAULT_MODEL_PICKER_TITLE,
+    icon: DEFAULT_MODEL_PICKER_ICON,
+  });
 }

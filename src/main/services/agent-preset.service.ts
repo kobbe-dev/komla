@@ -2,14 +2,12 @@ import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 
-import { BrowserWindow } from 'electron';
-
 import { IPC } from '../../shared/constants/ipc-channels';
 import { escapePosixPrompt } from '../../shared/lib/agent-preset-prompt';
 import { inheritableEffortAndModel } from '../../shared/lib/launch-mode-permissions';
 import { moveItem } from '../../shared/lib/move-item';
 import { writeFileAtomicSync } from '../lib/atomic-write';
-import { sendIpcEvent } from '../lib/ipc-events';
+import { broadcastIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 import {
   escapeNativeArgument,
@@ -870,11 +868,11 @@ class AgentPresetService {
         const sourceVersion = typeof parsed._version === 'number' ? parsed._version : 1;
         const canPersist = sourceVersion <= PRESET_CONFIG_VERSION;
         let needsSave = sourceVersion < PRESET_CONFIG_VERSION;
-        const config = migrate(
+        const config = migrate<AgentPresetsConfig>(
           parsed,
           PRESET_CONFIG_VERSION,
           PRESET_CONFIG_MIGRATIONS
-        ) as unknown as AgentPresetsConfig;
+        );
         this.presets.clear();
 
         // Templates copied in, as from the defaults reference file, become user presets
@@ -968,74 +966,45 @@ class AgentPresetService {
   }
 
   private notifyRenderer(): void {
-    const data = {
+    broadcastIpcEvent(IPC.AGENT_PRESETS_CHANGED, {
       presets: this.list(),
       activePreset: this.getActive() || null,
       activePresets: this.getActivePresets(),
-    };
-    const windows = BrowserWindow.getAllWindows();
-    for (const window of windows) {
-      if (!window.isDestroyed()) {
-        sendIpcEvent(window.webContents, IPC.AGENT_PRESETS_CHANGED, data);
-      }
-    }
+    });
   }
 
-  // Create default presets from builtins
-  createDefaultPresets(): AgentPreset[] {
-    return createDefaultPresets();
-  }
-
-  // Get all builtin templates (not persisted, defined in code only)
   listTemplates(): Omit<AgentPreset, 'id'>[] {
     return BUILTIN_PRESETS;
   }
 
-  // Get all user presets
   list(): AgentPreset[] {
     return Array.from(this.presets.values());
   }
 
-  // Get a specific preset
   get(id: string): AgentPreset | undefined {
     return this.presets.get(id);
   }
 
-  // Get the active preset
   getActive(): AgentPreset | undefined {
-    return this.getFirstActive();
-  }
-
-  // Get the active preset ID
-  getActiveId(): string | null {
-    return this.getFirstActive()?.id ?? null;
-  }
-
-  // Get active presets list sorted by most recently used
-  getActivePresets(): ActivePresetEntry[] {
-    return [...this.activePresets].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
-  }
-
-  // Get the first (most recently used) active preset
-  getFirstActive(): AgentPreset | undefined {
-    const sorted = this.getActivePresets();
-    for (const entry of sorted) {
+    for (const entry of this.getActivePresets()) {
       const preset = this.presets.get(entry.presetId);
       if (preset) return preset;
     }
     return undefined;
   }
 
-  // Get the preset for a workspace, falling back to first active
+  getActivePresets(): ActivePresetEntry[] {
+    return [...this.activePresets].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+  }
+
   getPresetForWorkspace(presetId: string | null | undefined): AgentPreset | undefined {
     if (presetId) {
       const preset = this.presets.get(presetId);
       if (preset) return preset;
     }
-    return this.getFirstActive();
+    return this.getActive();
   }
 
-  // Add a preset to the active list
   addActivePreset(presetId: string): void {
     const preset = this.presets.get(presetId);
     if (!preset) {
@@ -1048,18 +1017,6 @@ class AgentPresetService {
     this.saveConfig();
   }
 
-  // Find a preset by name (case-insensitive)
-  findByNameInsensitive(name: string): AgentPreset | undefined {
-    const lower = name.toLowerCase();
-    for (const preset of this.presets.values()) {
-      if (preset.name.toLowerCase() === lower) {
-        return preset;
-      }
-    }
-    return undefined;
-  }
-
-  // Remove a preset from the active list
   removeActivePreset(presetId: string): void {
     if (this.activePresets.length <= 1) {
       throw new Error('Cannot remove the last active preset');
@@ -1386,23 +1343,6 @@ class AgentPresetService {
     if (!template) return undefined;
     const continueCommand = this.resolvePosixContinueCommand(preset, launchModeId, effortAndModel);
     return { agentName: preset.name, ...template, ...(continueCommand ? { continueCommand } : {}) };
-  }
-
-  // Find preset by name
-  findByName(name: string): AgentPreset | undefined {
-    for (const preset of this.presets.values()) {
-      if (preset.name === name) {
-        return preset;
-      }
-    }
-    return undefined;
-  }
-
-  // Get the Claude Code preset — checks user presets first, falls back to template
-  getClaudeCodePreset(): AgentPreset | Omit<AgentPreset, 'id'> | undefined {
-    const userPreset = this.findByName('Claude Code');
-    if (userPreset) return userPreset;
-    return BUILTIN_PRESETS.find((p) => p.name === 'Claude Code');
   }
 
   getSettingsPath(): string {

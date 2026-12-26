@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { Spinner } from '@/components/ui/spinner';
-import { ensureMonacoInitialized } from '@/lib/monaco-loader';
 import { getNoteFileName } from '@/lib/notes';
 import { cn } from '@/lib/utils';
 import { useFileListStore } from '@/stores/file-list.store';
@@ -20,6 +19,7 @@ import { useToastStore } from '@/stores/toast.store';
 import { getNoteTitle } from '../../../../../shared/lib/notes';
 import { MarkdownContentArea } from '../markdown/MarkdownContentArea';
 import { isMissingFileError } from '../useFileViewerState';
+import { useMonacoReady } from '../useMonacoReady';
 
 import { SaveNoteDialog } from './SaveNoteDialog';
 
@@ -97,7 +97,7 @@ function NoteEditorContent({
   const [deleted, setDeleted] = useState(false);
   // A new note takes focus, so typing can start straight away.
   const [startedBlank, setStartedBlank] = useState(false);
-  const [monacoReady, setMonacoReady] = useState(false);
+  const { isMonacoReady: monacoReady } = useMonacoReady();
   const [saveDialog, setSaveDialog] = useState<{ key: number; open: boolean }>({
     key: 0,
     open: false,
@@ -196,18 +196,6 @@ function NoteEditorContent({
         );
     });
   }, [name, scopeId, showText]);
-
-  // Source mode's editor needs Monaco set up first.
-  useEffect(() => {
-    let cancelled = false;
-    void ensureMonacoInitialized().then(
-      () => !cancelled && setMonacoReady(true),
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // The rich editor's handle is gone by the time the effect below cleans up.
   useLayoutEffect(() => () => void richEditorRef.current?.getMarkdown(), []);

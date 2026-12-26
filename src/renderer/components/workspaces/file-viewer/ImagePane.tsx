@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/context-menu';
 import { useToastStore } from '@/stores/toast.store';
 
+import { formatFileSize } from './MediaPane';
 import { useImageFrame, ZoomableImage, ZoomControls, type ImageZoom } from './ZoomableImage';
 
 interface ImagePaneProps {
@@ -102,10 +103,4 @@ function imageElementToPngBase64(img: HTMLImageElement | null, mimeType: string)
   const base64 = dataUrl.slice(PNG_DATA_URL_PREFIX.length);
   if (!base64) throw new Error('Failed to encode image as PNG');
   return base64;
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

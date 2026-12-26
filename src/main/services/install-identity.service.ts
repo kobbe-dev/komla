@@ -13,7 +13,7 @@ import { safeStorage } from 'electron';
 import { fingerprintFromPublicKey } from '@komla/remote-protocol';
 
 import { writeFileAtomicSync } from '../lib/atomic-write';
-import { IDENTITY_SIGNATURE_ENCODING, isP256Key, verifySignature } from '../lib/identity-crypto';
+import { IDENTITY_SIGNATURE_ENCODING, isP256Key } from '../lib/identity-crypto';
 import { createLogger } from '../lib/logger';
 import { canUseSecureStorageAsync, decryptStoredString } from '../lib/secure-storage';
 
@@ -90,11 +90,6 @@ export class InstallIdentityService {
       key: id.privateKey,
       dsaEncoding: IDENTITY_SIGNATURE_ENCODING,
     });
-  }
-
-  /** Pure verification — does not touch the local keypair. See {@link verifySignature}. */
-  verify(data: Buffer, signature: Buffer, publicKey: Buffer): boolean {
-    return verifySignature(data, signature, publicKey);
   }
 
   private load(): Promise<CachedIdentity> {

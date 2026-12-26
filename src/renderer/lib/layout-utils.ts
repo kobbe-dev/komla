@@ -1,13 +1,6 @@
 import { isPaneSurfaceId } from '../../shared/lib/pane-surface-id';
 
-import type {
-  LayoutNode,
-  LeafPane,
-  SplitPane,
-  SplitDirection,
-  PaneId,
-  DropEdge,
-} from '../types/layout';
+import type { LayoutNode, LeafPane, SplitDirection, PaneId, DropEdge } from '../types/layout';
 
 let paneIdCounter = 0;
 
@@ -27,17 +20,6 @@ export function findNode(root: LayoutNode, paneId: PaneId): LayoutNode | null {
   if (root.id === paneId) return root;
   if (root.type === 'split') {
     return findNode(root.children[0], paneId) || findNode(root.children[1], paneId);
-  }
-  return null;
-}
-
-export function findParent(root: LayoutNode, paneId: PaneId): SplitPane | null {
-  if (root.type === 'leaf') return null;
-
-  for (const child of root.children) {
-    if (child.id === paneId) return root;
-    const found = findParent(child, paneId);
-    if (found) return found;
   }
   return null;
 }

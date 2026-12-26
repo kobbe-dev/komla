@@ -64,7 +64,6 @@ describe('AppearanceTab', () => {
         ...updates,
       })),
       updateTheme: vi.fn().mockImplementation(async (updates) => ({ ...theme, ...updates })),
-      getServerPort: vi.fn().mockResolvedValue(52863),
       getBasePath: vi.fn().mockResolvedValue('/home/me/.komla'),
       showItemInFolder: vi.fn(),
       updateConfig: vi.fn().mockImplementation(async (updates) => ({ zoomLevel: 1, ...updates })),

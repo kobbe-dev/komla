@@ -4,7 +4,6 @@ import {
   ACTION_TARGET_BRANCH_TOKEN,
   ACTION_USER_INPUT_TOKEN,
   injectActionContext,
-  injectActionInput,
   actionNeedsInjection,
   fillActionText,
 } from '../../../src/shared/lib/action-injection';
@@ -20,14 +19,14 @@ describe('action-injection', () => {
       '\n'
     );
 
-    const result = injectActionInput(action, 'my custom message');
+    const result = injectActionContext(action, { userInput: 'my custom message' });
 
     expect(result).toBe('First: my custom message\nSecond: my custom message');
   });
 
   it('leaves prompt unchanged when token is absent', () => {
     const action = 'No replacement token here.';
-    expect(injectActionInput(action, 'ignored')).toBe(action);
+    expect(injectActionContext(action, { userInput: 'ignored' })).toBe(action);
   });
 
   it('injects target branch when available', () => {

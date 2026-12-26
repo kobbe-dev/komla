@@ -86,12 +86,6 @@ interface LayoutState {
   // Current workspace
   currentWorkspaceId: string | null;
 
-  // Computed current state
-  getCurrentLayout: () => LayoutNode | null;
-  getCurrentTabs: () => string[];
-  getActiveTabId: () => string | null;
-  getFocusedPaneId: () => PaneId | null;
-
   // Actions
   setCurrentWorkspace: (workspaceId: string | null, initialTerminalId?: string) => void;
   initializeWorkspaceLayout: (workspaceId: string, terminalId?: string, force?: boolean) => void;
@@ -114,7 +108,6 @@ interface LayoutState {
     direction: SplitDirection,
     newTerminalId: string
   ) => boolean;
-  closePane: (paneId: PaneId) => void;
   removeTerminalPane: (workspaceId: string, terminalId: string) => void;
   swapPanes: (paneIdA: PaneId, paneIdB: PaneId) => void;
   movePaneToEdge: (sourcePaneId: PaneId, targetPaneId: PaneId, edge: DropEdge) => void;
@@ -129,7 +122,6 @@ interface LayoutState {
   focusPreviousPane: () => void;
   replaceTerminalInPane: (paneId: PaneId, newTerminalId: string) => void;
   updateSizes: (paneId: PaneId, sizes: [number, number]) => void;
-  openInFocusedPane: (terminalId: string) => void;
   showTabInFullPane: (terminalId: string) => void;
   isTabVisible: (terminalId: string) => boolean;
   /** Shows the tab with the terminal's pane and focuses that pane; false when no tab shows it. */
@@ -156,33 +148,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   focusedPaneByTab: {},
   activeTabByWorkspace: {},
   currentWorkspaceId: null,
-  getCurrentLayout: () => {
-    const { currentWorkspaceId, activeTabByWorkspace, layoutsByTab } = get();
-    if (!currentWorkspaceId) return null;
-    const activeTabId = activeTabByWorkspace[currentWorkspaceId];
-    if (!activeTabId) return null;
-    return layoutsByTab[currentWorkspaceId]?.[activeTabId] || null;
-  },
-
-  getCurrentTabs: () => {
-    const { currentWorkspaceId, tabsByWorkspace } = get();
-    if (!currentWorkspaceId) return [];
-    return tabsByWorkspace[currentWorkspaceId] || [];
-  },
-
-  getActiveTabId: () => {
-    const { currentWorkspaceId, activeTabByWorkspace } = get();
-    if (!currentWorkspaceId) return null;
-    return activeTabByWorkspace[currentWorkspaceId] || null;
-  },
-
-  getFocusedPaneId: () => {
-    const { currentWorkspaceId, activeTabByWorkspace, focusedPaneByTab } = get();
-    if (!currentWorkspaceId) return null;
-    const activeTabId = activeTabByWorkspace[currentWorkspaceId];
-    if (!activeTabId) return null;
-    return focusedPaneByTab[currentWorkspaceId]?.[activeTabId] || null;
-  },
 
   setCurrentWorkspace: (workspaceId, initialTerminalId) => {
     set({ currentWorkspaceId: workspaceId });
@@ -393,58 +358,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
       return true;
     }
     return false;
-  },
-
-  closePane: (paneId) => {
-    const { currentWorkspaceId, activeTabByWorkspace, layoutsByTab, focusedPaneByTab } = get();
-    if (!currentWorkspaceId) return;
-
-    const activeTabId = activeTabByWorkspace[currentWorkspaceId];
-    if (!activeTabId) return;
-
-    const layout = layoutsByTab[currentWorkspaceId]?.[activeTabId];
-    if (!layout) return;
-
-    const newLayout = removePane(layout, paneId);
-
-    if (newLayout === null) {
-      // Last pane - create a new empty layout with the active tab's terminal
-      const leaf = createLeaf(activeTabId);
-      set({
-        layoutsByTab: {
-          ...layoutsByTab,
-          [currentWorkspaceId]: { ...layoutsByTab[currentWorkspaceId], [activeTabId]: leaf },
-        },
-        focusedPaneByTab: {
-          ...focusedPaneByTab,
-          [currentWorkspaceId]: { ...focusedPaneByTab[currentWorkspaceId], [activeTabId]: leaf.id },
-        },
-      });
-      return;
-    }
-
-    let newFocusedPaneId = focusedPaneByTab[currentWorkspaceId]?.[activeTabId];
-    if (newFocusedPaneId === paneId) {
-      const newLeaves = getAllLeaves(newLayout);
-      newFocusedPaneId = newLeaves[0]?.id ?? null;
-    }
-
-    // Don't remove from tabs when closing a pane - tabs are independent of layouts
-    // The terminal is just removed from THIS tab's layout, not from tabs overall
-
-    set({
-      layoutsByTab: {
-        ...layoutsByTab,
-        [currentWorkspaceId]: { ...layoutsByTab[currentWorkspaceId], [activeTabId]: newLayout },
-      },
-      focusedPaneByTab: {
-        ...focusedPaneByTab,
-        [currentWorkspaceId]: {
-          ...focusedPaneByTab[currentWorkspaceId],
-          [activeTabId]: newFocusedPaneId,
-        },
-      },
-    });
   },
 
   removeTerminalPane: (workspaceId, terminalId) => {
@@ -857,93 +770,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
         [currentWorkspaceId]: { ...layoutsByTab[currentWorkspaceId], [activeTabId]: newLayout },
       },
     });
-  },
-
-  openInFocusedPane: (terminalId) => {
-    const {
-      currentWorkspaceId,
-      activeTabByWorkspace,
-      layoutsByTab,
-      tabsByWorkspace,
-      focusedPaneByTab,
-    } = get();
-    if (!currentWorkspaceId) return;
-
-    const activeTabId = activeTabByWorkspace[currentWorkspaceId];
-    if (!activeTabId) return;
-
-    const layout = layoutsByTab[currentWorkspaceId]?.[activeTabId];
-
-    // If no layout exists for active tab, initialize it
-    if (!layout) {
-      const leaf = createLeaf(terminalId);
-      set({
-        layoutsByTab: {
-          ...get().layoutsByTab,
-          [currentWorkspaceId]: { ...get().layoutsByTab[currentWorkspaceId], [activeTabId]: leaf },
-        },
-        tabsByWorkspace: { ...get().tabsByWorkspace, [currentWorkspaceId]: [terminalId] },
-        focusedPaneByTab: {
-          ...get().focusedPaneByTab,
-          [currentWorkspaceId]: {
-            ...get().focusedPaneByTab[currentWorkspaceId],
-            [activeTabId]: leaf.id,
-          },
-        },
-      });
-      return;
-    }
-
-    // If terminal is already visible in a pane, just focus that pane
-    const existingPane = findPaneByTerminalId(layout, terminalId);
-    if (existingPane) {
-      set({
-        focusedPaneByTab: {
-          ...focusedPaneByTab,
-          [currentWorkspaceId]: {
-            ...focusedPaneByTab[currentWorkspaceId],
-            [activeTabId]: existingPane.id,
-          },
-        },
-      });
-      return;
-    }
-
-    // Replace the terminal in the focused pane
-    const focusedPaneId = focusedPaneByTab[currentWorkspaceId]?.[activeTabId];
-    if (focusedPaneId) {
-      const newLayout = replaceTerminalInPane(layout, focusedPaneId, terminalId);
-
-      // Add to tabs if not already there
-      const currentTabs = tabsByWorkspace[currentWorkspaceId] || [];
-      const tabExists = currentTabs.includes(terminalId);
-
-      // Create a single-pane layout for the new terminal's own tab
-      const newTerminalLeaf = createLeaf(terminalId);
-
-      set({
-        layoutsByTab: {
-          ...layoutsByTab,
-          [currentWorkspaceId]: {
-            ...layoutsByTab[currentWorkspaceId],
-            [activeTabId]: newLayout,
-            ...(tabExists ? {} : { [terminalId]: newTerminalLeaf }),
-          },
-        },
-        tabsByWorkspace: tabExists
-          ? tabsByWorkspace
-          : { ...tabsByWorkspace, [currentWorkspaceId]: [...currentTabs, terminalId] },
-        focusedPaneByTab: tabExists
-          ? focusedPaneByTab
-          : {
-              ...focusedPaneByTab,
-              [currentWorkspaceId]: {
-                ...focusedPaneByTab[currentWorkspaceId],
-                [terminalId]: newTerminalLeaf.id,
-              },
-            },
-      });
-    }
   },
 
   showTabInFullPane: (terminalId) => {

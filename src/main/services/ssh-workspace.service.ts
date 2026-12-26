@@ -51,6 +51,7 @@ import {
 import { CODEX_NOTIFICATION_HOOK_EVENTS } from '../lib/codex-hook-events';
 import { setCodexMcpServer } from '../lib/codex-mcp-config';
 import { hostToolEnv } from '../lib/host-tool-env';
+import { serializeByKey } from '../lib/keyed-queue';
 import { unlessMissing } from '../lib/komla-cli';
 import { readKomlaSkill } from '../lib/komla-skill-file';
 import { createLogger } from '../lib/logger';
@@ -1929,19 +1930,7 @@ class SshWorkspaceService {
     hostId: string,
     operation: () => Promise<void>
   ): Promise<void> {
-    const previous = this.integrationMutations.get(hostId) ?? Promise.resolve();
-    const result = previous.then(operation, operation);
-    const settled = result.then(
-      () => undefined,
-      () => undefined
-    );
-    this.integrationMutations.set(hostId, settled);
-    void settled.finally(() => {
-      if (this.integrationMutations.get(hostId) === settled) {
-        this.integrationMutations.delete(hostId);
-      }
-    });
-    return result;
+    return serializeByKey(this.integrationMutations, hostId, operation);
   }
 
   private hasManagedHooks(config: Record<string, unknown>, events: readonly string[]): boolean {

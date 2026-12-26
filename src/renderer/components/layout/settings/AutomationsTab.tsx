@@ -43,6 +43,7 @@ import {
 import { describeSchedule, formatRunTime } from '@/lib/automation-schedule-draft';
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/lib/automation-templates';
 import { formatRelativeTime } from '@/lib/format-time';
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { getLaunchModeColor, LAUNCH_MODE_PILL_CLASSES } from '@/lib/launch-mode-colors';
 import { cn } from '@/lib/utils';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
@@ -74,12 +75,6 @@ import type {
   SaveAutomationParams,
 } from '../../../../shared/types/automation';
 import type { ActivePresetEntry, AgentPreset, Project } from '@/types';
-
-/** Electron wraps main-process errors as "Error invoking remote method '<channel>': Error: <message>". */
-function ipcErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-}
 
 const AUTOMATION_AGENT_PROMPT = buildCustomizePrompt(ASK_FOR_AUTOMATION);
 

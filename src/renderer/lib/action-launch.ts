@@ -233,7 +233,7 @@ export async function startCommandInCreatedWorkspace(
 function toastStartFailed(error: unknown): void {
   useToastStore
     .getState()
-    .addToast(`Failed to create terminal: ${(error as Error).message}`, 'error');
+    .addToast(`Failed to create terminal: ${ipcErrorMessage(error)}`, 'error');
 }
 
 // Adds a terminal's tab to its workspace, which need not be the one on screen. A workspace whose

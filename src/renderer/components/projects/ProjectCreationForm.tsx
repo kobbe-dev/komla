@@ -14,10 +14,8 @@ import { useProjectIconCandidates } from '@/hooks/useProjectIconCandidates';
 import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { getNextAvailableColor, PROJECT_COLORS, resolvePickedColor } from '@/lib/project-colors';
 import { cn } from '@/lib/utils';
-import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useProjectsStore } from '@/stores/projects.store';
-import { getDefaultBranchPrefix } from '@/utils/branch-prefix';
 
 import { validateGitIdentity } from '../../../shared/lib/git-identity';
 
@@ -725,11 +723,15 @@ export function ProjectCreationForm({
   const { projects, createProject, createProjectFromRemote, createProjectFromNew } =
     useProjectsStore();
   const { config, updateConfig } = useConfigStore();
-  const { activePreset } = useAgentPresetsStore();
 
   const [creationMode, setCreationMode] = useState<ProjectCreationMode>('local');
   const [projectPath, setProjectPath] = useState(initialPath ?? '');
   const [remoteUrl, setRemoteUrl] = useState('');
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const handleRemoteUrlChange = (value: string) => {
+    setRemoteUrl(value);
+    setUrlError(null);
+  };
   // Until a protocol is picked, a pasted URL keeps its own, so an HTTPS link doesn't need a key.
   const savedCloneProtocol = config?.preferredCloneProtocol;
   const cloneProtocol: CloneProtocol = savedCloneProtocol ?? urlProtocol(remoteUrl.trim()) ?? 'ssh';
@@ -737,16 +739,13 @@ export function ProjectCreationForm({
   const handleCloneProtocolChange = (protocol: CloneProtocol) => {
     if (protocol === savedCloneProtocol) return;
     void updateConfig({ preferredCloneProtocol: protocol });
-    if (remoteUrl) setRemoteUrl(switchCloneProtocol(remoteUrl, protocol));
+    if (remoteUrl) handleRemoteUrlChange(switchCloneProtocol(remoteUrl, protocol));
   };
-  const [urlError, setUrlError] = useState<string | null>(null);
   const [cloneProgress, setCloneProgress] = useState<CloneProgress | null>(null);
   const [projectName, setProjectName] = useState('');
   const [newProjectName, setNewProjectName] = useState('');
   const [isNewRepo, setIsNewRepo] = useState(false);
-  const [projectBranchPrefix, setProjectBranchPrefix] = useState(
-    () => defaultBranchPrefix ?? getDefaultBranchPrefix(activePreset?.name)
-  );
+  const [projectBranchPrefix, setProjectBranchPrefix] = useState(() => defaultBranchPrefix ?? '');
   const [projectBaseBranch, setProjectBaseBranch] = useState('');
   const [projectColor, setProjectColor] = useState('');
   // Only a folder on disk has files to look for icons in before the project is added, but
@@ -776,11 +775,6 @@ export function ProjectCreationForm({
   const localFolderIsGit = creationMode === 'local' && !isNewRepo && directoryInfo?.isGit === true;
   const usesGit = isNewRepo || creationMode === 'remote' || localFolderIsGit;
   const gitIdentity = useGitIdentity(usesGit);
-
-  // Clear URL error when URL changes
-  useEffect(() => {
-    setUrlError(null);
-  }, [remoteUrl]);
 
   useEffect(() => {
     if (creationMode !== 'local' || isNewRepo || !projectPath.trim()) {
@@ -1057,7 +1051,7 @@ export function ProjectCreationForm({
         <RemoteUrlFields
           remoteUrl={remoteUrl}
           cloneUrl={cloneUrl}
-          onRemoteUrlChange={setRemoteUrl}
+          onRemoteUrlChange={handleRemoteUrlChange}
           urlError={urlError}
           cloneProtocol={cloneProtocol}
           onCloneProtocolChange={handleCloneProtocolChange}

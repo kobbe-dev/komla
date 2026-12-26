@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import type { ShortcutsConfig } from '../types';
 
 // Detect platform
@@ -187,7 +189,7 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
       set({ config, isLoading: false });
     } catch (error) {
       set({
-        error: (error as Error).message,
+        error: ipcErrorMessage(error),
         isLoading: false,
       });
     }
@@ -198,7 +200,7 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
       const config = await window.api.updateShortcuts(updates);
       set({ config });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -207,7 +209,7 @@ export const useShortcutsStore = create<ShortcutsState>((set, get) => ({
       const config = await window.api.resetShortcuts();
       set({ config });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 

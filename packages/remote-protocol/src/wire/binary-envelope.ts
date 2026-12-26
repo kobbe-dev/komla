@@ -8,8 +8,8 @@ import { NONCE_BYTES } from '../crypto/aead';
 export const MAX_BINARY_FRAME_BYTES = 65536;
 
 const SEQ_BYTES = 4;
-const AEAD_TAG_BYTES = 16;
-const PAYLOAD_TAG_BYTES = 1;
+export const AEAD_TAG_BYTES = 16;
+export const PAYLOAD_TAG_BYTES = 1;
 const HEADER_BYTES = SEQ_BYTES + NONCE_BYTES;
 
 /** The largest payload body one binary frame carries. */

@@ -1,4 +1,4 @@
-import type { StatusColor, GroupedFiles, FileViewerMode, ViewMode } from './types';
+import type { GroupedFiles, FileViewerMode, ViewMode } from './types';
 import type { FileChange } from '@/types';
 import type { IRange, editor as monacoEditor } from 'monaco-editor';
 
@@ -275,43 +275,6 @@ export const SHIKI_BUNDLED_LANGUAGES = [
   'asm',
 ] as const;
 
-// ============================================================================
-// Git Status Utilities
-// ============================================================================
-
-export function getStatusColor(status: FileChange['status']): StatusColor {
-  switch (status) {
-    case 'added':
-    case 'untracked':
-      return 'green';
-    case 'deleted':
-      return 'red';
-    case 'modified':
-      return 'amber';
-    case 'renamed':
-      return 'purple';
-    default:
-      return 'muted';
-  }
-}
-
-export function getStatusLabel(status: FileChange['status']): string {
-  switch (status) {
-    case 'added':
-      return 'A';
-    case 'untracked':
-      return 'U';
-    case 'deleted':
-      return 'D';
-    case 'modified':
-      return 'M';
-    case 'renamed':
-      return 'R';
-    default:
-      return '?';
-  }
-}
-
 /** Whether the diff adds the file, so it has no old side worth comparing against. */
 export function isNewFileStatus(status: FileChange['status'] | null | undefined): boolean {
   return status === 'added' || status === 'untracked';
@@ -321,10 +284,6 @@ export function isNewFileStatus(status: FileChange['status'] | null | undefined)
 export function isOneSidedDiff(status: FileChange['status'] | undefined): boolean {
   return isNewFileStatus(status) || status === 'deleted';
 }
-
-// ============================================================================
-// File Language Detection
-// ============================================================================
 
 export function getFileLanguage(filePath: string): string {
   const fileName = filePath.split('/').pop() || '';
@@ -369,10 +328,6 @@ export function getShikiLanguage(filePath: string, monacoLanguage: string): stri
 
   return SHIKI_LANGUAGE_OVERRIDES[monacoLanguage] ?? monacoLanguage;
 }
-
-// ============================================================================
-// File Grouping Utilities (for diff mode)
-// ============================================================================
 
 /**
  * Compare two file paths for tree ordering:
@@ -438,10 +393,6 @@ export function getFlatFileKeys(grouped: GroupedFiles): string[] {
   return grouped.files.map((file) => file.path);
 }
 
-// ============================================================================
-// Change Navigation Utilities
-// ============================================================================
-
 export type ChangeNavAction =
   | { type: 'navigate'; index: number }
   | { type: 'switchFile'; fileKey: string; target: 'first' | 'last' };
@@ -493,10 +444,6 @@ export function getAncestorPaths(filePath: string): string[] {
   return ancestors;
 }
 
-// ============================================================================
-// File Name Utilities
-// ============================================================================
-
 export function getFileName(path: string): string {
   return path.split('/').pop() || path;
 }
@@ -535,10 +482,6 @@ export function getSameNameFolderHints(paths: readonly string[]): Map<string, st
   }
   return hints;
 }
-
-// ============================================================================
-// Diff Editor Key Utilities
-// ============================================================================
 
 /**
  * Check whether diff content has changed compared to the previous snapshot.
@@ -689,10 +632,6 @@ function range(
   return { startLineNumber, startColumn, endLineNumber, endColumn };
 }
 
-// ============================================================================
-// @path:line Formatting
-// ============================================================================
-
 /**
  * Build an `@path` or `@path:line(s)` string from a Monaco editor.
  * Line numbers are only included when the user has an active selection.
@@ -744,10 +683,6 @@ export function hasSelectedText(editor: monacoEditor.ICodeEditor | null | undefi
   return !!selection && !selection.isEmpty();
 }
 
-// ============================================================================
-// Monaco Built-in Language Intelligence
-// ============================================================================
-
 /**
  * Languages whose Monaco workers provide useful built-in intelligence
  * (validation, completions, formatting) without needing an external LSP.
@@ -771,10 +706,6 @@ const LANGUAGES_WITH_BUILTIN_INTELLIGENCE = new Set([
 export function hasBuiltInLanguageIntelligence(language: string): boolean {
   return LANGUAGES_WITH_BUILTIN_INTELLIGENCE.has(language);
 }
-
-// ============================================================================
-// Monaco Context Menu Cleanup
-// ============================================================================
 
 /**
  * Built-in Monaco actions that require an LSP (go-to-definition,

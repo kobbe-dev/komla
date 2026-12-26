@@ -65,31 +65,6 @@ export interface WorkspaceObservationProjection {
   confirmation: WorkspaceObservationConfirmation;
 }
 
-export interface RepositorySnapshotObservation {
-  kind: 'repository-snapshot';
-  workspaceId: string;
-  source:
-    | {
-        kind: 'local-watcher';
-        instanceId: string;
-        epoch: string;
-        sequence: number;
-      }
-    | {
-        kind: 'remote-companion';
-        sequence: number;
-      };
-  observedAt: number;
-  stateHash: string;
-  workingTreeComplete?: boolean;
-  workingTree: WorkingTreeSnapshot;
-  branch: BranchStatus;
-}
-
-export interface WorkspaceObservationBatch {
-  observations: RepositorySnapshotObservation[];
-}
-
 export type WorkspaceObservationAcceptance =
   | {
       disposition: 'accepted';
@@ -107,10 +82,6 @@ export type WorkspaceObservationAcceptance =
       stateHash: string;
       code: 'temporarily-unavailable' | 'internal-failure';
     };
-
-export interface WorkspaceObservationBatchAcceptance {
-  items: WorkspaceObservationAcceptance[];
-}
 
 export interface WorkspaceObservationCursor {
   initial: WorkspaceObservationProjection[];

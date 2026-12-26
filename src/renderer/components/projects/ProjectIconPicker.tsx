@@ -50,7 +50,7 @@ export function ProjectIconPicker({
       setUploads((current) => [icon, ...current.filter((c) => c.dataUrl !== icon.dataUrl)]);
       onChange(icon.dataUrl);
     } catch (err) {
-      addToast(stripErrorPrefix(err as Error), 'error');
+      addToast(stripErrorPrefix(err), 'error');
     }
   };
 

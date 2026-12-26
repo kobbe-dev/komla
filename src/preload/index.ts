@@ -2,172 +2,26 @@ import { contextBridge, ipcRenderer as electronIpcRenderer, webUtils } from 'ele
 
 import { IPC } from '../shared/constants/ipc-channels';
 
-import { subscribe } from './subscribe';
+import { invoker, sender, subscribe } from './subscribe';
 
 import type {
   Workspace,
-  UpdatedWorkspace,
-  WorkspaceCreateResult,
-  WorkspaceCreateBatchResult,
-  WorkspaceObservationProjection,
-  RestartTerminalOptions,
-  AddAgentTabOptions,
   Terminal,
-  TerminalExecutionLocation,
-  TerminalLaunchLocation,
-  TerminalHostInfo,
-  AppConfig,
-  AppConfigUpdate,
-  Category,
-  CreateWorkspaceParams,
   WorktreeDiff,
-  FileChange,
   FileDiffContent,
-  Project,
-  FolderProjectMatch,
-  ProjectFolders,
-  ProjectIconCandidate,
-  ProjectIconSource,
-  CreateProjectParams,
-  CreateProjectFromRemoteParams,
-  CreateProjectFromNewParams,
-  DirectoryInfo,
-  GitBranchQuickStatus,
-  ThemeConfig,
-  TerminalConfig,
-  AgentPreset,
-  ActivePresetEntry,
-  ShortcutsConfig,
   Action,
-  ActionSshExecutionLocation,
   BranchInfo,
-  McpStatus,
-  FeedbackPayload,
-  FeedbackResult,
-  UtilityOpenRouterKeyStatus,
-  CommitChangesResult,
-  CommitDraftResult,
-  CommitScope,
-  CommitScopeResult,
-  CustomEndpointTestResult,
-  ContentSearchResult,
-  ContentSearchOptions,
-  CommitDiff,
-  BlameHunk,
-  RemoteControlDirectPairingOffer,
-  RemoteControlDirectServerInfo,
-  RemoteControlDirectStartOptions,
-  RemoteControlDirectState,
-  RemoteControlDirectTailscaleStatus,
-  RemoteControlDirectTailscaleServeResult,
   RemoteControlHostAccessStatus,
   PairedDeviceRecord,
-  SshConfigHost,
-  SshAgent,
   SshHost,
   SshHostSetupResult,
-  SshHostStatus,
-  SshWorkspaceMode,
-  SshIntegrationStatus,
-  SshIntegrationType,
-  SshIntegrationUpdates,
-  SshForwardedPort,
   SshLinkForward,
-  LocalPortHolder,
   SshPreviewForward,
-  SshPortForwardStatus,
-  SettingsApprovalDecision,
 } from '../renderer/types';
 import type { TypedIpcRenderer } from '../shared/ipc/contract';
-import type { DesiredWorkspaceEnvironment } from '../shared/lib/agent-environment';
-import type { ManagedTmuxFindResult } from '../shared/lib/ssh-tmux-attach';
 import type { TerminalScheduleRequest, TerminalScheduleResult } from '../shared/terminal-schedule';
-import type {
-  CommandShell,
-  BranchDeletionResult,
-  DevPreviewBounds,
-  DevPreviewNavigationDirection,
-  DevPreviewServiceDetection,
-  LeftoverBranches,
-  WorkspaceCleanupStatus,
-  SecretFileStatus,
-  SecretFilesStatus,
-  LinkPreview,
-  LinkPreviewRequest,
-  AgentsMenuBarImage,
-  AgentsMenuBarTheme,
-  PromptDraftRect,
-  PromptDraftText,
-  PromptDraftWindowContext,
-  PromptDraftWindowStatus,
-  QuickLookWindowPayload,
-  ToastOverlayEvent,
-  ToastOverlayState,
-} from '../shared/types';
-import type {
-  AgentChatAvailability,
-  AgentChatQuestionAnswers,
-  AgentChatStartRequest,
-  AgentChatState,
-} from '../shared/types/agent-chat';
-import type { AgentSkill, AgentSkillFamily, AgentSkillPlace } from '../shared/types/agent-skill';
-import type {
-  AgentTokenCreated,
-  AgentTokenCreateRequest,
-  AgentTokenSummary,
-} from '../shared/types/agent-token';
-import type { AgentUsage, AgentUsageSource } from '../shared/types/agent-usage';
-import type {
-  Automation,
-  AutomationCommandPreview,
-  AutomationCommandPreviewParams,
-  AutomationHostReads,
-  AutomationRun,
-  AutomationTarget,
-  AutomationTargetSnapshot,
-  SaveAutomationParams,
-} from '../shared/types/automation';
-import type { CommitGraph, CommitGraphQuery } from '../shared/types/commit-graph';
-import type { GitIdentityStatus } from '../shared/types/git-identity';
-import type { GitSyncResult } from '../shared/types/git-sync';
-import type { HexDictationAction, HexDictationResult, HexStatus } from '../shared/types/hex';
-import type { KomlaSkillStatus } from '../shared/types/komla-skill';
-import type { NoteSummary } from '../shared/types/notes';
-import type { NotificationIntegrationUpdate } from '../shared/types/notification-integration';
-import type { PluginInfo } from '../shared/types/plugins';
-import type { PullRequestStatus } from '../shared/types/pull-request';
-import type { DiskSpaceAlert, MachineResourceUsage } from '../shared/types/resource-usage';
-import type {
-  SecretRequest,
-  SecretRequestAnswer,
-  SecretRequestAnswerResult,
-} from '../shared/types/secret-request';
-import type { SettingsHistoryEntry } from '../shared/types/settings-history';
-import type {
-  SidebarPanelData,
-  SidebarPanelList,
-  SidebarPanelOperationResult,
-  SidebarPanelResult,
-  SidebarPanelState,
-} from '../shared/types/sidebar-panels';
-import type { SshHostAddedSource } from '../shared/types/ssh';
-import type {
-  SshHostProject,
-  SshHostProjectImport,
-  SshHostProjectImportResult,
-} from '../shared/types/ssh-project-manifest';
-import type { RemoteSshWorkspace } from '../shared/types/ssh-workspace-manifest';
-import type {
-  StatusCommandList,
-  StatusButtonRunResult,
-  StatusCommandResult,
-  StatusPopoverResult,
-  StatusPopoverTheme,
-  WindowStatusItem,
-} from '../shared/types/status-items';
-import type { ViewerFile, ViewerFileSource, ViewerFolderFile } from '../shared/types/viewer-file';
-
-export type IpcCallback = (event: Electron.IpcRendererEvent, ...args: unknown[]) => void;
+import type { DevPreviewServiceDetection } from '../shared/types';
+import type { AutomationHostReads, AutomationTargetSnapshot } from '../shared/types/automation';
 
 declare const __KOMLA_ENV__: string;
 const komlaEnv = typeof __KOMLA_ENV__ !== 'undefined' ? __KOMLA_ENV__ : 'staging';
@@ -232,81 +86,25 @@ const api = {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
 
   // Workspace operations
-  createWorkspace: (params: CreateWorkspaceParams): Promise<WorkspaceCreateResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_CREATE, params),
-  createWorkspaces: (params: CreateWorkspaceParams[]): Promise<WorkspaceCreateBatchResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_CREATE_BATCH, params),
+  createWorkspace: invoker(IPC.WORKSPACE_CREATE),
+  createWorkspaces: invoker(IPC.WORKSPACE_CREATE_BATCH),
 
-  addTerminal: (
-    workspaceId: string,
-    name?: string,
-    command?: string | null,
-    layoutHint?: 'tab' | 'split-right' | 'split-bottom',
-    commandKind?: 'agent' | 'host' | 'host-shell',
-    executionLocation?: TerminalLaunchLocation
-  ): Promise<Terminal> =>
-    ipcRenderer.invoke(
-      IPC.WORKSPACE_ADD_TERMINAL,
-      workspaceId,
-      name,
-      command,
-      layoutHint,
-      commandKind,
-      executionLocation
-    ),
+  addTerminal: invoker(IPC.WORKSPACE_ADD_TERMINAL),
 
-  addAgentTab: (
-    workspaceId: string,
-    prompt?: string,
-    launchModeId?: string,
-    presetId?: string,
-    options?: AddAgentTabOptions
-  ): Promise<Terminal> =>
-    ipcRenderer.invoke(
-      IPC.WORKSPACE_ADD_AGENT_TAB,
-      workspaceId,
-      prompt,
-      launchModeId,
-      presetId,
-      options
-    ),
+  addAgentTab: invoker(IPC.WORKSPACE_ADD_AGENT_TAB),
 
-  removeTerminal: (workspaceId: string, terminalId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REMOVE_TERMINAL, workspaceId, terminalId),
+  removeTerminal: invoker(IPC.WORKSPACE_REMOVE_TERMINAL),
 
-  stopWorkspace: (workspaceId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STOP, workspaceId),
+  stopWorkspace: invoker(IPC.WORKSPACE_STOP),
 
   /** Continue on another machine: resolves with the new workspace once the move is done. */
-  moveWorkspace: (
-    workspaceId: string,
-    environment: DesiredWorkspaceEnvironment
-  ): Promise<{ workspaceId: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_MOVE, workspaceId, environment),
+  moveWorkspace: invoker(IPC.WORKSPACE_MOVE),
 
   /** The workspaces this window shows a browser or note pane of, which keeps them running. */
-  setPaneSurfaceWorkspaces: (workspaceIds: string[]): void =>
-    ipcRenderer.send(IPC.WORKSPACE_SET_PANE_SURFACE_WORKSPACES, workspaceIds),
+  setPaneSurfaceWorkspaces: sender(IPC.WORKSPACE_SET_PANE_SURFACE_WORKSPACES),
 
-  stopTerminal: (terminalId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STOP_TERMINAL, terminalId),
-  restartTerminal: (
-    terminalId: string,
-    presetId?: string,
-    launchModeId?: string | null,
-    cols?: number,
-    rows?: number,
-    options?: RestartTerminalOptions
-  ): Promise<Terminal> =>
-    ipcRenderer.invoke(
-      IPC.WORKSPACE_RESTART_TERMINAL,
-      terminalId,
-      presetId,
-      launchModeId,
-      cols,
-      rows,
-      options
-    ),
+  stopTerminal: invoker(IPC.WORKSPACE_STOP_TERMINAL),
+  restartTerminal: invoker(IPC.WORKSPACE_RESTART_TERMINAL),
   reconnectSshTerminal: (
     terminalId: string,
     cols?: number,
@@ -314,59 +112,33 @@ const api = {
     refresh = false
   ): Promise<Terminal> =>
     ipcRenderer.invoke(IPC.WORKSPACE_RECONNECT_SSH_TERMINAL, terminalId, cols, rows, refresh),
-  findInSshTerminal: (terminalId: string, query: string): Promise<ManagedTmuxFindResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_FIND_IN_SSH_TERMINAL, terminalId, query),
-  recoverSshSessions: (workspaceId: string): Promise<Workspace | undefined> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RECOVER_SSH_SESSIONS, workspaceId),
-  listRemoteSshWorkspaces: (hostId: string): Promise<RemoteSshWorkspace[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LIST_REMOTE_SSH, hostId),
-  adoptRemoteSshWorkspace: (hostId: string, workspaceId: string): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_ADOPT_REMOTE_SSH, hostId, workspaceId),
-  linkSshWorkspaceToProject: (workspaceId: string, projectId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LINK_SSH_PROJECT, workspaceId, projectId),
-  syncSshHostWorkspaces: (hostId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_SYNC_SSH_HOST, hostId),
-  removeMissingSshWorkspace: (workspaceId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REMOVE_MISSING_SSH, workspaceId),
+  findInSshTerminal: invoker(IPC.WORKSPACE_FIND_IN_SSH_TERMINAL),
+  recoverSshSessions: invoker(IPC.WORKSPACE_RECOVER_SSH_SESSIONS),
+  listRemoteSshWorkspaces: invoker(IPC.WORKSPACE_LIST_REMOTE_SSH),
+  adoptRemoteSshWorkspace: invoker(IPC.WORKSPACE_ADOPT_REMOTE_SSH),
+  linkSshWorkspaceToProject: invoker(IPC.WORKSPACE_LINK_SSH_PROJECT),
+  syncSshHostWorkspaces: invoker(IPC.WORKSPACE_SYNC_SSH_HOST),
+  removeMissingSshWorkspace: invoker(IPC.WORKSPACE_REMOVE_MISSING_SSH),
 
-  retrySetupStep: (workspaceId: string, stepId: string): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RETRY_SETUP_STEP, workspaceId, stepId),
+  retrySetupStep: invoker(IPC.WORKSPACE_RETRY_SETUP_STEP),
 
-  runBackgroundAction: (
-    workspaceId: string,
-    actionId: string,
-    launch?: { command?: string; executionLocation?: TerminalExecutionLocation }
-  ): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RUN_BACKGROUND_ACTION, workspaceId, actionId, launch),
+  runBackgroundAction: invoker(IPC.WORKSPACE_RUN_BACKGROUND_ACTION),
 
-  stopBackgroundActionRun: (workspaceId: string, activityId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STOP_BACKGROUND_ACTION_RUN, workspaceId, activityId),
+  stopBackgroundActionRun: invoker(IPC.WORKSPACE_STOP_BACKGROUND_ACTION_RUN),
 
-  retryLocalCopySync: (workspaceId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RETRY_LOCAL_COPY_SYNC, workspaceId),
+  retryLocalCopySync: invoker(IPC.WORKSPACE_RETRY_LOCAL_COPY_SYNC),
 
-  dismissSetupActivity: (workspaceId: string, activityId: string): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_DISMISS_SETUP_ACTIVITY, workspaceId, activityId),
+  dismissSetupActivity: invoker(IPC.WORKSPACE_DISMISS_SETUP_ACTIVITY),
 
   deleteWorkspace: (workspaceId: string, force = false, deleteBranch = false): Promise<void> =>
     ipcRenderer.invoke(IPC.WORKSPACE_DELETE, workspaceId, force, deleteBranch),
 
-  generateBranchName: (promptText: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GENERATE_BRANCH_NAME, promptText),
-
   /** Asks for files to attach to a new workspace's prompt; none when cancelled. */
-  selectPromptAttachments: (): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_SELECT_PROMPT_ATTACHMENTS),
+  selectPromptAttachments: invoker(IPC.WORKSPACE_SELECT_PROMPT_ATTACHMENTS),
   /** Copies files dropped on the new-workspace prompt aside and returns the copies' paths. */
-  stagePromptAttachments: (paths: string[]): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STAGE_PROMPT_ATTACHMENTS, paths),
+  stagePromptAttachments: invoker(IPC.WORKSPACE_STAGE_PROMPT_ATTACHMENTS),
 
-  regenerateWorkspaceName: (workspaceId: string): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REGENERATE_NAME, workspaceId),
-
-  cancelBranchNaming: (): void => {
-    void ipcRenderer.invoke(IPC.WORKSPACE_CANCEL_BRANCH_NAMING);
-  },
+  regenerateWorkspaceName: invoker(IPC.WORKSPACE_REGENERATE_NAME),
 
   getWorkspaces: async (): Promise<Workspace[]> => {
     // A caller whose reply was overtaken still needs a current list to finish its operation.
@@ -378,53 +150,38 @@ const api = {
     return snapshot.workspaces;
   },
 
-  getWorkspace: (workspaceId: string): Promise<Workspace | undefined> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET, workspaceId),
+  getWorkspace: invoker(IPC.WORKSPACE_GET),
 
-  updateWorkspace: (workspaceId: string, updates: Partial<Workspace>): Promise<UpdatedWorkspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_UPDATE, workspaceId, updates),
+  updateWorkspace: invoker(IPC.WORKSPACE_UPDATE),
 
   /** Takes a marker off as the user does from the card's menu. */
-  removeWorkspaceMarker: (workspaceId: string, key: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REMOVE_MARKER, workspaceId, key),
+  removeWorkspaceMarker: invoker(IPC.WORKSPACE_REMOVE_MARKER),
 
   /** Keeps a Scratch workspace's folder: it stops being deleted with it and joins a project. */
-  keepScratchWorkspace: (workspaceId: string): Promise<Workspace> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_KEEP_SCRATCH, workspaceId),
+  keepScratchWorkspace: invoker(IPC.WORKSPACE_KEEP_SCRATCH),
 
-  notifyWorkspacesChanged: (): Promise<void> => ipcRenderer.invoke(IPC.WORKSPACE_NOTIFY_CHANGED),
+  notifyWorkspacesChanged: invoker(IPC.WORKSPACE_NOTIFY_CHANGED),
 
-  updateTerminal: (terminalId: string, updates: Partial<Terminal>): Promise<Terminal> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_UPDATE_TERMINAL, terminalId, updates),
+  updateTerminal: invoker(IPC.WORKSPACE_UPDATE_TERMINAL),
 
-  restartWorkspace: (workspaceId: string): Promise<Terminal> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RESTART, workspaceId),
+  restartWorkspace: invoker(IPC.WORKSPACE_RESTART),
 
   /** Local workspaces that were running when Komla last quit and are stopped now. */
-  listWorkspacesRunningAtLastQuit: (): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LIST_RUNNING_AT_LAST_QUIT),
+  listWorkspacesRunningAtLastQuit: invoker(IPC.WORKSPACE_LIST_RUNNING_AT_LAST_QUIT),
 
   /** Declines restarting these workspaces from the last quit. */
-  forgetWorkspacesRunningAtLastQuit: (workspaceIds: string[]): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_FORGET_RUNNING_AT_LAST_QUIT, workspaceIds),
+  forgetWorkspacesRunningAtLastQuit: invoker(IPC.WORKSPACE_FORGET_RUNNING_AT_LAST_QUIT),
 
-  reorderWorkspace: (workspaceId: string, newOrder: number): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REORDER, workspaceId, newOrder),
+  reorderWorkspace: invoker(IPC.WORKSPACE_REORDER),
 
-  linkWorkspaces: (originId: string, targetIds: string[]): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LINK, originId, targetIds),
+  linkWorkspaces: invoker(IPC.WORKSPACE_LINK),
 
-  unlinkWorkspace: (originId: string, targetId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_UNLINK, originId, targetId),
+  unlinkWorkspace: invoker(IPC.WORKSPACE_UNLINK),
 
   /** Each linked workspace's symlink path, relative to this workspace. */
-  getWorkspaceLinkPaths: (
-    workspaceId: string
-  ): Promise<Array<{ workspaceId: string; path: string }>> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LINK_PATHS, workspaceId),
+  getWorkspaceLinkPaths: invoker(IPC.WORKSPACE_LINK_PATHS),
 
-  setManualSpinner: (workspaceId: string, active: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_SET_MANUAL_SPINNER, workspaceId, active),
+  setManualSpinner: invoker(IPC.WORKSPACE_SET_MANUAL_SPINNER),
 
   startSshPreviewForward: (
     workspaceId: string,
@@ -440,8 +197,7 @@ const api = {
       scheme
     ),
 
-  stopSshPreviewForward: (workspaceId: string, tabId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STOP_SSH_PREVIEW_FORWARD, workspaceId, tabId),
+  stopSshPreviewForward: invoker(IPC.WORKSPACE_STOP_SSH_PREVIEW_FORWARD),
 
   /** Forwards a port of the SSH host for a link opened in the default browser. */
   startSshLinkForward: (
@@ -451,14 +207,11 @@ const api = {
   ): Promise<SshLinkForward> =>
     ipcRenderer.invoke(IPC.WORKSPACE_START_SSH_LINK_FORWARD, workspaceId, remotePort, scheme),
 
-  stopSshLinkForward: (workspaceId: string, forwardId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_STOP_SSH_LINK_FORWARD, workspaceId, forwardId),
+  stopSshLinkForward: invoker(IPC.WORKSPACE_STOP_SSH_LINK_FORWARD),
 
-  clearTerminalAttention: (terminalId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_CLEAR_TERMINAL_ATTENTION, terminalId),
+  clearTerminalAttention: invoker(IPC.WORKSPACE_CLEAR_TERMINAL_ATTENTION),
 
-  markTerminalAttentionSeen: (terminalId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_TERMINAL_ATTENTION_SEEN, terminalId),
+  markTerminalAttentionSeen: invoker(IPC.WORKSPACE_TERMINAL_ATTENTION_SEEN),
 
   // PTY operations (work for all terminals via terminalId)
   sendInput: (
@@ -475,23 +228,16 @@ const api = {
     lastInputSent = Date.now();
   },
 
-  setTerminalFocus: (terminalId: string, focused: boolean): void =>
-    ipcRenderer.send(IPC.TERMINAL_SET_FOCUS, terminalId, focused),
+  setTerminalFocus: sender(IPC.TERMINAL_SET_FOCUS),
 
-  resizePty: (terminalId: string, cols: number, rows: number): void =>
-    ipcRenderer.send(IPC.PTY_RESIZE, terminalId, cols, rows),
+  resizePty: sender(IPC.PTY_RESIZE),
 
   /** Takes the terminal's size back from a phone; the desktop user typed or clicked in it. */
-  claimTerminalSize: (terminalId: string): void =>
-    ipcRenderer.send(IPC.TERMINAL_CLAIM_SIZE, terminalId),
+  claimTerminalSize: sender(IPC.TERMINAL_CLAIM_SIZE),
 
-  ackPtyOutput: (terminalId: string, chars: number): void =>
-    ipcRenderer.send(IPC.PTY_ACK, terminalId, chars),
+  ackPtyOutput: sender(IPC.PTY_ACK),
 
-  getPtyBuffer: (
-    terminalId: string
-  ): Promise<{ buffer: string; seq: number; hostInfo?: TerminalHostInfo }> =>
-    ipcRenderer.invoke(IPC.PTY_GET_BUFFER, terminalId),
+  getPtyBuffer: invoker(IPC.PTY_GET_BUFFER),
 
   // Automation operations
   terminalSchedule: (
@@ -504,123 +250,69 @@ const api = {
     options: { readHosts?: AutomationHostReads } = {}
   ): Promise<AutomationTargetSnapshot[]> => ipcRenderer.invoke(IPC.AUTOMATION_LIST, options),
 
-  saveAutomation: (params: SaveAutomationParams): Promise<Automation> =>
-    ipcRenderer.invoke(IPC.AUTOMATION_SAVE, params),
+  saveAutomation: invoker(IPC.AUTOMATION_SAVE),
 
-  setAutomationEnabled: (target: AutomationTarget, id: string, enabled: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.AUTOMATION_SET_ENABLED, target, id, enabled),
+  setAutomationEnabled: invoker(IPC.AUTOMATION_SET_ENABLED),
 
-  deleteAutomation: (target: AutomationTarget, id: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AUTOMATION_DELETE, target, id),
+  deleteAutomation: invoker(IPC.AUTOMATION_DELETE),
 
-  runAutomationNow: (target: AutomationTarget, id: string): Promise<AutomationRun> =>
-    ipcRenderer.invoke(IPC.AUTOMATION_RUN_NOW, target, id),
+  runAutomationNow: invoker(IPC.AUTOMATION_RUN_NOW),
 
-  previewAutomationCommand: (
-    params: AutomationCommandPreviewParams
-  ): Promise<AutomationCommandPreview> =>
-    ipcRenderer.invoke(IPC.AUTOMATION_PREVIEW_COMMAND, params),
+  previewAutomationCommand: invoker(IPC.AUTOMATION_PREVIEW_COMMAND),
 
   onAutomationsChange: subscribe(IPC.AUTOMATIONS_CHANGED),
 
-  // Category operations
-  getCategories: (): Promise<Category[]> => ipcRenderer.invoke(IPC.CATEGORY_LIST),
-
-  createCategory: (name: string, parentId?: string): Promise<Category> =>
-    ipcRenderer.invoke(IPC.CATEGORY_CREATE, name, parentId),
-
-  updateCategory: (id: string, updates: Partial<Category>): Promise<Category> =>
-    ipcRenderer.invoke(IPC.CATEGORY_UPDATE, id, updates),
-
-  deleteCategory: (id: string): Promise<void> => ipcRenderer.invoke(IPC.CATEGORY_DELETE, id),
-
-  getCategorySettingsPath: (): Promise<string> =>
-    ipcRenderer.invoke(IPC.CATEGORY_GET_SETTINGS_PATH),
-
   // Project operations
-  createProject: (params: CreateProjectParams): Promise<Project> =>
-    ipcRenderer.invoke(IPC.PROJECT_CREATE, params),
+  createProject: invoker(IPC.PROJECT_CREATE),
 
-  getProjects: (): Promise<Project[]> => ipcRenderer.invoke(IPC.PROJECT_LIST),
+  getProjects: invoker(IPC.PROJECT_LIST),
 
-  getProject: (id: string): Promise<Project | undefined> => ipcRenderer.invoke(IPC.PROJECT_GET, id),
+  updateProject: invoker(IPC.PROJECT_UPDATE),
 
-  updateProject: (id: string, updates: Partial<Project>): Promise<Project> =>
-    ipcRenderer.invoke(IPC.PROJECT_UPDATE, id, updates),
+  setProjectSshWorkspaceModeIfUnset: invoker(IPC.PROJECT_SET_SSH_WORKSPACE_MODE_IF_UNSET),
 
-  setProjectSshWorkspaceModeIfUnset: (id: string, mode: SshWorkspaceMode): Promise<Project> =>
-    ipcRenderer.invoke(IPC.PROJECT_SET_SSH_WORKSPACE_MODE_IF_UNSET, id, mode),
-
-  deleteProject: (id: string): Promise<{ deletedWorkspaceIds: string[] }> =>
-    ipcRenderer.invoke(IPC.PROJECT_DELETE, id),
+  deleteProject: invoker(IPC.PROJECT_DELETE),
 
   /** What Settings may know of each saved Secret file step's contents: the names they set. */
-  getSecretFilesStatus: (projectId: string): Promise<SecretFilesStatus> =>
-    ipcRenderer.invoke(IPC.PROJECT_SECRET_FILES_STATUS, projectId),
+  getSecretFilesStatus: invoker(IPC.PROJECT_SECRET_FILES_STATUS),
 
   /** Replaces a saved Secret file step's contents; '' removes them. */
-  setSecretFile: (
-    projectId: string,
-    stepId: string,
-    contents: string
-  ): Promise<SecretFileStatus | null> =>
-    ipcRenderer.invoke(IPC.PROJECT_SET_SECRET_FILE, projectId, stepId, contents),
+  setSecretFile: invoker(IPC.PROJECT_SET_SECRET_FILE),
 
   /** The Secret requests waiting for the user, from `komla secret ask`. */
-  getSecretRequests: (): Promise<SecretRequest[]> => ipcRenderer.invoke(IPC.SECRET_REQUESTS_LIST),
+  getSecretRequests: invoker(IPC.SECRET_REQUESTS_LIST),
 
   /** Answers a Secret request; a saved value goes to the main process, which writes it. */
-  answerSecretRequest: (
-    id: string,
-    answer: SecretRequestAnswer
-  ): Promise<SecretRequestAnswerResult> =>
-    ipcRenderer.invoke(IPC.SECRET_REQUEST_ANSWER, id, answer),
+  answerSecretRequest: invoker(IPC.SECRET_REQUEST_ANSWER),
 
   /** The Secret requests waiting for the user, whenever they change. */
   onSecretRequestsChanged: subscribe(IPC.SECRET_REQUESTS_CHANGED),
 
-  validateProjectRepo: (path: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.PROJECT_VALIDATE_REPO, path),
-
-  findProjectForFolder: (path: string): Promise<FolderProjectMatch> =>
-    ipcRenderer.invoke(IPC.PROJECT_FIND_FOR_FOLDER, path),
+  findProjectForFolder: invoker(IPC.PROJECT_FIND_FOR_FOLDER),
 
   /** Puts a folder opened with Open Folder first among the recent folders. */
-  recordOpenedFolder: (path: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.PROJECT_FOLDER_OPENED, path),
+  recordOpenedFolder: invoker(IPC.PROJECT_FOLDER_OPENED),
 
   /** The recent folders that are still there, newest first. */
-  getRecentFolders: (): Promise<string[]> => ipcRenderer.invoke(IPC.PROJECT_RECENT_FOLDERS),
+  getRecentFolders: invoker(IPC.PROJECT_RECENT_FOLDERS),
 
-  hasProjects: (): Promise<boolean> => ipcRenderer.invoke(IPC.PROJECT_HAS_PROJECTS),
+  hasProjects: invoker(IPC.PROJECT_HAS_PROJECTS),
 
-  getProjectSettingsPath: (): Promise<string> => ipcRenderer.invoke(IPC.PROJECT_GET_SETTINGS_PATH),
+  createProjectFromRemote: invoker(IPC.PROJECT_CREATE_FROM_REMOTE),
 
-  createProjectFromRemote: (params: CreateProjectFromRemoteParams): Promise<Project> =>
-    ipcRenderer.invoke(IPC.PROJECT_CREATE_FROM_REMOTE, params),
-
-  createProjectFromNew: (params: CreateProjectFromNewParams): Promise<Project> =>
-    ipcRenderer.invoke(IPC.PROJECT_CREATE_FROM_NEW, params),
+  createProjectFromNew: invoker(IPC.PROJECT_CREATE_FROM_NEW),
 
   /** Projects other installations published on an SSH host that this one could copy. */
-  listSshHostProjects: (hostId: string): Promise<SshHostProject[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_LIST_ON_SSH_HOST, hostId),
+  listSshHostProjects: invoker(IPC.PROJECT_LIST_ON_SSH_HOST),
 
   /** Copies projects' settings from an SSH host, adding the projects this installation lacks. */
-  importSshHostProjects: (
-    hostId: string,
-    imports: SshHostProjectImport[]
-  ): Promise<SshHostProjectImportResult[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_IMPORT_FROM_SSH_HOST, hostId, imports),
+  importSshHostProjects: invoker(IPC.PROJECT_IMPORT_FROM_SSH_HOST),
 
-  getProjectFolders: (id: string): Promise<ProjectFolders | null> =>
-    ipcRenderer.invoke(IPC.PROJECT_GET_FOLDERS, id),
+  getProjectFolders: invoker(IPC.PROJECT_GET_FOLDERS),
 
-  findProjectIcons: (source: ProjectIconSource): Promise<ProjectIconCandidate[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_FIND_ICONS, source),
+  findProjectIcons: invoker(IPC.PROJECT_FIND_ICONS),
 
-  takeProjectIconPrompt: (workspaceId: string): Promise<ProjectIconCandidate[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_TAKE_ICON_PROMPT, workspaceId),
+  takeProjectIconPrompt: invoker(IPC.PROJECT_TAKE_ICON_PROMPT),
 
   /**
    * Fetches the project's origin, and its clone on `hostId` when given, unless they were fetched
@@ -636,218 +328,143 @@ const api = {
     ipcRenderer.invoke(IPC.PROJECT_FETCH_IN_BACKGROUND, projectId, hostId, everyBranch),
 
   /** Null when cancelled; rejects when the file can't be an icon. */
-  chooseProjectIconFile: (): Promise<ProjectIconCandidate | null> =>
-    ipcRenderer.invoke(IPC.PROJECT_CHOOSE_ICON_FILE),
+  chooseProjectIconFile: invoker(IPC.PROJECT_CHOOSE_ICON_FILE),
 
   /** `hostId` names the SSH host whose clone to check; null checks this computer's. */
-  listLeftoverBranches: (projectId: string, hostId: string | null): Promise<LeftoverBranches> =>
-    ipcRenderer.invoke(IPC.PROJECT_LIST_LEFTOVER_BRANCHES, projectId, hostId),
+  listLeftoverBranches: invoker(IPC.PROJECT_LIST_LEFTOVER_BRANCHES),
 
-  deleteLeftoverBranches: (
-    projectId: string,
-    branches: Array<{ name: string; commit: string }>,
-    hostId: string | null
-  ): Promise<BranchDeletionResult> =>
-    ipcRenderer.invoke(IPC.PROJECT_DELETE_LEFTOVER_BRANCHES, projectId, branches, hostId),
+  deleteLeftoverBranches: invoker(IPC.PROJECT_DELETE_LEFTOVER_BRANCHES),
 
   /**
    * How each of the project's workspaces on a branch, on this computer or on the SSH host,
    * stands against its target branch, for workspace cleanup, each in its own worktree.
    */
-  checkWorkspacesForCleanup: (
-    projectId: string,
-    hostId: string | null
-  ): Promise<WorkspaceCleanupStatus[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_CHECK_WORKSPACES_FOR_CLEANUP, projectId, hostId),
+  checkWorkspacesForCleanup: invoker(IPC.PROJECT_CHECK_WORKSPACES_FOR_CLEANUP),
 
   /** Local branches in the SSH host's clone of the project, most recent first. */
-  listProjectHostBranches: (projectId: string, hostId: string): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_LIST_HOST_BRANCHES, projectId, hostId),
+  listProjectHostBranches: invoker(IPC.PROJECT_LIST_HOST_BRANCHES),
 
   /**
    * The skills an agent can invoke where it will run: in a new workspace, the project's, then
    * the user's on the SSH host or this computer; in a workspace, its own folder's and the user's.
    */
-  listAgentSkills: (family: AgentSkillFamily, place: AgentSkillPlace): Promise<AgentSkill[]> =>
-    ipcRenderer.invoke(IPC.PROJECT_LIST_AGENT_SKILLS, family, place),
+  listAgentSkills: invoker(IPC.PROJECT_LIST_AGENT_SKILLS),
 
   /** The instructions of a skill listAgentSkills lists, or null once it's gone. */
-  readAgentSkill: (
-    family: AgentSkillFamily,
-    place: AgentSkillPlace,
-    name: string
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.PROJECT_READ_AGENT_SKILL, family, place, name),
-
-  validateRemoteUrl: (url: string): Promise<{ valid: boolean; error?: string }> =>
-    ipcRenderer.invoke(IPC.GIT_VALIDATE_REMOTE_URL, url),
+  readAgentSkill: invoker(IPC.PROJECT_READ_AGENT_SKILL),
 
   // Config operations
-  getConfig: (): Promise<AppConfig> => ipcRenderer.invoke(IPC.CONFIG_GET),
+  getConfig: invoker(IPC.CONFIG_GET),
 
-  updateConfig: (updates: AppConfigUpdate): Promise<AppConfig> =>
-    ipcRenderer.invoke(IPC.CONFIG_UPDATE, updates),
+  updateConfig: invoker(IPC.CONFIG_UPDATE),
 
   /** Another window saved the config. */
   onConfigChanged: subscribe(IPC.CONFIG_CHANGED),
 
-  saveOpenRouterApiKey: (apiKey: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.CONFIG_SAVE_OPENROUTER_API_KEY, apiKey),
+  saveOpenRouterApiKey: invoker(IPC.CONFIG_SAVE_OPENROUTER_API_KEY),
 
-  clearOpenRouterApiKey: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.CONFIG_CLEAR_OPENROUTER_API_KEY),
+  clearOpenRouterApiKey: invoker(IPC.CONFIG_CLEAR_OPENROUTER_API_KEY),
 
-  getOpenRouterKeyStatus: (): Promise<UtilityOpenRouterKeyStatus> =>
-    ipcRenderer.invoke(IPC.CONFIG_GET_OPENROUTER_KEY_STATUS),
+  getOpenRouterKeyStatus: invoker(IPC.CONFIG_GET_OPENROUTER_KEY_STATUS),
 
-  testCustomEndpoint: (): Promise<CustomEndpointTestResult> =>
-    ipcRenderer.invoke(IPC.CONFIG_TEST_CUSTOM_ENDPOINT),
+  testCustomEndpoint: invoker(IPC.CONFIG_TEST_CUSTOM_ENDPOINT),
 
   verifySshHost: (host: SshHost, options?: { prepare?: boolean }): Promise<SshHostSetupResult> =>
     options
       ? ipcRenderer.invoke(IPC.CONFIG_VERIFY_SSH_HOST, host, options)
       : ipcRenderer.invoke(IPC.CONFIG_VERIFY_SSH_HOST, host),
 
-  listSshHosts: (): Promise<SshHost[]> => ipcRenderer.invoke(IPC.SSH_LIST_HOSTS),
+  listSshHosts: invoker(IPC.SSH_LIST_HOSTS),
 
   /** The Host entries in ~/.ssh/config, for filling in a new SSH host. */
-  listSshConfigHosts: (): Promise<SshConfigHost[]> => ipcRenderer.invoke(IPC.SSH_LIST_CONFIG_HOSTS),
+  listSshConfigHosts: invoker(IPC.SSH_LIST_CONFIG_HOSTS),
 
-  saveSshHost: (host: SshHost): Promise<SshHost> => ipcRenderer.invoke(IPC.SSH_SAVE_HOST, host),
+  saveSshHost: invoker(IPC.SSH_SAVE_HOST),
 
   onSshHostsChange: subscribe(IPC.SSH_HOSTS_CHANGED),
 
-  getSshHostStatuses: (): Promise<SshHostStatus[]> => ipcRenderer.invoke(IPC.SSH_HOST_STATUSES_GET),
+  getSshHostStatuses: invoker(IPC.SSH_HOST_STATUSES_GET),
   /** Runs a quick command on the host to learn whether it answers. */
-  checkSshHost: (hostId: string): Promise<SshHostStatus | undefined> =>
-    ipcRenderer.invoke(IPC.SSH_HOST_CHECK, hostId),
+  checkSshHost: invoker(IPC.SSH_HOST_CHECK),
   /**
    * Disconnects from the host, so Komla leaves it alone, or connects to it again. Disconnecting
    * detaches its terminals and leaves their tmux sessions running.
    */
-  setSshHostConnected: (hostId: string, connected: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.SSH_HOST_SET_CONNECTED, hostId, connected),
+  setSshHostConnected: invoker(IPC.SSH_HOST_SET_CONNECTED),
   onSshHostStatusesChange: subscribe(IPC.SSH_HOST_STATUSES_CHANGED),
 
-  deleteSshHost: (
-    hostId: string,
-    options?: { deleteRemoteData?: boolean }
-  ): Promise<{ deletedWorkspaceIds: string[] }> =>
-    ipcRenderer.invoke(IPC.SSH_DELETE_HOST, hostId, options),
+  deleteSshHost: invoker(IPC.SSH_DELETE_HOST),
 
-  getSshIntegrationStatus: (hostId: string): Promise<SshIntegrationStatus> =>
-    ipcRenderer.invoke(IPC.SSH_GET_INTEGRATION_STATUS, hostId),
+  getSshIntegrationStatus: invoker(IPC.SSH_GET_INTEGRATION_STATUS),
 
   /** Agents needing a notification update per SSH host, as of each host's last check. */
-  getCachedSshIntegrationUpdates: (): Promise<Record<string, SshIntegrationUpdates>> =>
-    ipcRenderer.invoke(IPC.SSH_GET_CACHED_INTEGRATION_UPDATES),
+  getCachedSshIntegrationUpdates: invoker(IPC.SSH_GET_CACHED_INTEGRATION_UPDATES),
 
   onSshIntegrationUpdatesChange: subscribe(IPC.SSH_INTEGRATION_UPDATES_CHANGED),
 
-  getSshPortForwardStatus: (hostId: string): Promise<SshPortForwardStatus> =>
-    ipcRenderer.invoke(IPC.SSH_GET_PORT_FORWARD_STATUS, hostId),
+  getSshPortForwardStatus: invoker(IPC.SSH_GET_PORT_FORWARD_STATUS),
 
-  listSshForwardedPorts: (): Promise<SshForwardedPort[]> =>
-    ipcRenderer.invoke(IPC.SSH_LIST_FORWARDED_PORTS),
+  listSshForwardedPorts: invoker(IPC.SSH_LIST_FORWARDED_PORTS),
 
   /** What holds a port of this computer where localhost reaches it, if Komla can tell. */
-  findLocalPortHolder: (port: number): Promise<LocalPortHolder | null> =>
-    ipcRenderer.invoke(IPC.SSH_FIND_LOCAL_PORT_HOLDER, port),
+  findLocalPortHolder: invoker(IPC.SSH_FIND_LOCAL_PORT_HOLDER),
 
   /** Stops the forward of one of the host's virtual desktops. */
-  stopSshDesktopForward: (hostId: string, remotePort: number): Promise<void> =>
-    ipcRenderer.invoke(IPC.SSH_STOP_DESKTOP_FORWARD, hostId, remotePort),
+  stopSshDesktopForward: invoker(IPC.SSH_STOP_DESKTOP_FORWARD),
 
-  enableSshIntegration: (
-    hostId: string,
-    agent: SshAgent,
-    type: SshIntegrationType
-  ): Promise<void> => ipcRenderer.invoke(IPC.SSH_ENABLE_INTEGRATION, hostId, agent, type),
+  enableSshIntegration: invoker(IPC.SSH_ENABLE_INTEGRATION),
 
-  disableSshIntegration: (
-    hostId: string,
-    agent: SshAgent,
-    type: SshIntegrationType
-  ): Promise<void> => ipcRenderer.invoke(IPC.SSH_DISABLE_INTEGRATION, hostId, agent, type),
+  disableSshIntegration: invoker(IPC.SSH_DISABLE_INTEGRATION),
 
-  setSshKomlaSkill: (hostId: string, enabled: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.SSH_SET_KOMLA_SKILL, hostId, enabled),
+  setSshKomlaSkill: invoker(IPC.SSH_SET_KOMLA_SKILL),
 
-  selectDirectory: (): Promise<string | null> => ipcRenderer.invoke(IPC.CONFIG_SELECT_DIRECTORY),
+  selectDirectory: invoker(IPC.CONFIG_SELECT_DIRECTORY),
 
-  selectAnyDirectory: (): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.CONFIG_SELECT_ANY_DIRECTORY),
+  selectAnyDirectory: invoker(IPC.CONFIG_SELECT_ANY_DIRECTORY),
 
   // Agent preset operations
-  getPresetTemplates: (): Promise<Omit<AgentPreset, 'id'>[]> =>
-    ipcRenderer.invoke(IPC.PRESET_LIST_TEMPLATES),
+  getPresetTemplates: invoker(IPC.PRESET_LIST_TEMPLATES),
 
-  getPresets: (): Promise<AgentPreset[]> => ipcRenderer.invoke(IPC.PRESET_LIST),
+  getPresets: invoker(IPC.PRESET_LIST),
 
-  getPreset: (id: string): Promise<AgentPreset | undefined> =>
-    ipcRenderer.invoke(IPC.PRESET_GET, id),
+  getPreset: invoker(IPC.PRESET_GET),
 
-  getActivePreset: (): Promise<AgentPreset | undefined> =>
-    ipcRenderer.invoke(IPC.PRESET_GET_ACTIVE),
+  getActivePreset: invoker(IPC.PRESET_GET_ACTIVE),
 
   setActivePreset: (id: string, launchModeId?: string | null): Promise<void> =>
     launchModeId === undefined
       ? ipcRenderer.invoke(IPC.PRESET_SET_ACTIVE, id)
       : ipcRenderer.invoke(IPC.PRESET_SET_ACTIVE, id, launchModeId),
 
-  createPreset: (preset: Omit<AgentPreset, 'id'>): Promise<AgentPreset> =>
-    ipcRenderer.invoke(IPC.PRESET_CREATE, preset),
+  createPreset: invoker(IPC.PRESET_CREATE),
 
   // Creates the presets and activates them in order, the first as the most recently used.
-  createActivePresets: (presets: Omit<AgentPreset, 'id'>[]): Promise<AgentPreset[]> =>
-    ipcRenderer.invoke(IPC.PRESET_CREATE_ACTIVE, presets),
+  createActivePresets: invoker(IPC.PRESET_CREATE_ACTIVE),
 
   // Names of the agent templates whose CLI is installed on this computer.
-  detectInstalledAgents: (): Promise<string[]> => ipcRenderer.invoke(IPC.PRESET_DETECT_INSTALLED),
+  detectInstalledAgents: invoker(IPC.PRESET_DETECT_INSTALLED),
 
-  updatePreset: (id: string, updates: Partial<Omit<AgentPreset, 'id'>>): Promise<AgentPreset> =>
-    ipcRenderer.invoke(IPC.PRESET_UPDATE, id, updates),
+  updatePreset: invoker(IPC.PRESET_UPDATE),
 
-  deletePreset: (id: string): Promise<void> => ipcRenderer.invoke(IPC.PRESET_DELETE, id),
+  deletePreset: invoker(IPC.PRESET_DELETE),
 
-  reorderPreset: (id: string, newOrder: number): Promise<void> =>
-    ipcRenderer.invoke(IPC.PRESET_REORDER, id, newOrder),
+  reorderPreset: invoker(IPC.PRESET_REORDER),
 
-  getPresetSettingsPath: (): Promise<string> => ipcRenderer.invoke(IPC.PRESET_GET_SETTINGS_PATH),
+  buildPromptCommand: invoker(IPC.PRESET_BUILD_PROMPT_COMMAND),
 
-  buildPromptCommand: (
-    prompt: string,
-    presetId?: string,
-    launchModeId?: string
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.PRESET_BUILD_PROMPT_COMMAND, prompt, presetId, launchModeId),
+  getActivePresets: invoker(IPC.PRESET_GET_ACTIVE_PRESETS),
 
-  getActivePresets: (): Promise<ActivePresetEntry[]> =>
-    ipcRenderer.invoke(IPC.PRESET_GET_ACTIVE_PRESETS),
+  addActivePreset: invoker(IPC.PRESET_ADD_ACTIVE),
 
-  addActivePreset: (id: string): Promise<void> => ipcRenderer.invoke(IPC.PRESET_ADD_ACTIVE, id),
-
-  removeActivePreset: (id: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.PRESET_REMOVE_ACTIVE, id),
+  removeActivePreset: invoker(IPC.PRESET_REMOVE_ACTIVE),
 
   // Git operations
-  listWorktrees: (repoPath: string): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.GIT_LIST_WORKTREES, repoPath),
 
-  getWorktreeBranches: (repoPath: string): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.GIT_GET_WORKTREE_BRANCHES, repoPath),
+  getWorktreeBranches: invoker(IPC.GIT_GET_WORKTREE_BRANCHES),
 
-  validateRepo: (path: string): Promise<boolean> => ipcRenderer.invoke(IPC.GIT_VALIDATE_REPO, path),
+  getChangedFilesWithSummary: invoker(IPC.GIT_GET_CHANGED_FILES_WITH_SUMMARY),
 
-  getChangedFilesWithSummary: (
-    worktreePath: string
-  ): Promise<{
-    files: FileChange[];
-    summary: { additions: number; deletions: number; filesChanged: number };
-  }> => ipcRenderer.invoke(IPC.GIT_GET_CHANGED_FILES_WITH_SUMMARY, worktreePath),
-
-  getDiff: (worktreePath: string): Promise<WorktreeDiff> =>
-    ipcRenderer.invoke(IPC.GIT_GET_DIFF, worktreePath),
+  getDiff: invoker(IPC.GIT_GET_DIFF),
 
   getDiffAgainstBranch: (
     worktreePath: string,
@@ -856,12 +473,7 @@ const api = {
   ): Promise<WorktreeDiff> =>
     ipcRenderer.invoke(IPC.GIT_GET_DIFF_AGAINST_BRANCH, worktreePath, branch, useMergeBase),
 
-  getFileDiffContent: (
-    worktreePath: string,
-    filePath: string,
-    staged: boolean
-  ): Promise<FileDiffContent> =>
-    ipcRenderer.invoke(IPC.GIT_GET_FILE_DIFF_CONTENT, worktreePath, filePath, staged),
+  getFileDiffContent: invoker(IPC.GIT_GET_FILE_DIFF_CONTENT),
 
   getFileDiffContentAgainstBranch: (
     worktreePath: string,
@@ -877,8 +489,7 @@ const api = {
       useMergeBase
     ),
 
-  getWorkspaceDiff: (workspaceId: string): Promise<WorktreeDiff> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_DIFF, workspaceId),
+  getWorkspaceDiff: invoker(IPC.WORKSPACE_GET_DIFF),
 
   getWorkspaceDiffAgainstBranch: (
     workspaceId: string,
@@ -887,12 +498,7 @@ const api = {
   ): Promise<WorktreeDiff> =>
     ipcRenderer.invoke(IPC.WORKSPACE_GET_DIFF_AGAINST_BRANCH, workspaceId, branch, useMergeBase),
 
-  getWorkspaceFileDiffContent: (
-    workspaceId: string,
-    filePath: string,
-    staged: boolean
-  ): Promise<FileDiffContent> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_FILE_DIFF_CONTENT, workspaceId, filePath, staged),
+  getWorkspaceFileDiffContent: invoker(IPC.WORKSPACE_GET_FILE_DIFF_CONTENT),
 
   getWorkspaceFileDiffContentAgainstBranch: (
     workspaceId: string,
@@ -908,260 +514,106 @@ const api = {
       useMergeBase
     ),
 
-  listWorkspaceFiles: (
-    workspaceId: string,
-    includeGitIgnored?: boolean
-  ): Promise<{
-    files: string[];
-    gitIgnoredFiles: string[];
-    emptyDirs: string[];
-    fileListHash?: string;
-  }> => ipcRenderer.invoke(IPC.WORKSPACE_LIST_FILES, workspaceId, includeGitIgnored),
+  listWorkspaceFiles: invoker(IPC.WORKSPACE_LIST_FILES),
 
-  readWorkspaceFile: (workspaceId: string, filePath: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_READ_FILE, workspaceId, filePath),
+  readWorkspaceFile: invoker(IPC.WORKSPACE_READ_FILE),
 
   /** Whether git ignores a workspace file it doesn't track; false when it can't say. */
-  isWorkspaceFileGitIgnored: (workspaceId: string, filePath: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_IS_GIT_IGNORED, workspaceId, filePath),
+  isWorkspaceFileGitIgnored: invoker(IPC.WORKSPACE_IS_GIT_IGNORED),
 
-  searchWorkspaceContent: (
-    workspaceId: string,
-    query: string,
-    options?: ContentSearchOptions
-  ): Promise<ContentSearchResult[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_SEARCH_CONTENT, workspaceId, query, options),
+  searchWorkspaceContent: invoker(IPC.WORKSPACE_SEARCH_CONTENT),
 
-  readWorkspaceImageFile: (
-    workspaceId: string,
-    filePath: string
-  ): Promise<{ data: string; mimeType: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_READ_IMAGE_FILE, workspaceId, filePath),
+  readWorkspaceImageFile: invoker(IPC.WORKSPACE_READ_IMAGE_FILE),
 
-  writeWorkspaceFile: (workspaceId: string, filePath: string, content: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_WRITE_FILE, workspaceId, filePath, content),
+  writeWorkspaceFile: invoker(IPC.WORKSPACE_WRITE_FILE),
 
-  deleteWorkspacePath: (workspaceId: string, filePath: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_DELETE_PATH, workspaceId, filePath),
+  deleteWorkspacePath: invoker(IPC.WORKSPACE_DELETE_PATH),
 
-  importWorkspaceExternalFile: (
-    workspaceId: string,
-    sourcePath: string,
-    preferredName?: string,
-    executionLocation?: 'workspace' | 'local-copy'
-  ): Promise<string> =>
-    ipcRenderer.invoke(
-      IPC.WORKSPACE_IMPORT_EXTERNAL_FILE,
-      workspaceId,
-      sourcePath,
-      preferredName,
-      executionLocation
-    ),
+  importWorkspaceExternalFile: invoker(IPC.WORKSPACE_IMPORT_EXTERNAL_FILE),
 
-  readViewerFile: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource
-  ): Promise<ViewerFile> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_READ_VIEWER_FILE, workspaceId, terminalId, source),
+  readViewerFile: invoker(IPC.WORKSPACE_READ_VIEWER_FILE),
 
   /** Asks where to save a file on an SSH host, saves it there and returns the path, or null if cancelled. */
-  downloadViewerFile: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_DOWNLOAD_VIEWER_FILE, workspaceId, terminalId, source),
+  downloadViewerFile: invoker(IPC.WORKSPACE_DOWNLOAD_VIEWER_FILE),
 
-  getViewerPreviewUrl: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource,
-    options?: { replacesPrevious?: boolean }
-  ): Promise<string> =>
-    ipcRenderer.invoke(
-      IPC.WORKSPACE_GET_VIEWER_PREVIEW_URL,
-      workspaceId,
-      terminalId,
-      source,
-      options
-    ),
+  getViewerPreviewUrl: invoker(IPC.WORKSPACE_GET_VIEWER_PREVIEW_URL),
 
-  listViewerFolder: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource
-  ): Promise<ViewerFolderFile[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_LIST_VIEWER_FOLDER, workspaceId, terminalId, source),
+  listViewerFolder: invoker(IPC.WORKSPACE_LIST_VIEWER_FOLDER),
 
   /** Whether each path a terminal printed is there, where the terminal runs, or null if unknown. */
-  terminalFilesExist: (
-    workspaceId: string,
-    terminalId: string,
-    fullPaths: string[]
-  ): Promise<(boolean | null)[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_TERMINAL_FILES_EXIST, workspaceId, terminalId, fullPaths),
+  terminalFilesExist: invoker(IPC.WORKSPACE_TERMINAL_FILES_EXIST),
 
-  getDirectoryInfo: (path: string): Promise<DirectoryInfo> =>
-    ipcRenderer.invoke(IPC.GIT_GET_DIRECTORY_INFO, path),
+  getDirectoryInfo: invoker(IPC.GIT_GET_DIRECTORY_INFO),
 
-  getGitBranchStatus: (worktreePath: string, projectId?: string): Promise<GitBranchQuickStatus> =>
-    ipcRenderer.invoke(IPC.GIT_GET_BRANCH_STATUS, worktreePath, projectId),
-
-  getWorkspaceGitBranchStatus: (
-    workspaceId: string,
-    projectId?: string
-  ): Promise<GitBranchQuickStatus> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_BRANCH_STATUS, workspaceId, projectId),
+  getWorkspaceGitBranchStatus: invoker(IPC.WORKSPACE_GET_BRANCH_STATUS),
 
   listWorkspaceBranches: (workspaceId: string, includeRemote = false): Promise<BranchInfo[]> =>
     ipcRenderer.invoke(IPC.WORKSPACE_LIST_BRANCHES, workspaceId, includeRemote),
 
-  getWorkspaceCommitGraph: (workspaceId: string, query: CommitGraphQuery): Promise<CommitGraph> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_COMMIT_GRAPH, workspaceId, query),
+  getWorkspaceCommitGraph: invoker(IPC.WORKSPACE_GET_COMMIT_GRAPH),
 
-  getWorkspacePullRequestStatus: (workspaceId: string): Promise<PullRequestStatus> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_PULL_REQUEST_STATUS, workspaceId),
+  getWorkspacePullRequestStatus: invoker(IPC.WORKSPACE_GET_PULL_REQUEST_STATUS),
 
-  getWorkspaceCommitDiff: (workspaceId: string, commitHash: string): Promise<CommitDiff> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_COMMIT_DIFF, workspaceId, commitHash),
+  getWorkspaceCommitDiff: invoker(IPC.WORKSPACE_GET_COMMIT_DIFF),
 
-  getWorkspaceCommitFileDiff: (
-    workspaceId: string,
-    commitHash: string,
-    filePath: string
-  ): Promise<FileDiffContent> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GET_COMMIT_FILE_DIFF, workspaceId, commitHash, filePath),
+  getWorkspaceCommitFileDiff: invoker(IPC.WORKSPACE_GET_COMMIT_FILE_DIFF),
 
-  fetchWorkspaceRemote: (workspaceId: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_FETCH_REMOTE, workspaceId),
+  fetchWorkspaceRemote: invoker(IPC.WORKSPACE_FETCH_REMOTE),
 
-  mergeWorkspaceFrom: (
-    workspaceId: string,
-    branchName: string,
-    options?: { stash?: boolean }
-  ): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_MERGE_FROM, workspaceId, branchName, options),
+  mergeWorkspaceFrom: invoker(IPC.WORKSPACE_MERGE_FROM),
 
-  rebaseWorkspaceOnBranch: (
-    workspaceId: string,
-    branchName: string,
-    options?: { stash?: boolean }
-  ): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_REBASE_ON_BRANCH, workspaceId, branchName, options),
+  rebaseWorkspaceOnBranch: invoker(IPC.WORKSPACE_REBASE_ON_BRANCH),
 
-  pushWorkspace: (
-    workspaceId: string
-  ): Promise<{ success: boolean; message: string; errorCode?: 'rejected' }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_PUSH, workspaceId),
+  pushWorkspace: invoker(IPC.WORKSPACE_PUSH),
 
-  pullWorkspace: (workspaceId: string): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_PULL, workspaceId),
+  pullWorkspace: invoker(IPC.WORKSPACE_PULL),
 
-  pushWorkspaceTargetBranch: (
-    workspaceId: string
-  ): Promise<{ success: boolean; message: string; errorCode?: 'rejected' }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_PUSH_TARGET_BRANCH, workspaceId),
+  pushWorkspaceTargetBranch: invoker(IPC.WORKSPACE_PUSH_TARGET_BRANCH),
 
-  pullWorkspaceTargetBranch: (
-    workspaceId: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_PULL_TARGET_BRANCH, workspaceId),
+  pullWorkspaceTargetBranch: invoker(IPC.WORKSPACE_PULL_TARGET_BRANCH),
 
-  mergeWorkspaceTargetBranchFromRemote: (
-    workspaceId: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_MERGE_TARGET_BRANCH_FROM_REMOTE, workspaceId),
+  mergeWorkspaceTargetBranchFromRemote: invoker(IPC.WORKSPACE_MERGE_TARGET_BRANCH_FROM_REMOTE),
 
-  mergeWorkspaceToTargetBranch: (
-    workspaceId: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_MERGE_TO_TARGET_BRANCH, workspaceId),
+  mergeWorkspaceToTargetBranch: invoker(IPC.WORKSPACE_MERGE_TO_TARGET_BRANCH),
 
-  restoreWorkspaceFile: (
-    workspaceId: string,
-    filePath: string,
-    status: FileChange['status'],
-    oldPath?: string
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_RESTORE_FILE, workspaceId, filePath, status, oldPath),
+  restoreWorkspaceFile: invoker(IPC.WORKSPACE_RESTORE_FILE),
 
-  discardWorkspaceChanges: (workspaceId: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_DISCARD_ALL_CHANGES, workspaceId),
+  discardWorkspaceChanges: invoker(IPC.WORKSPACE_DISCARD_ALL_CHANGES),
 
-  mergeFrom: (
-    worktreePath: string,
-    branchName: string,
-    options?: { stash?: boolean }
-  ): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.GIT_MERGE_FROM, worktreePath, branchName, options),
+  mergeFrom: invoker(IPC.GIT_MERGE_FROM),
 
   listBranches: (repoPath: string, includeRemote = false): Promise<BranchInfo[]> =>
     ipcRenderer.invoke(IPC.GIT_LIST_BRANCHES, repoPath, includeRemote),
 
-  hasOriginRemote: (repoPath: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.GIT_HAS_ORIGIN_REMOTE, repoPath),
+  hasOriginRemote: invoker(IPC.GIT_HAS_ORIGIN_REMOTE),
 
-  getMainBranch: (repoPath: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.GIT_GET_MAIN_BRANCH, repoPath),
+  getMainBranch: invoker(IPC.GIT_GET_MAIN_BRANCH),
 
-  fetchFromRemote: (repoPath: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_FETCH, repoPath),
+  fetchFromRemote: invoker(IPC.GIT_FETCH),
 
-  push: (
-    worktreePath: string
-  ): Promise<{ success: boolean; message: string; errorCode?: 'rejected' }> =>
-    ipcRenderer.invoke(IPC.GIT_PUSH, worktreePath),
+  push: invoker(IPC.GIT_PUSH),
 
-  pull: (worktreePath: string): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.GIT_PULL, worktreePath),
+  pull: invoker(IPC.GIT_PULL),
 
-  pullRebase: (worktreePath: string): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.GIT_PULL_REBASE, worktreePath),
+  pullRebase: invoker(IPC.GIT_PULL_REBASE),
 
-  pushTargetBranch: (
-    worktreePath: string
-  ): Promise<{ success: boolean; message: string; errorCode?: 'rejected' }> =>
-    ipcRenderer.invoke(IPC.GIT_PUSH_TARGET_BRANCH, worktreePath),
+  pushTargetBranch: invoker(IPC.GIT_PUSH_TARGET_BRANCH),
 
-  pullTargetBranch: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_PULL_TARGET_BRANCH, worktreePath),
+  pullTargetBranch: invoker(IPC.GIT_PULL_TARGET_BRANCH),
 
-  mergeTargetBranchFromRemote: (
-    worktreePath: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_MERGE_TARGET_BRANCH_FROM_REMOTE, worktreePath),
+  mergeTargetBranchFromRemote: invoker(IPC.GIT_MERGE_TARGET_BRANCH_FROM_REMOTE),
 
-  rebaseOnTargetBranch: (
-    worktreePath: string,
-    options?: { stash?: boolean }
-  ): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.GIT_REBASE_ON_TARGET_BRANCH, worktreePath, options),
+  rebaseOnTargetBranch: invoker(IPC.GIT_REBASE_ON_TARGET_BRANCH),
 
-  rebaseOnBranch: (
-    worktreePath: string,
-    branchName: string,
-    options?: { stash?: boolean }
-  ): Promise<GitSyncResult> =>
-    ipcRenderer.invoke(IPC.GIT_REBASE_ON_BRANCH, worktreePath, branchName, options),
+  rebaseOnBranch: invoker(IPC.GIT_REBASE_ON_BRANCH),
 
-  abortRebase: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_ABORT_REBASE, worktreePath),
+  abortRebase: invoker(IPC.GIT_ABORT_REBASE),
 
-  resumeRebase: (
-    worktreePath: string,
-    how: 'continue' | 'skip'
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_RESUME_REBASE, worktreePath, how),
+  resumeRebase: invoker(IPC.GIT_RESUME_REBASE),
 
-  mergeToTargetBranch: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_MERGE_TO_TARGET_BRANCH, worktreePath),
+  mergeToTargetBranch: invoker(IPC.GIT_MERGE_TO_TARGET_BRANCH),
 
-  switchBranch: (
-    worktreePath: string,
-    branchName: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_SWITCH_BRANCH, worktreePath, branchName),
+  switchBranch: invoker(IPC.GIT_SWITCH_BRANCH),
 
   deleteBranch: (
     worktreePath: string,
@@ -1170,253 +622,136 @@ const api = {
   ): Promise<{ success: boolean; message: string; errorCode?: 'not-fully-merged' }> =>
     ipcRenderer.invoke(IPC.GIT_DELETE_BRANCH, worktreePath, branchName, force ?? false),
 
-  deleteRemoteBranch: (
-    worktreePath: string,
-    branchName: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_DELETE_REMOTE_BRANCH, worktreePath, branchName),
+  deleteRemoteBranch: invoker(IPC.GIT_DELETE_REMOTE_BRANCH),
 
-  getBranchUrl: (worktreePath: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.GIT_GET_BRANCH_URL, worktreePath),
+  getBranchUrl: invoker(IPC.GIT_GET_BRANCH_URL),
 
-  getCreatePrUrl: (worktreePath: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.GIT_GET_CREATE_PR_URL, worktreePath),
+  getCreatePrUrl: invoker(IPC.GIT_GET_CREATE_PR_URL),
 
   /** The web page of a repository's origin remote, when Komla can tell it. */
-  getRepoWebInfo: (repoPath: string): Promise<{ webUrl: string | null }> =>
-    ipcRenderer.invoke(IPC.GIT_GET_REPO_WEB_INFO, repoPath),
+  getRepoWebInfo: invoker(IPC.GIT_GET_REPO_WEB_INFO),
 
-  addOriginRemote: (
-    repoPath: string,
-    url: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_ADD_ORIGIN_REMOTE, repoPath, url),
+  addOriginRemote: invoker(IPC.GIT_ADD_ORIGIN_REMOTE),
 
-  createGithubRepo: (
-    repoPath: string,
-    repoName: string,
-    isPrivate: boolean
-  ): Promise<{ success: boolean; message: string; url?: string }> =>
-    ipcRenderer.invoke(IPC.GIT_CREATE_GITHUB_REPO, repoPath, repoName, isPrivate),
+  createGithubRepo: invoker(IPC.GIT_CREATE_GITHUB_REPO),
 
   /** Pushes the given local branches to origin where origin doesn't have them yet. */
-  pushProjectBranches: (
-    projectId: string,
-    branches: string[]
-  ): Promise<{ success: boolean; message: string; removedOrigin?: boolean }> =>
-    ipcRenderer.invoke(IPC.GIT_PUSH_PROJECT_BRANCHES, projectId, branches),
+  pushProjectBranches: invoker(IPC.GIT_PUSH_PROJECT_BRANCHES),
 
-  checkGhAuth: (): Promise<{ authenticated: boolean; username?: string; installed: boolean }> =>
-    ipcRenderer.invoke(IPC.GIT_CHECK_GH_AUTH),
+  checkGhAuth: invoker(IPC.GIT_CHECK_GH_AUTH),
 
-  getGitIdentity: (): Promise<GitIdentityStatus> => ipcRenderer.invoke(IPC.GIT_GET_IDENTITY),
+  getGitIdentity: invoker(IPC.GIT_GET_IDENTITY),
 
-  setGitIdentity: (
-    userName: string,
-    userEmail: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_SET_IDENTITY, userName, userEmail),
+  setGitIdentity: invoker(IPC.GIT_SET_IDENTITY),
 
-  fileExists: (dirPath: string, filePath: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.GIT_FILE_EXISTS, dirPath, filePath),
+  fileExists: invoker(IPC.GIT_FILE_EXISTS),
 
-  getFileMetadata: (
-    dirPath: string,
-    filePath: string
-  ): Promise<{ size: number; mtimeMs: number }> =>
-    ipcRenderer.invoke(IPC.GIT_GET_FILE_METADATA, dirPath, filePath),
+  getFileMetadata: invoker(IPC.GIT_GET_FILE_METADATA),
 
-  copyFile: (workingDir: string, src: string, dest: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_COPY_FILE, workingDir, src, dest),
+  copyFile: invoker(IPC.GIT_COPY_FILE),
 
-  copyDirectory: (workingDir: string, src: string, dest: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_COPY_DIRECTORY, workingDir, src, dest),
+  copyDirectory: invoker(IPC.GIT_COPY_DIRECTORY),
 
-  importExternalFile: (
-    workingDir: string,
-    sourcePath: string,
-    preferredName?: string
-  ): Promise<string> =>
-    ipcRenderer.invoke(IPC.GIT_IMPORT_EXTERNAL_FILE, workingDir, sourcePath, preferredName),
+  importExternalFile: invoker(IPC.GIT_IMPORT_EXTERNAL_FILE),
 
-  deleteFile: (
-    worktreePath: string,
-    filePath: string,
-    status: FileChange['status']
-  ): Promise<void> => ipcRenderer.invoke(IPC.GIT_DELETE_FILE, worktreePath, filePath, status),
+  deleteFile: invoker(IPC.GIT_DELETE_FILE),
 
-  renameFile: (worktreePath: string, oldPath: string, newPath: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_RENAME_FILE, worktreePath, oldPath, newPath),
+  renameFile: invoker(IPC.GIT_RENAME_FILE),
 
-  createDirectory: (worktreePath: string, dirPath: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_CREATE_DIRECTORY, worktreePath, dirPath),
+  createDirectory: invoker(IPC.GIT_CREATE_DIRECTORY),
 
-  writeFile: (worktreePath: string, filePath: string, content: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_WRITE_FILE, worktreePath, filePath, content),
+  writeFile: invoker(IPC.GIT_WRITE_FILE),
 
-  listFiles: (
-    dirPath: string,
-    includeGitIgnored?: boolean
-  ): Promise<{ files: string[]; gitIgnoredFiles: string[]; emptyDirs: string[] }> =>
-    ipcRenderer.invoke(IPC.GIT_LIST_FILES, dirPath, includeGitIgnored),
+  listFiles: invoker(IPC.GIT_LIST_FILES),
 
-  readFile: (dirPath: string, filePath: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.GIT_READ_FILE, dirPath, filePath),
+  readFile: invoker(IPC.GIT_READ_FILE),
 
-  getHtmlPreviewUrl: (dirPath: string, filePath: string, content?: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.GIT_GET_HTML_PREVIEW_URL, dirPath, filePath, content),
+  getHtmlPreviewUrl: invoker(IPC.GIT_GET_HTML_PREVIEW_URL),
 
-  readImageFile: (dirPath: string, filePath: string): Promise<{ data: string; mimeType: string }> =>
-    ipcRenderer.invoke(IPC.GIT_READ_IMAGE_FILE, dirPath, filePath),
+  readImageFile: invoker(IPC.GIT_READ_IMAGE_FILE),
 
-  getMediaFileMetadata: (
-    dirPath: string,
-    filePath: string
-  ): Promise<{ mimeType: string; kind: 'audio' | 'video'; size: number; mtimeMs: number }> =>
-    ipcRenderer.invoke(IPC.GIT_GET_MEDIA_FILE_METADATA, dirPath, filePath),
+  getMediaFileMetadata: invoker(IPC.GIT_GET_MEDIA_FILE_METADATA),
 
-  restoreFile: (
-    worktreePath: string,
-    filePath: string,
-    status: FileChange['status'],
-    oldPath?: string
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_RESTORE_FILE, worktreePath, filePath, status, oldPath),
+  restoreFile: invoker(IPC.GIT_RESTORE_FILE),
 
-  discardAllChanges: (worktreePath: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.GIT_DISCARD_ALL_CHANGES, worktreePath),
+  discardAllChanges: invoker(IPC.GIT_DISCARD_ALL_CHANGES),
 
-  inspectCommitScope: (worktreePath: string): Promise<CommitScopeResult> =>
-    ipcRenderer.invoke(IPC.GIT_INSPECT_COMMIT_SCOPE, worktreePath),
+  inspectCommitScope: invoker(IPC.GIT_INSPECT_COMMIT_SCOPE),
 
-  generateCommitDraft: (worktreePath: string, scope?: CommitScope): Promise<CommitDraftResult> =>
-    ipcRenderer.invoke(IPC.GIT_GENERATE_COMMIT_DRAFT, worktreePath, scope),
+  generateCommitDraft: invoker(IPC.GIT_GENERATE_COMMIT_DRAFT),
 
-  commitChanges: (
-    worktreePath: string,
-    input: { subject: string; body?: string | null; scope: CommitScope }
-  ): Promise<CommitChangesResult> =>
-    ipcRenderer.invoke(IPC.GIT_COMMIT_CHANGES, worktreePath, input),
+  commitChanges: invoker(IPC.GIT_COMMIT_CHANGES),
 
-  inspectWorkspaceCommitScope: (workspaceId: string): Promise<CommitScopeResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_INSPECT_COMMIT_SCOPE, workspaceId),
+  inspectWorkspaceCommitScope: invoker(IPC.WORKSPACE_INSPECT_COMMIT_SCOPE),
 
-  generateWorkspaceCommitDraft: (workspaceId: string): Promise<CommitDraftResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_GENERATE_COMMIT_DRAFT, workspaceId),
+  generateWorkspaceCommitDraft: invoker(IPC.WORKSPACE_GENERATE_COMMIT_DRAFT),
 
-  commitWorkspaceChanges: (
-    workspaceId: string,
-    input: { subject: string; body?: string | null; scope: CommitScope }
-  ): Promise<CommitChangesResult> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_COMMIT_CHANGES, workspaceId, input),
+  commitWorkspaceChanges: invoker(IPC.WORKSPACE_COMMIT_CHANGES),
 
-  createWorkspaceBranch: (
-    workspaceId: string,
-    branchName: string,
-    startPoint?: string
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_CREATE_BRANCH, workspaceId, branchName, startPoint),
+  createWorkspaceBranch: invoker(IPC.WORKSPACE_CREATE_BRANCH),
 
-  switchWorkspaceBranch: (
-    workspaceId: string,
-    branchName: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_SWITCH_BRANCH, workspaceId, branchName),
+  switchWorkspaceBranch: invoker(IPC.WORKSPACE_SWITCH_BRANCH),
 
-  getBlame: (worktreePath: string, filePath: string, commitHash?: string): Promise<BlameHunk[]> =>
-    ipcRenderer.invoke(IPC.GIT_GET_BLAME, worktreePath, filePath, commitHash),
+  getBlame: invoker(IPC.GIT_GET_BLAME),
 
-  refreshGitStatus: (workspaceId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.GIT_REFRESH_STATUS, workspaceId),
+  refreshGitStatus: invoker(IPC.GIT_REFRESH_STATUS),
 
-  getWorkspaceObservations: (): Promise<readonly WorkspaceObservationProjection[]> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_OBSERVATIONS_GET),
+  getWorkspaceObservations: invoker(IPC.WORKSPACE_OBSERVATIONS_GET),
 
   onWorkspaceObservation: subscribe(IPC.WORKSPACE_OBSERVATION_CHANGED),
 
   // Shell operations
-  openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_EXTERNAL, url),
+  openExternal: invoker(IPC.SHELL_OPEN_EXTERNAL),
 
   // Telemetry
-  trackAgentSelected: (agent: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.TELEMETRY_TRACK_AGENT_SELECTED, agent),
-  trackSshHostAdded: (source: SshHostAddedSource): Promise<void> =>
-    ipcRenderer.invoke(IPC.TELEMETRY_TRACK_SSH_HOST_ADDED, source),
+  trackAgentSelected: invoker(IPC.TELEMETRY_TRACK_AGENT_SELECTED),
+  trackSshHostAdded: invoker(IPC.TELEMETRY_TRACK_SSH_HOST_ADDED),
 
   showItemInFolder: (fullPath: string): void => {
     void ipcRenderer.invoke(IPC.SHELL_SHOW_ITEM_IN_FOLDER, fullPath);
   },
 
-  openPath: (fullPath: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_PATH, fullPath),
+  openPath: invoker(IPC.SHELL_OPEN_PATH),
 
-  getAvailableEditors: (): Promise<{ id: string; name: string }[]> =>
-    ipcRenderer.invoke(IPC.SHELL_GET_AVAILABLE_EDITORS),
+  getAvailableEditors: invoker(IPC.SHELL_GET_AVAILABLE_EDITORS),
 
-  openInEditor: (editorId: string, dirPath: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.SHELL_OPEN_IN_EDITOR, editorId, dirPath),
+  openInEditor: invoker(IPC.SHELL_OPEN_IN_EDITOR),
 
-  getWslDistros: (): Promise<string[]> => ipcRenderer.invoke(IPC.SHELL_GET_WSL_DISTROS),
+  getWslDistros: invoker(IPC.SHELL_GET_WSL_DISTROS),
 
   /** The shell Terminal Commands and Setup steps run in on this computer. */
-  getCommandShell: (): Promise<CommandShell> => ipcRenderer.invoke(IPC.SHELL_GET_COMMAND_SHELL),
+  getCommandShell: invoker(IPC.SHELL_GET_COMMAND_SHELL),
 
   // Notes
-  listNotes: (scopeId: string): Promise<NoteSummary[]> =>
-    ipcRenderer.invoke(IPC.NOTES_LIST, scopeId),
-  createNote: (scopeId: string, content?: string): Promise<NoteSummary> =>
-    ipcRenderer.invoke(IPC.NOTES_CREATE, scopeId, content),
-  readNote: (scopeId: string, name: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.NOTES_READ, scopeId, name),
-  writeNote: (scopeId: string, name: string, content: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.NOTES_WRITE, scopeId, name, content),
-  trashNote: (scopeId: string, name: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.NOTES_TRASH, scopeId, name),
+  listNotes: invoker(IPC.NOTES_LIST),
+  createNote: invoker(IPC.NOTES_CREATE),
+  readNote: invoker(IPC.NOTES_READ),
+  writeNote: invoker(IPC.NOTES_WRITE),
+  trashNote: invoker(IPC.NOTES_TRASH),
   /** Deletes a note for good; with onlyIfBlank, only a note with no text. Returns whether it did. */
-  deleteNote: (scopeId: string, name: string, onlyIfBlank: boolean): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.NOTES_DELETE, scopeId, name, onlyIfBlank),
+  deleteNote: invoker(IPC.NOTES_DELETE),
   onNotesChanged: subscribe(IPC.NOTES_CHANGED),
 
   // Agent chats
-  startAgentChat: (request: AgentChatStartRequest): Promise<AgentChatState> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_START, request),
-  restartAgentChat: (chatId: string): Promise<AgentChatState | null> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_RESTART, chatId),
-  promptAgentChat: (chatId: string, text: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_PROMPT, chatId, text),
-  cancelAgentChat: (chatId: string): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_CANCEL, chatId),
-  sendQueuedAgentChatMessageNow: (chatId: string, messageId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_SEND_QUEUED_NOW, chatId, messageId),
-  unqueueAgentChatMessage: (chatId: string, messageId: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_UNQUEUE, chatId, messageId),
-  respondToAgentChatPermission: (
-    chatId: string,
-    entryId: string,
-    optionId: string
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_RESPOND_PERMISSION, chatId, entryId, optionId),
-  answerAgentChatQuestion: (
-    chatId: string,
-    entryId: string,
-    answers: AgentChatQuestionAnswers | null
-  ): Promise<void> => ipcRenderer.invoke(IPC.AGENT_CHAT_ANSWER_QUESTION, chatId, entryId, answers),
-  setAgentChatConfigOption: (chatId: string, configId: string, value: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_SET_CONFIG_OPTION, chatId, configId, value),
-  handOffAgentChatToTerminal: (chatId: string): Promise<string[]> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL, chatId),
-  closeAgentChat: (chatId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_CLOSE, chatId),
-  agentChatLaunchOpened: (workspaceId: string, chatId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_LAUNCH_OPENED, workspaceId, chatId),
-  agentChatAvailability: (workspaceId: string): Promise<AgentChatAvailability> =>
-    ipcRenderer.invoke(IPC.AGENT_CHAT_AVAILABILITY, workspaceId),
+  startAgentChat: invoker(IPC.AGENT_CHAT_START),
+  restartAgentChat: invoker(IPC.AGENT_CHAT_RESTART),
+  promptAgentChat: invoker(IPC.AGENT_CHAT_PROMPT),
+  cancelAgentChat: invoker(IPC.AGENT_CHAT_CANCEL),
+  sendQueuedAgentChatMessageNow: invoker(IPC.AGENT_CHAT_SEND_QUEUED_NOW),
+  unqueueAgentChatMessage: invoker(IPC.AGENT_CHAT_UNQUEUE),
+  respondToAgentChatPermission: invoker(IPC.AGENT_CHAT_RESPOND_PERMISSION),
+  answerAgentChatQuestion: invoker(IPC.AGENT_CHAT_ANSWER_QUESTION),
+  setAgentChatConfigOption: invoker(IPC.AGENT_CHAT_SET_CONFIG_OPTION),
+  handOffAgentChatToTerminal: invoker(IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL),
+  closeAgentChat: invoker(IPC.AGENT_CHAT_CLOSE),
+  agentChatLaunchOpened: invoker(IPC.AGENT_CHAT_LAUNCH_OPENED),
+  agentChatAvailability: invoker(IPC.AGENT_CHAT_AVAILABILITY),
   onAgentChatEvent: subscribe(IPC.AGENT_CHAT_EVENT),
 
   // Sounds
-  listCustomSounds: (): Promise<string[]> => ipcRenderer.invoke(IPC.SOUNDS_LIST_CUSTOM),
-  getSoundDataUrl: (filename: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.SOUNDS_GET_DATA_URL, filename),
-  openSoundsDirectory: (): Promise<void> => ipcRenderer.invoke(IPC.SOUNDS_OPEN_DIRECTORY),
+  listCustomSounds: invoker(IPC.SOUNDS_LIST_CUSTOM),
+  getSoundDataUrl: invoker(IPC.SOUNDS_GET_DATA_URL),
+  openSoundsDirectory: invoker(IPC.SOUNDS_OPEN_DIRECTORY),
 
   // Event subscriptions
   onPtyData: subscribe(IPC.PTY_DATA),
@@ -1431,121 +766,57 @@ const api = {
 
   onTerminalSizeAuthorityChanged: subscribe(IPC.TERMINAL_SIZE_AUTHORITY),
 
-  onTerminalError: subscribe(IPC.TERMINAL_ERROR),
-
   // Notification operations
-  enableNotifications: (): Promise<void> => ipcRenderer.invoke(IPC.NOTIFICATIONS_ENABLE),
+  enableNotifications: invoker(IPC.NOTIFICATIONS_ENABLE),
 
-  disableNotifications: (): Promise<void> => ipcRenderer.invoke(IPC.NOTIFICATIONS_DISABLE),
+  disableNotifications: invoker(IPC.NOTIFICATIONS_DISABLE),
 
-  clearWorkspaceAttention: (workspaceId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.NOTIFICATIONS_CLEAR_ATTENTION, workspaceId),
+  clearWorkspaceAttention: invoker(IPC.NOTIFICATIONS_CLEAR_ATTENTION),
 
   // Hook details (for displaying in UI)
-  getNotificationHookDetails: (): Promise<{
-    command: string;
-    configJson: string;
-    settingsPath: string;
-    port: number;
-    isConfigured: boolean;
-    update?: NotificationIntegrationUpdate;
-  }> => ipcRenderer.invoke(IPC.NOTIFICATIONS_GET_HOOK_DETAILS),
+  getNotificationHookDetails: invoker(IPC.NOTIFICATIONS_GET_HOOK_DETAILS),
 
-  enableCodexNotifications: (): Promise<void> => ipcRenderer.invoke(IPC.CODEX_NOTIFICATIONS_ENABLE),
+  enableCodexNotifications: invoker(IPC.CODEX_NOTIFICATIONS_ENABLE),
 
-  disableCodexNotifications: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.CODEX_NOTIFICATIONS_DISABLE),
+  disableCodexNotifications: invoker(IPC.CODEX_NOTIFICATIONS_DISABLE),
 
-  getCodexNotificationHookDetails: (): Promise<{
-    command: string;
-    configJson: string;
-    settingsPath: string;
-    port: number;
-    isConfigured: boolean;
-    update?: NotificationIntegrationUpdate;
-    hasConflict: boolean;
-    canAutoConfigure: boolean;
-    conflictMessage: string | null;
-    isKomlaManaged?: boolean;
-  }> => ipcRenderer.invoke(IPC.CODEX_NOTIFICATIONS_GET_HOOK_DETAILS),
+  getCodexNotificationHookDetails: invoker(IPC.CODEX_NOTIFICATIONS_GET_HOOK_DETAILS),
 
-  enableCodexNotificationsForce: (): Promise<{
-    success: boolean;
-    backupPath?: string;
-    error?: string;
-  }> => ipcRenderer.invoke(IPC.CODEX_NOTIFICATIONS_ENABLE_FORCE),
+  enableCodexNotificationsForce: invoker(IPC.CODEX_NOTIFICATIONS_ENABLE_FORCE),
 
-  enableAntigravityNotifications: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.ANTIGRAVITY_NOTIFICATIONS_ENABLE),
+  enableAntigravityNotifications: invoker(IPC.ANTIGRAVITY_NOTIFICATIONS_ENABLE),
 
-  disableAntigravityNotifications: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.ANTIGRAVITY_NOTIFICATIONS_DISABLE),
+  disableAntigravityNotifications: invoker(IPC.ANTIGRAVITY_NOTIFICATIONS_DISABLE),
 
-  getAntigravityNotificationHookDetails: (): Promise<{
-    command: string;
-    configJson: string;
-    settingsPath: string;
-    port: number;
-    isConfigured: boolean;
-    update?: NotificationIntegrationUpdate;
-  }> => ipcRenderer.invoke(IPC.ANTIGRAVITY_NOTIFICATIONS_GET_HOOK_DETAILS),
+  getAntigravityNotificationHookDetails: invoker(IPC.ANTIGRAVITY_NOTIFICATIONS_GET_HOOK_DETAILS),
 
   // The Komla skill in the user-level skills folders agents read
-  getKomlaSkillStatus: (): Promise<KomlaSkillStatus> =>
-    ipcRenderer.invoke(IPC.KOMLA_SKILL_GET_STATUS),
+  getKomlaSkillStatus: invoker(IPC.KOMLA_SKILL_GET_STATUS),
 
-  enableKomlaSkill: (): Promise<void> => ipcRenderer.invoke(IPC.KOMLA_SKILL_ENABLE),
+  enableKomlaSkill: invoker(IPC.KOMLA_SKILL_ENABLE),
 
-  disableKomlaSkill: (): Promise<void> => ipcRenderer.invoke(IPC.KOMLA_SKILL_DISABLE),
+  disableKomlaSkill: invoker(IPC.KOMLA_SKILL_DISABLE),
 
   // MCP operations
-  getMcpStatus: (agent?: string, sshHostId?: string): Promise<McpStatus> =>
-    ipcRenderer.invoke(IPC.MCP_GET_STATUS, agent, sshHostId),
+  getMcpStatus: invoker(IPC.MCP_GET_STATUS),
 
-  enableMcp: (): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_ENABLE),
+  runMcpCli: invoker(IPC.MCP_RUN_CLI),
 
-  disableMcp: (): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_DISABLE),
+  runMcpRemoveCli: invoker(IPC.MCP_RUN_REMOVE_CLI),
 
-  runMcpCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_CLI),
+  runCodexMcpCli: invoker(IPC.MCP_RUN_CODEX_CLI),
 
-  runMcpRemoveCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_REMOVE_CLI),
+  runCodexMcpRemoveCli: invoker(IPC.MCP_RUN_CODEX_REMOVE_CLI),
 
-  runCodexMcpCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_CODEX_CLI),
+  runAntigravityMcpCli: invoker(IPC.MCP_RUN_ANTIGRAVITY_CLI),
 
-  runCodexMcpRemoveCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_CODEX_REMOVE_CLI),
+  runAntigravityMcpRemoveCli: invoker(IPC.MCP_RUN_ANTIGRAVITY_REMOVE_CLI),
 
-  runAntigravityMcpCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_ANTIGRAVITY_CLI),
+  enableOpenCodeNotifications: invoker(IPC.OPENCODE_NOTIFICATIONS_ENABLE),
 
-  runAntigravityMcpRemoveCli: (): Promise<{ success: boolean; output?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.MCP_RUN_ANTIGRAVITY_REMOVE_CLI),
+  disableOpenCodeNotifications: invoker(IPC.OPENCODE_NOTIFICATIONS_DISABLE),
 
-  enableOpenCodeNotifications: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.OPENCODE_NOTIFICATIONS_ENABLE),
-
-  disableOpenCodeNotifications: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.OPENCODE_NOTIFICATIONS_DISABLE),
-
-  getOpenCodeNotificationHookDetails: (): Promise<{
-    pluginContent: string;
-    pluginPath: string;
-    port: number;
-    isConfigured: boolean;
-    update?: NotificationIntegrationUpdate;
-  }> => ipcRenderer.invoke(IPC.OPENCODE_NOTIFICATIONS_GET_HOOK_DETAILS),
-
-  getServerPort: (): Promise<number> => ipcRenderer.invoke(IPC.SERVER_GET_PORT),
-
-  reconfigureMcp: (): Promise<{
-    success: boolean;
-    results: { agent: string; success: boolean; error?: string }[];
-  }> => ipcRenderer.invoke(IPC.MCP_RECONFIGURE_ALL),
+  getOpenCodeNotificationHookDetails: invoker(IPC.OPENCODE_NOTIFICATIONS_GET_HOOK_DETAILS),
 
   onWorkspaceNeedsAttention: subscribe(IPC.WORKSPACE_NEEDS_ATTENTION),
 
@@ -1586,62 +857,37 @@ const api = {
   onGitProgress: subscribe(IPC.GIT_PROGRESS),
 
   // Customization operations
-  getTheme: (): Promise<ThemeConfig> => ipcRenderer.invoke(IPC.CUSTOMIZATION_GET_THEME),
+  getTheme: invoker(IPC.CUSTOMIZATION_GET_THEME),
 
-  getTerminalConfig: (): Promise<TerminalConfig> =>
-    ipcRenderer.invoke(IPC.CUSTOMIZATION_GET_TERMINAL),
+  getTerminalConfig: invoker(IPC.CUSTOMIZATION_GET_TERMINAL),
 
-  updateTheme: (updates: Partial<ThemeConfig>): Promise<ThemeConfig> =>
-    ipcRenderer.invoke(IPC.CUSTOMIZATION_UPDATE_THEME, updates),
+  updateTheme: invoker(IPC.CUSTOMIZATION_UPDATE_THEME),
 
-  updateTerminalConfig: (updates: Partial<TerminalConfig>): Promise<TerminalConfig> =>
-    ipcRenderer.invoke(IPC.CUSTOMIZATION_UPDATE_TERMINAL, updates),
+  updateTerminalConfig: invoker(IPC.CUSTOMIZATION_UPDATE_TERMINAL),
 
-  resetTheme: (): Promise<ThemeConfig> => ipcRenderer.invoke(IPC.CUSTOMIZATION_RESET_THEME),
+  resetTheme: invoker(IPC.CUSTOMIZATION_RESET_THEME),
 
   onThemeChange: subscribe(IPC.CUSTOMIZATION_THEME_CHANGED),
 
   onTerminalConfigChange: subscribe(IPC.CUSTOMIZATION_TERMINAL_CHANGED),
 
   // Shortcuts operations
-  getShortcuts: (): Promise<ShortcutsConfig> => ipcRenderer.invoke(IPC.SHORTCUTS_GET),
+  getShortcuts: invoker(IPC.SHORTCUTS_GET),
 
-  updateShortcuts: (updates: Partial<ShortcutsConfig>): Promise<ShortcutsConfig> =>
-    ipcRenderer.invoke(IPC.SHORTCUTS_UPDATE, updates),
+  updateShortcuts: invoker(IPC.SHORTCUTS_UPDATE),
 
-  resetShortcuts: (): Promise<ShortcutsConfig> => ipcRenderer.invoke(IPC.SHORTCUTS_RESET),
+  resetShortcuts: invoker(IPC.SHORTCUTS_RESET),
 
   onShortcutsChange: subscribe(IPC.SHORTCUTS_CHANGED),
 
   // Action operations
-  listActions: (): Promise<Action[]> => ipcRenderer.invoke(IPC.ACTION_LIST),
+  listActions: invoker(IPC.ACTION_LIST),
 
-  createAction: (params: {
-    title: string;
-    content: string;
-    type?: 'prompt' | 'command';
-    projectIds?: string[];
-    presetId?: string;
-    launchModeId?: string;
-    sshExecutionLocation?: ActionSshExecutionLocation;
-    background?: boolean;
-  }): Promise<Action> => ipcRenderer.invoke(IPC.ACTION_CREATE, params),
+  createAction: invoker(IPC.ACTION_CREATE),
 
-  updateAction: (
-    id: string,
-    updates: {
-      title?: string;
-      content?: string;
-      type?: 'prompt' | 'command';
-      projectIds?: string[];
-      presetId?: string | null;
-      launchModeId?: string | null;
-      sshExecutionLocation?: ActionSshExecutionLocation | null;
-      background?: boolean | null;
-    }
-  ): Promise<Action> => ipcRenderer.invoke(IPC.ACTION_UPDATE, id, updates),
+  updateAction: invoker(IPC.ACTION_UPDATE),
 
-  deleteAction: (id: string): Promise<void> => ipcRenderer.invoke(IPC.ACTION_DELETE, id),
+  deleteAction: invoker(IPC.ACTION_DELETE),
 
   recordActionUsage: (id: string, userInput?: string, pasted?: boolean): Promise<Action> =>
     ipcRenderer.invoke(IPC.ACTION_RECORD_USAGE, { id, userInput, pasted }),
@@ -1656,49 +902,28 @@ const api = {
 
   onSettingsApprovalDismissed: subscribe(IPC.SETTINGS_APPROVAL_DISMISSED),
 
-  requestPendingSettingsApproval: (): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.SETTINGS_APPROVAL_REQUEST_PENDING),
+  requestPendingSettingsApproval: invoker(IPC.SETTINGS_APPROVAL_REQUEST_PENDING),
 
-  resolveSettingsApproval: (id: string, decision: SettingsApprovalDecision): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.SETTINGS_APPROVAL_RESOLVE, id, decision),
+  resolveSettingsApproval: invoker(IPC.SETTINGS_APPROVAL_RESOLVE),
 
-  listSettingsHistory: (): Promise<SettingsHistoryEntry[]> =>
-    ipcRenderer.invoke(IPC.SETTINGS_HISTORY_LIST),
+  listSettingsHistory: invoker(IPC.SETTINGS_HISTORY_LIST),
 
-  revertSettingsChange: (id: string): Promise<SettingsHistoryEntry> =>
-    ipcRenderer.invoke(IPC.SETTINGS_HISTORY_REVERT, id),
+  revertSettingsChange: invoker(IPC.SETTINGS_HISTORY_REVERT),
 
-  listStatusItems: (): Promise<WindowStatusItem[]> => ipcRenderer.invoke(IPC.STATUS_ITEMS_LIST),
+  listStatusItems: invoker(IPC.STATUS_ITEMS_LIST),
 
   onStatusItemsChange: subscribe(IPC.STATUS_ITEMS_CHANGED),
 
-  listStatusCommands: (workspaceId: string): Promise<StatusCommandList> =>
-    ipcRenderer.invoke(IPC.STATUS_COMMANDS_LIST, workspaceId),
+  listStatusCommands: invoker(IPC.STATUS_COMMANDS_LIST),
 
-  runStatusCommand: (workspaceId: string, id: string): Promise<StatusCommandResult> =>
-    ipcRenderer.invoke(IPC.STATUS_COMMAND_RUN, workspaceId, id),
+  runStatusCommand: invoker(IPC.STATUS_COMMAND_RUN),
 
-  runStatusPopover: (
-    workspaceId: string,
-    id: string,
-    theme?: StatusPopoverTheme
-  ): Promise<StatusPopoverResult> =>
-    ipcRenderer.invoke(IPC.STATUS_POPOVER_RUN, workspaceId, id, theme),
+  runStatusPopover: invoker(IPC.STATUS_POPOVER_RUN),
 
   /** The sandboxed page of an agent item's HTML popover, or null when it has none. */
-  statusItemPopoverPage: (
-    workspaceId: string,
-    id: string,
-    theme?: StatusPopoverTheme
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.STATUS_ITEM_POPOVER_PAGE, workspaceId, id, theme),
+  statusItemPopoverPage: invoker(IPC.STATUS_ITEM_POPOVER_PAGE),
 
-  runStatusButton: (
-    workspaceId: string,
-    id: string,
-    name: string
-  ): Promise<StatusButtonRunResult> =>
-    ipcRenderer.invoke(IPC.STATUS_BUTTON_RUN, workspaceId, id, name),
+  runStatusButton: invoker(IPC.STATUS_BUTTON_RUN),
 
   onStatusCommandsChange: subscribe(IPC.STATUS_COMMANDS_CHANGED),
 
@@ -1706,101 +931,65 @@ const api = {
   onStatusCommandResult: subscribe(IPC.STATUS_COMMAND_RESULT),
 
   /** The sidebar panels a workspace shows, from sidebar-panels.json and the plugins that run. */
-  listSidebarPanels: (workspaceId: string): Promise<SidebarPanelList> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANELS_LIST, workspaceId),
+  listSidebarPanels: invoker(IPC.SIDEBAR_PANELS_LIST),
 
-  runSidebarPanel: (
-    workspaceId: string,
-    id: string,
-    theme?: StatusPopoverTheme
-  ): Promise<SidebarPanelResult> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_RUN, workspaceId, id, theme),
+  runSidebarPanel: invoker(IPC.SIDEBAR_PANEL_RUN),
 
-  runSidebarPanelButton: (
-    workspaceId: string,
-    id: string,
-    name: string
-  ): Promise<StatusButtonRunResult> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_BUTTON_RUN, workspaceId, id, name),
+  runSidebarPanelButton: invoker(IPC.SIDEBAR_PANEL_BUTTON_RUN),
 
   /** A panel's own page for this window, in its theme, which stays loaded while it shows. */
-  getSidebarPanelPage: (
-    workspaceId: string,
-    id: string,
-    theme?: StatusPopoverTheme
-  ): Promise<{ url?: string; error?: string }> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_PAGE, workspaceId, id, theme),
+  getSidebarPanelPage: invoker(IPC.SIDEBAR_PANEL_PAGE),
 
   /** Runs a page panel's command, for its page's data. */
-  runSidebarPanelData: (workspaceId: string, id: string): Promise<SidebarPanelData> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_DATA, workspaceId, id),
+  runSidebarPanelData: invoker(IPC.SIDEBAR_PANEL_DATA),
 
   /** A Komla Operation a panel's page sent through `komla.call`. */
-  runSidebarPanelOperation: (
-    workspaceId: string,
-    id: string,
-    request: Record<string, unknown>,
-    options: { activated: boolean; workspace?: string }
-  ): Promise<SidebarPanelOperationResult> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_OPERATION, workspaceId, id, request, options),
+  runSidebarPanelOperation: invoker(IPC.SIDEBAR_PANEL_OPERATION),
 
   onSidebarPanelsChange: subscribe(IPC.SIDEBAR_PANELS_CHANGED),
 
   /** The data plugin code posted for panels' pages. */
-  listSidebarPanelStates: (): Promise<SidebarPanelState[]> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_STATES),
+  listSidebarPanelStates: invoker(IPC.SIDEBAR_PANEL_STATES),
 
   onSidebarPanelStateChange: subscribe(IPC.SIDEBAR_PANEL_STATE_CHANGED),
 
   /** Opens the window's developer tools, to inspect a panel's page. */
-  inspectSidebarPanel: (): Promise<void> => ipcRenderer.invoke(IPC.SIDEBAR_PANEL_INSPECT),
+  inspectSidebarPanel: invoker(IPC.SIDEBAR_PANEL_INSPECT),
 
   /** A message a panel's page sends its plugin's code, with the code's reply. */
-  sendSidebarPanelMessage: (
-    workspaceId: string,
-    id: string,
-    message: unknown,
-    options: { activated: boolean }
-  ): Promise<SidebarPanelOperationResult> =>
-    ipcRenderer.invoke(IPC.SIDEBAR_PANEL_MESSAGE, workspaceId, id, message, options),
+  sendSidebarPanelMessage: invoker(IPC.SIDEBAR_PANEL_MESSAGE),
 
   /** What happens in workspaces, for refreshOn and panel pages' `komla.on`. */
   onKomlaEvent: subscribe(IPC.KOMLA_EVENT),
 
   /** The plugins in the plugins folder, read again first. */
-  listPlugins: (): Promise<PluginInfo[]> => ipcRenderer.invoke(IPC.PLUGINS_LIST),
+  listPlugins: invoker(IPC.PLUGINS_LIST),
 
   /**
    * Turns a plugin on with the digest of the files the user saw, which fails once they've changed,
    * or off with `false`; resolves with every plugin.
    */
-  setPluginEnabled: (id: string, digest: string | false): Promise<PluginInfo[]> =>
-    ipcRenderer.invoke(IPC.PLUGINS_SET_ENABLED, id, digest),
+  setPluginEnabled: invoker(IPC.PLUGINS_SET_ENABLED),
 
-  openPluginsFolder: (): Promise<void> => ipcRenderer.invoke(IPC.PLUGINS_OPEN_FOLDER),
+  openPluginsFolder: invoker(IPC.PLUGINS_OPEN_FOLDER),
 
   /**
    * Runs a plugin that is on as its files change, without turning it on again, or with false only
    * as its files are now; resolves with every plugin.
    */
-  setPluginDevelopment: (id: string, development: boolean): Promise<PluginInfo[]> =>
-    ipcRenderer.invoke(IPC.PLUGINS_SET_DEVELOPMENT, id, development),
+  setPluginDevelopment: invoker(IPC.PLUGINS_SET_DEVELOPMENT),
 
   /**
    * Sets some of a plugin's settings, or clears those given null; secrets go one way, as Settings
    * only ever gets whether one is set. Resolves with every plugin.
    */
-  setPluginSettings: (
-    id: string,
-    changes: Record<string, string | number | boolean | null>
-  ): Promise<PluginInfo[]> => ipcRenderer.invoke(IPC.PLUGINS_SET_SETTINGS, id, changes),
+  setPluginSettings: invoker(IPC.PLUGINS_SET_SETTINGS),
 
   /**
    * Moves a plugin's folder, by its name in the plugins folder, to the computer's trash, and
    * forgets its approval and settings; resolves with every plugin.
    */
-  deletePlugin: (folder: string): Promise<PluginInfo[]> =>
-    ipcRenderer.invoke(IPC.PLUGINS_DELETE, folder),
+  deletePlugin: invoker(IPC.PLUGINS_DELETE),
 
   onPluginsChange: subscribe(IPC.PLUGINS_CHANGED),
 
@@ -1827,93 +1016,56 @@ const api = {
   // Settings change listeners for hot-reload
   onProjectsChange: subscribe(IPC.PROJECTS_CHANGED),
 
-  onCategoriesChange: subscribe(IPC.CATEGORIES_CHANGED),
-
   onAgentPresetsChange: subscribe(IPC.AGENT_PRESETS_CHANGED),
 
   // Announcement operations
-  getAnnouncements: (): Promise<
-    {
-      id: string;
-      type: 'info' | 'tip' | 'whats-new' | 'warning';
-      title: string;
-      body: string;
-      date: string;
-      dismissible?: boolean;
-      displayMode: 'banner' | 'dialog' | 'both';
-      action?: { label: string; url: string };
-    }[]
-  > => ipcRenderer.invoke(IPC.ANNOUNCEMENTS_GET),
+  getAnnouncements: invoker(IPC.ANNOUNCEMENTS_GET),
 
-  dismissAnnouncement: (id: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.ANNOUNCEMENTS_DISMISS, id),
+  dismissAnnouncement: invoker(IPC.ANNOUNCEMENTS_DISMISS),
 
   onAnnouncementsUpdated: subscribe(IPC.ANNOUNCEMENTS_UPDATED),
 
   // System metrics
-  getSystemMetrics: (): Promise<{ cpuPercent: number; memoryMB: number }> =>
-    ipcRenderer.invoke(IPC.APP_GET_SYSTEM_METRICS),
+  getSystemMetrics: invoker(IPC.APP_GET_SYSTEM_METRICS),
 
   /** This computer, or the SSH host with this ID. */
-  getResourceUsage: (
-    hostId: string | null,
-    options?: { prompt?: boolean; maxAgeMs?: number }
-  ): Promise<MachineResourceUsage> => ipcRenderer.invoke(IPC.RESOURCE_USAGE_GET, hostId, options),
+  getResourceUsage: invoker(IPC.RESOURCE_USAGE_GET),
 
   /** Disks running out of space, on this computer and SSH hosts with workspaces. */
-  getDiskSpaceAlerts: (): Promise<DiskSpaceAlert[]> => ipcRenderer.invoke(IPC.DISK_SPACE_GET),
+  getDiskSpaceAlerts: invoker(IPC.DISK_SPACE_GET),
   onDiskSpaceAlertsChange: subscribe(IPC.DISK_SPACE_CHANGED),
 
   // Agent plan usage limits
-  getAgentUsage: (): Promise<AgentUsage> => ipcRenderer.invoke(IPC.AGENT_USAGE_GET),
+  getAgentUsage: invoker(IPC.AGENT_USAGE_GET),
   /** Reads these agents' usage again, each unless that happened in the last minute (force: 10 s). */
-  refreshAgentUsage: (options: {
-    sources: AgentUsageSource[];
-    force?: boolean;
-  }): Promise<AgentUsage> => ipcRenderer.invoke(IPC.AGENT_USAGE_REFRESH, options),
+  refreshAgentUsage: invoker(IPC.AGENT_USAGE_REFRESH),
   onAgentUsageChange: subscribe(IPC.AGENT_USAGE_CHANGED),
 
   // Update operations
-  getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC.APP_GET_VERSION),
-  getBasePath: (): Promise<string> => ipcRenderer.invoke(IPC.APP_GET_BASE_PATH),
-  getHostResources: (): Promise<{ cpuCount: number; totalMemoryGB: number }> =>
-    ipcRenderer.invoke(IPC.APP_GET_HOST_RESOURCES),
+  getAppVersion: invoker(IPC.APP_GET_VERSION),
+  getBasePath: invoker(IPC.APP_GET_BASE_PATH),
 
   /** Resolves false where the user kept unsaved edits, so the restart didn't start. */
-  installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.APP_INSTALL_UPDATE),
+  installUpdate: invoker(IPC.APP_INSTALL_UPDATE),
 
-  checkForUpdates: (): Promise<void> => ipcRenderer.invoke(IPC.APP_CHECK_UPDATES),
+  checkForUpdates: invoker(IPC.APP_CHECK_UPDATES),
 
-  downloadUpdate: (): Promise<void> => ipcRenderer.invoke(IPC.APP_DOWNLOAD_UPDATE),
+  downloadUpdate: invoker(IPC.APP_DOWNLOAD_UPDATE),
 
-  syncDevPreview: (
-    workspaceId: string,
-    tabId: string,
-    url: string,
-    bounds: DevPreviewBounds
-  ): void => ipcRenderer.send(IPC.DEV_PREVIEW_SYNC, workspaceId, tabId, url, bounds),
+  syncDevPreview: sender(IPC.DEV_PREVIEW_SYNC),
 
-  hideDevPreview: (workspaceId: string, tabId: string): void =>
-    ipcRenderer.send(IPC.DEV_PREVIEW_HIDE, workspaceId, tabId),
+  hideDevPreview: sender(IPC.DEV_PREVIEW_HIDE),
 
-  closeDevPreview: (workspaceId: string, tabId: string): void =>
-    ipcRenderer.send(IPC.DEV_PREVIEW_CLOSE, workspaceId, tabId),
+  closeDevPreview: sender(IPC.DEV_PREVIEW_CLOSE),
 
   reloadDevPreview: (workspaceId: string, tabId: string, ignoreCache = false): Promise<boolean> =>
     ipcRenderer.invoke(IPC.DEV_PREVIEW_RELOAD, workspaceId, tabId, ignoreCache),
 
-  navigateDevPreview: (
-    workspaceId: string,
-    tabId: string,
-    direction: DevPreviewNavigationDirection
-  ): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.DEV_PREVIEW_NAVIGATE, workspaceId, tabId, direction),
+  navigateDevPreview: invoker(IPC.DEV_PREVIEW_NAVIGATE),
 
-  clearDevPreviewSiteData: (workspaceId: string, tabId: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.DEV_PREVIEW_CLEAR_SITE_DATA, workspaceId, tabId),
+  clearDevPreviewSiteData: invoker(IPC.DEV_PREVIEW_CLEAR_SITE_DATA),
 
-  captureDevPreview: (workspaceId: string, tabId: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.DEV_PREVIEW_CAPTURE, workspaceId, tabId),
+  captureDevPreview: invoker(IPC.DEV_PREVIEW_CAPTURE),
 
   detectDevPreviewServices: (
     workspaceId: string,
@@ -1923,23 +1075,15 @@ const api = {
   ): Promise<DevPreviewServiceDetection> =>
     ipcRenderer.invoke(IPC.DEV_PREVIEW_DETECT_SERVICES, workspaceId, ports, remotePorts, ownPorts),
 
-  getLinkPreview: (request: LinkPreviewRequest): Promise<LinkPreview | null> =>
-    ipcRenderer.invoke(IPC.LINK_PREVIEW_GET, request),
+  getLinkPreview: invoker(IPC.LINK_PREVIEW_GET),
 
-  getLinkPreviewImage: (url: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.LINK_PREVIEW_IMAGE, url),
+  getLinkPreviewImage: invoker(IPC.LINK_PREVIEW_IMAGE),
 
   /** Opens one of the workspace's virtual desktops in the app this computer opens vnc:// links with. */
-  openVirtualDesktopInVncApp: (workspaceId: string, vncPort: number): Promise<void> =>
-    ipcRenderer.invoke(IPC.VIRTUAL_DESKTOP_OPEN_IN_VNC_APP, workspaceId, vncPort),
+  openVirtualDesktopInVncApp: invoker(IPC.VIRTUAL_DESKTOP_OPEN_IN_VNC_APP),
 
   /** Forgets the workspace's virtual desktops on `vncPorts` shown before `checkedAt`, which stopped. */
-  forgetVirtualDesktops: (
-    workspaceId: string,
-    vncPorts: number[],
-    checkedAt: number
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.VIRTUAL_DESKTOP_FORGET, workspaceId, vncPorts, checkedAt),
+  forgetVirtualDesktops: invoker(IPC.VIRTUAL_DESKTOP_FORGET),
 
   onDevPreviewFocused: subscribe(IPC.DEV_PREVIEW_FOCUSED),
 
@@ -1952,111 +1096,92 @@ const api = {
   // The macOS menu bar's agents item: its image, drawn here, and its popover page.
   onAgentsMenuBarDraw: subscribe(IPC.AGENTS_MENU_BAR_DRAW),
 
-  setAgentsMenuBarImage: (image: AgentsMenuBarImage): void =>
-    ipcRenderer.send(IPC.AGENTS_MENU_BAR_IMAGE, image),
+  setAgentsMenuBarImage: sender(IPC.AGENTS_MENU_BAR_IMAGE),
 
-  setAgentsMenuBarTheme: (theme: AgentsMenuBarTheme): void =>
-    ipcRenderer.send(IPC.AGENTS_MENU_BAR_THEME, theme),
+  setAgentsMenuBarTheme: sender(IPC.AGENTS_MENU_BAR_THEME),
 
   onAgentsMenuBarState: subscribe(IPC.AGENTS_MENU_BAR_STATE),
 
-  requestAgentsMenuBarState: (): void => ipcRenderer.send(IPC.AGENTS_MENU_BAR_STATE_REQUEST),
+  requestAgentsMenuBarState: sender(IPC.AGENTS_MENU_BAR_STATE_REQUEST),
 
-  resizeAgentsMenuBar: (width: number, height: number): void =>
-    ipcRenderer.send(IPC.AGENTS_MENU_BAR_RESIZE, width, height),
+  resizeAgentsMenuBar: sender(IPC.AGENTS_MENU_BAR_RESIZE),
 
-  setAgentsMenuBarPassThrough: (passThrough: boolean): void =>
-    ipcRenderer.send(IPC.AGENTS_MENU_BAR_PASS_THROUGH, passThrough),
+  setAgentsMenuBarPassThrough: sender(IPC.AGENTS_MENU_BAR_PASS_THROUGH),
 
-  openFromAgentsMenuBar: (workspaceId: string, terminalId?: string): void =>
-    ipcRenderer.send(IPC.AGENTS_MENU_BAR_OPEN, workspaceId, terminalId),
+  openFromAgentsMenuBar: sender(IPC.AGENTS_MENU_BAR_OPEN),
 
-  closeAgentsMenuBar: (): void => ipcRenderer.send(IPC.AGENTS_MENU_BAR_CLOSE),
+  closeAgentsMenuBar: sender(IPC.AGENTS_MENU_BAR_CLOSE),
 
   // The prompt draft, popped out into a window of its own: from Komla's windows.
-  popOutPromptDraft: (draft: PromptDraftText, rect: PromptDraftRect): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_POP_OUT, draft, rect),
+  popOutPromptDraft: sender(IPC.PROMPT_DRAFT_POP_OUT),
 
-  showPromptDraftWindow: (): void => ipcRenderer.send(IPC.PROMPT_DRAFT_SHOW),
+  showPromptDraftWindow: sender(IPC.PROMPT_DRAFT_SHOW),
 
-  hidePromptDraftWindow: (): void => ipcRenderer.send(IPC.PROMPT_DRAFT_HIDE),
+  hidePromptDraftWindow: sender(IPC.PROMPT_DRAFT_HIDE),
 
-  getPromptDraftWindowStatus: (): Promise<PromptDraftWindowStatus> =>
-    ipcRenderer.invoke(IPC.PROMPT_DRAFT_STATUS_REQUEST),
+  getPromptDraftWindowStatus: invoker(IPC.PROMPT_DRAFT_STATUS_REQUEST),
 
   onPromptDraftWindowStatus: subscribe(IPC.PROMPT_DRAFT_STATUS),
 
-  setPromptDraftContext: (context: PromptDraftWindowContext): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_CONTEXT, context),
+  setPromptDraftContext: sender(IPC.PROMPT_DRAFT_CONTEXT),
 
   onPromptDraftReferenceRequest: subscribe(IPC.PROMPT_DRAFT_REFERENCE_REQUEST),
 
-  sendPromptDraftReference: (reference: string | null): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_REFERENCE, reference),
+  sendPromptDraftReference: sender(IPC.PROMPT_DRAFT_REFERENCE),
 
   onPromptDraftSaveAsNote: subscribe(IPC.PROMPT_DRAFT_SAVE_AS_NOTE),
 
-  sendPromptDraftNoteSaved: (saved: boolean): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_NOTE_SAVED, saved),
+  sendPromptDraftNoteSaved: sender(IPC.PROMPT_DRAFT_NOTE_SAVED),
 
   onPromptDraftCopied: subscribe(IPC.PROMPT_DRAFT_COPIED),
 
   onPromptDraftPoppedIn: subscribe(IPC.PROMPT_DRAFT_POPPED_IN),
 
   // The popped-out prompt draft's own page.
-  requestPromptDraftWindowState: (): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_STATE_REQUEST),
+  requestPromptDraftWindowState: sender(IPC.PROMPT_DRAFT_WINDOW_STATE_REQUEST),
 
   onPromptDraftWindowDraft: subscribe(IPC.PROMPT_DRAFT_WINDOW_DRAFT),
 
   onPromptDraftWindowContext: subscribe(IPC.PROMPT_DRAFT_WINDOW_CONTEXT),
 
-  promptDraftWindowReady: (): void => ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_READY),
+  promptDraftWindowReady: sender(IPC.PROMPT_DRAFT_WINDOW_READY),
 
-  setPromptDraftWindowText: (draft: PromptDraftText): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_TEXT, draft),
+  setPromptDraftWindowText: sender(IPC.PROMPT_DRAFT_WINDOW_TEXT),
 
-  requestPromptDraftWindowReference: (): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_REQUEST_REFERENCE),
+  requestPromptDraftWindowReference: sender(IPC.PROMPT_DRAFT_WINDOW_REQUEST_REFERENCE),
 
   onPromptDraftWindowInsert: subscribe(IPC.PROMPT_DRAFT_WINDOW_INSERT),
 
-  savePromptDraftWindowAsNote: (text: string): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_SAVE_AS_NOTE, text),
+  savePromptDraftWindowAsNote: sender(IPC.PROMPT_DRAFT_WINDOW_SAVE_AS_NOTE),
 
   onPromptDraftWindowNoteSaved: subscribe(IPC.PROMPT_DRAFT_WINDOW_NOTE_SAVED),
 
-  closePromptDraftWindow: (options: { copied: boolean }): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_CLOSE, options),
+  closePromptDraftWindow: sender(IPC.PROMPT_DRAFT_WINDOW_CLOSE),
 
-  popInPromptDraft: (draft: PromptDraftText): void =>
-    ipcRenderer.send(IPC.PROMPT_DRAFT_WINDOW_POP_IN, draft),
+  popInPromptDraft: sender(IPC.PROMPT_DRAFT_WINDOW_POP_IN),
 
-  popOutQuickLook: (payload: QuickLookWindowPayload): void =>
-    ipcRenderer.send(IPC.QUICK_LOOK_POP_OUT, payload),
+  popOutQuickLook: sender(IPC.QUICK_LOOK_POP_OUT),
 
-  requestQuickLookWindowState: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
+  requestQuickLookWindowState: sender(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
 
   onQuickLookWindowState: subscribe(IPC.QUICK_LOOK_WINDOW_STATE),
 
   onQuickLookWindowTheme: subscribe(IPC.QUICK_LOOK_WINDOW_THEME),
 
-  quickLookWindowReady: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_READY),
+  quickLookWindowReady: sender(IPC.QUICK_LOOK_WINDOW_READY),
 
-  showToastOverlay: (state: ToastOverlayState): void =>
-    ipcRenderer.send(IPC.TOAST_OVERLAY_SHOW, state),
+  showToastOverlay: sender(IPC.TOAST_OVERLAY_SHOW),
 
-  hideToastOverlay: (): void => ipcRenderer.send(IPC.TOAST_OVERLAY_HIDE),
+  hideToastOverlay: sender(IPC.TOAST_OVERLAY_HIDE),
 
   onToastOverlayEvent: subscribe(IPC.TOAST_OVERLAY_EVENT),
 
   // Used by the toast overlay page (src/renderer/toast-overlay.tsx), not the main window.
   onToastOverlayContent: subscribe(IPC.TOAST_OVERLAY_CONTENT),
 
-  sendToastOverlayEvent: (event: ToastOverlayEvent): void =>
-    ipcRenderer.send(IPC.TOAST_OVERLAY_EVENT, event),
+  sendToastOverlayEvent: sender(IPC.TOAST_OVERLAY_EVENT),
 
-  releaseToastOverlayFocus: (): void => ipcRenderer.send(IPC.TOAST_OVERLAY_POINTER_UP),
+  releaseToastOverlayFocus: sender(IPC.TOAST_OVERLAY_POINTER_UP),
 
   onUpdateAvailable: subscribe(IPC.APP_UPDATE_AVAILABLE),
 
@@ -2067,20 +1192,13 @@ const api = {
   onUpdateError: subscribe(IPC.APP_UPDATE_ERROR),
 
   // Window operations
-  createWindow: (): Promise<string> => ipcRenderer.invoke(IPC.WINDOW_CREATE),
+  createWindow: invoker(IPC.WINDOW_CREATE),
 
-  getAllWindowIds: (): Promise<{ id: string; displayNumber: number }[]> =>
-    ipcRenderer.invoke(IPC.WINDOW_GET_ALL_IDS),
+  getAllWindowIds: invoker(IPC.WINDOW_GET_ALL_IDS),
 
-  moveWorkspaceToWindow: (
-    workspaceId: string,
-    windowId: string | null,
-    layoutData?: unknown
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_MOVE_TO_WINDOW, workspaceId, windowId, layoutData),
+  moveWorkspaceToWindow: invoker(IPC.WORKSPACE_MOVE_TO_WINDOW),
 
-  focusWorkspaceWindow: (workspaceId: string, terminalId?: string): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_FOCUS_WINDOW, workspaceId, terminalId),
+  focusWorkspaceWindow: invoker(IPC.WORKSPACE_FOCUS_WINDOW),
 
   saveWorkspaceLayouts: (windowId: string, layouts: Record<string, unknown>): void => {
     ipcRenderer.send(IPC.WORKSPACE_SAVE_LAYOUTS_ON_CLOSE, windowId, layouts);
@@ -2091,35 +1209,24 @@ const api = {
   },
 
   /** The files this window has unsaved edits to, which closing it or quitting asks about first. */
-  setUnsavedFiles: (files: { workspaceId: string; name: string }[]): void =>
-    ipcRenderer.send(IPC.WINDOW_SET_UNSAVED_FILES, files),
+  setUnsavedFiles: sender(IPC.WINDOW_SET_UNSAVED_FILES),
   /** The workspace this window shows; null while it shows no single one, as on the overview. */
-  setShownWorkspace: (workspaceId: string | null): void =>
-    ipcRenderer.send(IPC.WINDOW_SET_SHOWN_WORKSPACE, workspaceId),
+  setShownWorkspace: sender(IPC.WINDOW_SET_SHOWN_WORKSPACE),
 
   // Window control operations (for Linux custom controls)
-  minimizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MINIMIZE),
+  minimizeWindow: invoker(IPC.WINDOW_MINIMIZE),
 
-  maximizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MAXIMIZE),
+  maximizeWindow: invoker(IPC.WINDOW_MAXIMIZE),
 
-  closeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_CLOSE),
+  closeWindow: invoker(IPC.WINDOW_CLOSE),
 
-  isWindowMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+  isWindowMaximized: invoker(IPC.WINDOW_IS_MAXIMIZED),
 
-  isWindowFullscreen: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_FULLSCREEN),
+  isWindowFullscreen: invoker(IPC.WINDOW_IS_FULLSCREEN),
 
-  setTitleBarOverlay: (overlay: { color: string; symbolColor: string }): Promise<void> =>
-    ipcRenderer.invoke(IPC.WINDOW_SET_TITLE_BAR_OVERLAY, overlay),
+  setTitleBarOverlay: invoker(IPC.WINDOW_SET_TITLE_BAR_OVERLAY),
 
-  showMessageBox: (options: {
-    type?: 'none' | 'info' | 'error' | 'question' | 'warning';
-    title?: string;
-    message: string;
-    detail?: string;
-    buttons?: string[];
-    defaultId?: number;
-    cancelId?: number;
-  }): Promise<number> => ipcRenderer.invoke(IPC.DIALOG_SHOW_MESSAGE_BOX, options),
+  showMessageBox: invoker(IPC.DIALOG_SHOW_MESSAGE_BOX),
 
   onWindowMaximizedChange: subscribe(IPC.WINDOW_MAXIMIZED_CHANGE),
 
@@ -2138,50 +1245,17 @@ const api = {
   },
 
   // Managed repo operations
-  fetchProject: (projectId: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.MANAGED_REPO_FETCH, projectId),
-
-  pushProject: (
-    projectId: string,
-    branchName: string
-  ): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke(IPC.MANAGED_REPO_PUSH, projectId, branchName),
-
-  getProjectRemoteStatus: (
-    projectId: string,
-    branchName: string
-  ): Promise<{ hasRemote: boolean; ahead: number; behind: number; lastFetched: number | null }> =>
-    ipcRenderer.invoke(IPC.MANAGED_REPO_GET_REMOTE_STATUS, projectId, branchName),
+  fetchProject: invoker(IPC.MANAGED_REPO_FETCH),
 
   // Feedback operations
-  selectScreenshots: (): Promise<string[]> => ipcRenderer.invoke(IPC.FEEDBACK_SELECT_SCREENSHOTS),
+  selectScreenshots: invoker(IPC.FEEDBACK_SELECT_SCREENSHOTS),
 
-  sendFeedback: (payload: FeedbackPayload): Promise<FeedbackResult> =>
-    ipcRenderer.invoke(IPC.FEEDBACK_SEND, payload),
+  sendFeedback: invoker(IPC.FEEDBACK_SEND),
 
   // Project sync status operations
-  getAllProjectSyncStatuses: (): Promise<
-    Array<{
-      projectId: string;
-      hasRemote: boolean;
-      behindRemote: number;
-      aheadRemote: number;
-      lastFetched: number | null;
-      mainBranch: string;
-    }>
-  > => ipcRenderer.invoke(IPC.PROJECT_SYNC_GET_ALL_STATUSES),
+  getAllProjectSyncStatuses: invoker(IPC.PROJECT_SYNC_GET_ALL_STATUSES),
 
-  refreshProjectSyncStatus: (
-    projectId: string,
-    skipFetch?: boolean
-  ): Promise<{
-    projectId: string;
-    hasRemote: boolean;
-    behindRemote: number;
-    aheadRemote: number;
-    lastFetched: number | null;
-    mainBranch: string;
-  } | null> => ipcRenderer.invoke(IPC.PROJECT_SYNC_REFRESH, projectId, skipFetch),
+  refreshProjectSyncStatus: invoker(IPC.PROJECT_SYNC_REFRESH),
 
   // Askpass operations (SSH passphrase prompting)
   onAskpassRequest: subscribe(IPC.ASKPASS_REQUEST),
@@ -2194,27 +1268,15 @@ const api = {
     ipcRenderer.send(IPC.ASKPASS_RESPONSE, { id, passphrase, remember }),
 
   // Error reporting
-  reportError: (error: {
-    message: string;
-    stack?: string;
-    type: 'uncaughtException' | 'unhandledRejection' | 'errorBoundary';
-    context?: Record<string, unknown>;
-  }): Promise<void> => ipcRenderer.invoke(IPC.ERROR_REPORT, error),
+  reportError: invoker(IPC.ERROR_REPORT),
 
   // Data management
-  deleteAllWorkspaces: (): Promise<void> => ipcRenderer.invoke(IPC.DATA_DELETE_ALL_WORKSPACES),
+  deleteAllWorkspaces: invoker(IPC.DATA_DELETE_ALL_WORKSPACES),
 
-  clearLogs: (): Promise<void> => ipcRenderer.invoke(IPC.DATA_CLEAR_LOGS),
-
-  resetApp: (): Promise<void> => ipcRenderer.invoke(IPC.DATA_RESET_APP),
+  clearLogs: invoker(IPC.DATA_CLEAR_LOGS),
 
   // Diagnostics (renderer → main, fire-and-forget)
-  reportRendererDiagnostics: (stats: {
-    terminalCacheSize: number;
-    parkedTerminalCount: number;
-    activeWebglContexts: number;
-    timestamp: number;
-  }): void => ipcRenderer.send(IPC.DIAGNOSTICS_RENDERER_STATS, stats),
+  reportRendererDiagnostics: sender(IPC.DIAGNOSTICS_RENDERER_STATS),
 
   // Matches main's shouldEnableDiagnostics: the preload may not import it at runtime, and main
   // only listens for these reports when KOMLA_DIAGNOSTICS turns its diagnostics on.
@@ -2223,31 +1285,17 @@ const api = {
   ),
 
   // Voice transcription
-  voiceGetModelStatus: (): Promise<string> => ipcRenderer.invoke(IPC.VOICE_MODEL_STATUS),
+  voiceGetModelStatus: invoker(IPC.VOICE_MODEL_STATUS),
 
-  voiceGetModels: (): Promise<
-    Array<{
-      id: string;
-      name: string;
-      description: string;
-      sizeMB: number;
-      runtimeMemoryMB: string;
-      status: string;
-      isCurrent: boolean;
-    }>
-  > => ipcRenderer.invoke(IPC.VOICE_MODELS_LIST),
+  voiceGetModels: invoker(IPC.VOICE_MODELS_LIST),
 
-  voiceSelectModel: (modelId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_MODEL_SELECT, modelId),
+  voiceSelectModel: invoker(IPC.VOICE_MODEL_SELECT),
 
-  voiceDownloadModel: (modelId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_MODEL_DOWNLOAD, modelId),
+  voiceDownloadModel: invoker(IPC.VOICE_MODEL_DOWNLOAD),
 
-  voiceCancelModelDownload: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_MODEL_DOWNLOAD_CANCEL),
+  voiceCancelModelDownload: invoker(IPC.VOICE_MODEL_DOWNLOAD_CANCEL),
 
-  voiceDeleteModel: (modelId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_MODEL_DELETE, modelId),
+  voiceDeleteModel: invoker(IPC.VOICE_MODEL_DELETE),
 
   voiceTranscribe: (audioBuffer: Float32Array, requestId?: string): Promise<string> => {
     const samplesBuffer =
@@ -2260,69 +1308,46 @@ const api = {
     return ipcRenderer.invoke(IPC.VOICE_TRANSCRIBE, { samples: samplesBuffer, requestId });
   },
 
-  voiceCancelTranscription: (requestId: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_TRANSCRIBE_CANCEL, requestId),
+  voiceCancelTranscription: invoker(IPC.VOICE_TRANSCRIBE_CANCEL),
 
-  voiceWarmup: (): Promise<void> => ipcRenderer.invoke(IPC.VOICE_WARMUP),
+  voiceWarmup: invoker(IPC.VOICE_WARMUP),
 
-  voiceRequestMicAccess: (): Promise<boolean> => ipcRenderer.invoke(IPC.VOICE_REQUEST_MIC_ACCESS),
+  voiceRequestMicAccess: invoker(IPC.VOICE_REQUEST_MIC_ACCESS),
 
-  voiceSetRecordingState: (active: boolean): Promise<void> =>
-    ipcRenderer.invoke(IPC.VOICE_RECORDING_STATE, active),
+  voiceSetRecordingState: invoker(IPC.VOICE_RECORDING_STATE),
 
-  voiceHexStatus: (): Promise<HexStatus> => ipcRenderer.invoke(IPC.VOICE_HEX_STATUS),
+  voiceHexStatus: invoker(IPC.VOICE_HEX_STATUS),
 
-  voiceHexDictation: (action: HexDictationAction): Promise<HexDictationResult> =>
-    ipcRenderer.invoke(IPC.VOICE_HEX_DICTATION, action),
+  voiceHexDictation: invoker(IPC.VOICE_HEX_DICTATION),
 
   onVoiceDownloadProgress: subscribe(IPC.VOICE_MODEL_DOWNLOAD_PROGRESS),
 
   copyToClipboard: (text: string): void => {
     void ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text);
   },
-  copyImageToClipboard: (pngBase64: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_IMAGE, pngBase64),
-  readFromClipboard: (): Promise<string> => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT),
+  copyImageToClipboard: invoker(IPC.CLIPBOARD_WRITE_IMAGE),
+  readFromClipboard: invoker(IPC.CLIPBOARD_READ_TEXT),
   /** Cuts, copies or pastes at what has focus, as the keyboard shortcut would. */
-  runClipboardCommand: (command: 'cut' | 'copy' | 'paste'): Promise<void> =>
-    ipcRenderer.invoke(IPC.CLIPBOARD_RUN_COMMAND, command),
-  importClipboardImage: (
-    workspaceId: string,
-    executionLocation?: 'workspace' | 'local-copy'
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.CLIPBOARD_IMPORT_IMAGE, workspaceId, executionLocation),
+  runClipboardCommand: invoker(IPC.CLIPBOARD_RUN_COMMAND),
+  importClipboardImage: invoker(IPC.CLIPBOARD_IMPORT_IMAGE),
   /** Saves the clipboard image to a temporary file and returns its path. */
-  stageClipboardImage: (): Promise<string | null> => ipcRenderer.invoke(IPC.CLIPBOARD_STAGE_IMAGE),
+  stageClipboardImage: invoker(IPC.CLIPBOARD_STAGE_IMAGE),
 
   // Remote control operations
   remoteControlDisconnectActive: (): Promise<void> =>
     ipcRenderer.invoke(IPC.REMOTE_CONTROL_DISCONNECT_ACTIVE, 'direct'),
-  remoteControlDirectStart: (
-    options?: RemoteControlDirectStartOptions
-  ): Promise<RemoteControlDirectServerInfo> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_START, options),
-  remoteControlDirectStop: (): Promise<void> => ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_STOP),
-  remoteControlDirectStartPairing: (
-    options?: RemoteControlDirectStartOptions
-  ): Promise<RemoteControlDirectPairingOffer> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_START_PAIRING, options),
-  remoteControlDirectStartTailscaleServe: (
-    options: RemoteControlDirectStartOptions
-  ): Promise<RemoteControlDirectTailscaleServeResult> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_START_TAILSCALE_SERVE, options),
-  remoteControlDirectGetTailscaleStatus: (): Promise<RemoteControlDirectTailscaleStatus> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_GET_TAILSCALE_STATUS),
-  remoteControlDirectCancelPairing: (): Promise<void> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_CANCEL_PAIRING),
-  remoteControlDirectGetState: (): Promise<RemoteControlDirectState> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_DIRECT_GET_STATE),
+  remoteControlDirectStart: invoker(IPC.REMOTE_CONTROL_DIRECT_START),
+  remoteControlDirectStop: invoker(IPC.REMOTE_CONTROL_DIRECT_STOP),
+  remoteControlDirectStartPairing: invoker(IPC.REMOTE_CONTROL_DIRECT_START_PAIRING),
+  remoteControlDirectStartTailscaleServe: invoker(IPC.REMOTE_CONTROL_DIRECT_START_TAILSCALE_SERVE),
+  remoteControlDirectGetTailscaleStatus: invoker(IPC.REMOTE_CONTROL_DIRECT_GET_TAILSCALE_STATUS),
+  remoteControlDirectCancelPairing: invoker(IPC.REMOTE_CONTROL_DIRECT_CANCEL_PAIRING),
+  remoteControlDirectGetState: invoker(IPC.REMOTE_CONTROL_DIRECT_GET_STATE),
   onRemoteControlDirectStateChanged: subscribe(IPC.REMOTE_CONTROL_DIRECT_STATE_CHANGED),
 
   // Paired devices registry operations
-  pairedDevicesList: (): Promise<PairedDeviceRecord[]> =>
-    ipcRenderer.invoke(IPC.PAIRED_DEVICES_LIST),
-  remoteControlHostAccessList: (): Promise<RemoteControlHostAccessStatus[]> =>
-    ipcRenderer.invoke(IPC.REMOTE_CONTROL_HOST_ACCESS_LIST),
+  pairedDevicesList: invoker(IPC.PAIRED_DEVICES_LIST),
+  remoteControlHostAccessList: invoker(IPC.REMOTE_CONTROL_HOST_ACCESS_LIST),
   remoteControlHostAccessSet: (
     hostId: string,
     enabled: boolean
@@ -2336,11 +1361,10 @@ const api = {
   onPairedDevicesChanged: subscribe(IPC.PAIRED_DEVICES_CHANGED),
 
   // Agent Tokens for Outside Agents (ADR 0013)
-  agentTokensList: (): Promise<AgentTokenSummary[]> => ipcRenderer.invoke(IPC.AGENT_TOKENS_LIST),
+  agentTokensList: invoker(IPC.AGENT_TOKENS_LIST),
   agentTokensRevoke: (id: string): Promise<void> =>
     ipcRenderer.invoke(IPC.AGENT_TOKENS_REVOKE, { id }),
-  agentTokensCreate: (request: AgentTokenCreateRequest): Promise<AgentTokenCreated> =>
-    ipcRenderer.invoke(IPC.AGENT_TOKENS_CREATE, request),
+  agentTokensCreate: invoker(IPC.AGENT_TOKENS_CREATE),
   onAgentTokensChanged: subscribe(IPC.AGENT_TOKENS_CHANGED),
 };
 

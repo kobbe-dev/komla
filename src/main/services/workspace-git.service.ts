@@ -506,8 +506,8 @@ class WorkspaceGitService {
       status.targetBranchHasRemote = remoteStatus.hasRemote;
       status.targetBranchAheadRemote = remoteStatus.ahead;
       status.targetBranchBehindRemote = remoteStatus.behind;
-    } catch {
-      // Keep the repository adapter's status when managed-repository refresh fails.
+    } catch (error) {
+      logger.debug('Failed to refresh managed-repository remote status:', error);
     }
   }
 }

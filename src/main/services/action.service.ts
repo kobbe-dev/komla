@@ -2,8 +2,6 @@ import { createHash, randomUUID } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
-import { BrowserWindow } from 'electron';
-
 import {
   buildCustomizePrompt,
   SUGGEST_STATUS_ITEMS,
@@ -11,7 +9,7 @@ import {
 import { IPC } from '../../shared/constants/ipc-channels';
 import { buildProjectSetupPrompt } from '../../shared/constants/project-setup-prompt';
 import { writeFileAtomicSync } from '../lib/atomic-write';
-import { sendIpcEvent } from '../lib/ipc-events';
+import { broadcastIpcEvent } from '../lib/ipc-events';
 import { migrate } from '../lib/migration';
 
 import { FileWatcher } from './file-watcher';
@@ -199,11 +197,11 @@ function isActionEntry(value: unknown): value is Action {
 
 /** actions.json's Quick Commands. Throws for a file Komla can't read, as loading treats it. */
 function parseActionsFile(contents: string): Action[] {
-  const config = migrate(
+  const config = migrate<Partial<ActionsConfig>>(
     JSON.parse(stripUtf8Bom(contents)) as Record<string, unknown>,
     ACTIONS_VERSION,
     ACTIONS_MIGRATIONS
-  ) as unknown as Partial<ActionsConfig>;
+  );
   const actions: unknown = config.actions;
   if (!Array.isArray(actions)) throw new Error('actions is not a list');
   const unreadable = actions.findIndex((action) => !isActionEntry(action));
@@ -331,13 +329,7 @@ export class ActionService {
   }
 
   private notifyRenderer(): void {
-    const actions = this.list();
-    const windows = BrowserWindow.getAllWindows();
-    for (const window of windows) {
-      if (!window.isDestroyed()) {
-        sendIpcEvent(window.webContents, IPC.ACTIONS_CHANGED, actions);
-      }
-    }
+    broadcastIpcEvent(IPC.ACTIONS_CHANGED, this.list());
   }
 
   get(id: string): Action | undefined {

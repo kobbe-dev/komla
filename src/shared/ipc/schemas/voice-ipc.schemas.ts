@@ -10,11 +10,9 @@ const sampleBufferSchema = z.custom<ArrayBuffer>(
   { message: 'must be an ArrayBuffer of 32-bit samples' }
 );
 
-export const voiceModelIdArgsSchema = z.tuple([idSchema]);
 export const voiceModelDeleteArgsSchema = z.tuple([idSchema.optional()]);
 export const voiceTranscribeArgsSchema = z.tuple([
   z.strictObject({ samples: sampleBufferSchema, requestId: idSchema.optional() }),
 ]);
-export const voiceTranscribeCancelArgsSchema = z.tuple([idSchema]);
 export const voiceRecordingStateArgsSchema = z.tuple([z.boolean()]);
 export const voiceHexDictationArgsSchema = z.tuple([z.enum(['start', 'stop', 'toggle', 'cancel'])]);

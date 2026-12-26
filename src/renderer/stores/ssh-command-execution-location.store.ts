@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { resolveSshWorkspaceMode } from '@/types';
 
 import { ACTION_SSH_EXECUTION_LOCATIONS } from '../../shared/types/action';
@@ -211,8 +212,7 @@ export const useSshCommandExecutionLocationStore = create<SshCommandExecutionLoc
         } catch (updateError) {
           set({
             saving: false,
-            error:
-              (updateError as Error).message || 'Failed to save the Terminal Command location.',
+            error: ipcErrorMessage(updateError) || 'Failed to save the Terminal Command location.',
           });
         }
       },

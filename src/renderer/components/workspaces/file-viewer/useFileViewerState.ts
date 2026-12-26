@@ -27,10 +27,6 @@ import type { FileViewerMode, ViewMode, GroupedFiles, FileSearchResult } from '.
 import type { CommitGraph, CommitGraphCommit } from '../../../../shared/types/commit-graph';
 import type { WorktreeDiff, FileDiffContent, BranchInfo, CommitDiff } from '@/types';
 
-// ============================================================================
-// File Search State (for picker)
-// ============================================================================
-
 export interface FileSearchState {
   files: string[];
   filteredFiles: FileSearchResult[];
@@ -190,9 +186,11 @@ export function useFileSearchState(
   }, [debouncedQuery, haystack, items]);
 
   // Reset selected index when debounced query changes
-  useEffect(() => {
+  const [prevDebouncedQuery, setPrevDebouncedQuery] = useState(debouncedQuery);
+  if (prevDebouncedQuery !== debouncedQuery) {
+    setPrevDebouncedQuery(debouncedQuery);
     setSelectedIndex(0);
-  }, [debouncedQuery]);
+  }
 
   // Sync debounced query when query changes (handles both internal and external query)
   useEffect(() => {
@@ -244,10 +242,6 @@ export function useFileSearchState(
     error,
   };
 }
-
-// ============================================================================
-// File Editor State (for browse mode)
-// ============================================================================
 
 export interface FileEditorState {
   filePath: string | null;
@@ -458,10 +452,6 @@ export function useFileEditorState(
     reset,
   };
 }
-
-// ============================================================================
-// Diff Viewer State (for diff mode)
-// ============================================================================
 
 export interface DiffViewerState {
   diffData: WorktreeDiff | null;
@@ -1467,10 +1457,6 @@ export function useDiffViewerState(
     refreshHistory,
   };
 }
-
-// ============================================================================
-// Main File Viewer State (coordinates all modes)
-// ============================================================================
 
 export interface FileViewerState {
   mode: FileViewerMode;

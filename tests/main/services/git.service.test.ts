@@ -560,88 +560,6 @@ branch refs/heads/feature/branch`,
     });
   });
 
-  describe('getChangedFiles', () => {
-    beforeEach(() => {
-      // Register worktree path as existing directory so existsSync check passes
-      vfs.mock.writeFileSync('/path/to/repo/.git', '');
-    });
-
-    // The list aggregates staged and unstaged changes, so `staged` is always false.
-    it.each([
-      { line: ' M src/index.ts', path: 'src/index.ts', status: 'modified' },
-      { line: 'M  src/index.ts', path: 'src/index.ts', status: 'modified' },
-      { line: '?? newfile.ts', path: 'newfile.ts', status: 'untracked' },
-      { line: 'A  src/new.ts', path: 'src/new.ts', status: 'added' },
-      { line: ' D src/old.ts', path: 'src/old.ts', status: 'deleted' },
-      // A malformed line falls back to a modified file.
-      { line: '   weird-file.ts', path: 'weird-file.ts', status: 'modified' },
-    ])('parses "$line" as $status', async ({ line, path, status }) => {
-      execFileMock.mockCommand(/git status --porcelain -unormal/, { stdout: line });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getChangedFiles('/path/to/repo');
-
-      expect(result).toEqual([{ path, status, staged: false, additions: 0, deletions: 0 }]);
-    });
-
-    it('should parse renamed files', async () => {
-      execFileMock.mockCommand(/git status --porcelain -unormal/, {
-        stdout: 'R  new.ts\0old.ts\0',
-      });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getChangedFiles('/path/to/repo');
-
-      expect(result).toEqual([
-        {
-          path: 'new.ts',
-          originalPath: 'old.ts',
-          status: 'renamed',
-          staged: false,
-          additions: 0,
-          deletions: 0,
-        },
-      ]);
-    });
-
-    it('should handle multiple files with different statuses', async () => {
-      execFileMock.mockCommand(/git status --porcelain -unormal/, {
-        stdout: 'M  staged.ts\0 M unstaged.ts\0A  added.ts\0?? untracked.ts\0',
-      });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getChangedFiles('/path/to/repo');
-
-      expect(result).toHaveLength(4);
-    });
-
-    it('should return empty array for clean working directory', async () => {
-      execFileMock.mockCommand(/git status --porcelain -unormal/, { stdout: '' });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getChangedFiles('/path/to/repo');
-
-      expect(result).toEqual([]);
-    });
-    it('should parse large status output deterministically', async () => {
-      const lines = Array.from({ length: 500 }, (_, i) => ` M src/file-${i}.ts\0`).join('');
-      execFileMock.mockCommand(/git status --porcelain -unormal/, { stdout: lines });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getChangedFiles('/path/to/repo');
-
-      expect(result).toHaveLength(500);
-      expect(result[0]).toEqual({
-        path: 'src/file-0.ts',
-        status: 'modified',
-        staged: false,
-        additions: 0,
-        deletions: 0,
-      });
-      expect(result[499].path).toBe('src/file-499.ts');
-    });
-  });
-
   describe('listBranches', () => {
     it('should list local branches sorted by recent commit', async () => {
       execFileMock.mockCommand(/git branch --sort=-committerdate --format/, {
@@ -1957,54 +1875,6 @@ also-malformed`;
     });
   });
 
-  describe('getCommitsBehindTargetBranch', () => {
-    it('should return number of commits behind main', async () => {
-      execFileMock.mockCommand(/git rev-parse --verify main/, { stdout: 'abc123' });
-      execFileMock.mockCommand(/git rev-parse --verify master/, {
-        error: 'fatal',
-        exitCode: 128,
-      });
-      execFileMock.mockCommand(/git rev-parse --abbrev-ref HEAD/, { stdout: 'feature-branch' });
-      execFileMock.mockCommand(/git rev-list --count feature-branch\.\.main/, { stdout: '5' });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getCommitsBehindTargetBranch('/path/to/repo');
-
-      expect(result).toBe(5);
-    });
-
-    it('should return 0 when on main branch', async () => {
-      execFileMock.mockCommand(/git rev-parse --verify main/, { stdout: 'abc123' });
-      execFileMock.mockCommand(/git rev-parse --verify master/, {
-        error: 'fatal',
-        exitCode: 128,
-      });
-      execFileMock.mockCommand(/git rev-parse --abbrev-ref HEAD/, { stdout: 'main' });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getCommitsBehindTargetBranch('/path/to/repo');
-
-      expect(result).toBe(0);
-    });
-  });
-
-  describe('getCommitsAheadTargetBranch', () => {
-    it('should return number of commits ahead of main', async () => {
-      execFileMock.mockCommand(/git rev-parse --verify main/, { stdout: 'abc123' });
-      execFileMock.mockCommand(/git rev-parse --verify master/, {
-        error: 'fatal',
-        exitCode: 128,
-      });
-      execFileMock.mockCommand(/git rev-parse --abbrev-ref HEAD/, { stdout: 'feature-branch' });
-      execFileMock.mockCommand(/git rev-list --count main\.\.feature-branch/, { stdout: '3' });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      const result = await gitService.getCommitsAheadTargetBranch('/path/to/repo');
-
-      expect(result).toBe(3);
-    });
-  });
-
   describe('getAheadBehind', () => {
     it('should return ahead/behind counts', async () => {
       execFileMock.mockCommand(/git rev-list --left-right --count main\.\.\.feature/, {
@@ -2041,18 +1911,6 @@ also-malformed`;
 
       expect(result.ahead).toBe(0);
       expect(result.behind).toBe(0);
-    });
-  });
-
-  describe('initRepo', () => {
-    it('should initialize a new git repository', async () => {
-      execFileMock.mockCommand(/git init/, { stdout: 'Initialized empty Git repository' });
-
-      const { gitService } = await import('../../../src/main/services/git.service');
-      await gitService.initRepo('/path/to/new/repo');
-
-      const commands = execFileMock.getAllCommands();
-      expect(commands.some((cmd: string) => cmd.includes('git init'))).toBe(true);
     });
   });
 

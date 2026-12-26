@@ -25,6 +25,7 @@ import { IconButton } from '@/components/ui/icon-button';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Switch } from '@/components/ui/switch';
 import { useOpenProject } from '@/hooks/useProject';
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/config.store';
 import { useToastStore } from '@/stores/toast.store';
@@ -48,12 +49,6 @@ import { SettingsCard } from './SettingsCard';
 import type { PluginContributionInfo, PluginInfo } from '../../../../shared/types/plugins';
 import type { Icon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
-
-/** Electron wraps main-process errors as "Error invoking remote method '<channel>': Error: <message>". */
-function ipcErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-}
 
 const KINDS: Record<PluginContributionInfo['kind'], { label: string; icon: Icon }> = {
   'status-item': { label: 'Status bar item', icon: Layout },

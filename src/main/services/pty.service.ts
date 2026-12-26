@@ -1071,7 +1071,6 @@ class PtyService {
     const reportExit = (): void => {
       if (exitCode !== 0) {
         const message = `Process exited with code ${exitCode}`;
-        this.sendToRenderer(IPC.TERMINAL_ERROR, terminalId, message);
         for (const listener of this.errorListeners) {
           listener(terminalId, message);
         }
@@ -1796,10 +1795,6 @@ class PtyService {
     const presentation = this.presentation(terminalId);
     if (!presentation || presentation.metadata().generation !== generation) return null;
     return presentation.outputSince(seq);
-  }
-
-  getPresentationGeneration(terminalId: string): number {
-    return this.terminalGenerations.get(terminalId) ?? 0;
   }
 
   getPresentationMetadata(terminalId: string): TerminalPresentationMetadata {

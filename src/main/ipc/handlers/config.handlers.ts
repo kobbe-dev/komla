@@ -1,5 +1,3 @@
-import { BrowserWindow } from 'electron';
-
 import { IPC } from '../../../shared/constants/ipc-channels';
 import {
   CustomEndpointTestResult,
@@ -15,8 +13,6 @@ import {
   UtilityOpenRouterKeyStatus,
   type AppConfig,
 } from '../../../shared/types';
-import { sendIpcEvent } from '../../lib/ipc-events';
-import { categoryService, Category } from '../../services/category.service';
 import { configService } from '../../services/config.service';
 import { remoteControlHostAccessService } from '../../services/remote-control-host-access.service';
 import { listSshConfigHosts } from '../../services/ssh-config-hosts';
@@ -28,24 +24,16 @@ import { sshPortForwardService } from '../../services/ssh-port-forward.service';
 import { sshWorkspaceService } from '../../services/ssh-workspace.service';
 import { utilityInferenceService } from '../../services/utility-inference.service';
 import { utilitySecretService } from '../../services/utility-secret.service';
+import { windowService } from '../../services/window.service';
 import { workspaceService } from '../../services/workspace.service';
 import { handleIpc } from '../validation/ipc-validators';
 
 function broadcastSshHostsChanged(): void {
-  const hosts = sshHostService.list();
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) {
-      sendIpcEvent(window.webContents, IPC.SSH_HOSTS_CHANGED, hosts);
-    }
-  }
+  windowService.broadcastToAll(IPC.SSH_HOSTS_CHANGED, sshHostService.list());
 }
 
 function broadcastSshIntegrationUpdates(updates: Record<string, SshIntegrationUpdates>): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) {
-      sendIpcEvent(window.webContents, IPC.SSH_INTEGRATION_UPDATES_CHANGED, updates);
-    }
-  }
+  windowService.broadcastToAll(IPC.SSH_INTEGRATION_UPDATES_CHANGED, updates);
 }
 
 export function registerConfigHandlers(): void {
@@ -79,10 +67,7 @@ export function registerConfigHandlers(): void {
     sshHostConnectionService.setConnected(hostId, connected)
   );
   sshHostStatusService.onChange((statuses) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed())
-        sendIpcEvent(window.webContents, IPC.SSH_HOST_STATUSES_CHANGED, statuses);
-    }
+    windowService.broadcastToAll(IPC.SSH_HOST_STATUSES_CHANGED, statuses);
   });
 
   handleIpc(IPC.SSH_SAVE_HOST, async (_, [host]): Promise<SshHost> => {
@@ -173,26 +158,5 @@ export function registerConfigHandlers(): void {
 
   handleIpc(IPC.SSH_SET_KOMLA_SKILL, async (_, [hostId, enabled]): Promise<void> => {
     return sshWorkspaceService.setKomlaSkill(hostId, enabled);
-  });
-
-  // Category handlers
-  handleIpc(IPC.CATEGORY_LIST, async (): Promise<Category[]> => {
-    return categoryService.list();
-  });
-
-  handleIpc(IPC.CATEGORY_CREATE, async (_, [name, parentId]): Promise<Category> => {
-    return categoryService.create(name, parentId);
-  });
-
-  handleIpc(IPC.CATEGORY_UPDATE, async (_, [id, updates]): Promise<Category> => {
-    return categoryService.update(id, updates);
-  });
-
-  handleIpc(IPC.CATEGORY_DELETE, async (_, [id]): Promise<void> => {
-    return categoryService.delete(id);
-  });
-
-  handleIpc(IPC.CATEGORY_GET_SETTINGS_PATH, async (): Promise<string> => {
-    return categoryService.getSettingsPath();
   });
 }

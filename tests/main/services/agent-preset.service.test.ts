@@ -35,22 +35,9 @@ vi.mock('crypto', async (importOriginal) => ({
   randomUUID: vi.fn(() => 'fixed-uuid'),
 }));
 
-// Mock FileWatcher
-vi.mock('./file-watcher', () => ({
-  FileWatcher: vi.fn().mockImplementation(() => ({
-    start: vi.fn().mockResolvedValue(undefined),
-    stop: vi.fn().mockResolvedValue(undefined),
-  })),
-}));
-
 // Mock atomic-write
 vi.mock('../../../src/main/lib/atomic-write', () => ({
   writeFileAtomicSync: vi.fn(),
-}));
-
-// Mock paths
-vi.mock('./paths', () => ({
-  getKomlaBasePath: vi.fn(() => '/mock/home/.komla'),
 }));
 
 // Mock WSL detection so prompt escaping can be exercised in WSL mode
@@ -139,7 +126,7 @@ describe('AgentPresetService', () => {
         expect.stringContaining('agent-presets.json'),
         'utf-8'
       );
-      expect(agentPresetService.getActiveId()).toBe('claude-uuid');
+      expect(agentPresetService.getActive()?.id).toBe('claude-uuid');
       expect(agentPresetService.list()).toHaveLength(2);
     });
 
@@ -1157,7 +1144,7 @@ describe('AgentPresetService', () => {
       agentPresetService.delete('custom-uuid');
 
       expect(agentPresetService.get('custom-uuid')).toBeUndefined();
-      expect(agentPresetService.getActiveId()).toBe('claude-uuid');
+      expect(agentPresetService.getActive()?.id).toBe('claude-uuid');
     });
 
     it('should throw error when deleting the last active preset', () => {
@@ -1178,7 +1165,7 @@ describe('AgentPresetService', () => {
       // Advance fake timers so the setActive call gets a higher lastUsedAt than the migration
       vi.advanceTimersByTime(1);
       agentPresetService.setActive('custom-uuid');
-      expect(agentPresetService.getActiveId()).toBe('custom-uuid');
+      expect(agentPresetService.getActive()?.id).toBe('custom-uuid');
       expect(agentPresetService.getActive()?.name).toBe('My Custom');
     });
 
@@ -1201,45 +1188,6 @@ describe('AgentPresetService', () => {
 
     it('should throw when setting non-existent preset as active', () => {
       expect(() => agentPresetService.setActive('missing')).toThrow('Preset missing not found');
-    });
-  });
-
-  describe('getClaudeCodePreset', () => {
-    it('should return user preset named Claude Code if it exists', () => {
-      const preset = agentPresetService.getClaudeCodePreset();
-      expect(preset).toBeDefined();
-      expect(preset.name).toBe('Claude Code');
-      expect(preset.id).toBe('claude-uuid');
-    });
-
-    it('should fall back to template when no user Claude Code preset exists', async () => {
-      vi.resetModules();
-      mockExistsSync.mockReturnValue(true);
-      mockReadFileSync.mockReturnValue(
-        JSON.stringify({
-          activePresetId: 'other-uuid',
-          presets: [
-            {
-              id: 'other-uuid',
-              name: 'Other Agent',
-              openCommand: 'other',
-              continueCommand: '',
-              promptCommand: '',
-              launchModes: [],
-              isBuiltin: false,
-            },
-          ],
-        })
-      );
-
-      const { agentPresetService: svc } =
-        await import('../../../src/main/services/agent-preset.service');
-
-      const preset = svc.getClaudeCodePreset();
-      expect(preset).toBeDefined();
-      expect(preset.name).toBe('Claude Code');
-      // Template has no id
-      expect(preset).not.toHaveProperty('id');
     });
   });
 
@@ -1781,13 +1729,13 @@ describe('AgentPresetService', () => {
       agentPresetService.addActivePreset(secondPreset.id);
 
       // Active preset is 'claude-uuid' (set by config)
-      expect(agentPresetService.getActiveId()).toBe('claude-uuid');
+      expect(agentPresetService.getActive()?.id).toBe('claude-uuid');
 
       // Remove the currently active preset
       agentPresetService.removeActivePreset('claude-uuid');
 
       // activePresetId should have been repointed, not left stale
-      expect(agentPresetService.getActiveId()).not.toBe('claude-uuid');
+      expect(agentPresetService.getActive()?.id).not.toBe('claude-uuid');
       expect(agentPresetService.getActive()?.id).toBe(secondPreset.id);
 
       // Should now be able to delete the removed preset (was previously blocked)

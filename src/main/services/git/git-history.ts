@@ -1,9 +1,9 @@
 import { isImageFile, getMimeType } from '../../../shared/image-utils';
 import { toLocalBranchName } from '../../../shared/types/workspace';
 
+import { execOrEmpty, readImageAtRef, readTextAtRef, type FileChange } from './git-diff';
 import { gitExec } from './git-exec';
 
-import type { FileChange } from './git-diff';
 import type {
   CommitGraph,
   CommitGraphCommit,
@@ -32,14 +32,6 @@ interface NumstatEntry {
   additions: number;
   deletions: number;
   isBinary: boolean;
-}
-
-async function execOrEmpty(worktreePath: string, args: string[]): Promise<string> {
-  try {
-    return await gitExec.execGitAsync(worktreePath, args);
-  } catch {
-    return '';
-  }
 }
 
 /** Parses `diff-tree -z --numstat` output, where a rename's paths follow its counts. */
@@ -406,32 +398,6 @@ async function readIsFileBinary(
   );
   const parts = output.trim().split('\t');
   return parts[0] === '-' && parts[1] === '-';
-}
-
-async function readTextAtRef(
-  worktreePath: string,
-  ref: string,
-  filePath: string
-): Promise<string | null> {
-  try {
-    return await gitExec.readBlobText(worktreePath, ref, filePath);
-  } catch {
-    return null;
-  }
-}
-
-async function readImageAtRef(
-  worktreePath: string,
-  ref: string,
-  filePath: string
-): Promise<string | null> {
-  try {
-    const buf = await gitExec.execGitAsyncBuffer(worktreePath, ['show', `${ref}:${filePath}`]);
-    if (buf.length > 10 * 1024 * 1024) return null;
-    return buf.toString('base64');
-  } catch {
-    return null;
-  }
 }
 
 class GitHistoryService {

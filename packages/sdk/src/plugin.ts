@@ -4,7 +4,7 @@
  * a client that may call every operation the user leaves on. A panel's page runs in a sandbox and
  * gets `window.komla`, which may change only what its panel declares.
  */
-import type { KomlaCallOptions, KomlaClient } from './client.js';
+import type { KomlaCallOptions, KomlaClient, KomlaTransport } from './client.js';
 import type {
   KomlaCapability,
   KomlaEvent,
@@ -129,7 +129,5 @@ export type KomlaPanelPage<C extends KomlaCapability = never> = KomlaClient<C> &
   /** Sends a Komla Operation as it is, for code that builds requests itself. */
   call(request: KomlaOperationRequest, options?: KomlaCallOptions): Promise<unknown>;
   /** The transport for `createKomlaClient`, for a page that bundles @komla/sdk/client. */
-  readonly transport: {
-    send(request: KomlaOperationRequest, options: KomlaCallOptions): Promise<unknown>;
-  };
+  readonly transport: KomlaTransport;
 };

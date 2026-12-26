@@ -603,8 +603,8 @@ export class WorkspaceProvisioning {
         deleteBranch: createdBranch,
         branchName,
       });
-    } catch {
-      // Best-effort cleanup
+    } catch (error) {
+      logger.debug('Best-effort cleanup of cancelled provisioning worktree failed:', error);
     }
     if (this.provisioningCancelled.has(workspaceId)) {
       logger.debug('Provisioning: cancelled after worktree creation');

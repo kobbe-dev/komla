@@ -1,8 +1,8 @@
-import { posix as pathPosix } from 'path';
-
+import lineCountPolicy from '../../../shared/git-line-count-policy.json';
 import { getMimeType, isImageFile } from '../../../shared/image-utils';
 import { shellQuotePosix } from '../../../shared/lib/shell-quote';
 import { hasWorkspaceFiles } from '../../../shared/lib/workspace-provision-state';
+import { assertSafeRemoteRelativePath } from '../../lib/remote-path-safety';
 import { commitInfoLogArgs, parseCommitInfo, toCommitDiff } from '../git/git-history';
 import {
   parseBranchDiffZ,
@@ -14,38 +14,6 @@ import { workspaceStatusService } from '../workspace-status.service';
 
 import type { SshWorkspaceBackend, Workspace } from '../../../shared/types/workspace';
 import type { CommitDiff, FileChange, FileDiffContent, WorktreeDiff } from '../git.service';
-
-const BINARY_EXTENSIONS = [
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.webp',
-  '.bmp',
-  '.ico',
-  '.mp4',
-  '.mov',
-  '.m4v',
-  '.avi',
-  '.mkv',
-  '.webm',
-  '.wmv',
-  '.flv',
-  '.mp3',
-  '.wav',
-  '.m4a',
-  '.aac',
-  '.ogg',
-  '.flac',
-  '.pdf',
-  '.zip',
-  '.tar',
-  '.gz',
-  '.exe',
-  '.dll',
-  '.so',
-  '.dylib',
-];
 
 const REMOTE_TEXT_BYTE_CAP = 5 * 1024 * 1024;
 // Matches the SSH file viewer's image cap; the combined cap still bounds both sides.
@@ -61,16 +29,7 @@ function getBackend(workspace: Workspace): SshWorkspaceBackend {
 
 function isBinaryByExtension(filePath: string): boolean {
   const lower = filePath.toLowerCase();
-  return BINARY_EXTENSIONS.some((ext) => lower.endsWith(ext));
-}
-
-function assertSafeRemoteRelativePath(filePath: string): void {
-  if (filePath.includes('\0')) throw new Error('filePath contains invalid null byte');
-  if (!filePath || filePath.startsWith('/')) throw new Error('filePath must be relative');
-  const normalized = pathPosix.normalize(filePath);
-  if (normalized === '.' || normalized.split('/').some((segment) => segment === '..')) {
-    throw new Error('filePath escapes the workspace');
-  }
+  return lineCountPolicy.binaryExtensions.some((ext) => lower.endsWith(ext));
 }
 
 function decodeBase64(value: string): string {

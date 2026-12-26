@@ -248,12 +248,12 @@ function useAgentUsage(source: AgentUsageSource): AgentUsageReading | undefined 
   return reading;
 }
 
-function useMinuteClock(): number {
+export function useMinuteClock(intervalMs = MINUTE): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), MINUTE);
+    const interval = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(interval);
-  }, []);
+  }, [intervalMs]);
   return now;
 }
 

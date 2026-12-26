@@ -163,42 +163,6 @@ class GitRepoService {
   }
 
   /**
-   * Clone a repository from a remote URL
-   * Uses progress streaming for real-time feedback
-   * Supports SSH passphrase prompting via native dialog
-   */
-  async cloneFromRemote(
-    url: string,
-    destinationPath: string,
-    onProgress?: GitProgressCallback
-  ): Promise<void> {
-    // Ensure parent directory exists
-    const parentDir = dirname(destinationPath);
-    if (!existsSync(parentDir)) {
-      mkdirSync(parentDir, { recursive: true });
-    }
-
-    await gitExec.execGitWithProgress(
-      parentDir,
-      ['clone', '--progress', '--', url, basename(destinationPath)],
-      onProgress,
-      { enableAskpass: true }
-    );
-  }
-
-  /**
-   * Initialize a new empty git repository
-   */
-  async initRepo(path: string): Promise<void> {
-    // Ensure directory exists
-    if (!existsSync(path)) {
-      mkdirSync(path, { recursive: true });
-    }
-
-    await gitExec.execGitAsync(path, ['init']);
-  }
-
-  /**
    * Initialize a new bare git repository with an initial commit
    * Creates a main branch with an empty initial commit
    */
@@ -593,7 +557,6 @@ class GitRepoService {
 
   async readFileContent(dirPath: string, filePath: string): Promise<string> {
     const fullPath = join(dirPath, filePath);
-    const { readFile } = await import('fs/promises');
     return readFile(fullPath, 'utf-8');
   }
 
@@ -605,7 +568,6 @@ class GitRepoService {
       throw new Error('Not an image file');
     }
     const fullPath = join(dirPath, filePath);
-    const { readFile } = await import('fs/promises');
     const buffer = await readFile(fullPath);
     // Reject images larger than 10MB
     if (buffer.length > 10 * 1024 * 1024) {
@@ -625,7 +587,6 @@ class GitRepoService {
       throw new Error('Not a media file');
     }
     const fullPath = join(dirPath, filePath);
-    const { stat } = await import('fs/promises');
     const stats = await stat(fullPath);
     return {
       mimeType: getMimeType(filePath),

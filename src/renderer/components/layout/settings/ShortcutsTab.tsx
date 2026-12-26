@@ -81,12 +81,10 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
   const [isResetting, setIsResetting] = useState(false);
   const doubleTapRecorderRef = useRef<DoubleTapRecorder | null>(null);
 
-  // Track dirty state — dirty when recording is active
   useEffect(() => {
     onDirtyChange(recordingAction !== null);
   }, [recordingAction, onDirtyChange]);
 
-  // Helper to attempt saving a combo (regular or DoubleTap)
   const tryAcceptCombo = useCallback(
     (combo: string) => {
       if (!config || !recordingAction) return;
@@ -149,7 +147,6 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
         return;
       }
 
-      // No conflict — save immediately
       void updateShortcuts({ shortcuts: { [recordingAction]: combo } });
       setRecordingAction(null);
       setRecordedCombo(null);
@@ -158,11 +155,9 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
     [config, recordingAction, updateShortcuts]
   );
 
-  // Keydown + keyup listeners for recording mode (supports both regular combos and double-tap)
   useEffect(() => {
     if (!recordingAction || !config) return;
 
-    // Fresh double-tap recorder for each recording session
     const dtRecorder = new DoubleTapRecorder();
     doubleTapRecorderRef.current = dtRecorder;
     // The new workspace dialog takes Shift+Tab.
@@ -174,7 +169,6 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
       e.preventDefault();
       e.stopPropagation();
 
-      // Escape cancels recording
       if (e.key === 'Escape') {
         setRecordingAction(null);
         setRecordedCombo(null);
@@ -182,17 +176,14 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
         return;
       }
 
-      // Feed to double-tap recorder (tracks modifier-only keydowns)
       dtRecorder.handleKeyDown(e);
 
-      // If it's a modifier-only press, wait for keyup (potential double-tap)
+      // Modifier-only presses wait for keyup in case they complete a double-tap.
       if (isModifierOnly(e.key)) return;
 
-      // Require at least one modifier (Cmd/Ctrl/Alt) for regular combos
       const isShiftTab = e.key === 'Tab' && e.shiftKey;
       if (!e.metaKey && !e.ctrlKey && !e.altKey && !(inDialog && isShiftTab)) return;
 
-      // Regular combo detected — reset double-tap state and accept
       dtRecorder.reset();
       if (global) {
         const combo = keyEventToGlobalConfigFormat(e, platform);
@@ -207,7 +198,6 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
       e.preventDefault();
       e.stopPropagation();
 
-      // Feed to double-tap recorder — returns config string if double-tap completed
       const doubleTapCombo = dtRecorder.handleKeyUp(e);
       if (doubleTapCombo && doubleTaps) {
         tryAcceptCombo(doubleTapCombo);
@@ -223,32 +213,26 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
     };
   }, [recordingAction, config, tryAcceptCombo]);
 
-  const startRecording = useCallback((action: string) => {
+  const startRecording = (action: string) => {
     setRecordingAction(action);
     setRecordedCombo(null);
     setConflict(null);
-  }, []);
+  };
 
-  const resolveConflict = useCallback(
-    (mode: 'replace' | 'swap') => {
-      if (!config || !recordingAction || !recordedCombo || !conflict) return;
-      const previous = mode === 'swap' ? config.shortcuts[recordingAction] : '';
-      void updateShortcuts({
-        shortcuts: { [recordingAction]: recordedCombo, [conflict.action]: previous },
-      });
-      setRecordingAction(null);
-      setRecordedCombo(null);
-      setConflict(null);
-    },
-    [config, recordingAction, recordedCombo, conflict, updateShortcuts]
-  );
+  const resolveConflict = (mode: 'replace' | 'swap') => {
+    if (!config || !recordingAction || !recordedCombo || !conflict) return;
+    const previous = mode === 'swap' ? config.shortcuts[recordingAction] : '';
+    void updateShortcuts({
+      shortcuts: { [recordingAction]: recordedCombo, [conflict.action]: previous },
+    });
+    setRecordingAction(null);
+    setRecordedCombo(null);
+    setConflict(null);
+  };
 
-  const clearShortcut = useCallback(
-    (action: string) => void updateShortcuts({ shortcuts: { [action]: '' } }),
-    [updateShortcuts]
-  );
+  const clearShortcut = (action: string) => void updateShortcuts({ shortcuts: { [action]: '' } });
 
-  const handleReset = useCallback(async () => {
+  const handleReset = async () => {
     setIsResetting(true);
     try {
       await resetShortcuts();
@@ -259,9 +243,8 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
       setIsResetting(false);
       setResetDialogOpen(false);
     }
-  }, [resetShortcuts, addToast]);
+  };
 
-  // Filter entries by search query
   const filteredGroups = useMemo(() => {
     const query = searchQuery.toLowerCase();
     return groupOrder
@@ -279,7 +262,6 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
   return (
     <>
       <div className="space-y-6">
-        {/* Search */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <MagnifyingGlass className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground-60" />
@@ -304,7 +286,6 @@ export function ShortcutsTab({ onDirtyChange }: ShortcutsTabProps) {
           />
         </div>
 
-        {/* Grouped shortcut list */}
         {filteredGroups.map(({ group, entries }) => (
           <SettingsCard
             key={group}

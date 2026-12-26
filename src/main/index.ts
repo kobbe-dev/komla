@@ -23,8 +23,8 @@ import { IPC } from '../shared/constants/ipc-channels';
 import { stepZoomLevel } from '../shared/constants/zoom';
 import { getWorkspaceDisplayTitle } from '../shared/lib/workspace-title';
 
-import { registerIpcHandlers } from './ipc/handlers';
 import { unregisterAskpassHandlers } from './ipc/handlers/askpass.handlers';
+import { registerIpcHandlers } from './ipc/handlers/index';
 import { moveWorkspaceToWindow } from './ipc/handlers/window.handlers';
 import { onIpcSync } from './ipc/validation/ipc-validators';
 import { cleanupTmpFiles } from './lib/atomic-write';
@@ -52,7 +52,6 @@ import {
   retargetAutomationsOnGitSettingsChange,
 } from './services/automation.service';
 import { backgroundProcessService } from './services/background-process.service';
-import { categoryService } from './services/category.service';
 import { configService } from './services/config.service';
 import { customizationService } from './services/customization.service';
 import { diagnosticsService } from './services/diagnostics.service';
@@ -881,7 +880,6 @@ void app.whenReady().then(async () => {
     customizationService.init(),
     shortcutsService.init(),
     actionService.init(),
-    categoryService.init(),
     projectService.init(),
     agentPresetService.init(),
     settingsHistoryService.start(),
@@ -1046,7 +1044,6 @@ const QUIT_PHASES: readonly QuitPhase[] = [
       customization: () => customizationService.dispose(),
       shortcuts: () => shortcutsService.dispose(),
       actions: () => actionService.dispose(),
-      categories: () => categoryService.dispose(),
       projects: () => projectService.dispose(),
       'agent presets': () => agentPresetService.dispose(),
       'settings history': () => settingsHistoryService.dispose(),

@@ -42,7 +42,6 @@ const mockProjectService = {
 const mockWorkspaceService = {
   list: vi.fn(() => []),
   get: vi.fn(),
-  ensureWatcherStarted: vi.fn(),
 };
 
 const mockWorkspaceStatusService = {
@@ -112,6 +111,9 @@ vi.mock('../../../../src/main/services/project.service', () => ({
 }));
 vi.mock('../../../../src/main/services/workspace.service', () => ({
   workspaceService: mockWorkspaceService,
+}));
+vi.mock('../../../../src/main/services/window.service', () => ({
+  windowService: { broadcastToAll: vi.fn() },
 }));
 vi.mock('../../../../src/main/services/workspace-status.service', () => ({
   workspaceStatusService: mockWorkspaceStatusService,

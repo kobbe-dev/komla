@@ -1,10 +1,13 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer as electronIpcRenderer } from 'electron';
 
 import { IPC } from '../shared/constants/ipc-channels';
 
-import { subscribe } from './subscribe';
+import { invoker, sender, subscribe } from './subscribe';
 
-import type { ViewerFile, ViewerFileSource } from '../shared/types/viewer-file';
+import type { TypedIpcRenderer } from '../shared/ipc/contract';
+import type { ViewerFileSource } from '../shared/types/viewer-file';
+
+const ipcRenderer: TypedIpcRenderer = electronIpcRenderer;
 
 /**
  * Minimal preload for popped-out Quick Look windows: exposes only the viewer, clipboard,
@@ -14,18 +17,13 @@ const api = {
   platform: process.platform,
 
   // Popped-out Quick Look window lifecycle & state
-  requestQuickLookWindowState: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
+  requestQuickLookWindowState: sender(IPC.QUICK_LOOK_WINDOW_STATE_REQUEST),
   onQuickLookWindowState: subscribe(IPC.QUICK_LOOK_WINDOW_STATE),
   onQuickLookWindowTheme: subscribe(IPC.QUICK_LOOK_WINDOW_THEME),
-  quickLookWindowReady: (): void => ipcRenderer.send(IPC.QUICK_LOOK_WINDOW_READY),
+  quickLookWindowReady: sender(IPC.QUICK_LOOK_WINDOW_READY),
 
   // Read-only viewer operations
-  readViewerFile: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource
-  ): Promise<ViewerFile> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_READ_VIEWER_FILE, workspaceId, terminalId, source),
+  readViewerFile: invoker(IPC.WORKSPACE_READ_VIEWER_FILE),
   getViewerPreviewUrl: (
     workspaceId: string,
     terminalId: string | null,
@@ -41,40 +39,28 @@ const api = {
           source,
           options
         ),
-  downloadViewerFile: (
-    workspaceId: string,
-    terminalId: string | null,
-    source: ViewerFileSource
-  ): Promise<string | null> =>
-    ipcRenderer.invoke(IPC.WORKSPACE_DOWNLOAD_VIEWER_FILE, workspaceId, terminalId, source),
+  downloadViewerFile: invoker(IPC.WORKSPACE_DOWNLOAD_VIEWER_FILE),
 
   // Clipboard & shell helpers
   copyToClipboard: (text: string): void => {
     void ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_TEXT, text);
   },
-  copyImageToClipboard: (pngBase64: string): Promise<void> =>
-    ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_IMAGE, pngBase64),
-  openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_EXTERNAL, url),
-  openPath: (filePath: string): Promise<void> => ipcRenderer.invoke(IPC.SHELL_OPEN_PATH, filePath),
+  copyImageToClipboard: invoker(IPC.CLIPBOARD_WRITE_IMAGE),
+  openExternal: invoker(IPC.SHELL_OPEN_EXTERNAL),
+  openPath: invoker(IPC.SHELL_OPEN_PATH),
   showItemInFolder: (filePath: string): void => {
     void ipcRenderer.invoke(IPC.SHELL_SHOW_ITEM_IN_FOLDER, filePath);
   },
 
   // Window controls & title bar overlay
-  minimizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MINIMIZE),
-  maximizeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MAXIMIZE),
-  closeWindow: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_CLOSE),
-  isWindowMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+  minimizeWindow: invoker(IPC.WINDOW_MINIMIZE),
+  maximizeWindow: invoker(IPC.WINDOW_MAXIMIZE),
+  closeWindow: invoker(IPC.WINDOW_CLOSE),
+  isWindowMaximized: invoker(IPC.WINDOW_IS_MAXIMIZED),
   onWindowMaximizedChange: subscribe(IPC.WINDOW_MAXIMIZED_CHANGE),
-  isWindowFullscreen: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_FULLSCREEN),
+  isWindowFullscreen: invoker(IPC.WINDOW_IS_FULLSCREEN),
   onWindowFullscreenChange: subscribe(IPC.WINDOW_FULLSCREEN_CHANGE),
-  setTitleBarOverlay: (colors: { color: string; symbolColor: string }): Promise<void> =>
-    ipcRenderer.invoke(IPC.WINDOW_SET_TITLE_BAR_OVERLAY, colors),
+  setTitleBarOverlay: invoker(IPC.WINDOW_SET_TITLE_BAR_OVERLAY),
 };
 
-if (process.contextIsolated) {
-  contextBridge.exposeInMainWorld('api', api);
-} else {
-  // @ts-expect-error fallback when contextIsolation is disabled
-  window.api = api;
-}
+contextBridge.exposeInMainWorld('api', api);

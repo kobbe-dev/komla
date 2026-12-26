@@ -4,7 +4,6 @@ export type SettingsHistoryFile =
   | 'terminal.json'
   | 'shortcuts.json'
   | 'actions.json'
-  | 'categories.json'
   | 'agent-presets.json'
   | 'projects.json'
   | 'status-items.json'

@@ -99,9 +99,6 @@ vi.mock('../../src/main/services/automation.service', () => ({
 vi.mock('../../src/main/services/background-process.service', () => ({
   backgroundProcessService: { killAll: quit.step('backgroundProcess.killAll') },
 }));
-vi.mock('../../src/main/services/category.service', () => ({
-  categoryService: { dispose: quit.asyncStep('category.dispose') },
-}));
 vi.mock('../../src/main/services/config.service', () => ({
   configService: { get: vi.fn(() => ({})), flush: quit.step('config.flush') },
 }));
@@ -140,9 +137,6 @@ vi.mock('../../src/main/services/metrics-collector.service', () => ({
 }));
 vi.mock('../../src/main/services/notes.service', () => ({
   notesService: { stopWatching: quit.asyncStep('notes.stopWatching') },
-}));
-vi.mock('../../src/main/services/notification-sync.service', () => ({
-  notificationSyncService: {},
 }));
 vi.mock('../../src/main/services/plugin-host', () => ({
   startPluginHost: vi.fn(),
@@ -260,7 +254,6 @@ const AFTER_THE_TRASH = [
   'customization.dispose',
   'shortcuts.dispose',
   'action.dispose',
-  'category.dispose',
   'project.dispose',
   'agentPreset.dispose',
   'settingsHistory.dispose',

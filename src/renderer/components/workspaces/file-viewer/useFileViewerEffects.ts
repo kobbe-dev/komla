@@ -103,32 +103,11 @@ export function useCloseTabRequest(params: {
 }
 
 /**
- * Reacts to a close-viewer request (e.g. from the chrome's close button).
- * Defers to the parent's handleOpenChange so the unsaved-changes flow runs.
- */
-export function useCloseViewerRequest(params: {
-  open: boolean;
-  handleOpenChange: (open: boolean) => void;
-}): void {
-  const { open, handleOpenChange } = params;
-  const closeViewerRequest = useFileViewerStore((s) => s.closeViewerRequest);
-  const prevRef = useRef(closeViewerRequest);
-
-  useEffect(() => {
-    if (closeViewerRequest === prevRef.current) return;
-    prevRef.current = closeViewerRequest;
-    if (open) handleOpenChange(false);
-  }, [closeViewerRequest, open, handleOpenChange]);
-}
-
-/**
  * Resets transient dialog state when the dialog closes. The optional
  * `extraReset` callback runs alongside the built-in resets.
  */
 export function useResetOnClose(params: {
   open: boolean;
-  setIsMonacoReady: (v: boolean) => void;
-  setMonacoLoadError: (v: string | null) => void;
   setFileToDelete: (v: null) => void;
   setFileToRestore: (v: null) => void;
   setCreateTarget: (v: null) => void;
@@ -142,8 +121,6 @@ export function useResetOnClose(params: {
 }): void {
   const {
     open,
-    setIsMonacoReady,
-    setMonacoLoadError,
     setFileToDelete,
     setFileToRestore,
     setCreateTarget,
@@ -158,8 +135,6 @@ export function useResetOnClose(params: {
 
   useEffect(() => {
     if (open) return;
-    setIsMonacoReady(false);
-    setMonacoLoadError(null);
     setFileToDelete(null);
     setFileToRestore(null);
     setCreateTarget(null);
@@ -172,8 +147,6 @@ export function useResetOnClose(params: {
     if (extraReset) extraReset();
   }, [
     open,
-    setIsMonacoReady,
-    setMonacoLoadError,
     setFileToDelete,
     setFileToRestore,
     setCreateTarget,

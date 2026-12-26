@@ -21,11 +21,9 @@ import {
   type FileViewerTransition,
 } from '@/lib/file-viewer-transition';
 import { joinAbsPath } from '@/lib/fs-path';
-import { ensureMonacoInitialized } from '@/lib/monaco-loader';
 import { getNotePath } from '@/lib/notes';
 import { useActivePalette } from '@/lib/palette-runtime';
 import { followMovedFilePanes, getUnsavedFilePanePaths } from '@/lib/pane-surfaces';
-import { getRevealInFileManagerLabel } from '@/lib/platform-labels';
 import { primaryForMode } from '@/lib/primary-color';
 import { colorToOklchValues, getProjectColor } from '@/lib/project-colors';
 import { isInPromptDraft } from '@/lib/prompt-draft';
@@ -43,12 +41,11 @@ import {
   type BlameHunk,
 } from '@/types';
 
+import { addToGitignore, registerEditorContextActions } from './editor-context-actions';
 import { dispatchFileViewerKeydown, isEditorEscapeTarget } from './file-viewer-keyboard';
 import {
-  COPY_AT_PATH_KEYBINDING,
   computeEditorChangeEffects,
   getFlatFileKeys,
-  formatAtPathWithLine,
   formatFileReference,
   readMountedEditor,
   getAncestorPaths,
@@ -60,14 +57,10 @@ import { FileViewerMainPane } from './FileViewerMainPane';
 import { resolveCurrentFile } from './FileViewerSidebar';
 import { setHtmlViewMode } from './html-view-mode';
 import { useBlameState } from './useBlameState';
-import {
-  useCloseTabRequest,
-  useCloseViewerRequest,
-  useInitialFileTarget,
-  useResetOnClose,
-} from './useFileViewerEffects';
+import { useCloseTabRequest, useInitialFileTarget, useResetOnClose } from './useFileViewerEffects';
 import { useFileViewerState } from './useFileViewerState';
 import { useFileWatcherSync } from './useFileWatcherSync';
+import { useMonacoReady } from './useMonacoReady';
 
 import type { MarkdownEditorHandle } from './markdown/RichMarkdownEditor';
 import type { FileViewerMode } from './types';
@@ -188,8 +181,7 @@ export function FileViewerDialog({
   const [filesSidebarWidth, setFilesSidebarWidth] = useState(SIDEBAR_MIN_WIDTH);
   const [historySidebarWidth, setHistorySidebarWidth] = useState(HISTORY_SIDEBAR_WIDTH);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
-  const [isMonacoReady, setIsMonacoReady] = useState(false);
-  const [monacoLoadError, setMonacoLoadError] = useState<string | null>(null);
+  const { isMonacoReady, monacoLoadError } = useMonacoReady(open);
   const [fileToDelete, setFileToDelete] = useState<{ path: string; isDirectory: boolean } | null>(
     null
   );
@@ -474,8 +466,6 @@ export function FileViewerDialog({
 
   useResetOnClose({
     open,
-    setIsMonacoReady,
-    setMonacoLoadError,
     setFileToDelete,
     setFileToRestore,
     setCreateTarget,
@@ -584,32 +574,6 @@ export function FileViewerDialog({
     }
     return statuses;
   }, [state.diff.diffData?.files]);
-
-  // Reset state when dialog closes (lazily, after diffBaselineRef is declared below)
-
-  // Lazy-load Monaco only when the file viewer opens.
-  useEffect(() => {
-    if (!open) return;
-
-    let cancelled = false;
-    setMonacoLoadError(null);
-    setIsMonacoReady(false);
-
-    void ensureMonacoInitialized()
-      .then(() => {
-        if (!cancelled) setIsMonacoReady(true);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        const message =
-          error instanceof Error ? error.message : 'Unknown Monaco initialization error';
-        setMonacoLoadError(`Failed to initialize editor: ${message}`);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
 
   // Handle file selection - single click opens preview tab (for browse mode).
   // Re-clicking the preview tab promotes it to persistent, matching double-click.
@@ -826,14 +790,6 @@ export function FileViewerDialog({
         );
     }
   }, [isRemoteWorkspace, workspace.id, workspace.workingDirectory, state.diff, state.editor]);
-
-  const _handleDiffDeleteFile = useCallback((file: FileChange) => {
-    setFileToDelete({ path: file.path, isDirectory: !!file.isDirectory });
-  }, []);
-
-  const _handleDiffRestoreFile = useCallback((file: FileChange) => {
-    setFileToRestore({ path: file.path, status: file.status });
-  }, []);
 
   const confirmDeleteFile = useCallback(async () => {
     if (!fileToDelete) return;
@@ -1161,39 +1117,9 @@ export function FileViewerDialog({
     [workspace.workingDirectory, treeMoveOptions]
   );
 
-  // Add to .gitignore
   const handleAddToGitignore = useCallback(
     async (path: string, isDirectory: boolean) => {
-      const pattern = isDirectory ? `${path}/` : path;
-      try {
-        let content = '';
-        try {
-          content = await window.api.readFile(workspace.workingDirectory, '.gitignore');
-        } catch {
-          // .gitignore doesn't exist yet
-        }
-        const lines = content.split('\n');
-        if (lines.some((line) => line.trim() === pattern)) {
-          useToastStore.getState().addToast(`"${pattern}" is already in .gitignore`, 'info');
-          return;
-        }
-        const newContent =
-          content.endsWith('\n') || content === ''
-            ? `${content}${pattern}\n`
-            : `${content}\n${pattern}\n`;
-        await window.api.writeFile(workspace.workingDirectory, '.gitignore', newContent);
-        useToastStore.getState().addToast(`Added "${pattern}" to .gitignore`, 'success');
-        const store = useFileListStore.getState();
-        store.fetchFileList(workspace.workingDirectory).catch(() => {});
-        store.fetchFileStatuses(workspace.workingDirectory).catch(() => {});
-      } catch (err) {
-        useToastStore
-          .getState()
-          .addToast(
-            `Failed to update .gitignore: ${err instanceof Error ? err.message : 'Unknown error'}`,
-            'error'
-          );
-      }
+      await addToGitignore(workspace.workingDirectory, isDirectory ? `${path}/` : path);
     },
     [workspace.workingDirectory]
   );
@@ -1269,174 +1195,63 @@ export function FileViewerDialog({
     isDirtyKeyDiffRef.current?.set(state.editor.isDirty);
   }, [state.editor.isDirty]);
 
-  // Register "Save" context menu action on a Monaco code editor
-  const registerSaveAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor, keyRef: typeof isDirtyKeyRef) => {
-      const key = editor.createContextKey<boolean>('komla.isDirty', false);
-      keyRef.current = key;
-      editor.addAction({
-        id: 'save-file',
-        label: 'Save',
-        contextMenuGroupId: '1_modification',
-        contextMenuOrder: 1,
-        precondition: 'komla.isDirty',
-        keybindings: [],
-        run: () => {
-          void saveFileRef.current();
-        },
-      });
-    },
-    []
-  );
-
-  // Register "Copy @path" context menu action on a Monaco code editor
-  const registerCopyAtPathAction = useCallback((editor: monacoEditor.IStandaloneCodeEditor) => {
-    editor.addAction({
-      id: 'copy-at-path',
-      label: 'Copy @path',
-      contextMenuGroupId: '9_cutcopypaste',
-      contextMenuOrder: 3,
-      keybindings: [COPY_AT_PATH_KEYBINDING],
-      run: (ed) => {
-        const filePath = currentFilePathRef.current;
-        if (!filePath) return;
-        const atPath = formatAtPathWithLine(filePath, ed);
-        window.api.copyToClipboard(atPath);
-        useToastStore.getState().addToast(`Copied ${atPath}`, 'success');
-      },
-    });
-  }, []);
-
-  // Register "Toggle unchanged lines" context menu action on a Monaco diff editor
-  const registerToggleUnchangedAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      editor.addAction({
-        id: 'toggle-unchanged-lines',
-        label: 'Toggle Unchanged Lines',
-        contextMenuGroupId: 'navigation',
-        contextMenuOrder: 1.5,
-        keybindings: [],
-        run: () => {
-          state.diff.setHideUnchangedRegions(!hideUnchangedRef.current);
-        },
-      });
-    },
-    [state.diff]
-  );
-
-  // Override Monaco's Cmd+Shift+E to dispatch our file.tree shortcut
-  // Uses well-known Monaco enum values: KeyMod.CtrlCmd=2048, KeyMod.Shift=1024, KeyCode.KeyE=35
-  const overrideFileTreeShortcut = useCallback((editor: monacoEditor.IStandaloneCodeEditor) => {
-    editor.addAction({
-      id: 'override-cmd-shift-e',
-      label: 'Toggle File Tree',
-      keybindings: [2048 | 1024 | 35],
-      run: () => {
-        executeShortcutAction('file.tree');
-      },
-    });
-  }, []);
-
-  const registerToggleBlameAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      if (isRemoteWorkspace) return;
-      editor.addAction({
-        id: 'toggle-blame',
-        label: 'Toggle Blame',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 1,
-        keybindings: [],
-        run: () => {
-          if (state.mode === 'diff') {
-            const filePath = currentFilePathRef.current;
-            if (!filePath) return;
-            handleModeChange('browse', undefined, {
-              kind: 'browse-file',
-              filePath,
-              enableBlame: true,
-            });
-            return;
-          }
-          blameToggleRef.current();
-        },
-      });
-    },
-    [handleModeChange, isRemoteWorkspace, state.mode]
-  );
-
-  const registerFileHistoryAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace) return;
-      editor.addAction({
-        id: 'show-file-history',
-        label: 'File History',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 2,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (filePath) handleShowFileHistory(filePath);
-        },
-      });
-    },
-    [isGitWorkspace, handleShowFileHistory]
-  );
-
-  const registerRollbackAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace) return;
-      editor.addAction({
-        id: 'rollback-file',
-        label: 'Rollback',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 3,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (!filePath) return;
+  const registerViewerContextActions = useCallback(
+    (
+      editor: monacoEditor.IStandaloneCodeEditor,
+      options?: {
+        dirtyKeyRef?: typeof isDirtyKeyRef;
+        includeToggleUnchanged?: boolean;
+      }
+    ) => {
+      registerEditorContextActions(editor, {
+        workingDirectory: workspace.workingDirectory,
+        isGitWorkspace,
+        isRemoteWorkspace,
+        getFilePath: () => currentFilePathRef.current,
+        save: options?.dirtyKeyRef
+          ? { dirtyKeyRef: options.dirtyKeyRef, onSave: () => saveFileRef.current() }
+          : undefined,
+        blame: isRemoteWorkspace
+          ? undefined
+          : {
+              id: 'toggle-blame',
+              label: 'Toggle Blame',
+              onRun: () => {
+                if (state.mode === 'diff') {
+                  const filePath = currentFilePathRef.current;
+                  if (!filePath) return;
+                  handleModeChange('browse', undefined, {
+                    kind: 'browse-file',
+                    filePath,
+                    enableBlame: true,
+                  });
+                  return;
+                }
+                blameToggleRef.current();
+              },
+            },
+        onShowFileHistory: handleShowFileHistory,
+        onRollback: (filePath) => {
           const statuses = useFileListStore.getState().getFileStatuses(workspace.workingDirectory);
           const status = statuses?.statuses.get(filePath);
           if (status) handleRestoreFile(filePath, status);
         },
+        onToggleUnchangedLines: options?.includeToggleUnchanged
+          ? () => state.diff.setHideUnchangedRegions(!hideUnchangedRef.current)
+          : undefined,
+        onOverrideFileTreeShortcut: () => executeShortcutAction('file.tree'),
       });
     },
-    [isGitWorkspace, workspace.workingDirectory, handleRestoreFile]
-  );
-
-  const registerRevealInFinderAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      if (isRemoteWorkspace) return;
-      editor.addAction({
-        id: 'reveal-in-finder',
-        label: getRevealInFileManagerLabel(),
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 4,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (filePath) window.api.showItemInFolder(`${workspace.workingDirectory}/${filePath}`);
-        },
-      });
-    },
-    [isRemoteWorkspace, workspace.workingDirectory]
-  );
-
-  const registerAddToGitignoreAction = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      if (!isGitWorkspace || isRemoteWorkspace) return;
-      editor.addAction({
-        id: 'add-to-gitignore',
-        label: 'Add to .gitignore',
-        contextMenuGroupId: 'z_blame',
-        contextMenuOrder: 5,
-        keybindings: [],
-        run: () => {
-          const filePath = currentFilePathRef.current;
-          if (filePath) void handleAddToGitignore(filePath, false);
-        },
-      });
-    },
-    [isGitWorkspace, isRemoteWorkspace, handleAddToGitignore]
+    [
+      workspace.workingDirectory,
+      isGitWorkspace,
+      isRemoteWorkspace,
+      state.mode,
+      state.diff,
+      handleModeChange,
+      handleShowFileHistory,
+      handleRestoreFile,
+    ]
   );
 
   const handleMarkdownEditorMount = useCallback((handle: MarkdownEditorHandle | null) => {
@@ -1452,15 +1267,7 @@ export function FileViewerDialog({
     (editor: monacoEditor.IStandaloneCodeEditor) => {
       editorRef.current = editor;
       removeNonFunctionalActions(editor);
-      registerSaveAction(editor, isDirtyKeyRef);
-      registerCopyAtPathAction(editor);
-
-      registerToggleBlameAction(editor);
-      registerFileHistoryAction(editor);
-      registerRollbackAction(editor);
-      registerRevealInFinderAction(editor);
-      registerAddToGitignoreAction(editor);
-      overrideFileTreeShortcut(editor);
+      registerViewerContextActions(editor, { dirtyKeyRef: isDirtyKeyRef });
       const pendingLineJump = pendingLineJumpRef.current;
       const hasLineJump = !!pendingLineJump;
       if (pendingLineJump) {
@@ -1479,34 +1286,7 @@ export function FileViewerDialog({
         }
       }
     },
-    [
-      registerSaveAction,
-      registerCopyAtPathAction,
-
-      registerToggleBlameAction,
-      registerFileHistoryAction,
-      registerRollbackAction,
-      registerRevealInFinderAction,
-      registerAddToGitignoreAction,
-      overrideFileTreeShortcut,
-      jumpToLine,
-      workspace.id,
-    ]
-  );
-
-  const registerGitEditorActions = useCallback(
-    (editor: monacoEditor.IStandaloneCodeEditor) => {
-      registerFileHistoryAction(editor);
-      registerRollbackAction(editor);
-      registerRevealInFinderAction(editor);
-      registerAddToGitignoreAction(editor);
-    },
-    [
-      registerFileHistoryAction,
-      registerRollbackAction,
-      registerRevealInFinderAction,
-      registerAddToGitignoreAction,
-    ]
+    [registerViewerContextActions, jumpToLine, workspace.id]
   );
 
   const handleDiffEditorMount = useCallback(
@@ -1522,18 +1302,13 @@ export function FileViewerDialog({
       });
       removeNonFunctionalActions(editor.getModifiedEditor());
       removeNonFunctionalActions(editor.getOriginalEditor());
-      registerSaveAction(editor.getModifiedEditor(), isDirtyKeyDiffRef);
-      registerCopyAtPathAction(editor.getModifiedEditor());
-      registerCopyAtPathAction(editor.getOriginalEditor());
-
-      registerToggleUnchangedAction(editor.getModifiedEditor());
-      registerToggleUnchangedAction(editor.getOriginalEditor());
-      registerToggleBlameAction(editor.getModifiedEditor());
-      registerToggleBlameAction(editor.getOriginalEditor());
-      registerGitEditorActions(editor.getModifiedEditor());
-      registerGitEditorActions(editor.getOriginalEditor());
-      overrideFileTreeShortcut(editor.getModifiedEditor());
-      overrideFileTreeShortcut(editor.getOriginalEditor());
+      registerViewerContextActions(editor.getModifiedEditor(), {
+        dirtyKeyRef: isDirtyKeyDiffRef,
+        includeToggleUnchanged: true,
+      });
+      registerViewerContextActions(editor.getOriginalEditor(), {
+        includeToggleUnchanged: true,
+      });
 
       // Track edits in the modified (right-side) editor to set dirty state
       const modifiedEditor = editor.getModifiedEditor();
@@ -1566,16 +1341,7 @@ export function FileViewerDialog({
       editor.onDidUpdateDiff(updateChanges);
       updateChanges();
     },
-    [
-      registerSaveAction,
-      registerCopyAtPathAction,
-
-      registerToggleUnchangedAction,
-      registerToggleBlameAction,
-      registerGitEditorActions,
-      overrideFileTreeShortcut,
-      state.editor,
-    ]
+    [registerViewerContextActions, state.editor]
   );
 
   // Change navigation
@@ -1753,8 +1519,6 @@ export function FileViewerDialog({
   useEffect(() => {
     closeViewerRef.current = () => handleOpenChange(false);
   }, [handleOpenChange]);
-
-  useCloseViewerRequest({ open, handleOpenChange });
 
   const requestedTransition = useFileViewerStore((s) => s.pendingFileViewerTransition);
   useEffect(() => {

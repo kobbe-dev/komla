@@ -243,13 +243,6 @@ describe('project IPC behavior', () => {
     returns?: unknown;
   }>([
     { channel: 'project:list', args: [], method: mockProjectService.list, returns: [{ id: 'p1' }] },
-    { channel: 'project:get', args: ['p1'], method: mockProjectService.get, returns: { id: 'p1' } },
-    {
-      channel: 'project:validate-repo',
-      args: ['/tmp/repo'],
-      method: mockProjectService.validateRepository,
-      returns: true,
-    },
     {
       channel: 'project:find-for-folder',
       args: ['/tmp/repo/src'],
@@ -261,12 +254,6 @@ describe('project IPC behavior', () => {
       args: [],
       method: mockProjectService.hasProjects,
       returns: true,
-    },
-    {
-      channel: 'project:get-settings-path',
-      args: [],
-      method: mockProjectService.getSettingsPath,
-      returns: '/tmp/settings.json',
     },
     {
       channel: 'project:create-from-new',
@@ -329,12 +316,6 @@ describe('project IPC behavior', () => {
     },
     { channel: 'preset:delete', args: ['pr1'], method: mockAgentPresetService.delete },
     { channel: 'preset:reorder', args: ['pr1', 1], method: mockAgentPresetService.reorder },
-    {
-      channel: 'preset:get-settings-path',
-      args: [],
-      method: mockAgentPresetService.getSettingsPath,
-      returns: '/tmp/presets.json',
-    },
   ])(
     '$channel hands $args to its service',
     async ({ channel, args, method, calledWith = args, returns }) => {

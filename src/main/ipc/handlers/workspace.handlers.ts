@@ -299,16 +299,8 @@ export function registerWorkspaceHandlers(): void {
     workspaceService.attention.terminalSeen(terminalId);
   });
 
-  handleIpc(IPC.WORKSPACE_GENERATE_BRANCH_NAME, async (_, [promptText]): Promise<string | null> => {
-    return workspaceService.generateBranchName(promptText);
-  });
-
   handleIpc(IPC.WORKSPACE_REGENERATE_NAME, async (_, [workspaceId]): Promise<Workspace> => {
     return workspaceService.regenerateWorkspaceName(workspaceId);
-  });
-
-  handleIpc(IPC.WORKSPACE_CANCEL_BRANCH_NAMING, async (): Promise<void> => {
-    workspaceService.cancelBranchNaming();
   });
 
   handleIpc(IPC.WORKSPACE_LINK, async (_, [originId, targetIds]): Promise<void> => {

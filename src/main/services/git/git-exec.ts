@@ -1171,50 +1171,32 @@ class GitExec {
     }
   }
 
-  async getUnpushedCommits(worktreePath: string): Promise<number> {
+  private async countCommitsRelativeToUpstream(
+    worktreePath: string,
+    direction: 'ahead' | 'behind'
+  ): Promise<number> {
     try {
       const branch = await this.getCurrentBranch(worktreePath);
-      // Get the upstream tracking branch
       const upstream = await this.execGitAsync(worktreePath, [
         'rev-parse',
         '--abbrev-ref',
         `${branch}@{upstream}`,
       ]);
       if (!upstream) return 0;
-      // Count commits ahead of upstream
-      const output = await this.execGitAsync(worktreePath, [
-        'rev-list',
-        '--count',
-        `${upstream}..${branch}`,
-      ]);
+      const range = direction === 'ahead' ? `${upstream}..${branch}` : `${branch}..${upstream}`;
+      const output = await this.execGitAsync(worktreePath, ['rev-list', '--count', range]);
       return parseInt(output, 10) || 0;
     } catch {
-      // No upstream or error - return 0
       return 0;
     }
   }
 
+  async getUnpushedCommits(worktreePath: string): Promise<number> {
+    return this.countCommitsRelativeToUpstream(worktreePath, 'ahead');
+  }
+
   async getCommitsBehindRemote(worktreePath: string): Promise<number> {
-    try {
-      const branch = await this.getCurrentBranch(worktreePath);
-      // Get the upstream tracking branch
-      const upstream = await this.execGitAsync(worktreePath, [
-        'rev-parse',
-        '--abbrev-ref',
-        `${branch}@{upstream}`,
-      ]);
-      if (!upstream) return 0;
-      // Count commits behind upstream
-      const output = await this.execGitAsync(worktreePath, [
-        'rev-list',
-        '--count',
-        `${branch}..${upstream}`,
-      ]);
-      return parseInt(output, 10) || 0;
-    } catch {
-      // No upstream or error - return 0
-      return 0;
-    }
+    return this.countCommitsRelativeToUpstream(worktreePath, 'behind');
   }
 
   /**

@@ -4,6 +4,7 @@ import { rmSync } from 'fs';
 import { createConnection, createServer } from 'net';
 import { isDeepStrictEqual } from 'util';
 
+import { serializeByKey } from '../lib/keyed-queue';
 import { resolveKomlaRequestRoute } from '../lib/komla-request-route';
 import { createLogger } from '../lib/logger';
 import { http } from '../lib/node-http';
@@ -949,19 +950,7 @@ class SshPortForwardService {
     hostId: string,
     operation: () => Promise<void>
   ): Promise<void> {
-    const previous = this.configuredForwardMutations.get(hostId) ?? Promise.resolve();
-    const result = previous.then(operation, operation);
-    const settled = result.then(
-      () => undefined,
-      () => undefined
-    );
-    this.configuredForwardMutations.set(hostId, settled);
-    void settled.finally(() => {
-      if (this.configuredForwardMutations.get(hostId) === settled) {
-        this.configuredForwardMutations.delete(hostId);
-      }
-    });
-    return result;
+    return serializeByKey(this.configuredForwardMutations, hostId, operation);
   }
 
   private async reconcileHostPortForwardsLocked(hostId: string): Promise<void> {
@@ -1432,19 +1421,7 @@ class SshPortForwardService {
     hostId: string,
     operation: () => Promise<void>
   ): Promise<void> {
-    const previous = this.komlaDataMutations.get(hostId) ?? Promise.resolve();
-    const result = previous.then(operation, operation);
-    const settled = result.then(
-      () => undefined,
-      () => undefined
-    );
-    this.komlaDataMutations.set(hostId, settled);
-    void settled.finally(() => {
-      if (this.komlaDataMutations.get(hostId) === settled) {
-        this.komlaDataMutations.delete(hostId);
-      }
-    });
-    return result;
+    return serializeByKey(this.komlaDataMutations, hostId, operation);
   }
 
   private waitForKomlaDataTunnelReady(tracked: TrackedKomlaDataTunnel): Promise<void> {

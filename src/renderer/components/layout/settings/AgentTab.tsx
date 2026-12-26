@@ -197,11 +197,9 @@ export function AgentTab({
     openInChat: boolean;
   } | null>(null);
 
-  // Load templates on mount (intentional one-shot — deps intentionally empty)
   useEffect(() => {
     void loadTemplates();
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, []);
+  }, [loadTemplates]);
 
   // Fetch the generic self-integration prompt so the custom-agent edit view can
   // offer the self-integration skill.

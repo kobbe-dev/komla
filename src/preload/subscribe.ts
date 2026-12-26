@@ -1,5 +1,12 @@
 import { ipcRenderer } from 'electron';
 
+import type {
+  IpcArgsInput,
+  IpcInvokeChannel,
+  IpcResult,
+  IpcSendChannel,
+  IpcSyncChannel,
+} from '../shared/ipc/contract';
 import type { IpcEventChannel, IpcEvents } from '../shared/ipc/contract/events';
 
 /**
@@ -17,4 +24,18 @@ export function subscribe<C extends IpcEventChannel>(
       ipcRenderer.removeListener(channel, listener);
     };
   };
+}
+
+/** Preload wrapper for a 1:1 `ipcRenderer.invoke` call, typed from the IPC contract. */
+export function invoker<C extends IpcInvokeChannel>(
+  channel: C
+): (...args: IpcArgsInput<C>) => Promise<IpcResult<C>> {
+  return (...args) => ipcRenderer.invoke(channel, ...args) as Promise<IpcResult<C>>;
+}
+
+/** Preload wrapper for a 1:1 `ipcRenderer.send` call, typed from the IPC contract. */
+export function sender<C extends IpcSendChannel | IpcSyncChannel>(
+  channel: C
+): (...args: IpcArgsInput<C>) => void {
+  return (...args) => ipcRenderer.send(channel, ...args);
 }

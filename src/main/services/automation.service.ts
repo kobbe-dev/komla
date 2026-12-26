@@ -6,6 +6,7 @@ import { IPC } from '../../shared/constants/ipc-channels';
 import { presetChatLaunch } from '../../shared/lib/agent-chat-preset';
 import { canStartWithPrompt, fitsPosixStartupPrompt } from '../../shared/lib/agent-preset-prompt';
 import { resolveBranchPrefix } from '../../shared/lib/project-git-defaults';
+import { projectRepoPath } from '../../shared/lib/project-repo-path';
 import { shellQuotePosix } from '../../shared/lib/shell-quote';
 import { normalizeSshTargetBranch } from '../../shared/lib/ssh-target-branch';
 import {
@@ -86,16 +87,6 @@ function zonedParts(instant: number, timeZone: string) {
     hour: get('hour'),
     minute: get('minute'),
   };
-}
-
-function projectRepoPath(project: {
-  managed: boolean;
-  managedRepoPath?: string;
-  repositoryPath: string;
-}) {
-  return project.managed && project.managedRepoPath
-    ? project.managedRepoPath
-    : project.repositoryPath;
 }
 
 export function compileTeam(automation: Automation) {

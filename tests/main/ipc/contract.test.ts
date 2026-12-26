@@ -92,6 +92,8 @@ describe('IPC contract', () => {
         'ipcRenderer\\.invoke',
         'ipcRenderer\\.send',
         'ipcRenderer\\.sendSync',
+        'invoker',
+        'sender',
       ])
     );
 

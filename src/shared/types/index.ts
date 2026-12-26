@@ -23,21 +23,13 @@ export type { AppConfig, AppConfigUpdate, StoredConfig } from './app-config';
 export type {
   Workspace,
   CreateWorkspaceParams,
-  WorkspaceCreateError,
-  UpdatedWorkspace,
-  WorkspaceCreateResult,
-  WorkspaceCreateBatchResult,
   WorkspaceAttention,
   TerminalOpenedEvent,
   WorkspaceAttentionEvent,
   WorkspaceAttentionKind,
   WorkspaceAttentionSource,
   WorkspacePromptSubmit,
-  WorkspaceUnread,
-  WorkspaceCustomNameSource,
-  WorkspaceProvisionErrorReason,
   WorkspaceStatus,
-  WorkspaceBrowserPane,
   WorkspaceBrowserTab,
   WorkspaceRecentLink,
   WorkspaceLayoutNode,
@@ -48,21 +40,15 @@ export type {
   ProgramResume,
   RestartTerminalOptions,
   AddAgentTabOptions,
-  WorkspaceBackend,
-  WorkspaceGitStatusSnapshot,
   SetupActivityRun,
-  SetupActivityState,
   SshWorkspaceBackend,
   SshWorktreeBackend,
   SshScratchBackend,
-  LocalWorkspaceBackend,
 } from './workspace';
 export {
   COMMAND_ATTENTION_SOURCE,
   SECRET_REQUEST_ATTENTION_SOURCE,
-  DUPLICATE_WORKSPACE_ERROR_PREFIX,
   attentionOutranks,
-  attentionWakesSnooze,
   getWorkspaceCwdIdentity,
   canDeleteWorkspaceBranch,
   isSshWorkspace,
@@ -83,12 +69,8 @@ export type {
   LocalWorktreeChange,
   LocalWorktreeNotification,
   RemoteWorkingTreeChange,
-  RepositorySnapshotObservation,
   WorkingTreeSnapshot,
   WorkspaceObservationAcceptance,
-  WorkspaceObservationBatch,
-  WorkspaceObservationBatchAcceptance,
-  WorkspaceObservationConfirmation,
   WorkspaceObservationCursor,
   WorkspaceObservationProjection,
 } from './workspace-observation';
@@ -102,10 +84,8 @@ export type {
   SetupTrigger,
   AgentPlacement,
   SimpleAheadAction,
-  AheadTargetAction,
   BehindTargetAction,
   GitDefaults,
-  ProjectKind,
   SetupStep,
   Project,
   FolderTrustAgent,
@@ -116,7 +96,6 @@ export type {
   LeftoverBranch,
   LeftoverBranches,
   BranchDeletionResult,
-  WorktreeCleanupCheck,
   WorkspaceCleanupStatus,
   SecretFileStatus,
   SecretFilesStatus,
@@ -138,7 +117,6 @@ export type {
   ReasoningLevel,
   ModelOption,
   LevelPicker,
-  LevelPickerIcon,
   ActivePresetEntry,
 } from './agent-preset';
 
@@ -148,8 +126,6 @@ export { ACTION_SSH_EXECUTION_LOCATIONS } from './action';
 
 // Confirmed settings approval types
 export type {
-  SettingsApprovalOperation,
-  SettingsApprovalChangeKind,
   SettingsApprovalDetail,
   SettingsApprovalChange,
   SettingsApprovalPrompt,
@@ -161,7 +137,6 @@ export { SETTINGS_FILE_RESOURCES } from './settings-approval';
 // SSH remote workspace types
 export type {
   AskpassRequest,
-  RemoteAgentIntegrationStatus,
   SshAgent,
   SshHost,
   SshHostCapabilities,
@@ -183,14 +158,12 @@ export type {
 export {
   komlaSshRemoteDataPort,
   SSH_KOMLA_FOLDER,
-  hostLaunchTargetKey,
-  isHostLaunchTargetAllowed,
   isSshHostLaunchTarget,
   isSshKomlaFolder,
   isValidSshHostname,
   sortSshHostLaunchTargets,
 } from './ssh';
-export type { RemoteSshWorkspace, SshWorkspaceManifest } from './ssh-workspace-manifest';
+export type { RemoteSshWorkspace } from './ssh-workspace-manifest';
 
 // Customization types
 export type {
@@ -202,7 +175,6 @@ export type {
 } from './customization';
 
 // Utility inference types
-export { UTILITY_PROVIDER_IDS } from './utility-inference';
 export type {
   CustomEndpointTestResult,
   UtilityProviderId,
@@ -217,15 +189,10 @@ export type {
 
 // Remote control types
 export type {
-  RemoteControlError,
   RemoteControlDirectPairingOffer,
-  RemoteControlDirectServerInfo,
-  RemoteControlDirectStartOptions,
   RemoteControlDirectState,
   RemoteControlDirectTailscaleStatus,
-  RemoteControlDirectTailscaleServeResult,
   RemoteControlHostAccessStatus,
-  RemoteControlHostEndpoint,
 } from './remote-control';
 
 // Paired device types
@@ -276,9 +243,4 @@ export type {
 
 // Toast layer drawn above native browser previews
 export { TOAST_OVERLAY_MESSAGE_MAX_LENGTH } from './toast-overlay';
-export type {
-  ToastOverlayContent,
-  ToastOverlayEvent,
-  ToastOverlayState,
-  ToastOverlayToast,
-} from './toast-overlay';
+export type { ToastOverlayContent, ToastOverlayEvent, ToastOverlayState } from './toast-overlay';

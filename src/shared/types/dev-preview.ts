@@ -112,7 +112,6 @@ export interface LinkPreview {
  * Screen Sharing on macOS.
  */
 export const VIRTUAL_DESKTOP_VIEWERS = ['preview', 'vnc-app'] as const;
-export type VirtualDesktopViewer = (typeof VIRTUAL_DESKTOP_VIEWERS)[number];
 
 /**
  * `komla desktop run` started a virtual desktop for the workspace. With `opensIn`, the agent

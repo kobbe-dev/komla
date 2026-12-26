@@ -404,18 +404,6 @@ export function findFileLinksInText(
   return links;
 }
 
-/** The file links a line shows, leaving out paths that need confirming. */
-export function computeWrappedFileLinks(
-  terminal: TerminalLike,
-  lineIndex: number,
-  activate: FileLinkHandler,
-  onHover?: LinkHoverHandler
-): ILink[] {
-  return wrappedFileLinks(terminal, lineIndex, activate, onHover)
-    .filter(({ unconfirmed }) => !unconfirmed)
-    .map(({ link }) => link);
-}
-
 interface WrappedFileLink {
   link: ILink;
   path: string;

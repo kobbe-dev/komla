@@ -24,6 +24,18 @@ import { useTerminalCloseStore } from '../../../src/renderer/stores/terminal-clo
 import { useToastStore } from '../../../src/renderer/stores/toast.store';
 import { useWorkspacesStore } from '../../../src/renderer/stores/workspaces.store';
 
+function getCurrentTabs(): string[] {
+  const { currentWorkspaceId, tabsByWorkspace } = useLayoutStore.getState();
+  return currentWorkspaceId ? tabsByWorkspace[currentWorkspaceId] || [] : [];
+}
+
+function getCurrentLayout() {
+  const { currentWorkspaceId, activeTabByWorkspace, layoutsByTab } = useLayoutStore.getState();
+  if (!currentWorkspaceId) return null;
+  const activeTabId = activeTabByWorkspace[currentWorkspaceId];
+  return activeTabId ? layoutsByTab[currentWorkspaceId]?.[activeTabId] || null : null;
+}
+
 describe('handleTerminalExit', () => {
   beforeEach(() => {
     disposeTerminalRenderer.mockClear();
@@ -147,7 +159,7 @@ describe('handleTerminalExit', () => {
 
     expect(removeTerminal).toHaveBeenCalledWith(workspace.id, terminal.id);
     expect(stopWorkspace).toHaveBeenCalledWith(workspace.id);
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([]);
+    expect(getCurrentTabs()).toEqual([]);
   });
 
   it('keeps a workspace running whose browser pane outlives its final terminal', async () => {
@@ -169,7 +181,7 @@ describe('handleTerminalExit', () => {
     await closeTerminalPane(terminal.id);
 
     expect(stopWorkspace).not.toHaveBeenCalled();
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual(['surface:browser:b']);
+    expect(getCurrentTabs()).toEqual(['surface:browser:b']);
     expect(useWorkspacesStore.getState().selectedWorkspaceId).toBe(workspace.id);
   });
 
@@ -230,8 +242,8 @@ describe('handleTerminalExit', () => {
 
     await expect(closeTerminalPane(terminal.id)).rejects.toThrow('remove failed');
 
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([terminal.id]);
-    expect(useLayoutStore.getState().getCurrentLayout()?.type).toBe('leaf');
+    expect(getCurrentTabs()).toEqual([terminal.id]);
+    expect(getCurrentLayout()?.type).toBe('leaf');
     expect(useWorkspacesStore.getState().workspaces[0].terminals).toEqual([terminal]);
     expect(useTerminalCloseStore.getState().closingTerminalIds.has(terminal.id)).toBe(false);
     expect(useToastStore.getState().toasts.at(-1)?.message).toBe(
@@ -285,8 +297,8 @@ describe('handleTerminalExit', () => {
 
     await expect(close).rejects.toThrow('remove failed');
 
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([addedTerminal.id, terminal.id]);
-    expect(useLayoutStore.getState().getCurrentLayout()).toMatchObject({
+    expect(getCurrentTabs()).toEqual([addedTerminal.id, terminal.id]);
+    expect(getCurrentLayout()).toMatchObject({
       type: 'leaf',
       terminalId: terminal.id,
     });
@@ -308,14 +320,14 @@ describe('handleTerminalExit', () => {
     const close = closeTerminalPane(terminal.id);
 
     expect(useTerminalCloseStore.getState().closingTerminalIds.has(terminal.id)).toBe(true);
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([]);
+    expect(getCurrentTabs()).toEqual([]);
     expect(disposeTerminalRenderer).not.toHaveBeenCalled();
 
     removal.resolve();
     await close;
 
     expect(useTerminalCloseStore.getState().closingTerminalIds.has(terminal.id)).toBe(false);
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([]);
+    expect(getCurrentTabs()).toEqual([]);
     expect(disposeTerminalRenderer).toHaveBeenCalledWith(terminal.id);
   });
 
@@ -332,7 +344,7 @@ describe('handleTerminalExit', () => {
 
     reconcileRemovedTerminalPanes({ ...workspace, terminals: [terminal2] });
 
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([terminal2.id]);
+    expect(getCurrentTabs()).toEqual([terminal2.id]);
   });
 
   it('leaves a workspace when another window removes its final terminal', () => {
@@ -347,7 +359,7 @@ describe('handleTerminalExit', () => {
     reconcileRemovedTerminalPanes({ ...workspace, terminals: [] });
 
     expect(useLayoutStore.getState().currentWorkspaceId).toBeNull();
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual([]);
+    expect(getCurrentTabs()).toEqual([]);
     expect(useWorkspacesStore.getState().selectedWorkspaceId).toBeNull();
   });
 
@@ -364,7 +376,7 @@ describe('handleTerminalExit', () => {
     reconcileRemovedTerminalPanes({ ...workspace, terminals: [] });
 
     expect(useLayoutStore.getState().currentWorkspaceId).toBe(workspace.id);
-    expect(useLayoutStore.getState().getCurrentTabs()).toEqual(['surface:note:n']);
+    expect(getCurrentTabs()).toEqual(['surface:note:n']);
     expect(useWorkspacesStore.getState().selectedWorkspaceId).toBe(workspace.id);
   });
 

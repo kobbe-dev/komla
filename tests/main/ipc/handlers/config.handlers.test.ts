@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createMockBrowserWindow, mockElectron } from '../../../mocks/electron';
 
-vi.mock('electron', () => mockElectron());
+const electronMock = mockElectron();
+vi.mock('electron', () => electronMock);
 
 const mockConfig = {
   agentSetupComplete: true,
@@ -114,18 +115,16 @@ const mockSshPortForwardService = {
   stopDesktopForward: vi.fn(async () => undefined),
 };
 
+const mockWindowService = {
+  broadcastToAll: vi.fn((channel: string, ...args: unknown[]) => {
+    for (const window of electronMock.BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(channel, ...args);
+    }
+  }),
+};
+
 vi.mock('../../../../src/main/services/config.service', () => ({
   configService: mockConfigService,
-}));
-
-vi.mock('../../../../src/main/services/category.service', () => ({
-  categoryService: {
-    list: vi.fn(),
-    create: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    getSettingsPath: vi.fn(),
-  },
 }));
 
 vi.mock('../../../../src/main/services/utility-secret.service', () => ({
@@ -148,6 +147,9 @@ vi.mock('../../../../src/main/services/ssh-host.service', () => ({
 }));
 vi.mock('../../../../src/main/services/ssh-port-forward.service', () => ({
   sshPortForwardService: mockSshPortForwardService,
+}));
+vi.mock('../../../../src/main/services/window.service', () => ({
+  windowService: mockWindowService,
 }));
 
 describe('config IPC handlers', () => {

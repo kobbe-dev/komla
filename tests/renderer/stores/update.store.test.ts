@@ -52,13 +52,6 @@ describe('update.store', () => {
     expect(useUpdateStore.getState().status).toBe('idle');
   });
 
-  it('setDownloading transitions to downloading without exposing progress', () => {
-    useUpdateStore.getState().setDownloading();
-    const state = useUpdateStore.getState();
-    expect(state.status).toBe('downloading');
-    expect(state).not.toHaveProperty('downloadProgress');
-  });
-
   it('setReady transitions to ready with version', () => {
     useUpdateStore.getState().setReady('2.0.0');
     const state = useUpdateStore.getState();
@@ -121,12 +114,26 @@ describe('update.store', () => {
 
   it('checkForUpdates sets checking and calls api', async () => {
     vi.useFakeTimers();
+    try {
+      await useUpdateStore.getState().checkForUpdates();
+      expect(globalThis.window.api.checkForUpdates).toHaveBeenCalled();
+      // After 10s if still checking, resets to idle
+      useUpdateStore.setState({ status: 'checking' });
+      vi.advanceTimersByTime(10_000);
+      expect(useUpdateStore.getState().status).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('checkForUpdates immediately sets error state when IPC rejects', async () => {
+    vi.mocked(globalThis.window.api.checkForUpdates).mockRejectedValueOnce(
+      new Error("Error invoking remote method 'update:check': Error: network offline")
+    );
     await useUpdateStore.getState().checkForUpdates();
-    expect(globalThis.window.api.checkForUpdates).toHaveBeenCalled();
-    // After 10s if still checking, resets to idle
-    useUpdateStore.setState({ status: 'checking' });
-    vi.advanceTimersByTime(10_000);
-    expect(useUpdateStore.getState().status).toBe('idle');
+    const state = useUpdateStore.getState();
+    expect(state.status).toBe('error');
+    expect(state.error).toBe('network offline');
   });
 
   describe('where Komla cannot update itself', () => {

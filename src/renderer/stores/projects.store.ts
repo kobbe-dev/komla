@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import { disposeTerminalRenderers } from '../lib/terminal-renderer-runtime';
 
 import { useFileListStore } from './file-list.store';
@@ -55,7 +57,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
         const expandedIds = new Set(projects.map((p) => p.id));
         set({ projects, expandedProjectIds: expandedIds, isLoading: false, hasLoaded: true });
       } catch (error) {
-        set({ error: (error as Error).message, isLoading: false, hasLoaded: true });
+        set({ error: ipcErrorMessage(error), isLoading: false, hasLoaded: true });
       } finally {
         projectsLoadPromise = null;
       }
@@ -74,7 +76,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
       }));
       return project;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -90,7 +92,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
       }));
       return project;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -106,7 +108,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
       }));
       return project;
     } catch (error) {
-      set({ error: (error as Error).message, isLoading: false });
+      set({ error: ipcErrorMessage(error), isLoading: false });
       throw error;
     }
   },
@@ -118,7 +120,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
         projects: state.projects.map((p) => (p.id === id ? project : p)),
       }));
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
       throw error;
     }
   },
@@ -160,7 +162,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
     } catch (error) {
       // Rollback on error by reloading
       const projects = await window.api.getProjects();
-      set({ projects, error: (error as Error).message });
+      set({ projects, error: ipcErrorMessage(error) });
     }
   },
 
@@ -204,7 +206,7 @@ export const useProjectsStore = create<ProjectsState>((set, _get) => ({
         };
       });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 

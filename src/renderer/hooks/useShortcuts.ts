@@ -12,14 +12,7 @@ import { useShortcutsStore, isDoubleTapShortcut, getDoubleTapKey } from '@/store
 
 type ShortcutHandlers = Record<string, (event: KeyboardEvent) => void>;
 
-/**
- * Hook to handle keyboard shortcuts.
- * Automatically skips when typing in inputs/textareas.
- * Skips DoubleTap+ shortcuts (those are handled by useDoubleTapShortcuts).
- *
- * @param handlers - Map of action IDs to handler functions
- * @param enabled - Optional flag to enable/disable shortcuts (default: true)
- */
+/** Handles window-level shortcuts, skipping inputs, textareas, Monaco editors, and DoubleTap+. */
 export function useShortcuts(handlers: ShortcutHandlers, enabled = true): void {
   const { config, matchesEvent } = useShortcutsStore();
 
@@ -60,16 +53,7 @@ export function useShortcuts(handlers: ShortcutHandlers, enabled = true): void {
   }, [enabled, handleKeyDown]);
 }
 
-/**
- * Hook to handle DoubleTap+ shortcuts at the window level.
- *
- * Creates detector instances in the singleton registry so that xterm's
- * custom key handler can also feed keydown/keyup events into the same
- * detectors (sharing timing state).
- *
- * Window-level listeners handle double-tap when focus is NOT in xterm.
- * The xterm custom key handler feeds events when focus IS in xterm.
- */
+/** Registers DoubleTap+ detectors in the shared registry and feeds window key events to them. */
 export function useDoubleTapShortcuts(enabled = true): void {
   const config = useShortcutsStore((state) => state.config);
 
@@ -129,13 +113,6 @@ export function useDoubleTapShortcuts(enabled = true): void {
   }, [config, enabled]);
 }
 
-/**
- * Hook to get the display string for a shortcut action.
- * Returns platform-appropriate symbols (e.g., "⌘W" on Mac, "Ctrl+W" on Windows).
- *
- * @param action - The action ID (e.g., 'pane.close')
- * @returns Display string for the shortcut
- */
 export function useShortcutDisplay(action: string): string {
   const getDisplayShortcut = useShortcutsStore((state) => state.getDisplayShortcut);
   return getDisplayShortcut(action);

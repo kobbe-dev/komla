@@ -16,6 +16,13 @@ import {
   type PaletteTokens,
 } from './palette-presets';
 import { hexToOklchValues } from './project-colors';
+import {
+  readStorage,
+  readStorageJson,
+  removeStorage,
+  writeStorage,
+  writeStorageJson,
+} from './storage';
 import { updateTerminalRendererPalette } from './terminal-renderer-runtime';
 import { DEFAULT_TERMINAL_THEME, configToTheme } from './terminal-theme';
 
@@ -94,7 +101,7 @@ function knownPaletteId(stored: string): string {
 }
 
 function readCachedCustomPalette(): Palette | null {
-  const cached = JSON.parse(localStorage.getItem(CUSTOM_CACHE_KEY) ?? 'null') as Palette | null;
+  const cached = readStorageJson<Palette | null>(CUSTOM_CACHE_KEY, null);
   if (
     cached?.id !== CUSTOM_PALETTE_ID ||
     (cached.mode !== 'dark' && cached.mode !== 'light') ||
@@ -109,15 +116,11 @@ function readCachedCustomPalette(): Palette | null {
 
 /** The palette last applied in this browser. A cached custom theme is registered as well. */
 export function readStoredPaletteId(): string {
-  try {
-    const stored = localStorage.getItem(CACHE_KEY);
-    if (!stored) return DEFAULT_PALETTE_ID;
-    if (stored !== CUSTOM_PALETTE_ID) return knownPaletteId(stored);
-    customPalette = readCachedCustomPalette();
-    return customPalette ? CUSTOM_PALETTE_ID : DEFAULT_PALETTE_ID;
-  } catch {
-    return DEFAULT_PALETTE_ID;
-  }
+  const stored = readStorage(CACHE_KEY);
+  if (!stored) return DEFAULT_PALETTE_ID;
+  if (stored !== CUSTOM_PALETTE_ID) return knownPaletteId(stored);
+  customPalette = readCachedCustomPalette();
+  return customPalette ? CUSTOM_PALETTE_ID : DEFAULT_PALETTE_ID;
 }
 
 // `.light-terminal` marks a light theme whose terminal is light too, so its active tab can open
@@ -243,19 +246,15 @@ function showPalette(palette: Palette): void {
 /** Remembers the active palette so the next launch starts in it, unless caching is paused. */
 export function cacheActivePalette(): void {
   if (cachePaused) return;
-  try {
-    if (activePalette.id === DEFAULT_PALETTE_ID) {
-      localStorage.removeItem(CACHE_KEY);
-    } else {
-      localStorage.setItem(CACHE_KEY, activePalette.id);
-    }
-    if (activePalette.id === CUSTOM_PALETTE_ID) {
-      localStorage.setItem(CUSTOM_CACHE_KEY, JSON.stringify(activePalette));
-    } else {
-      localStorage.removeItem(CUSTOM_CACHE_KEY);
-    }
-  } catch {
-    // Ignore quota / disabled storage
+  if (activePalette.id === DEFAULT_PALETTE_ID) {
+    removeStorage(CACHE_KEY);
+  } else {
+    writeStorage(CACHE_KEY, activePalette.id);
+  }
+  if (activePalette.id === CUSTOM_PALETTE_ID) {
+    writeStorageJson(CUSTOM_CACHE_KEY, activePalette);
+  } else {
+    removeStorage(CUSTOM_CACHE_KEY);
   }
 }
 
@@ -268,16 +267,8 @@ function subscribeStore(listener: () => void): () => void {
   return subscribePalette(listener);
 }
 
-function getActiveIdSnapshot(): string {
-  return activePalette.id;
-}
-
 function getActiveSnapshot(): Palette {
   return activePalette;
-}
-
-export function useActivePaletteId(): string {
-  return useSyncExternalStore(subscribeStore, getActiveIdSnapshot, getActiveIdSnapshot);
 }
 
 /** Unlike the id, this also changes when the custom theme is edited. */

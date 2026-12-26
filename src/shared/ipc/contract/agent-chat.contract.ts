@@ -2,7 +2,6 @@ import { IPC } from '../../constants/ipc-channels';
 import {
   agentChatAnswerQuestionArgsSchema,
   agentChatArgsSchema,
-  agentChatAvailabilityArgsSchema,
   agentChatLaunchOpenedArgsSchema,
   agentChatPromptArgsSchema,
   agentChatQueuedMessageArgsSchema,
@@ -10,6 +9,7 @@ import {
   agentChatSetConfigOptionArgsSchema,
   agentChatStartArgsSchema,
 } from '../schemas/agent-chat-ipc.schemas';
+import { idArgsSchema } from '../schemas/primitives';
 
 import { invoke } from './define';
 
@@ -31,7 +31,5 @@ export const agentChatContract = {
   [IPC.AGENT_CHAT_HAND_OFF_TO_TERMINAL]: invoke(agentChatArgsSchema).returns<string[]>(),
   [IPC.AGENT_CHAT_CLOSE]: invoke(agentChatArgsSchema).returns<void>(),
   [IPC.AGENT_CHAT_LAUNCH_OPENED]: invoke(agentChatLaunchOpenedArgsSchema).returns<void>(),
-  [IPC.AGENT_CHAT_AVAILABILITY]: invoke(
-    agentChatAvailabilityArgsSchema
-  ).returns<AgentChatAvailability>(),
+  [IPC.AGENT_CHAT_AVAILABILITY]: invoke(idArgsSchema).returns<AgentChatAvailability>(),
 } as const;

@@ -1,4 +1,5 @@
 import { isSshWorkspace } from '../../shared/types/workspace';
+import { serializeByKey } from '../lib/keyed-queue';
 import { createLogger } from '../lib/logger';
 
 import { configService } from './config.service';
@@ -37,14 +38,7 @@ class SshHostConnectionService {
   }
 
   setConnected(hostId: string, connected: boolean): Promise<void> {
-    const previous = this.switching.get(hostId) ?? Promise.resolve();
-    const next = previous.then(() => this.switchTo(hostId, connected));
-    const settled = next.catch(() => undefined);
-    this.switching.set(hostId, settled);
-    void settled.then(() => {
-      if (this.switching.get(hostId) === settled) this.switching.delete(hostId);
-    });
-    return next;
+    return serializeByKey(this.switching, hostId, () => this.switchTo(hostId, connected));
   }
 
   private async switchTo(hostId: string, connected: boolean): Promise<void> {

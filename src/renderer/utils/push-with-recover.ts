@@ -1,3 +1,4 @@
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { usePushConflictStore } from '@/stores/push-conflict.store';
 
 import type { GitOperationType } from '@/stores/git-progress.store';
@@ -58,7 +59,7 @@ export async function pushWithAutoRecover(
 
     rejectionMessage = result.message;
   } catch (error) {
-    addToast((error as Error).message, 'error');
+    addToast(ipcErrorMessage(error), 'error');
     return { success: false };
   } finally {
     endOperation(pushOpId);
@@ -89,7 +90,7 @@ export async function pushWithAutoRecover(
       return { success: false };
     }
   } catch (error) {
-    addToast((error as Error).message, 'error');
+    addToast(ipcErrorMessage(error), 'error');
     return { success: false };
   } finally {
     endOperation(pullOpId);
@@ -104,7 +105,7 @@ export async function pushWithAutoRecover(
     else if (recoverySuccessMessage !== undefined) addToast(recoverySuccessMessage, 'success');
     return { success: retryResult.success };
   } catch (error) {
-    addToast((error as Error).message, 'error');
+    addToast(ipcErrorMessage(error), 'error');
     return { success: false };
   } finally {
     endOperation(retryOpId);

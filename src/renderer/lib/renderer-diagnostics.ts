@@ -25,10 +25,3 @@ export function startRendererDiagnostics(): void {
 
   intervalId = setInterval(collectAndReport, REPORT_INTERVAL_MS);
 }
-
-export function stopRendererDiagnostics(): void {
-  if (intervalId) {
-    clearInterval(intervalId);
-    intervalId = null;
-  }
-}

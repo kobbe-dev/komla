@@ -8,6 +8,7 @@ import {
   type InlinePreviewTransitionDecision,
   type PendingFileViewerTransition,
 } from '@/lib/file-viewer-transition';
+import { readStorage, writeStorage } from '@/lib/storage';
 import { isImportedFilePath } from '@/lib/workspace-file-paths';
 
 import { useConfigStore } from './config.store';
@@ -51,21 +52,11 @@ const DIFF_VIEW_MODE_STORAGE_KEY = 'komla.diffViewMode';
 const EMPTY_TABS: string[] = [];
 
 function readStoredDiffViewMode(): DiffViewMode {
-  try {
-    return window.localStorage.getItem(DIFF_VIEW_MODE_STORAGE_KEY) === 'unified'
-      ? 'unified'
-      : 'split';
-  } catch {
-    return 'split';
-  }
+  return readStorage(DIFF_VIEW_MODE_STORAGE_KEY) === 'unified' ? 'unified' : 'split';
 }
 
 function storeDiffViewMode(mode: DiffViewMode): void {
-  try {
-    window.localStorage.setItem(DIFF_VIEW_MODE_STORAGE_KEY, mode);
-  } catch {
-    // Storage can be unavailable; the choice still applies for this session.
-  }
+  writeStorage(DIFF_VIEW_MODE_STORAGE_KEY, mode);
 }
 
 interface FileViewerState {
@@ -84,8 +75,6 @@ interface FileViewerState {
   fileViewerNoteName: string | null;
   // Last selected file in diff viewer per working directory
   lastDiffFileByWorkingDir: Record<string, string>;
-  // Expanded folders in diff viewer per working directory
-  expandedDiffFoldersByWorkingDir: Record<string, string[]>;
   // Inline file tree panel state per workspace
   inlineFileTreeByWorkspace: Record<
     string,
@@ -153,8 +142,6 @@ interface FileViewerState {
   fileViewerPreviewTabByWorkspace: Record<string, string | null>;
   // Counter incremented to request closing the active tab (consumed by FileViewerDialog)
   closeTabRequest: number;
-  // Counter incremented to request closing the file viewer (consumed by FileViewerDialog)
-  closeViewerRequest: number;
 
   // File viewer actions
   openFileViewer: (
@@ -172,9 +159,6 @@ interface FileViewerState {
   // Last diff file persistence
   setLastDiffFile: (workingDirectory: string, fileKey: string) => void;
   getLastDiffFile: (workingDirectory: string) => string | undefined;
-  // Expanded diff folders persistence
-  setExpandedDiffFolders: (workingDirectory: string, folders: string[]) => void;
-  getExpandedDiffFolders: (workingDirectory: string) => string[] | undefined;
   /**
    * The sidebar panel each workspace's sidebar last showed, by id, and whether it shows it in place
    * of the file tree. Choosing Diff or Files, or anything that shows the tree, hides it.
@@ -257,7 +241,6 @@ interface FileViewerState {
   requestFileViewerBlame: (workspaceId: string) => void;
   clearPendingFileViewerBlameRequest: () => void;
   // Diff state persistence (per workspace, survives close/reopen)
-  getDiffSubMode: (workspaceId: string) => DiffSubMode;
   saveDiffSelections: (
     workspaceId: string,
     selections: {
@@ -300,7 +283,6 @@ interface FileViewerState {
   getPreviewTab: (workspaceId: string) => string | null;
   setPreviewTab: (workspaceId: string, filePath: string | null) => void;
   requestCloseTab: () => void;
-  requestCloseViewer: () => void;
   // Cleanup
   clearWorkspaceFileViewerState: (workspaceId: string) => void;
 }
@@ -453,7 +435,6 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
   fileViewerHistoryFilterPath: null,
   fileViewerNoteName: null,
   lastDiffFileByWorkingDir: {},
-  expandedDiffFoldersByWorkingDir: {},
   inlineFileTreeByWorkspace: {},
   inlineSidebarPanelByWorkspace: {},
   fileTreeRevealByWorkspace: {},
@@ -480,7 +461,6 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
   importedFilesCollapsedByWorkspace: {},
   notesCollapsedByWorkspace: {},
   closeTabRequest: 0,
-  closeViewerRequest: 0,
 
   setFilePickerQuery: (workspaceId, query) => {
     set((state) => ({
@@ -586,19 +566,6 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
 
   getLastDiffFile: (workingDirectory) => {
     return get().lastDiffFileByWorkingDir[workingDirectory];
-  },
-
-  setExpandedDiffFolders: (workingDirectory, folders) => {
-    set((state) => ({
-      expandedDiffFoldersByWorkingDir: {
-        ...state.expandedDiffFoldersByWorkingDir,
-        [workingDirectory]: folders,
-      },
-    }));
-  },
-
-  getExpandedDiffFolders: (workingDirectory) => {
-    return get().expandedDiffFoldersByWorkingDir[workingDirectory];
   },
 
   toggleInlineFileTree: (workspaceId) => {
@@ -1002,10 +969,6 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
     set({ pendingFileViewerBlameRequest: null });
   },
 
-  getDiffSubMode: (workspaceId) => {
-    return get().diffSubModeByWorkspace[workspaceId] ?? 'changes';
-  },
-
   saveDiffSelections: (workspaceId, selections) => {
     const state = get();
     set({
@@ -1271,111 +1234,54 @@ export const useFileViewerStore = create<FileViewerState>((set, get) => ({
     set((state) => ({ closeTabRequest: state.closeTabRequest + 1 }));
   },
 
-  requestCloseViewer: () => {
-    set((state) => ({ closeViewerRequest: state.closeViewerRequest + 1 }));
-  },
-
   clearWorkspaceFileViewerState: (workspaceId) => {
-    const {
-      inlineFileTreeByWorkspace,
-      inlineSidebarPanelByWorkspace,
-      fileTreeRevealByWorkspace,
-      fileViewerDiffComparisonByWorkspace,
-      inlineFileTreeWidthByWorkspace,
-      inlineFilePreviewByWorkspace,
-      inlineFilePreviewNavRequestByWorkspace,
-      inlineFilePreviewWidthByWorkspace,
-      inlineFilePreviewPendingTransitionByWorkspace,
-      diffSubModeByWorkspace,
-      diffSelectedFileByWorkspace,
-      diffSelectedCommitByWorkspace,
-      diffHistorySelectedFileByWorkspace,
-      diffHistoryBranchByWorkspace,
-      diffHistoryFilterPathByWorkspace,
-      fileViewerTabsByWorkspace,
-      fileViewerActiveTabByWorkspace,
-      fileViewerPreviewTabByWorkspace,
-      filePickerQueryByWorkspace,
-      showGitIgnoredByWorkspace,
-      importedFilesCollapsedByWorkspace,
-      notesCollapsedByWorkspace,
-    } = get();
-    const newInlineFileTree = { ...inlineFileTreeByWorkspace };
-    const newInlineSidebarPanel = { ...inlineSidebarPanelByWorkspace };
-    const newFileTreeReveal = { ...fileTreeRevealByWorkspace };
-    const newFileViewerDiffComparison = { ...fileViewerDiffComparisonByWorkspace };
-    const newInlineFileTreeWidths = { ...inlineFileTreeWidthByWorkspace };
-    const newInlineFilePreview = { ...inlineFilePreviewByWorkspace };
-    const newInlineFilePreviewNavRequest = { ...inlineFilePreviewNavRequestByWorkspace };
-    const newInlineFilePreviewWidths = { ...inlineFilePreviewWidthByWorkspace };
-    const newInlinePendingTransition = { ...inlineFilePreviewPendingTransitionByWorkspace };
-    const newDiffSubMode = { ...diffSubModeByWorkspace };
-    const newDiffSelectedFile = { ...diffSelectedFileByWorkspace };
-    const newDiffSelectedCommit = { ...diffSelectedCommitByWorkspace };
-    const newDiffHistorySelectedFile = { ...diffHistorySelectedFileByWorkspace };
-    const newDiffHistoryBranch = { ...diffHistoryBranchByWorkspace };
-    const newDiffHistoryFilterPath = { ...diffHistoryFilterPathByWorkspace };
-    const newTabs = { ...fileViewerTabsByWorkspace };
-    const newActiveTabs = { ...fileViewerActiveTabByWorkspace };
-    const newPreviewTabs = { ...fileViewerPreviewTabByWorkspace };
-    const newPickerQuery = { ...filePickerQueryByWorkspace };
-    const newShowGitIgnored = { ...showGitIgnoredByWorkspace };
-    const newImportedFilesCollapsed = { ...importedFilesCollapsedByWorkspace };
-    const newNotesCollapsed = { ...notesCollapsedByWorkspace };
-
-    delete newInlineFileTree[workspaceId];
-    delete newInlineSidebarPanel[workspaceId];
-    delete newFileTreeReveal[workspaceId];
-    delete newFileViewerDiffComparison[workspaceId];
-    delete newInlineFileTreeWidths[workspaceId];
-    delete newInlineFilePreview[workspaceId];
-    delete newInlineFilePreviewNavRequest[workspaceId];
-    delete newInlineFilePreviewWidths[workspaceId];
-    delete newInlinePendingTransition[workspaceId];
-    delete newDiffSubMode[workspaceId];
-    delete newDiffSelectedFile[workspaceId];
-    delete newDiffSelectedCommit[workspaceId];
-    delete newDiffHistorySelectedFile[workspaceId];
-    delete newDiffHistoryBranch[workspaceId];
-    delete newDiffHistoryFilterPath[workspaceId];
-    delete newTabs[workspaceId];
-    delete newActiveTabs[workspaceId];
-    delete newPreviewTabs[workspaceId];
-    delete newPickerQuery[workspaceId];
-    delete newShowGitIgnored[workspaceId];
-    delete newImportedFilesCollapsed[workspaceId];
-    delete newNotesCollapsed[workspaceId];
-
-    const { pendingFileViewerTransition, pendingFileViewerBlameRequest } = get();
+    const state = get();
     set({
-      inlineFileTreeByWorkspace: newInlineFileTree,
-      inlineSidebarPanelByWorkspace: newInlineSidebarPanel,
-      fileTreeRevealByWorkspace: newFileTreeReveal,
-      fileViewerDiffComparisonByWorkspace: newFileViewerDiffComparison,
-      inlineFileTreeWidthByWorkspace: newInlineFileTreeWidths,
-      inlineFilePreviewByWorkspace: newInlineFilePreview,
-      inlineFilePreviewNavRequestByWorkspace: newInlineFilePreviewNavRequest,
-      inlineFilePreviewWidthByWorkspace: newInlineFilePreviewWidths,
-      inlineFilePreviewPendingTransitionByWorkspace: newInlinePendingTransition,
-      diffSubModeByWorkspace: newDiffSubMode,
-      diffSelectedFileByWorkspace: newDiffSelectedFile,
-      diffSelectedCommitByWorkspace: newDiffSelectedCommit,
-      diffHistorySelectedFileByWorkspace: newDiffHistorySelectedFile,
-      diffHistoryBranchByWorkspace: newDiffHistoryBranch,
-      diffHistoryFilterPathByWorkspace: newDiffHistoryFilterPath,
-      fileViewerTabsByWorkspace: newTabs,
-      fileViewerActiveTabByWorkspace: newActiveTabs,
-      fileViewerPreviewTabByWorkspace: newPreviewTabs,
-      filePickerQueryByWorkspace: newPickerQuery,
-      showGitIgnoredByWorkspace: newShowGitIgnored,
-      importedFilesCollapsedByWorkspace: newImportedFilesCollapsed,
-      notesCollapsedByWorkspace: newNotesCollapsed,
-      ...(pendingFileViewerTransition?.workspaceId === workspaceId
+      ...omitWorkspaceFromRecords(state, workspaceId),
+      ...(state.pendingFileViewerTransition?.workspaceId === workspaceId
         ? { pendingFileViewerTransition: null }
         : {}),
-      ...(pendingFileViewerBlameRequest?.workspaceId === workspaceId
+      ...(state.pendingFileViewerBlameRequest?.workspaceId === workspaceId
         ? { pendingFileViewerBlameRequest: null }
         : {}),
     });
   },
 }));
+
+const WORKSPACE_SCOPED_KEYS = [
+  'inlineFileTreeByWorkspace',
+  'inlineSidebarPanelByWorkspace',
+  'fileTreeRevealByWorkspace',
+  'fileViewerDiffComparisonByWorkspace',
+  'inlineFileTreeWidthByWorkspace',
+  'inlineFilePreviewByWorkspace',
+  'inlineFilePreviewNavRequestByWorkspace',
+  'inlineFilePreviewWidthByWorkspace',
+  'inlineFilePreviewPendingTransitionByWorkspace',
+  'diffSubModeByWorkspace',
+  'diffSelectedFileByWorkspace',
+  'diffSelectedCommitByWorkspace',
+  'diffHistorySelectedFileByWorkspace',
+  'diffHistoryBranchByWorkspace',
+  'diffHistoryFilterPathByWorkspace',
+  'fileViewerTabsByWorkspace',
+  'fileViewerActiveTabByWorkspace',
+  'fileViewerPreviewTabByWorkspace',
+  'filePickerQueryByWorkspace',
+  'showGitIgnoredByWorkspace',
+  'importedFilesCollapsedByWorkspace',
+  'notesCollapsedByWorkspace',
+] as const satisfies readonly (keyof FileViewerState)[];
+
+function omitWorkspaceFromRecords(
+  state: FileViewerState,
+  workspaceId: string
+): Partial<FileViewerState> {
+  const patch: Record<string, Record<string, unknown>> = {};
+  for (const key of WORKSPACE_SCOPED_KEYS) {
+    const next = { ...state[key] };
+    delete next[workspaceId];
+    patch[key] = next;
+  }
+  return patch as Partial<FileViewerState>;
+}

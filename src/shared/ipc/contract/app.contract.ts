@@ -2,13 +2,13 @@ import { IPC } from '../../constants/ipc-channels';
 import {
   resourceUsageArgsSchema,
   agentUsageRefreshArgsSchema,
-  announcementsDismissArgsSchema,
   clipboardWriteTextArgsSchema,
   clipboardWriteImageArgsSchema,
   clipboardImportImageArgsSchema,
   clipboardRunCommandArgsSchema,
 } from '../schemas/app-ipc.schemas';
 import { feedbackSendArgsSchema, errorReportArgsSchema } from '../schemas/config-ipc.schemas';
+import { idArgsSchema } from '../schemas/primitives';
 
 import { invoke } from './define';
 
@@ -22,7 +22,6 @@ export const appContract = {
   [IPC.DISK_SPACE_GET]: invoke().returns<DiskSpaceAlert[]>(),
   [IPC.AGENT_USAGE_GET]: invoke().returns<AgentUsage>(),
   [IPC.AGENT_USAGE_REFRESH]: invoke(agentUsageRefreshArgsSchema).returns<AgentUsage>(),
-  [IPC.APP_GET_HOST_RESOURCES]: invoke().returns<{ cpuCount: number; totalMemoryGB: number }>(),
   [IPC.ANNOUNCEMENTS_GET]: invoke().returns<
     {
       id: string;
@@ -35,7 +34,7 @@ export const appContract = {
       action?: { label: string; url: string };
     }[]
   >(),
-  [IPC.ANNOUNCEMENTS_DISMISS]: invoke(announcementsDismissArgsSchema).returns<void>(),
+  [IPC.ANNOUNCEMENTS_DISMISS]: invoke(idArgsSchema).returns<void>(),
   [IPC.APP_GET_VERSION]: invoke().returns<string>(),
   [IPC.APP_GET_BASE_PATH]: invoke().returns<string>(),
   [IPC.APP_INSTALL_UPDATE]: invoke().returns<boolean>(),
@@ -46,7 +45,6 @@ export const appContract = {
   [IPC.ERROR_REPORT]: invoke(errorReportArgsSchema).returns<void>(),
   [IPC.DATA_DELETE_ALL_WORKSPACES]: invoke().returns<void>(),
   [IPC.DATA_CLEAR_LOGS]: invoke().returns<void>(),
-  [IPC.DATA_RESET_APP]: invoke().returns<void>(),
   [IPC.CLIPBOARD_WRITE_TEXT]: invoke(clipboardWriteTextArgsSchema).returns<void>(),
   [IPC.CLIPBOARD_WRITE_IMAGE]: invoke(clipboardWriteImageArgsSchema).returns<void>(),
   [IPC.CLIPBOARD_READ_TEXT]: invoke().returns<string>(),

@@ -54,7 +54,6 @@ import { useActionsStore } from '@/stores/actions.store';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
 import { useAnnouncementStore } from '@/stores/announcement.store';
 import { useAutomationsStore } from '@/stores/automations.store';
-import { useCategoriesStore } from '@/stores/categories.store';
 import { useConfigStore } from '@/stores/config.store';
 import { useCustomizationStore } from '@/stores/customization.store';
 import { settleDevPreviewOffer } from '@/stores/dev-preview-offers.store';
@@ -116,8 +115,6 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
   const loadConfig = useConfigStore((s) => s.loadConfig);
   const hasProjects = useConfigStore((s) => s.hasProjects);
   const subscribeToConfigChanges = useConfigStore((s) => s.subscribeToChanges);
-  const loadCategories = useCategoriesStore((s) => s.loadCategories);
-  const subscribeToCategoriesChanges = useCategoriesStore((s) => s.subscribeToChanges);
   const loadProjects = useProjectsStore((s) => s.loadProjects);
   const subscribeToProjectsChanges = useProjectsStore((s) => s.subscribeToChanges);
   const theme = useCustomizationStore((s) => s.theme);
@@ -173,7 +170,6 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
       subscribeToShortcutsChanges(),
       subscribeToProjectsChanges(),
       subscribeToActionsChanges(),
-      subscribeToCategoriesChanges(),
       subscribeToPresetsChanges(),
       subscribeToSshHostChanges(),
       subscribeToConfigChanges(),
@@ -186,7 +182,6 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
     subscribeToShortcutsChanges,
     subscribeToProjectsChanges,
     subscribeToActionsChanges,
-    subscribeToCategoriesChanges,
     subscribeToPresetsChanges,
     subscribeToSshHostChanges,
     subscribeToConfigChanges,
@@ -358,10 +353,9 @@ export function useAppLifecycle(options: AppLifecycleOptions): void {
   useEffect(() => {
     if (hasProjects) {
       void loadProjects();
-      void loadCategories();
       void loadProjectSyncStatuses();
     }
-  }, [hasProjects, loadProjects, loadCategories, loadProjectSyncStatuses]);
+  }, [hasProjects, loadProjects, loadProjectSyncStatuses]);
 
   // Terminal and workspace event listeners
   useEffect(() => {

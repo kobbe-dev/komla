@@ -84,14 +84,10 @@ vi.mock('../../src/main/services/worktree-watcher.service', () => ({
 vi.mock('../../src/main/services/remote-control-direct.service', () => ({
   remoteControlDirectService: { getState: () => ({}) },
 }));
-vi.mock('../../src/main/services/notification-sync.service', () => ({
-  notificationSyncService: {},
-}));
 vi.mock('../../src/main/services/action.service', () => ({
   actionService: {},
   registerActionUsageTracker: vi.fn(),
 }));
-vi.mock('../../src/main/services/category.service', () => ({ categoryService: {} }));
 vi.mock('../../src/main/services/paths', () => ({
   getKomlaBasePath: vi.fn(() => '/mock/komla'),
 }));

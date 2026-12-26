@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import type { ThemeConfig, TerminalConfig } from '../types';
 
 interface CustomizationState {
@@ -36,7 +38,7 @@ export const useCustomizationStore = create<CustomizationState>((set, _get) => (
       });
     } catch (error) {
       set({
-        error: (error as Error).message,
+        error: ipcErrorMessage(error),
         isLoading: false,
       });
     }
@@ -47,7 +49,7 @@ export const useCustomizationStore = create<CustomizationState>((set, _get) => (
       const theme = await window.api.updateTheme(updates);
       set({ theme });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -56,7 +58,7 @@ export const useCustomizationStore = create<CustomizationState>((set, _get) => (
       const terminalConfig = await window.api.updateTerminalConfig(updates);
       set({ terminalConfig });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 
@@ -65,7 +67,7 @@ export const useCustomizationStore = create<CustomizationState>((set, _get) => (
       const theme = await window.api.resetTheme();
       set({ theme });
     } catch (error) {
-      set({ error: (error as Error).message });
+      set({ error: ipcErrorMessage(error) });
     }
   },
 

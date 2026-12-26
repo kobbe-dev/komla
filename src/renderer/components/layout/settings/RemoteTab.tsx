@@ -78,6 +78,30 @@ export function secureStoragePromptNote(platform = window.api?.platform): string
   return 'Your desktop may ask you to unlock its keyring.';
 }
 
+function useQrSvgDataUrl(value: string | null | undefined): string | null {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!value) {
+      setDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void QRCode.toString(value, {
+      type: 'svg',
+      margin: 1,
+      color: { dark: '#111827', light: '#ffffff' },
+    }).then((svg) => {
+      if (!cancelled) {
+        setDataUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [value]);
+  return dataUrl;
+}
+
 export function RemoteTab() {
   const { config, updateConfig } = useConfigStore();
   const addToast = useToastStore((s) => s.addToast);
@@ -91,9 +115,7 @@ export function RemoteTab() {
   const [directPublicOrigin, setDirectPublicOrigin] = useState(
     config?.directRemotePublicOrigin ?? ''
   );
-  const [directPairQrUrl, setDirectPairQrUrl] = useState<string | null>(null);
   const [showBrowserOriginQr, setShowBrowserOriginQr] = useState(false);
-  const [browserOriginQrUrl, setBrowserOriginQrUrl] = useState<string | null>(null);
   const [tailscaleStatus, setTailscaleStatus] = useState<RemoteControlDirectTailscaleStatus | null>(
     null
   );
@@ -168,47 +190,10 @@ export function RemoteTab() {
     setTailscaleStatus(status);
   };
 
-  useEffect(() => {
-    const pairUrl = directState.pairingOffer?.pairUrl;
-    if (!pairUrl) {
-      setDirectPairQrUrl(null);
-      return;
-    }
-    let cancelled = false;
-    void QRCode.toString(pairUrl, {
-      type: 'svg',
-      margin: 1,
-      color: { dark: '#111827', light: '#ffffff' },
-    }).then((svg) => {
-      if (!cancelled) {
-        setDirectPairQrUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [directState.pairingOffer?.pairUrl]);
-
-  useEffect(() => {
-    const browserOrigin = directState.server?.httpOrigin;
-    if (!showBrowserOriginQr || !browserOrigin) {
-      setBrowserOriginQrUrl(null);
-      return;
-    }
-    let cancelled = false;
-    void QRCode.toString(browserOrigin, {
-      type: 'svg',
-      margin: 1,
-      color: { dark: '#111827', light: '#ffffff' },
-    }).then((svg) => {
-      if (!cancelled) {
-        setBrowserOriginQrUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [directState.server?.httpOrigin, showBrowserOriginQr]);
+  const directPairQrUrl = useQrSvgDataUrl(directState.pairingOffer?.pairUrl);
+  const browserOriginQrUrl = useQrSvgDataUrl(
+    showBrowserOriginQr ? directState.server?.httpOrigin : null
+  );
 
   const showRemoteError = (action: string, err: unknown) => {
     const { message, details } = describeRemoteError(action, err);

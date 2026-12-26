@@ -1,13 +1,5 @@
-/**
- * Deterministic color assignment for projects based on name hashing, shared by the renderer
- * and the main process (which sends project colors to the phone).
- */
-
 import { PROJECT_COLORS } from './project-colors';
 
-/**
- * Simple string hash function for deterministic color selection.
- */
 function hashString(str: string): number {
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
@@ -17,10 +9,6 @@ function hashString(str: string): number {
   return Math.abs(hash);
 }
 
-/**
- * Returns a consistent color for a given project name.
- * The same project name will always return the same color.
- */
 export function getProjectColor(projectName: string): string {
   return PROJECT_COLORS[hashString(projectName) % PROJECT_COLORS.length];
 }

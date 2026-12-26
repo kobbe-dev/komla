@@ -15,7 +15,7 @@ import { gitWorktreeService } from './git-worktree';
 
 import type { BlameHunk } from './git-blame';
 import type { BranchInfo, GitBranchQuickStatus, OriginStartPoint } from './git-branch';
-import type { FileChange, WorktreeDiff, FileDiffContent } from './git-diff';
+import type { WorktreeDiff, FileDiffContent } from './git-diff';
 import type { GitProgressCallback, ManagedWorktree } from './git-exec';
 import type { CommitDiff } from './git-history';
 import type { RepoWebInfo } from './git-repo';
@@ -174,9 +174,6 @@ class GitService {
   }
 
   // --- GitDiffService delegates ---
-  getChangedFiles(worktreePath: string): Promise<FileChange[]> {
-    return gitDiffService.getChangedFiles(worktreePath);
-  }
   getWorkingTreeDiff(worktreePath: string): Promise<WorktreeDiff> {
     return gitDiffService.getWorkingTreeDiff(worktreePath);
   }
@@ -213,9 +210,6 @@ class GitService {
   ): Promise<WorktreeDiff> {
     return gitDiffService.getChangedFilesWithSummary(worktreePath, options);
   }
-  getActivityFingerprint(worktreePath: string): Promise<string> {
-    return gitDiffService.getActivityFingerprint(worktreePath);
-  }
 
   // --- GitBranchService delegates ---
   createBranch(repoPath: string, branchName: string, startPoint?: string): Promise<void> {
@@ -248,9 +242,6 @@ class GitService {
     branchName: string
   ): Promise<{ success: boolean; message: string }> {
     return gitBranchService.deleteRemoteBranch(worktreePath, branchName);
-  }
-  mergeBranch(repoPath: string, branchName: string): Promise<void> {
-    return gitBranchService.mergeBranch(repoPath, branchName);
   }
   mergeFrom(
     worktreePath: string,
@@ -360,15 +351,6 @@ class GitService {
   removeOriginWithoutBranches(repoPath: string): Promise<boolean> {
     return gitRepoService.removeOriginWithoutBranches(repoPath);
   }
-  getCommitsBehindTargetBranch(worktreePath: string): Promise<number> {
-    return gitBranchService.getCommitsBehindTargetBranch(worktreePath);
-  }
-  getCommitsAheadTargetBranch(worktreePath: string): Promise<number> {
-    return gitBranchService.getCommitsAheadTargetBranch(worktreePath);
-  }
-  getTargetBranchRemoteStatus(worktreePath: string): Promise<{ ahead: number; behind: number }> {
-    return gitBranchService.getTargetBranchRemoteStatus(worktreePath);
-  }
   getBranchQuickStatus(worktreePath: string): Promise<GitBranchQuickStatus> {
     return gitBranchService.getBranchQuickStatus(worktreePath);
   }
@@ -409,16 +391,6 @@ class GitService {
     onProgress?: GitProgressCallback
   ): Promise<void> {
     return gitRepoService.cloneBareFromRemote(url, destinationPath, onProgress);
-  }
-  cloneFromRemote(
-    url: string,
-    destinationPath: string,
-    onProgress?: GitProgressCallback
-  ): Promise<void> {
-    return gitRepoService.cloneFromRemote(url, destinationPath, onProgress);
-  }
-  initRepo(path: string): Promise<void> {
-    return gitRepoService.initRepo(path);
   }
   initBareRepo(path: string): Promise<void> {
     return gitRepoService.initBareRepo(path);

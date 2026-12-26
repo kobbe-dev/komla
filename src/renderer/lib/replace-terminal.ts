@@ -1,4 +1,5 @@
 import { closeTerminalPane } from '@/lib/close-terminal-pane';
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
 import { openBrowserPane, openNewNotePane, type PaneSurfacePlacement } from '@/lib/pane-surfaces';
 import { getTerminalRendererDimensions } from '@/lib/terminal-renderer-runtime';
 import { useAgentPresetsStore } from '@/stores/agent-presets.store';
@@ -88,7 +89,7 @@ export async function replaceTerminal(
       useToastStore
         .getState()
         .addToast(
-          `Couldn't start ${replacementName(replacement)} in this pane: ${(error as Error).message}`,
+          `Couldn't start ${replacementName(replacement)} in this pane: ${ipcErrorMessage(error)}`,
           'error'
         );
       return 'failed';

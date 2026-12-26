@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { ipcErrorMessage } from '@/lib/ipc-error-message';
+
 import type {
   Automation,
   AutomationHostReads,
@@ -62,7 +64,7 @@ export const useAutomationsStore = create<AutomationsState>((set, get) => ({
       });
     } catch (error) {
       if (load !== latestLoad) return;
-      set({ hasLoaded: true, error: (error as Error).message });
+      set({ hasLoaded: true, error: ipcErrorMessage(error) });
     }
   },
 

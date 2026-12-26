@@ -36,6 +36,7 @@ import {
   resolveAheadAction,
   resolveActionId,
   resolveRemoteWriteAction,
+  type RemoteWriteAction,
 } from '../../../shared/lib/ahead-action';
 import { withGitDefaults } from '../../../shared/lib/project-git-defaults';
 
@@ -678,7 +679,6 @@ const DIFF_STAT_TEXT_CLASS: Record<WorkspaceChangePill['kind'], string> = {
 
 type AheadAction = ReturnType<typeof resolveAheadAction>;
 type BehindAction = ReturnType<typeof resolveBehindAction>;
-type RemoteWriteAction = ReturnType<typeof resolveRemoteWriteAction>;
 type ProjectLike = Parameters<typeof resolveActionId>[0]['project'];
 
 interface AheadTargetBranchButtonProps {

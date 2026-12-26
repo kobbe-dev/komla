@@ -135,7 +135,12 @@ import {
   skillInvocation,
   startPromptWithSkill,
 } from '../../../shared/lib/agent-skills';
-import { levelPickerOf, modelPickerOf, shownModels } from '../../../shared/lib/level-picker';
+import {
+  levelPickerOf,
+  modelPickerOf,
+  shownModels,
+  shownReasoningLevels,
+} from '../../../shared/lib/level-picker';
 import { resolveBranchPrefix } from '../../../shared/lib/project-git-defaults';
 import { projectRepoPath } from '../../../shared/lib/project-repo-path';
 import { generateBranchSuffix, branchSuffixToName } from '../../../shared/lib/random-names';
@@ -161,7 +166,6 @@ import type {
   CreateWorkspaceParams,
   DesiredWorkspaceEnvironment,
   Project,
-  ReasoningLevel,
   Workspace,
 } from '@/types';
 
@@ -169,11 +173,6 @@ const DIALOG_BACKGROUND_LOAD_DELAY_MS = 250;
 
 type Mode = 'worktree' | 'directory';
 type BranchMode = 'new' | 'existing';
-// The levels the dialog offers: none while the preset hides its picker, so
-// launches use the agent default.
-function shownReasoningLevels(preset: AgentPreset | null | undefined): ReasoningLevel[] {
-  return preset && !levelPickerOf(preset).hidden ? (preset.reasoningLevels ?? []) : [];
-}
 
 // Effort for a preset: the level picked in this dialog, else the level
 // remembered from its last launch, else the agent default (null), which a
@@ -185,7 +184,8 @@ function resolveReasoningLevelId(
   presetId: string | undefined
 ): string | null {
   if (!presetId) return null;
-  const levels = shownReasoningLevels(presets.find((preset) => preset.id === presetId));
+  const preset = presets.find((p) => p.id === presetId);
+  const levels = preset ? shownReasoningLevels(preset) : [];
   const isAvailable = (levelId: string | null | undefined): levelId is string | null =>
     levelId === null || levels.some((level) => level.id === levelId);
   const override = overrides[presetId];
@@ -782,7 +782,7 @@ export function NewWorkspaceDialog({ open, onOpenChange }: NewWorkspaceDialogPro
 
   // Compute available launch modes from selected preset
   const availableModes = React.useMemo(() => selectedPreset?.launchModes ?? [], [selectedPreset]);
-  const availableReasoningLevels = shownReasoningLevels(selectedPreset);
+  const availableReasoningLevels = selectedPreset ? shownReasoningLevels(selectedPreset) : [];
   const getReasoningLevelId = (presetId: string | undefined): string | null =>
     resolveReasoningLevelId(presets, activePresets, reasoningLevelOverrides, presetId);
   const effectiveReasoningLevelId = getReasoningLevelId(selectedPreset?.id);
@@ -3848,7 +3848,7 @@ function ReasoningLevelPill({
   onOpenChange,
 }: ReasoningLevelPillProps) {
   const cycleShortcut = useNewWorkspaceShortcutLabel('cycleEffort');
-  const levels = shownReasoningLevels(preset);
+  const levels = preset ? shownReasoningLevels(preset) : [];
   if (!preset || levels.length === 0) return null;
   const reasoningLevelId = getReasoningLevelId(preset.id);
   const levelIndex = levels.findIndex((level) => level.id === reasoningLevelId);

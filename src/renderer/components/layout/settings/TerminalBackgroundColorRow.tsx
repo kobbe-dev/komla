@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { SettingsRow } from '@/components/layout/settings/SettingsRow';
 import { Input } from '@/components/ui/input';
@@ -29,17 +29,20 @@ function backgroundDescription(
 
 export function TerminalBackgroundColorRow({ activePaletteId }: TerminalBackgroundColorRowProps) {
   const { theme, terminalConfig, updateTerminalConfig } = useCustomizationStore();
-  const [terminalBackgroundInput, setTerminalBackgroundInput] = useState('#13171b');
+  const savedBackground = terminalConfig?.colors.background ?? '#13171b';
+  const [draft, setDraft] = useState<string | null>(null);
+  const [syncedBackground, setSyncedBackground] = useState(savedBackground);
+  if (savedBackground !== syncedBackground) {
+    setSyncedBackground(savedBackground);
+    setDraft(null);
+  }
+  const terminalBackgroundInput = draft ?? savedBackground;
   const shownThemeUsesColor = !paletteOverridesTerminalBackground(activePaletteId);
   // Following the system, Komla Dark as the dark theme uses the color while the system is dark.
   const followSystem = theme?.followSystem === true;
   const darkThemeUsesColor =
     followSystem && theme !== null && !paletteOverridesTerminalBackground(theme.palette);
   const isPaletteControlled = !shownThemeUsesColor && !darkThemeUsesColor;
-
-  useEffect(() => {
-    setTerminalBackgroundInput(terminalConfig?.colors.background ?? '#13171b');
-  }, [terminalConfig?.colors.background]);
 
   const updateTerminalBackground = (background: string) => {
     if (!terminalConfig || !isValidTerminalBackgroundColor(background)) return;
@@ -70,7 +73,7 @@ export function TerminalBackgroundColorRow({ activePaletteId }: TerminalBackgrou
             }
             onChange={(e) => {
               const color = e.target.value;
-              setTerminalBackgroundInput(color);
+              setDraft(color);
               updateTerminalBackground(color);
             }}
             className="h-9 w-12 cursor-pointer p-1"
@@ -82,7 +85,7 @@ export function TerminalBackgroundColorRow({ activePaletteId }: TerminalBackgrou
             value={terminalBackgroundInput}
             onChange={(e) => {
               const color = e.target.value;
-              setTerminalBackgroundInput(color);
+              setDraft(color);
               updateTerminalBackground(color);
             }}
             className="w-28 font-mono text-xs"

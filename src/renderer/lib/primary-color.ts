@@ -1,3 +1,5 @@
+import { readStorage, writeStorage } from './storage';
+
 import type { PaletteMode } from './palette-presets';
 
 // Lightness bounds for --primary, which is used both as text on the palette surfaces and as a
@@ -55,11 +57,7 @@ export function applyAccent(accent: string, mode: PaletteMode): void {
   root.style.setProperty('--dark-primary', accentPrimary(accent, 'dark'));
   root.style.setProperty('--komla', isHued(primary) ? primary : 'var(--brand)');
   if (cachePaused) return;
-  try {
-    localStorage.setItem(ACCENT_CACHE_KEY, accent);
-  } catch {
-    // Ignore quota / disabled storage
-  }
+  writeStorage(ACCENT_CACHE_KEY, accent);
 }
 
 /** While paused, accents still apply but the next launch keeps starting in the cached one. */
@@ -69,9 +67,5 @@ export function pauseAccentCache(paused: boolean): void {
 
 /** The accent last applied in this browser. */
 export function readStoredAccent(): string | null {
-  try {
-    return localStorage.getItem(ACCENT_CACHE_KEY);
-  } catch {
-    return null;
-  }
+  return readStorage(ACCENT_CACHE_KEY);
 }

@@ -816,27 +816,6 @@ class WorktreeWatcherService {
   }
 
   /**
-   * Start watchers for multiple workspaces at once.
-   * Used on app startup to watch all workspaces outside the Trash.
-   */
-  async startAllWatchers(
-    workspaces: Array<{ id: string; workingDirectory: string }>
-  ): Promise<void> {
-    const results = await Promise.allSettled(
-      workspaces.map((ws) => this.startWatching(ws.id, ws.workingDirectory))
-    );
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i];
-      if (result.status === 'rejected') {
-        logger.error('Failed to start watcher for workspace', {
-          sessionId: workspaces[i].id,
-          error: result.reason,
-        });
-      }
-    }
-  }
-
-  /**
    * Check if a session is already being watched.
    */
   isWatching(sessionId: string): boolean {

@@ -45,13 +45,6 @@ class ManagedRepoService {
   }
 
   /**
-   * Get the path where managed repos are stored
-   */
-  getReposBasePath(): string {
-    return this.reposBasePath;
-  }
-
-  /**
    * Get the project folder path for a project name.
    * This is where template files can be placed.
    */
@@ -321,33 +314,6 @@ class ManagedRepoService {
       return { hasRemote: true, ahead, behind, lastFetched: Date.now() };
     } catch {
       return { hasRemote: false, ahead: 0, behind: 0, lastFetched: null };
-    }
-  }
-
-  /**
-   * Check if a managed repo exists
-   */
-  async exists(managedRepoPath: string): Promise<boolean> {
-    if (!existsSync(managedRepoPath)) {
-      return false;
-    }
-    return gitService.isBareRepo(managedRepoPath);
-  }
-
-  /**
-   * Get the origin URL for a managed repo
-   */
-  async getOriginUrl(managedRepoPath: string): Promise<string | null> {
-    try {
-      const isBare = await gitService.isBareRepo(managedRepoPath);
-      if (!isBare) return null;
-
-      const hasOrigin = await gitService.hasRemote(managedRepoPath, 'origin');
-      if (!hasOrigin) return null;
-
-      return await gitService.getRemoteUrlByName(managedRepoPath, 'origin');
-    } catch {
-      return null;
     }
   }
 }
