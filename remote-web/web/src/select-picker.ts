@@ -3,7 +3,7 @@
 // shows the selected option and opens a checkmark list in a bottom sheet, which beats the
 // platform's select wheel on a phone.
 
-export interface PickerOptions {
+interface PickerOptions {
   label: string;
   /** Leading mark for an option, as trusted HTML (an inline SVG or a color dot). */
   mark?: (option: HTMLOptionElement) => string;

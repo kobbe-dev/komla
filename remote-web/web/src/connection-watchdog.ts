@@ -13,9 +13,9 @@ export interface WatchdogTimers {
   clearTimeout(id: number): void;
 }
 
-export type WatchdogDeath = 'silent' | 'probe-unanswered';
+type WatchdogDeath = 'silent' | 'probe-unanswered';
 
-export interface ConnectionWatchdogOptions {
+interface ConnectionWatchdogOptions {
   sendPing(): void;
   onDead(reason: WatchdogDeath): void;
   /** Silence before an idle probe. */

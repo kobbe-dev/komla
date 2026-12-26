@@ -3,7 +3,7 @@ import type { RemotePushSubscription } from '@komla/remote-protocol';
 // Browser half of Web Push: whether this browser can receive pushes at all, and turning its
 // PushManager subscription into the frame the desktop stores.
 
-export type PushSupport = 'supported' | 'needs-home-screen' | 'unsupported' | 'insecure';
+type PushSupport = 'supported' | 'needs-home-screen' | 'unsupported' | 'insecure';
 
 export interface PushEnvironment {
   isSecureContext: boolean;
@@ -48,7 +48,7 @@ export function pushSupport(env: PushEnvironment): PushSupport {
 }
 
 /** Where to allow notifications again once this browser has blocked them. */
-export function pushBlockedNote(
+function pushBlockedNote(
   env: Pick<PushEnvironment, 'userAgent' | 'maxTouchPoints' | 'standalone'>
 ): string {
   if (isAppleTouchDevice(env)) return 'Blocked. Allow in Settings → Notifications → Komla.';
@@ -61,7 +61,7 @@ export function pushBlockedNote(
   return 'Blocked. Allow in the site settings.';
 }
 
-export interface PushBlockInput {
+interface PushBlockInput {
   support: PushSupport;
   /** False when the desktop can't send pushes; null before it has said. */
   available: boolean | null;

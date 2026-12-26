@@ -5,7 +5,7 @@
 
 import { encodedJsonBytes, splitJsonString } from '@komla/remote-protocol';
 
-export interface TerminalDataFrameLike {
+interface TerminalDataFrameLike {
   generation: number;
   seq: number;
   more?: true;

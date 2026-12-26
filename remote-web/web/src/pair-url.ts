@@ -7,7 +7,7 @@
 
 import { isValidFingerprint } from '@komla/remote-protocol';
 
-export interface ParsedPairUrl {
+interface ParsedPairUrl {
   /** Lowercase 64-hex install fingerprint extracted from the fragment. */
   fingerprint: string;
   /** One-time 256-bit enrollment secret encoded as unpadded base64url. */
@@ -16,7 +16,7 @@ export interface ParsedPairUrl {
   origin: string;
 }
 
-export type PairUrlParseError =
+type PairUrlParseError =
   | 'missing-fragment'
   | 'missing-fp'
   | 'invalid-fingerprint'

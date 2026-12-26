@@ -4,7 +4,7 @@ import type { RemoteProjectSummary } from '@komla/remote-protocol';
 export const SCRATCH_CHOICE = 'scratch:';
 
 /** What a new workspace starts in: a project, or a new Scratch folder outside any. */
-export type LaunchProjectChoice = { projectId: string } | { scratch: true };
+type LaunchProjectChoice = { projectId: string } | { scratch: true };
 
 /** The choice `value` names, if the desktop or host still offers it. */
 export function launchProjectChoice(

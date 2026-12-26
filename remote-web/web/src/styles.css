@@ -30,14 +30,7 @@
     ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Roboto Mono', 'DejaVu Sans Mono', Consolas,
     monospace;
   font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    Helvetica,
-    Arial,
-    sans-serif;
+    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -83,12 +76,6 @@ body.remote-active {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.field-label {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 550;
 }
 
 .field-hint {
@@ -164,14 +151,12 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.icon-button,
-button.secondary {
+.icon-button {
   color: var(--text);
   background: var(--raised);
 }
 
-.icon-button:hover:not(:disabled),
-button.secondary:hover:not(:disabled) {
+.icon-button:hover:not(:disabled) {
   background: var(--raised-hover);
 }
 
@@ -2742,23 +2727,6 @@ svg.agent-icon.generic {
   background: var(--raised-hover);
 }
 
-.picker-group {
-  overflow: hidden;
-  background: var(--raised);
-  border-radius: 12px;
-}
-
-.picker-group:not(:has(> .picker-field:not([hidden]))) {
-  display: none;
-}
-
-.picker-group > :not([hidden]) ~ :not([hidden]) {
-  background-image: linear-gradient(var(--line), var(--line));
-  background-position: 14px 0;
-  background-repeat: no-repeat;
-  background-size: calc(100% - 14px) 1px;
-}
-
 .picker-row {
   width: 100%;
   min-height: 48px;
@@ -2888,14 +2856,6 @@ svg.agent-icon.generic {
   border-top-color: #fff;
   border-radius: 999px;
   animation: spin 800ms linear infinite;
-}
-
-.prompt-field {
-  position: relative;
-}
-
-.prompt-field textarea {
-  padding-right: 52px;
 }
 
 /* New workspace: prompt first, remembered choices as chips under it, then mic and Launch. */

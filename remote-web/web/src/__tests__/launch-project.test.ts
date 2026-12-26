@@ -4,7 +4,7 @@ import {
   defaultLaunchProjectValue,
   launchProjectChoice,
   SCRATCH_CHOICE,
-} from '../../web/src/launch-project';
+} from '../launch-project';
 
 const projects = [
   { id: 'p1', name: 'komla', repositoryPath: '/repo/komla' },

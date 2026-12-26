@@ -21,7 +21,7 @@ export interface EndpointWorkspaces {
   projects: RemoteProjectSummary[];
 }
 
-export interface CombinedWorkspaces {
+interface CombinedWorkspaces {
   workspaces: RemoteWorkspaceSummary[];
   /** Where each workspace the page's own list lacks is listed, and so opens. */
   elsewhere: Map<string, EndpointWorkspaces>;
@@ -46,7 +46,9 @@ export function combineWorkspaces(
   const workspaces = own.map(withDesktopTag);
   const listed = new Set(own.map((workspace) => workspace.id));
   const elsewhere = new Map<string, EndpointWorkspaces>();
-  const hostsFirst = [...others].sort((a, b) => Number(a.hostId === null) - Number(b.hostId === null));
+  const hostsFirst = [...others].sort(
+    (a, b) => Number(a.hostId === null) - Number(b.hostId === null)
+  );
   for (const other of hostsFirst) {
     for (const workspace of other.workspaces) {
       if (listed.has(workspace.id)) continue;
@@ -72,7 +74,7 @@ export interface ListLinkHandlers {
   closed(replaced: boolean): void;
 }
 
-export interface EndpointListsOptions {
+interface EndpointListsOptions {
   /**
    * Signs in with the endpoint's resume grant; 'reload' when only the passkey can. The session
    * leaves one someone is using alone, unless `takeOver`.

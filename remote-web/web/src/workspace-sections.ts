@@ -37,7 +37,7 @@ export function workspaceProject(
   return named.length === 1 ? named[0] : undefined;
 }
 
-export function hasLiveTerminal(workspace: RemoteWorkspaceSummary): boolean {
+function hasLiveTerminal(workspace: RemoteWorkspaceSummary): boolean {
   return workspace.terminals.some((terminal) => terminal.status !== 'stopped');
 }
 

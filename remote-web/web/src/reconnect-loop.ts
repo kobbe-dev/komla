@@ -7,7 +7,7 @@ import type { WatchdogTimers } from './connection-watchdog';
 
 export type ReconnectOutcome = 'connected' | 'retry' | 'reload';
 
-export interface ReconnectLoopOptions {
+interface ReconnectLoopOptions {
   /** One attempt; it must settle soon after `signal` aborts. */
   attempt(signal: AbortSignal): Promise<ReconnectOutcome>;
   /** Only a page reload can reconnect, e.g. because the passkey is needed again. */

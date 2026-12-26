@@ -37,7 +37,7 @@ export function terminalUrls(text: string): Array<{ index: number; url: string }
   return urls;
 }
 
-export interface TerminalLogicalLine {
+interface TerminalLogicalLine {
   text: string;
   // The 1-based cell each UTF-16 unit of `text` came from, so string offsets map to link ranges.
   cells: Array<{ x: number; y: number }>;

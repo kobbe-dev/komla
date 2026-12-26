@@ -26,7 +26,7 @@ export interface StoredDeviceIdentity extends PendingDeviceIdentity {
   signedIn?: true;
 }
 
-export interface EnrollmentDeviceIdentity {
+interface EnrollmentDeviceIdentity {
   identity: PendingDeviceIdentity;
   previousIdentity: StoredDeviceIdentity | null;
 }
@@ -98,7 +98,7 @@ export async function removeDeviceIdentity(fingerprint: string): Promise<void> {
   await transactionDone(db, 'readwrite', (store) => store.delete(fingerprint));
 }
 
-export async function removeDeviceIdentityIfMatches(
+async function removeDeviceIdentityIfMatches(
   fingerprint: string,
   deviceId: string,
   credentialId: string

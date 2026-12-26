@@ -4,7 +4,7 @@
 // device takes it again with a resize, which the desktop confirms. What the desktop said before it
 // heard that resize crossed it on the way, so it is ignored until the confirmation arrives.
 
-export interface TerminalSize {
+interface TerminalSize {
   cols: number;
   rows: number;
 }

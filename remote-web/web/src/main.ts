@@ -94,7 +94,6 @@ import {
   assertionToJSON,
   attestationToJSON,
   base64UrlToBytes,
-  bytesToBase64Url,
   userHandleToFingerprint,
 } from './webauthn';
 import {
@@ -1207,9 +1206,7 @@ class RemoteAppClient {
     this.els.createWorkspace.addEventListener('click', () => this.createWorkspace());
     this.els.backToWorkspacesHeader.addEventListener('click', () => this.showWorkspaceList());
     // "⋯" is the open workspace's own menu; "+" in the tab row starts something new in it.
-    this.els.workspaceActionsTrigger.addEventListener('click', () =>
-      this.openOpenWorkspaceMenu()
-    );
+    this.els.workspaceActionsTrigger.addEventListener('click', () => this.openOpenWorkspaceMenu());
     this.els.workspaceActionsMenu.addEventListener('click', (event) => {
       if (event.target === this.els.workspaceActionsMenu) {
         this.closeWorkspaceActionsMenu();
@@ -2429,7 +2426,9 @@ class RemoteAppClient {
 
   /** Switches the composer between starting an agent and filling in a quick command's input. */
   private setNewTabAction(actionId: string | null): void {
-    const action = actionId ? this.actions.find((candidate) => candidate.id === actionId) : undefined;
+    const action = actionId
+      ? this.actions.find((candidate) => candidate.id === actionId)
+      : undefined;
     this.newTabActionId = action?.id ?? null;
     this.els.newTabCommand.hidden = !action;
     this.els.newTabCommandTitle.textContent = action?.title ?? '';
@@ -2512,10 +2511,7 @@ class RemoteAppClient {
     const terminal = this.workspaces
       .find((workspace) => workspace.id === workspaceId)
       ?.terminals.find((candidate) => candidate.id === terminalId);
-    if (
-      terminal?.agentActive &&
-      !window.confirm('Stop the agent and close this tab?')
-    ) {
+    if (terminal?.agentActive && !window.confirm('Stop the agent and close this tab?')) {
       return;
     }
     this.sendRemoteFrame({
@@ -4402,7 +4398,10 @@ class RemoteAppClient {
     const voiceReady = this.voiceAvailable && hasTerminal;
     const terminalRecording = this.isRecordingVoice && this.voiceTarget === 'terminal';
     const panel = this.els.terminalPanel.classList;
-    const keys = hasTerminal && !terminalRecording && (this.terminalKeysOpen || (this.isTyping() && !this.typingKeysHidden));
+    const keys =
+      hasTerminal &&
+      !terminalRecording &&
+      (this.terminalKeysOpen || (this.isTyping() && !this.typingKeysHidden));
     panel.toggle('bar-controls', hasTerminal);
     panel.toggle('bar-keys', keys);
     panel.toggle('bar-recording', hasTerminal && terminalRecording);
@@ -5313,50 +5312,61 @@ function pushTestNote(outcome: 'delivered' | 'gone' | 'failed' | 'not-subscribed
   }
 }
 
-function readCollapsedSections(): Set<WorkspaceSectionId> {
+type StorageKind = 'local' | 'session';
+
+function safeStorageOp<T>(kind: StorageKind, op: (storage: Storage) => T, fallback: T): T {
   try {
-    return parseCollapsedSections(localStorage.getItem(REMOTE_COLLAPSED_SECTIONS_KEY));
+    return op(kind === 'local' ? localStorage : sessionStorage);
   } catch {
-    // Unreadable storage falls back to the default.
-    return parseCollapsedSections(null);
+    return fallback;
   }
+}
+
+const safeStorage = {
+  get: (kind: StorageKind, k: string) => safeStorageOp(kind, (s) => s.getItem(k), null),
+  set: (kind: StorageKind, k: string, v: string) =>
+    safeStorageOp(kind, (s) => s.setItem(k, v), undefined),
+  remove: (kind: StorageKind, k: string) => safeStorageOp(kind, (s) => s.removeItem(k), undefined),
+  readJson: <T>(kind: StorageKind, k: string) =>
+    safeStorageOp(
+      kind,
+      (s) => {
+        const raw = s.getItem(k);
+        return raw ? (JSON.parse(raw) as T) : null;
+      },
+      null
+    ),
+  writeJson: (kind: StorageKind, k: string, v: unknown) =>
+    safeStorageOp(kind, (s) => s.setItem(k, JSON.stringify(v)), undefined),
+};
+
+function readCollapsedSections(): Set<WorkspaceSectionId> {
+  return parseCollapsedSections(safeStorage.get('local', REMOTE_COLLAPSED_SECTIONS_KEY));
 }
 
 function writeCollapsedSections(sections: Set<WorkspaceSectionId>): void {
-  try {
-    localStorage.setItem(REMOTE_COLLAPSED_SECTIONS_KEY, JSON.stringify([...sections]));
-  } catch {
-    // best-effort
-  }
+  safeStorage.writeJson('local', REMOTE_COLLAPSED_SECTIONS_KEY, [...sections]);
 }
 
 function readLaunchPreferences(): LaunchPreferences {
-  try {
-    const raw = localStorage.getItem(REMOTE_LAUNCH_PREFERENCES_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<LaunchPreferences>;
-    return {
-      ...(typeof parsed.projectId === 'string' ? { projectId: parsed.projectId } : {}),
-      ...(typeof parsed.presetId === 'string' ? { presetId: parsed.presetId } : {}),
-      ...(typeof parsed.launchModeId === 'string' || parsed.launchModeId === null
-        ? { launchModeId: parsed.launchModeId }
-        : {}),
-      ...(typeof parsed.environment === 'string' ? { environment: parsed.environment } : {}),
-      ...(typeof parsed.newTabPresetId === 'string'
-        ? { newTabPresetId: parsed.newTabPresetId }
-        : {}),
-    };
-  } catch {
-    return {};
-  }
+  const parsed = safeStorage.readJson<Partial<LaunchPreferences>>(
+    'local',
+    REMOTE_LAUNCH_PREFERENCES_KEY
+  );
+  if (!parsed) return {};
+  return {
+    ...(typeof parsed.projectId === 'string' ? { projectId: parsed.projectId } : {}),
+    ...(typeof parsed.presetId === 'string' ? { presetId: parsed.presetId } : {}),
+    ...(typeof parsed.launchModeId === 'string' || parsed.launchModeId === null
+      ? { launchModeId: parsed.launchModeId }
+      : {}),
+    ...(typeof parsed.environment === 'string' ? { environment: parsed.environment } : {}),
+    ...(typeof parsed.newTabPresetId === 'string' ? { newTabPresetId: parsed.newTabPresetId } : {}),
+  };
 }
 
 function writeLaunchPreferences(preferences: LaunchPreferences): void {
-  try {
-    localStorage.setItem(REMOTE_LAUNCH_PREFERENCES_KEY, JSON.stringify(preferences));
-  } catch {
-    // best-effort
-  }
+  safeStorage.writeJson('local', REMOTE_LAUNCH_PREFERENCES_KEY, preferences);
 }
 
 /**
@@ -5369,32 +5379,26 @@ function resumeGrantKey(fingerprint: string): string {
 }
 
 function readResumeGrant(fingerprint: string, deviceId: string): StoredResumeGrant | null {
-  try {
-    const raw = localStorage.getItem(resumeGrantKey(fingerprint));
-    if (!raw) return null;
-    const grant = JSON.parse(raw) as Partial<StoredResumeGrant>;
-    if (
-      grant.fingerprint !== fingerprint ||
-      grant.deviceId !== deviceId ||
-      typeof grant.token !== 'string' ||
-      typeof grant.expiresAt !== 'number' ||
-      grant.expiresAt <= Date.now()
-    ) {
-      localStorage.removeItem(resumeGrantKey(fingerprint));
-      return null;
-    }
-    return grant as StoredResumeGrant;
-  } catch {
+  const grant = safeStorage.readJson<Partial<StoredResumeGrant>>(
+    'local',
+    resumeGrantKey(fingerprint)
+  );
+  if (!grant) return null;
+  if (
+    grant.fingerprint !== fingerprint ||
+    grant.deviceId !== deviceId ||
+    typeof grant.token !== 'string' ||
+    typeof grant.expiresAt !== 'number' ||
+    grant.expiresAt <= Date.now()
+  ) {
+    safeStorage.remove('local', resumeGrantKey(fingerprint));
     return null;
   }
+  return grant as StoredResumeGrant;
 }
 
 function writeResumeGrant(grant: StoredResumeGrant): void {
-  try {
-    localStorage.setItem(resumeGrantKey(grant.fingerprint), JSON.stringify(grant));
-  } catch {
-    // A missing resumption grant falls back to the full passkey ceremony.
-  }
+  safeStorage.writeJson('local', resumeGrantKey(grant.fingerprint), grant);
 }
 
 /**
@@ -5409,11 +5413,7 @@ function clearRefusedResumeGrant(fingerprint: string, deviceId: string, token: s
 }
 
 function clearResumeGrant(fingerprint: string): void {
-  try {
-    localStorage.removeItem(resumeGrantKey(fingerprint));
-  } catch {
-    // best-effort
-  }
+  safeStorage.remove('local', resumeGrantKey(fingerprint));
 }
 
 function sortWorkspaces(workspaces: RemoteWorkspaceSummary[]): RemoteWorkspaceSummary[] {
@@ -5423,25 +5423,17 @@ function sortWorkspaces(workspaces: RemoteWorkspaceSummary[]): RemoteWorkspaceSu
 }
 
 function resetPageReconnectAttempts(): void {
-  try {
-    sessionStorage.removeItem(REMOTE_RECONNECT_ATTEMPT_KEY);
-  } catch {
-    // best-effort
-  }
+  safeStorage.remove('session', REMOTE_RECONNECT_ATTEMPT_KEY);
 }
 
 function nextPageReconnectDelay(): number {
-  try {
-    const attempt = Number.parseInt(
-      sessionStorage.getItem(REMOTE_RECONNECT_ATTEMPT_KEY) ?? '0',
-      10
-    );
-    const safeAttempt = Number.isFinite(attempt) && attempt > 0 ? attempt : 0;
-    sessionStorage.setItem(REMOTE_RECONNECT_ATTEMPT_KEY, String(safeAttempt + 1));
-    return reconnectDelayMs(safeAttempt);
-  } catch {
-    return reconnectDelayMs(0);
-  }
+  const attempt = Number.parseInt(
+    safeStorage.get('session', REMOTE_RECONNECT_ATTEMPT_KEY) ?? '0',
+    10
+  );
+  const safeAttempt = Number.isFinite(attempt) && attempt > 0 ? attempt : 0;
+  safeStorage.set('session', REMOTE_RECONNECT_ATTEMPT_KEY, String(safeAttempt + 1));
+  return reconnectDelayMs(safeAttempt);
 }
 
 function formatSeconds(ms: number): string {
@@ -6001,18 +5993,20 @@ async function runAuthFlow(
     offerButton(els, 'Try again', message, restart);
   };
   const usePasskey = (challenge: PairAuthChallenge, signedChallenge: Uint8Array) => {
-    respondToAuthChallenge(peer, challenge, signedChallenge, els, trustedDevice).catch((err: unknown) => {
-      if (abandoned || terminalFrameProcessed) return;
-      if (peer.state !== 'established') {
-        offerRetry(passkeyErrorMessage(err));
-        return;
+    respondToAuthChallenge(peer, challenge, signedChallenge, els, trustedDevice).catch(
+      (err: unknown) => {
+        if (abandoned || terminalFrameProcessed) return;
+        if (peer.state !== 'established') {
+          offerRetry(passkeyErrorMessage(err));
+          return;
+        }
+        // The desktop still waits, so the same challenge can be answered again.
+        setStatus(els.status, 'idle', 'Locked');
+        offerButton(els, 'Try again', passkeyErrorMessage(err), () =>
+          usePasskey(challenge, signedChallenge)
+        );
       }
-      // The desktop still waits, so the same challenge can be answered again.
-      setStatus(els.status, 'idle', 'Locked');
-      offerButton(els, 'Try again', passkeyErrorMessage(err), () =>
-        usePasskey(challenge, signedChallenge)
-      );
-    });
+    );
   };
   const offerPasskey = (challenge: PairAuthChallenge, signedChallenge: Uint8Array) => {
     passkeyRequested = true;
@@ -6094,10 +6088,16 @@ async function runAuthFlow(
         ws.close(1000, 'device-id-mismatch');
         return;
       }
-      if (storeOpens && trustedDevice.signedIn && trustedDevice.credentialId !== frame.credentialId) {
+      if (
+        storeOpens &&
+        trustedDevice.signedIn &&
+        trustedDevice.credentialId !== frame.credentialId
+      ) {
         // Kept, so this browser resumes with the key its grants are tied to.
         trustedDevice.credentialId = frame.credentialId;
-        await saveDeviceIdentity(trustedDevice).catch(() => undefined);
+        await saveDeviceIdentity(trustedDevice).catch((err) =>
+          console.warn('Failed to save device identity', err)
+        );
       }
       if (frame.resumeToken && frame.resumeExpiresAt) {
         writeResumeGrant({
@@ -6141,7 +6141,9 @@ async function runAuthFlow(
       showError(els, failure.message);
       // Only the desktop decides that this phone is no longer paired; a host may just be out of date.
       if (!host) {
-        await removeDeviceIdentity(desktopFingerprint).catch(() => undefined);
+        await removeDeviceIdentity(desktopFingerprint).catch((err) =>
+          console.warn('Failed to remove device identity', err)
+        );
         await runAuthFlow(
           els,
           null,
@@ -6351,7 +6353,10 @@ async function openListLink(
     },
   });
   return {
-    send: (frame) => void peer.sendEncryptedJson(frame).catch(() => undefined),
+    send: (frame) =>
+      void peer
+        .sendEncryptedJson(frame)
+        .catch((err) => console.warn('Remote list send failed', err)),
     probe: () => watchdog?.probe(),
     close: () => {
       watchdog?.stop();
@@ -6424,9 +6429,5 @@ async function respondToResumeChallenge(
     deviceSignature: encodeBase64(deviceSignature),
   });
 }
-
-// `bytesToBase64Url` is imported for use in the auth path's JSON shaping;
-// re-export the registration helper inline so build noise stays low.
-export { bytesToBase64Url };
 
 void start();

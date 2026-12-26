@@ -34,7 +34,7 @@ export function passkeyErrorMessage(err: unknown): string {
   }
 }
 
-export interface SignInFailure {
+interface SignInFailure {
   message: string;
   /** Signing in again may work; false when the device must pair again first. */
   retry: boolean;
@@ -44,11 +44,7 @@ export interface SignInFailure {
  * A `pair:rejected` during sign-in, for the person. `hostName` when an SSH host sent it, which may
  * run an older companion than the desktop that served this page.
  */
-export function signInRejection(
-  reason: string,
-  message: string,
-  hostName?: string
-): SignInFailure {
+export function signInRejection(reason: string, message: string, hostName?: string): SignInFailure {
   if (hostName && (reason === 'signature-failed' || message === 'malformed pair:hello')) {
     return {
       message: `Komla couldn't verify this sign-in. If ${hostName} hasn't been updated yet, open Komla on your computer to update it.`,
@@ -79,7 +75,7 @@ export function signInRejection(
   }
 }
 
-export interface PairFailure {
+interface PairFailure {
   title: string;
   message: string;
   /** Pairing again with the same code may work; false when it needs a new code. */
